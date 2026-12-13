@@ -1,0 +1,19 @@
+{
+  "id": "weknora",
+  "name": "WeKnora",
+  "repository": "https://github.com/Tencent/WeKnora",
+  "license": "MIT",
+  "version": null,
+  "tag": "v0.9.1",
+  "commit": "71c32af9273482e0dad013d0e3bea2f4d719516c",
+  "syncedAt": "2026-12-03T21:43:10.276Z",
+  "count": 2,
+  "description": null,
+  "requirement": {
+    "tools": [
+      "weknora"
+    ],
+    "install": "cd WeKnora/cli && go build -o weknora .",
+    "optional": false
+  }
+}

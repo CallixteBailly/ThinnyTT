@@ -1,0 +1,1057 @@
+import type {
+  AgentAvailability,
+  AgentType,
+  ApprovalRequest,
+  AssistantFact,
+  AssistantMemoryPayload,
+  ComputerUseActionRequest,
+  ComputerUseActionResult,
+  ComputerUseStatus,
+  DaemonSnapshot,
+  JarvisActionResult,
+  JarvisMessage,
+  JarvisMission,
+  LanguageCode,
+  ModelsCatalogPayload,
+  ProjectRecord,
+  ResolvedLanguage,
+  ScheduleRecord,
+  ScheduleRun,
+  ScheduleTarget,
+  ScheduleTiming,
+  SearchResult,
+  ServerEvent,
+  SessionGoal,
+  SessionMessage,
+  SessionRecord,
+  SessionUsageSummary,
+  SkillSummary,
+  BaseSkill,
+  SkillSourceInfo,
+  ThinnySettings,
+} from "@thinnytt/shared";
+import { resolveUiLang, tr, type TKey } from "./i18n";
+
+const TOKEN_STORAGE_KEY = "thinnytt_auth_token";
+
+export function initSessionTokenFromUrl(): string {
+  if (typeof window !== "undefined") {
+    const injected = (window as unknown as { __THINNY_AUTH_TOKEN__?: string }).__THINNY_AUTH_TOKEN__;
+    if (typeof injected === "string" && injected.trim().length > 0) {
+      return injected.trim();
+    }
+  }
+  const params = new URLSearchParams(window.location.search);
+  const queryToken = params.get("token");
+  if (queryToken && queryToken.trim().length > 0) {
+    try {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, queryToken.trim());
+    } catch {
+      // Ignore storage restrictions
+    }
+    // Strip token from browser URL bar / history immediately
+    try {
+      params.delete("token");
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState(null, "", cleanUrl);
+    } catch {
+      // Ignore history restrictions
+    }
+    return queryToken.trim();
+  }
+  try {
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function getStoredToken(): string {
+  return initSessionTokenFromUrl();
+}
+
+export function setStoredToken(token: string): void {
+  try {
+    if (token.trim()) {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
+    } else {
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export function getInitialSessionIdFromUrl(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const sid = params.get("session");
+  return sid && sid.trim().length > 0 ? sid.trim() : null;
+}
+
+/**
+ * Hands an http(s) link to the default browser instead of navigating the console away.
+ * Inside the native shell the request goes through the ThinnyTT bridge; in a plain browser
+ * it opens a new tab. Anything that is not http(s) is refused.
+ */
+export function openExternalUrl(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  const bridge = (window as unknown as {
+    webkit?: { messageHandlers?: { thinnyNative?: { postMessage: (msg: unknown) => void } } };
+  }).webkit?.messageHandlers?.thinnyNative;
+  if (bridge) {
+    bridge.postMessage({ action: "openExternal", url });
+    return true;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+/** Copies text with the clipboard API, falling back to a hidden textarea where it is unavailable. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function getApiBase(): string {
+  if (window.location.protocol === "file:") {
+    return "http://127.0.0.1:47321";
+  }
+  return "";
+}
+
+function getWsUrl(token: string): string {
+  if (window.location.protocol === "file:") {
+    const q = token ? `?token=${encodeURIComponent(token)}` : "";
+    return `ws://127.0.0.1:47321/ws${q}`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const q = token ? `?token=${encodeURIComponent(token)}` : "";
+  return `${proto}//${window.location.host}/ws${q}`;
+}
+
+/**
+ * Absolute URL of a daemon API route. `path` must be a root-relative `/api/` route and the
+ * result must stay on the daemon's own origin, so no argument can send a request elsewhere.
+ */
+export function resolveApiUrl(path: string, base: string = getApiBase() || window.location.origin): string {
+  if (!path.startsWith("/api/") || /[\s\\]/.test(path)) {
+    throw new Error("API paths must be root-relative routes under /api/");
+  }
+  const baseOrigin = new URL(base);
+  if (baseOrigin.protocol !== "http:" && baseOrigin.protocol !== "https:") {
+    throw new Error("The daemon origin must be http or https");
+  }
+  const url = new URL(path, baseOrigin.origin);
+  if (url.origin !== baseOrigin.origin || !url.pathname.startsWith("/api/")) {
+    throw new Error("API requests must stay on the daemon API routes");
+  }
+  return url.toString();
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(resolveApiUrl(path), {
+    ...init,
+    headers,
+  });
+
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { error?: string; message?: string };
+      if (errBody.error) message = errBody.error;
+      else if (errBody.message) message = errBody.message;
+    } catch {
+      // Fall back to status code
+    }
+    throw new Error(message);
+  }
+
+  if (response.status === 204) {
+    return {} as T;
+  }
+  return (await response.json()) as T;
+}
+
+export interface UiSession extends SessionRecord {
+  progressText?: string | null;
+  lastActivityAt?: string | null;
+}
+
+export interface UiDaemonSnapshot extends Omit<DaemonSnapshot, "sessions"> {
+  sessions: UiSession[];
+}
+
+export interface ResumeMissionOptions {
+  skipFailedStep?: boolean;
+  retryPrompt?: string;
+}
+
+export interface CreateProjectInput {
+  name: string;
+  path: string;
+  defaultAgent: AgentType;
+}
+
+export interface SessionListFilters {
+  activeOnly?: boolean;
+  archived?: boolean;
+  projectId?: string;
+  agentType?: AgentType;
+}
+
+export interface CreateSessionInput {
+  projectId?: string | null;
+  cwd?: string;
+  agentType: AgentType;
+  model?: string;
+  title?: string;
+  prompt?: string;
+  useWorktree?: boolean;
+}
+
+export interface SessionDetailResponse {
+  session: UiSession;
+  messages: SessionMessage[];
+  diff: string;
+  gitBranch: string | null;
+  gitStatus: string;
+  goal: SessionGoal | null;
+  usage: SessionUsageSummary;
+}
+
+/** A command the daemon runs itself, without a model turn. */
+export interface SessionCommandDescriptor {
+  name: string;
+  usage: string;
+  description: string;
+}
+
+export interface SessionCommandResult {
+  handled: boolean;
+  ok?: boolean;
+  name?: string;
+  text?: string;
+}
+
+export interface SpillResponse {
+  id: string;
+  content: string;
+  bytes: number;
+  createdAt: string;
+}
+
+/** The skills bundled with ThinnyTT: the sources they come from, with what their skills need. */
+export interface SkillBaseResponse {
+  sources: SkillSourceInfo[];
+  skills: BaseSkill[];
+}
+
+/** A session after skills of the base were pinned on it or released. */
+export interface PinnedSkillsResponse {
+  session: UiSession;
+  skills: BaseSkill[];
+}
+
+export interface CreateScheduleInput {
+  title?: string;
+  prompt: string;
+  agentType: AgentType;
+  projectId?: string | null;
+  cwd?: string | null;
+  timing: ScheduleTiming;
+  target?: ScheduleTarget;
+}
+
+export interface JarvisReplyResponse {
+  replyText: string;
+  speechText: string;
+  language: ResolvedLanguage;
+  actions: JarvisActionResult[];
+  missionId?: string | null;
+  message?: JarvisMessage;
+}
+
+export const api = {
+  async getState(): Promise<UiDaemonSnapshot> {
+    return requestJson<UiDaemonSnapshot>("/api/state");
+  },
+
+  async listProjects(): Promise<ProjectRecord[]> {
+    const res = await requestJson<ProjectRecord[] | { projects: ProjectRecord[] }>("/api/projects");
+    return Array.isArray(res) ? res : res.projects ?? [];
+  },
+
+  async createProject(input: CreateProjectInput): Promise<ProjectRecord> {
+    const res = await requestJson<ProjectRecord | { project: ProjectRecord }>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return "project" in res ? res.project : res;
+  },
+
+  async deleteProject(id: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async listSessions(filters?: SessionListFilters): Promise<UiSession[]> {
+    const params = new URLSearchParams();
+    if (filters?.activeOnly !== undefined) params.set("activeOnly", String(filters.activeOnly));
+    if (filters?.archived !== undefined) params.set("archived", String(filters.archived));
+    if (filters?.projectId) params.set("projectId", filters.projectId);
+    if (filters?.agentType) params.set("agentType", filters.agentType);
+    const qs = params.toString();
+    const res = await requestJson<UiSession[] | { sessions: UiSession[] }>(
+      `/api/sessions${qs ? `?${qs}` : ""}`
+    );
+    return Array.isArray(res) ? res : res.sessions ?? [];
+  },
+
+  async createSession(input: CreateSessionInput): Promise<UiSession> {
+    const body: Record<string, unknown> = {
+      agentType: input.agentType,
+      useWorktree: Boolean(input.useWorktree),
+    };
+    if (input.projectId) body.projectId = input.projectId;
+    if (input.cwd) body.cwd = input.cwd;
+    if (input.model && input.model.trim()) body.model = input.model.trim();
+    if (input.title) body.title = input.title;
+    if (input.prompt) {
+      body.prompt = input.prompt;
+      body.initialPrompt = input.prompt;
+    }
+    const res = await requestJson<UiSession | { session: UiSession }>("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return "session" in res ? res.session : res;
+  },
+
+  async getSessionDetail(id: string): Promise<SessionDetailResponse> {
+    const raw = await requestJson<{
+      session: UiSession;
+      messages?: SessionMessage[];
+      diff?: string;
+      gitDiff?: string;
+      git?: { diff?: string; branch?: string | null; status?: string };
+      gitBranch?: string | null;
+      gitStatus?: string | { branch?: string | null; summary?: string } | null;
+      goal?: SessionGoal | null;
+      usage?: SessionUsageSummary;
+    }>(`/api/sessions/${encodeURIComponent(id)}`);
+
+    // The daemon sends the git state as an object (branch, dirty files, a summary).
+    const gitState = raw.gitStatus && typeof raw.gitStatus === "object" ? raw.gitStatus : null;
+    return {
+      session: raw.session,
+      messages: raw.messages ?? [],
+      diff: raw.diff ?? raw.gitDiff ?? raw.git?.diff ?? "",
+      gitBranch: raw.gitBranch ?? raw.git?.branch ?? gitState?.branch ?? null,
+      gitStatus:
+        (typeof raw.gitStatus === "string" ? raw.gitStatus : "") ||
+        gitState?.summary ||
+        raw.git?.status ||
+        "",
+      goal: raw.goal ?? null,
+      usage:
+        raw.usage ?? {
+          turns: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          costUsd: null,
+          last: null,
+        },
+    };
+  },
+
+  /** The whole output of a tool call whose card only shows its beginning. */
+  async getSessionSpill(id: string, spillId: string): Promise<SpillResponse> {
+    return requestJson<SpillResponse>(
+      `/api/sessions/${encodeURIComponent(id)}/spills/${encodeURIComponent(spillId)}`
+    );
+  },
+
+  // Session objective: the session keeps working on it, round after round, until it is reached.
+
+  async setSessionGoal(
+    id: string,
+    input: { objective: string; maxRounds?: number }
+  ): Promise<{ goal: SessionGoal }> {
+    return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async pauseSessionGoal(id: string): Promise<{ goal: SessionGoal }> {
+    return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal/pause`, {
+      method: "POST",
+    });
+  },
+
+  async resumeSessionGoal(id: string, maxRounds?: number): Promise<{ goal: SessionGoal }> {
+    return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal/resume`, {
+      method: "POST",
+      body: JSON.stringify(maxRounds === undefined ? {} : { maxRounds }),
+    });
+  },
+
+  async completeSessionGoal(id: string): Promise<{ goal: SessionGoal }> {
+    return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal/complete`, {
+      method: "POST",
+    });
+  },
+
+  async clearSessionGoal(id: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(id)}/goal`, {
+      method: "DELETE",
+    });
+  },
+
+  // Slash commands of the composer
+
+  async listCommands(): Promise<SessionCommandDescriptor[]> {
+    const res = await requestJson<{ commands: SessionCommandDescriptor[] }>("/api/commands");
+    return res.commands ?? [];
+  },
+
+  /** Runs a command. `handled` is false when the text is not one of them: it is then an order for the agent. */
+  async runSessionCommand(id: string, text: string): Promise<SessionCommandResult> {
+    return requestJson<SessionCommandResult>(`/api/sessions/${encodeURIComponent(id)}/commands`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  /** Sessions whose transcript, title or summary contains the words of the query. */
+  async searchSessions(query: string): Promise<SearchResult[]> {
+    const params = new URLSearchParams({ q: query });
+    const res = await requestJson<{ results: SearchResult[] }>(`/api/search?${params.toString()}`);
+    return res.results ?? [];
+  },
+
+  // Scheduled tasks
+
+  async listSchedules(): Promise<ScheduleRecord[]> {
+    const res = await requestJson<{ schedules: ScheduleRecord[] }>("/api/schedules");
+    return res.schedules ?? [];
+  },
+
+  async createSchedule(input: CreateScheduleInput): Promise<ScheduleRecord> {
+    const res = await requestJson<{ schedule: ScheduleRecord }>("/api/schedules", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return res.schedule;
+  },
+
+  async updateSchedule(
+    id: string,
+    patch: Partial<Omit<CreateScheduleInput, "prompt" | "agentType" | "timing">> & {
+      prompt?: string;
+      agentType?: AgentType;
+      timing?: ScheduleTiming;
+      enabled?: boolean;
+    }
+  ): Promise<ScheduleRecord> {
+    const res = await requestJson<{ schedule: ScheduleRecord }>(
+      `/api/schedules/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify(patch) }
+    );
+    return res.schedule;
+  },
+
+  async deleteSchedule(id: string): Promise<void> {
+    await requestJson(`/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Starts a run now, without moving the planned occurrence. */
+  async runSchedule(id: string): Promise<ScheduleRun> {
+    const res = await requestJson<{ run: ScheduleRun }>(
+      `/api/schedules/${encodeURIComponent(id)}/run`,
+      { method: "POST" }
+    );
+    return res.run;
+  },
+
+  async listScheduleRuns(id: string): Promise<ScheduleRun[]> {
+    const res = await requestJson<{ runs: ScheduleRun[] }>(
+      `/api/schedules/${encodeURIComponent(id)}/runs`
+    );
+    return res.runs ?? [];
+  },
+
+  /** Skills available in a folder (its own, then the user's). Without a folder: the user's only. */
+  async listSkills(cwd?: string | null): Promise<{ cwd: string | null; skills: SkillSummary[] }> {
+    const params = new URLSearchParams();
+    if (cwd) params.set("cwd", cwd);
+    const qs = params.toString();
+    return requestJson<{ cwd: string | null; skills: SkillSummary[] }>(
+      `/api/skills${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  /** The skill base bundled with ThinnyTT, whole or reduced to what a search matches. */
+  getSkillBase(query?: string): Promise<SkillBaseResponse> {
+    const text = query?.trim() ?? "";
+    return requestJson<SkillBaseResponse>(`/api/skills/base${text ? `?q=${encodeURIComponent(text)}` : ""}`);
+  },
+
+  /** The skills of the base an order will be briefed with. */
+  async matchSkills(order: string): Promise<BaseSkill[]> {
+    const res = await requestJson<{ skills: BaseSkill[] }>(
+      `/api/skills/match?q=${encodeURIComponent(order)}`
+    );
+    return res.skills ?? [];
+  },
+
+  /** Pins or unpins skills of the base on a session. Unknown names are refused by the daemon. */
+  pinSessionSkills(
+    sessionId: string,
+    change: { pin?: string[]; unpin?: string[] }
+  ): Promise<PinnedSkillsResponse> {
+    return requestJson<PinnedSkillsResponse>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/skills`,
+      { method: "PATCH", body: JSON.stringify(change) }
+    );
+  },
+
+  /** Sends an order. `skipSkills` sets skills of the base aside for this order only. */
+  async sendSessionMessage(
+    id: string,
+    text: string,
+    options: { skipSkills?: string[] } = {}
+  ): Promise<{ ok?: boolean; session?: UiSession }> {
+    return requestJson<{ ok?: boolean; session?: UiSession }>(
+      `/api/sessions/${encodeURIComponent(id)}/messages`,
+      {
+        method: "POST",
+        body: JSON.stringify({ text, content: text, skipSkills: options.skipSkills ?? [] }),
+      }
+    );
+  },
+
+  async retrySession(id: string, prompt?: string): Promise<{ session: UiSession }> {
+    const body: { prompt?: string } = {};
+    if (prompt !== undefined && prompt.trim().length > 0) {
+      body.prompt = prompt.trim();
+    }
+    const res = await requestJson<UiSession | { session: UiSession }>(
+      `/api/sessions/${encodeURIComponent(id)}/retry`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+    return "session" in res ? res : { session: res };
+  },
+
+  async cancelSession(id: string): Promise<{ ok?: boolean }> {
+    return requestJson<{ ok?: boolean }>(`/api/sessions/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+    });
+  },
+
+  async closeSession(id: string): Promise<UiSession | { session?: UiSession; ok?: boolean }> {
+    return requestJson<UiSession | { session?: UiSession; ok?: boolean }>(
+      `/api/sessions/${encodeURIComponent(id)}/close`,
+      { method: "POST" }
+    );
+  },
+
+  async reopenSession(id: string): Promise<UiSession | { session?: UiSession; ok?: boolean }> {
+    return requestJson<UiSession | { session?: UiSession; ok?: boolean }>(
+      `/api/sessions/${encodeURIComponent(id)}/reopen`,
+      { method: "POST" }
+    );
+  },
+
+  async archiveSession(id: string): Promise<UiSession | { session?: UiSession; ok?: boolean }> {
+    return requestJson<UiSession | { session?: UiSession; ok?: boolean }>(
+      `/api/sessions/${encodeURIComponent(id)}/archive`,
+      { method: "POST" }
+    );
+  },
+
+  /** Shows a file linked in a session transcript in Finder (daemon checks it sits inside the session folder). */
+  async revealSessionPath(
+    id: string,
+    path: string
+  ): Promise<{ path: string; existed: boolean }> {
+    return requestJson<{ path: string; existed: boolean }>(
+      `/api/sessions/${encodeURIComponent(id)}/reveal`,
+      { method: "POST", body: JSON.stringify({ path }) }
+    );
+  },
+
+  async discoverSessions(): Promise<{ discovered?: number; count?: number; sessions?: UiSession[] }> {
+    return requestJson<{ discovered?: number; count?: number; sessions?: UiSession[] }>(
+      "/api/sessions/discover",
+      {
+        method: "POST",
+      }
+    );
+  },
+
+  async resolveApproval(
+    id: string,
+    decision: "allow" | "deny",
+    note?: string
+  ): Promise<ApprovalRequest | { approval?: ApprovalRequest; ok?: boolean }> {
+    return requestJson<ApprovalRequest | { approval?: ApprovalRequest; ok?: boolean }>(
+      `/api/approvals/${encodeURIComponent(id)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ decision, note }),
+      }
+    );
+  },
+
+  async sendJarvisMessage(input: {
+    text: string;
+    language?: LanguageCode;
+    source: "voice" | "text";
+    autonomous?: boolean;
+  }): Promise<JarvisReplyResponse> {
+    return requestJson<JarvisReplyResponse>("/api/jarvis/message", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async listMissions(): Promise<JarvisMission[]> {
+    const res = await requestJson<JarvisMission[] | { missions: JarvisMission[] }>(
+      "/api/jarvis/missions"
+    );
+    return Array.isArray(res) ? res : res.missions ?? [];
+  },
+
+  async stopMission(id: string): Promise<JarvisMission | { mission?: JarvisMission; ok?: boolean }> {
+    return requestJson<JarvisMission | { mission?: JarvisMission; ok?: boolean }>(
+      `/api/jarvis/missions/${encodeURIComponent(id)}/stop`,
+      { method: "POST" }
+    );
+  },
+
+  async resumeMission(
+    id: string,
+    opts?: ResumeMissionOptions
+  ): Promise<{ mission: JarvisMission }> {
+    const res = await requestJson<JarvisMission | { mission: JarvisMission }>(
+      `/api/jarvis/missions/${encodeURIComponent(id)}/resume`,
+      {
+        method: "POST",
+        body: JSON.stringify(opts ?? {}),
+      }
+    );
+    return "mission" in res ? res : { mission: res };
+  },
+
+  async getSettings(): Promise<ThinnySettings> {
+    const res = await requestJson<ThinnySettings | { settings: ThinnySettings }>("/api/settings");
+    return "settings" in res ? res.settings : res;
+  },
+
+  async updateSettings(
+    patch: Partial<ThinnySettings>
+  ): Promise<{ settings: ThinnySettings; agents?: AgentAvailability[] }> {
+    const res = await requestJson<
+      ThinnySettings | { settings: ThinnySettings; agents?: AgentAvailability[] }
+    >("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    return "settings" in res ? res : { settings: res };
+  },
+
+  async getModelsCatalog(): Promise<ModelsCatalogPayload> {
+    return requestJson<ModelsCatalogPayload>("/api/models");
+  },
+
+  /** The key goes to the Keychain of the Mac, through the daemon. It is sent and never returned. */
+  async saveAssistantKey(value: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/assistant-key", {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    });
+  },
+
+  async clearAssistantKey(): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/assistant-key", { method: "DELETE" });
+  },
+
+  /** What the assistant keeps: the facts about the user and the conversation it recalls. */
+  async getAssistantMemory(): Promise<AssistantMemoryPayload> {
+    return requestJson<AssistantMemoryPayload>("/api/assistant/memory");
+  },
+
+  /** Keeps a fact written by hand. The daemon refuses one that carries a key or an order. */
+  async addAssistantFact(text: string): Promise<{ fact: AssistantFact }> {
+    return requestJson<{ fact: AssistantFact }>("/api/assistant/memory", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  async deleteAssistantFact(id: string): Promise<void> {
+    await requestJson<{ ok: boolean }>(`/api/assistant/memory/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async clearAssistantFacts(): Promise<{ cleared: number }> {
+    return requestJson<{ cleared: number }>("/api/assistant/memory", { method: "DELETE" });
+  },
+
+  async forgetJarvisConversation(): Promise<{ cleared: number }> {
+    return requestJson<{ cleared: number }>("/api/jarvis/messages", { method: "DELETE" });
+  },
+
+  async getComputerUseStatus(): Promise<ComputerUseStatus> {
+    const res = await requestJson<{ status: ComputerUseStatus }>("/api/computer-use/status");
+    return res.status;
+  },
+
+  async requestComputerUsePermissions(): Promise<ComputerUseStatus> {
+    const res = await requestJson<{ status: ComputerUseStatus }>("/api/computer-use/permissions", {
+      method: "POST",
+    });
+    return res.status;
+  },
+
+  async runComputerUseAction(req: ComputerUseActionRequest): Promise<ComputerUseActionResult> {
+    return requestJson<ComputerUseActionResult>("/api/computer-use/action", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  },
+
+  async runComputerUseBatch(req: {
+    steps: ComputerUseActionRequest[];
+    stopOnError?: boolean;
+    defaultDelayMs?: number;
+  }): Promise<{ ok: boolean; completed: number; total: number; durationMs: number; results: ComputerUseActionResult[] }> {
+    return requestJson("/api/computer-use/batch", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  },
+
+  async clearComputerUseSteps(): Promise<void> {
+    await requestJson("/api/computer-use/steps", { method: "DELETE" });
+  },
+};
+
+export interface WsConnectionHandle {
+  close: () => void;
+}
+
+export function connectDaemonEvents(handlers: {
+  onEvent: (event: ServerEvent) => void;
+  onStatusChange: (status: "connecting" | "connected" | "disconnected") => void;
+}): WsConnectionHandle {
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let retryTimer: number | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delayMs = Math.min(1000 * Math.pow(1.6, attempt), 8000);
+    attempt += 1;
+    retryTimer = window.setTimeout(openSocket, delayMs);
+  };
+
+  const openSocket = () => {
+    if (closed) return;
+    handlers.onStatusChange("connecting");
+    const token = getStoredToken();
+    const socket = new WebSocket(getWsUrl(token));
+    ws = socket;
+
+    socket.onopen = () => {
+      attempt = 0;
+      handlers.onStatusChange("connected");
+    };
+
+    socket.onmessage = (msg) => {
+      try {
+        const parsed = JSON.parse(String(msg.data)) as ServerEvent;
+        if (parsed && typeof parsed.type === "string") {
+          handlers.onEvent(parsed);
+        }
+      } catch {
+        // Ignore malformed frames
+      }
+    };
+
+    socket.onerror = () => {
+      socket.close();
+    };
+
+    socket.onclose = () => {
+      if (closed) return;
+      handlers.onStatusChange("disconnected");
+      scheduleReconnect();
+    };
+  };
+
+  openSocket();
+
+  return {
+    close: () => {
+      closed = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+    },
+  };
+}
+
+// ---- Native ThinnyShell WKWebView bridge + Web Speech fallback ----
+
+interface NativeMessageHandler {
+  postMessage: (payload: Record<string, unknown>) => void;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+declare global {
+  interface Window {
+    webkit?: {
+      messageHandlers?: {
+        thinnyNative?: NativeMessageHandler;
+      };
+    };
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+    __thinnyNativeEvent?: (payload: NativeVoiceEvent) => void;
+  }
+}
+
+export interface NativeVoiceEvent {
+  type: "partial" | "final" | "listening" | "idle" | "error";
+  text?: string;
+  error?: string;
+}
+
+export function isNativeShellAvailable(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.webkit?.messageHandlers?.thinnyNative?.postMessage === "function"
+  );
+}
+
+export function postNativeCommand(payload: Record<string, unknown>): boolean {
+  const handler = window.webkit?.messageHandlers?.thinnyNative;
+  if (!handler || typeof handler.postMessage !== "function") {
+    return false;
+  }
+  handler.postMessage(payload);
+  return true;
+}
+
+/**
+ * Speaks a text the reader asked for again (a replay button): through the shell when there is
+ * one, else in the page. Never use it for Jarvis replies: see `webSpeaksJarvisReplies`.
+ */
+export function speakViaShellOrBrowser(text: string, language: ResolvedLanguage): void {
+  const cleaned = text.trim();
+  if (!cleaned) return;
+  if (postNativeCommand({ action: "speak", text: cleaned, language })) {
+    return;
+  }
+  speakInBrowser(cleaned, language);
+}
+
+/** Speaks in the page's own engine: the only speaker in a plain browser, silent inside the shell. */
+export function speakInBrowser(text: string, language: ResolvedLanguage): void {
+  const cleaned = text.trim();
+  if (!cleaned) return;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = language === "fr" ? "fr-FR" : "en-US";
+    utterance.rate = 1.05;
+    window.speechSynthesis.speak(utterance);
+  }
+}
+
+export function stopSpeakingViaShellOrBrowser(): void {
+  if (postNativeCommand({ action: "stopSpeaking" })) {
+    return;
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export interface VoiceSessionController {
+  stop: () => void;
+}
+
+export function startVoiceCapture(options: {
+  language: LanguageCode;
+  onPartial: (text: string) => void;
+  onFinal: (text: string) => void;
+  onEnd: () => void;
+  onError: (message: string) => void;
+}): VoiceSessionController {
+  const uiLang = resolveUiLang(options.language);
+  const voiceTr = (key: TKey, vars?: Record<string, string | number>): string =>
+    tr(uiLang, key, vars);
+
+  // Prefer native macOS ThinnyShell voice engine when embedded in WKWebView
+  if (isNativeShellAvailable()) {
+    const listener = (event: NativeVoiceEvent) => {
+      if (event.type === "partial" && event.text) {
+        options.onPartial(event.text);
+      } else if (event.type === "final" && event.text) {
+        options.onFinal(event.text);
+        options.onEnd();
+      } else if (event.type === "error") {
+        options.onError(event.error ?? voiceTr("nativeVoiceError"));
+        options.onEnd();
+      } else if (event.type === "idle") {
+        options.onEnd();
+      }
+    };
+    window.__thinnyNativeEvent = listener;
+    postNativeCommand({ action: "startVoice", language: options.language });
+
+    return {
+      stop: () => {
+        postNativeCommand({ action: "stopVoice" });
+        if (window.__thinnyNativeEvent === listener) {
+          window.__thinnyNativeEvent = undefined;
+        }
+        options.onEnd();
+      },
+    };
+  }
+
+  // Fallback to browser Web Speech API (Safari/Chrome)
+  const Ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  if (!Ctor) {
+    options.onError(voiceTr("speechNotAvailable"));
+    options.onEnd();
+    return { stop: () => {} };
+  }
+
+  const recognition = new Ctor();
+  recognition.lang = options.language === "en" ? "en-US" : "fr-FR";
+  recognition.continuous = false;
+  recognition.interimResults = true;
+
+  let lastTranscript = "";
+  let deliveredFinal = false;
+
+  recognition.onresult = (event) => {
+    let interim = "";
+    let finalText = "";
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const res = event.results[i];
+      const part = res[0]?.transcript ?? "";
+      if (res.isFinal) {
+        finalText += part;
+      } else {
+        interim += part;
+      }
+    }
+    if (finalText.trim()) {
+      lastTranscript = finalText.trim();
+      deliveredFinal = true;
+      options.onFinal(lastTranscript);
+    } else if (interim.trim()) {
+      lastTranscript = interim.trim();
+      options.onPartial(lastTranscript);
+    }
+  };
+
+  recognition.onerror = (event) => {
+    options.onError(voiceTr("voiceError", { detail: event.error }));
+  };
+
+  recognition.onend = () => {
+    if (!deliveredFinal && lastTranscript.trim()) {
+      options.onFinal(lastTranscript.trim());
+    }
+    options.onEnd();
+  };
+
+  try {
+    recognition.start();
+  } catch (err) {
+    options.onError(err instanceof Error ? err.message : voiceTr("micStartFailed"));
+    options.onEnd();
+  }
+
+  return {
+    stop: () => {
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    },
+  };
+}

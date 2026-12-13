@@ -1,0 +1,229 @@
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BaseSkill } from "@thinnytt/shared";
+import type { SessionCommandDescriptor } from "../../api";
+import { IconSend, IconStop } from "../Icons";
+import { useT, type TKey } from "../../i18n";
+import { commandMatches, looksLikeCommand } from "./commands";
+import { SkillBar } from "./SkillBar";
+
+/** The field grows with its text up to this many rows, then scrolls. */
+const MAX_ROWS_PX = 144;
+
+const USAGE_KEYS: Record<string, TKey> = {
+  goal: "cmdGoalUsage",
+  retry: "cmdRetryUsage",
+  skill: "cmdSkillUsage",
+};
+
+const DESCRIPTION_KEYS: Record<string, TKey> = {
+  goal: "cmdGoalDesc",
+  skill: "cmdSkillDesc",
+  pause: "cmdPauseDesc",
+  resume: "cmdResumeDesc",
+  stop: "cmdStopDesc",
+  retry: "cmdRetryDesc",
+  close: "cmdCloseDesc",
+  archive: "cmdArchiveDesc",
+  help: "cmdHelpDesc",
+};
+
+/** What the composer needs to show and change the skills of the base briefed with the orders. */
+export interface ComposerSkills {
+  base: readonly BaseSkill[];
+  pinned: readonly string[];
+  auto: boolean;
+  onMatch: (order: string) => Promise<BaseSkill[]>;
+  onSearch: (query: string) => Promise<BaseSkill[]>;
+  onPin: (name: string) => void | Promise<void>;
+  onUnpin: (name: string) => void | Promise<void>;
+}
+
+/** The usage and the description of a command in the interface language. */
+export function describeCommand(
+  command: SessionCommandDescriptor,
+  t: (key: TKey) => string
+): { usage: string; description: string } {
+  const usageKey = USAGE_KEYS[command.name];
+  const descriptionKey = DESCRIPTION_KEYS[command.name];
+  return {
+    usage: usageKey ? t(usageKey) : command.usage,
+    description: descriptionKey ? t(descriptionKey) : command.description,
+  };
+}
+
+interface FollowUpComposerProps {
+  agentName: string;
+  /** True while the agent is working: the send button then becomes the stop button. */
+  running: boolean;
+  /** True while a message is on its way to the agent. */
+  sending: boolean;
+  /** Commands the daemon runs itself. Typed with a slash, they are suggested and may run while the agent works. */
+  commands?: readonly SessionCommandDescriptor[];
+  /** Skills of the base, briefed with the orders. Nothing is shown without them. */
+  skills?: ComposerSkills;
+  onSend: (text: string, options?: { skipSkills?: string[] }) => void | Promise<void>;
+  onCancel: () => void | Promise<void>;
+}
+
+/** Continue the conversation from the session page. Enter sends, Shift+Enter starts a new line. */
+export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
+  agentName,
+  running,
+  sending,
+  commands = [],
+  skills,
+  onSend,
+  onCancel,
+}) => {
+  const t = useT();
+  const [value, setValue] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  // Skills set aside for the order being typed, passed on when it is sent.
+  const skippedSkills = useRef<string[]>([]);
+
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, MAX_ROWS_PX)}px`;
+  }, [value]);
+
+  // While only the beginning of a command is typed, the matching commands are offered.
+  const suggestions = useMemo(() => commandMatches(value, commands), [value, commands]);
+  const menuOpen = suggestions.length > 0;
+  // A command goes to the daemon, not to the agent: it can run while a turn is in progress.
+  const command = looksLikeCommand(value.trim());
+  const canSend = value.trim().length > 0 && !sending && (!running || command);
+  const stopMode = running && !command;
+
+  const complete = (commandDescriptor: SessionCommandDescriptor) => {
+    setValue(`/${commandDescriptor.name} `);
+    setHighlight(0);
+    fieldRef.current?.focus();
+  };
+
+  const submit = async () => {
+    const text = value.trim();
+    if (!text || !canSend) return;
+    const skipSkills = skippedSkills.current;
+    await onSend(text, skipSkills.length > 0 ? { skipSkills } : undefined);
+    setValue("");
+  };
+
+  return (
+    <form
+      className="composer"
+      title={t("composerHint")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      {menuOpen && (
+        <ul className="cmd-menu" role="listbox" aria-label={t("commandsMenu")}>
+          {suggestions.map((candidate, index) => {
+            const described = describeCommand(candidate, t);
+            return (
+              <li
+                key={candidate.name}
+                role="option"
+                aria-selected={index === highlight}
+                className={`cmd-item ${index === highlight ? "is-hi" : ""}`}
+                // Pressed, not clicked: the field keeps the focus and the caret.
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  complete(candidate);
+                }}
+                onMouseEnter={() => setHighlight(index)}
+              >
+                <span className="cmd-usage">{described.usage}</span>
+                <span className="cmd-desc">{described.description}</span>
+              </li>
+            );
+          })}
+          <li className="cmd-hint" aria-hidden="true">
+            {t("commandMenuHint")}
+          </li>
+        </ul>
+      )}
+
+      {skills && skills.base.length > 0 && (
+        <SkillBar
+          draft={value}
+          pinned={skills.pinned}
+          base={skills.base}
+          auto={skills.auto}
+          onMatch={skills.onMatch}
+          onSearch={skills.onSearch}
+          onPin={skills.onPin}
+          onUnpin={skills.onUnpin}
+          onSkippedChange={(names) => {
+            skippedSkills.current = names;
+          }}
+          returnFocus={() => fieldRef.current?.focus()}
+        />
+      )}
+
+      <textarea
+        ref={fieldRef}
+        className="composer-input"
+        rows={1}
+        value={value}
+        placeholder={t("followUpPlaceholderAgent", { agent: agentName })}
+        aria-label={t("followUpPlaceholderAgent", { agent: agentName })}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setHighlight(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (menuOpen) {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setHighlight((current) => (current + 1) % suggestions.length);
+              return;
+            }
+            if (event.key === "ArrowUp") {
+              event.preventDefault();
+              setHighlight((current) => (current - 1 + suggestions.length) % suggestions.length);
+              return;
+            }
+            // Tab and Enter complete the name; a second Enter then runs the command.
+            if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+              event.preventDefault();
+              complete(suggestions[highlight]!);
+              return;
+            }
+          }
+          if (event.key !== "Enter" || event.shiftKey) return;
+          event.preventDefault();
+          void submit();
+        }}
+      />
+      <div className="composer-actions">
+        {stopMode ? (
+          <button
+            type="button"
+            className="composer-btn composer-stop"
+            title={t("cancelTurn")}
+            aria-label={t("cancelTurn")}
+            onClick={() => void onCancel()}
+          >
+            <IconStop size={14} />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="composer-btn composer-send"
+            title={t("send")}
+            aria-label={t("send")}
+            disabled={!canSend}
+          >
+            <IconSend size={14} />
+          </button>
+        )}
+      </div>
+    </form>
+  );
+};

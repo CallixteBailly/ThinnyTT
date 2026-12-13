@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ThinnyTT : régie des sessions</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:1440px; height:900px; overflow:hidden; }
+body { font-family:-apple-system, "Segoe UI", Inter, system-ui, sans-serif; background:#f4f1ea; color:#1c1b18; font-size:14px; font-variant-numeric:tabular-nums; display:flex; flex-direction:column; }
+button { font-family:inherit; cursor:pointer; }
+.top { height:48px; background:#f4f1ea; border-bottom:1px solid #d6d1c4; display:flex; align-items:center; gap:24px; padding:0 24px; }
+.brand { font-size:16px; font-weight:700; }
+.tab { background:none; border:none; height:48px; padding:0 4px; margin-right:8px; font-size:14px; color:#8a8578; }
+.tab.on { color:#1c1b18; font-weight:600; border-bottom:2px solid #1c1b18; }
+.sp { flex:1; }
+.lang { display:flex; gap:4px; }
+.lang button { width:40px; height:24px; font-size:12px; border-radius:4px; background:none; border:1px solid #d6d1c4; color:#8a8578; }
+.lang .on { background:#1c1b18; border-color:#1c1b18; color:#f4f1ea; font-weight:600; }
+.micind { display:flex; align-items:center; gap:8px; font-size:12px; color:#3f6b4a; }
+.micind i { width:8px; height:8px; background:#3f6b4a; }
+.board { flex:1; display:flex; min-height:0; }
+.col { flex:1; border-right:1px solid #d6d1c4; background:#ede9df; display:flex; flex-direction:column; min-width:0; }
+.col:last-child { border-right:none; }
+.colh { height:40px; padding:0 16px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #d6d1c4; font-size:12px; letter-spacing:1px; color:#8a8578; }
+.colh span { text-transform:uppercase; }
+.colh b { color:#1c1b18; font-weight:600; }
+.cards { flex:1; padding:16px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+.card { position:relative; background:#f4f1ea; border:1px solid #d6d1c4; border-radius:4px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+.card.sel { border-color:#1c1b18; }
+.proj { font-size:12px; color:#8a8578; }
+.sum { font-size:14px; line-height:1.4; color:#1c1b18; }
+.meta { display:flex; justify-content:space-between; font-size:12px; color:#8a8578; }
+.mk { position:absolute; top:8px; right:8px; width:8px; height:8px; }
+.mkO { background:#c8552b; } .mkG { background:#3f6b4a; }
+.new { margin:0 16px 16px; height:32px; background:#f4f1ea; border:1px solid #d6d1c4; border-radius:4px; font-size:12px; color:#8a8578; }
+.jarvis { height:96px; background:#ece7db; border-top:1px solid #d6d1c4; display:flex; align-items:center; gap:16px; padding:0 24px; }
+.slime { width:44px; height:36px; flex:none; background:#3f6b4a; border-radius:46% 54% 42% 42% / 64% 64% 36% 36%; position:relative; }
+.eye { position:absolute; top:11px; width:5px; height:8px; background:#f4f1ea; border-radius:2px; }
+.el { left:12px; } .er { right:12px; }
+.jid { width:96px; }
+.jid b { display:block; font-size:16px; font-weight:600; color:#1c1b18; }
+.jid span { font-size:12px; color:#8a8578; }
+.mic { width:40px; height:40px; flex:none; display:flex; align-items:center; justify-content:center; background:#f4f1ea; border:1px solid #d6d1c4; border-radius:4px; color:#1c1b18; }
+.inp { flex:1; height:48px; background:#f4f1ea; border:1px solid #d6d1c4; border-radius:4px; padding:0 16px; font-size:14px; color:#1c1b18; }
+.inp::placeholder { color:#8a8578; }
+.send { height:48px; padding:0 24px; border:none; border-radius:4px; background:#c8552b; color:#f4f1ea; font-size:14px; font-weight:600; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">ThinnyTT</div>
+  <button class="tab on">Régie</button>
+  <button class="tab">Console</button>
+  <div class="sp"></div>
+  <div class="lang"><button class="on">FR</button><button>EN</button></div>
+  <div class="micind"><i></i>Mic actif</div>
+</header>
+<main class="board">
+  <section class="col">
+    <div class="colh"><span>En cours</span><b>3</b></div>
+    <div class="cards">
+      <article class="card sel"><i class="mk mkO"></i>
+        <div class="proj">deskpat</div>
+        <p class="sum">Harmoniser les quotas de la grille tarifaire</p>
+        <div class="meta"><span>Claude</span><span>depuis 12:41</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">ThinnyTT</div>
+        <p class="sum">Sketch de la console de mixage</p>
+        <div class="meta"><span>Hermes</span><span>depuis 01:08</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">pick-colors</div>
+        <p class="sum">Palette sombre pour l'éditeur</p>
+        <div class="meta"><span>ZCode</span><span>depuis 00:32</span></div>
+      </article>
+    </div>
+    <button class="new">+ Nouvelle session</button>
+  </section>
+  <section class="col">
+    <div class="colh"><span>En attente</span><b>2</b></div>
+    <div class="cards">
+      <article class="card">
+        <div class="proj">anyDash</div>
+        <p class="sum">Rafraîchir les widgets météo</p>
+        <div class="meta"><span>Hermes</span><span>après le cron</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">ThinnyTT</div>
+        <p class="sum">Sketch du tableau kanban</p>
+        <div class="meta"><span>ZCode</span><span>en file, rang 2</span></div>
+      </article>
+    </div>
+    <button class="new">+ Nouvelle session</button>
+  </section>
+  <section class="col">
+    <div class="colh"><span>Termine</span><b>3</b></div>
+    <div class="cards">
+      <article class="card"><i class="mk mkG"></i>
+        <div class="proj">deskpat</div>
+        <p class="sum">Importer les tarifs 2026</p>
+        <div class="meta"><span>ZCode</span><span>il y a 8 min</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">pick-colors</div>
+        <p class="sum">Vérifier le contraste AA</p>
+        <div class="meta"><span>Claude</span><span>il y a 26 min</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">anyDash</div>
+        <p class="sum">Nettoyer le cache des tuiles</p>
+        <div class="meta"><span>Hermes</span><span>il y a 1 h</span></div>
+      </article>
+    </div>
+    <button class="new">+ Nouvelle session</button>
+  </section>
+  <section class="col">
+    <div class="colh"><span>En echec</span><b>2</b></div>
+    <div class="cards">
+      <article class="card"><i class="mk mkO"></i>
+        <div class="proj">anyDash</div>
+        <p class="sum">Cron nocturne interrompu</p>
+        <div class="meta"><span>Claude</span><span>il y a 2 h</span></div>
+      </article>
+      <article class="card">
+        <div class="proj">anyDash</div>
+        <p class="sum">Export CSV partiel</p>
+        <div class="meta"><span>Hermes</span><span>hier, 23:41</span></div>
+      </article>
+    </div>
+    <button class="new">+ Nouvelle session</button>
+  </section>
+</main>
+<footer class="jarvis">
+  <div class="slime"><i class="eye el"></i><i class="eye er"></i></div>
+  <div class="jid"><b>Jarvis</b><span>Prêt</span></div>
+  <button class="mic" aria-label="Micro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0" stroke="currentColor" stroke-width="2"/><path d="M12 18v3" stroke="currentColor" stroke-width="2"/></svg></button>
+  <input class="inp" placeholder="Demander à Jarvis...">
+  <button class="send">Envoyer</button>
+</footer>
+</body>
+</html>

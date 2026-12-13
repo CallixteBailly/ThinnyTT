@@ -1,0 +1,23 @@
+{
+  "name": "thinnytt",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:daemon": "bun run --cwd packages/daemon dev",
+    "dev:ui": "bun run --cwd packages/ui dev",
+    "build:ui": "bun run --cwd packages/ui build",
+    "build:daemon": "bun run --cwd packages/daemon build",
+    "build:app": "bash scripts/build-app.sh",
+    "test": "bun test packages/daemon/tests packages/shared/tests packages/ui/tests",
+    "test:e2e": "bun test tests",
+    "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd packages/daemon typecheck && bun run --cwd packages/ui typecheck"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.0",
+    "zcode-acp-server": "^0.100.1"
+  }
+}

@@ -1,0 +1,491 @@
+import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { AgentAvailability, SessionStatus } from "@thinnytt/shared";
+import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
+import {
+  applyAgentLine,
+  classifyAgentLine,
+  createLegacyToolState,
+  normalizeTimestamp,
+  readBinaryVersion,
+  resolveBinaryPath,
+  summarizeTurnOutput,
+  truncateSummary,
+  type AgentAdapter,
+  type DiscoveredSession,
+  type LegacyToolState,
+  type StartTurnOptions,
+  type TurnHandle,
+  type TurnResult,
+} from "./types";
+import { agentEnvironment } from "./types";
+
+export interface HermesAdapterOptions {
+  getBinary?: () => string;
+  dbPath?: string;
+  useAcp?: boolean;
+}
+
+interface HermesSessionRow {
+  id: string;
+  title: string | null;
+  display_name: string | null;
+  cwd: string | null;
+  started_at: number | string | null;
+  ended_at: number | string | null;
+  end_reason: string | null;
+  model: string | null;
+}
+
+export class HermesAdapter implements AgentAdapter {
+  public readonly agentType = "hermes" as const;
+  private readonly getBinary: () => string;
+  private readonly dbPath: string;
+  private readonly useAcp: boolean;
+
+  constructor(options: HermesAdapterOptions = {}) {
+    this.getBinary = options.getBinary ?? (() => "hermes");
+    this.dbPath = options.dbPath ?? join(homedir(), ".hermes", "state.db");
+    this.useAcp = options.useAcp ?? process.env.THINNY_HERMES_ACP === "1";
+  }
+
+  public async detect(): Promise<AgentAvailability> {
+    const binaryPath = await resolveBinaryPath(this.getBinary());
+    const version = binaryPath ? await readBinaryVersion(binaryPath, ["--version"]) : null;
+    return {
+      agentType: this.agentType,
+      installed: binaryPath !== null,
+      binaryPath,
+      acpAvailable: binaryPath !== null,
+      version,
+    };
+  }
+
+  public async discoverSessions(): Promise<DiscoveredSession[]> {
+    if (!existsSync(this.dbPath)) {
+      return [];
+    }
+
+    let db: Database | null = null;
+    try {
+      db = new Database(this.dbPath, { readonly: true });
+      const rows = db
+        .query<HermesSessionRow, []>(
+          `SELECT id, title, display_name, cwd, started_at, ended_at, end_reason, model
+           FROM sessions
+           ORDER BY COALESCE(ended_at, started_at) DESC
+           LIMIT 100`,
+        )
+        .all();
+
+      return rows
+        .filter((row) => typeof row.id === "string" && row.id.length > 0)
+        .map((row): DiscoveredSession => {
+          const reason = (row.end_reason ?? "").toLowerCase();
+          let status: SessionStatus = "idle";
+          let archivedAt: string | null = null;
+
+          if (reason.includes("archive")) {
+            status = "archived";
+            archivedAt = normalizeTimestamp(row.ended_at);
+          } else if (reason.includes("err") || reason.includes("fail")) {
+            status = "error";
+          } else if (row.ended_at) {
+            status = "completed";
+          }
+
+          const createdAt = normalizeTimestamp(row.started_at);
+          const updatedAt = normalizeTimestamp(row.ended_at ?? row.started_at, createdAt);
+          const cwd = row.cwd && row.cwd.trim().length > 0 ? row.cwd : homedir();
+          const title =
+            row.title?.trim() ||
+            row.display_name?.trim() ||
+            `Hermes ${row.id.slice(0, 8)}`;
+
+          const summaryParts: string[] = [];
+          if (row.model) summaryParts.push(`Model: ${row.model}`);
+          if (row.end_reason) summaryParts.push(`State: ${row.end_reason}`);
+
+          return {
+            agentType: "hermes",
+            nativeSessionId: row.id,
+            cwd,
+            title: truncateSummary(title, 90),
+            status,
+            lastSummary: summaryParts.length > 0 ? summaryParts.join(" | ") : "Discovered Hermes session",
+            createdAt,
+            updatedAt,
+            archivedAt,
+          };
+        });
+    } catch {
+      return [];
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+
+  public async archiveNative(nativeSessionId: string): Promise<boolean> {
+    if (!nativeSessionId) return false;
+    const binaryPath = await resolveBinaryPath(this.getBinary());
+    if (!binaryPath) return false;
+    try {
+      const proc = Bun.spawn([binaryPath, "sessions", "archive", nativeSessionId], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const exitCode = await proc.exited;
+      return exitCode === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  public startOrContinueTurn(opts: StartTurnOptions): {
+    handle: TurnHandle;
+    resultPromise: Promise<TurnResult>;
+  } {
+    if (this.useAcp) {
+      return this.runViaAcp(opts);
+    }
+    return this.runViaCli(opts);
+  }
+
+  private runViaAcp(opts: StartTurnOptions): {
+    handle: TurnHandle;
+    resultPromise: Promise<TurnResult>;
+  } {
+    let client: AcpClient | null = null;
+    let activeSessionId: string | null = opts.nativeSessionId;
+    let cancelled = false;
+
+    const cancel = async (): Promise<void> => {
+      cancelled = true;
+      if (client && activeSessionId) {
+        client.cancel(activeSessionId);
+      }
+      if (client) {
+        await client.close();
+      }
+    };
+
+    const resultPromise = (async (): Promise<TurnResult> => {
+      const binaryPath = await resolveBinaryPath(this.getBinary());
+      if (!binaryPath) {
+        return {
+          ok: false,
+          nativeSessionId: opts.nativeSessionId,
+          outputText: "",
+          summary: "Hermes binary not found",
+          error: `Hermes binary '${this.getBinary()}' not found in PATH`,
+        };
+      }
+
+      const chunks: string[] = [];
+      const toolNames = new Map<string, string>();
+      try {
+        client = new AcpClient({
+          command: [binaryPath, "acp"],
+          cwd: opts.cwd,
+          onSessionUpdate: (params) => {
+            applyAcpUpdate(parseAcpUpdate(params), opts.callbacks, chunks, toolNames);
+          },
+          onRequestPermission: async (params) => {
+            if (!opts.callbacks.onApprovalRequest) return "deny";
+            const toolName = params.toolCall?.title ?? params.toolCall?.kind ?? "hermes_permission";
+            return opts.callbacks.onApprovalRequest({
+              toolName,
+              description: params.toolCall?.title ?? `Hermes requested permission for ${toolName}`,
+              payload: params as Record<string, unknown>,
+            });
+          },
+        });
+
+        await client.initialize();
+        if (opts.nativeSessionId) {
+          try {
+            await client.loadSession(opts.nativeSessionId, opts.cwd);
+            activeSessionId = opts.nativeSessionId;
+          } catch {
+            const created = await client.newSession(opts.cwd);
+            activeSessionId = created.sessionId;
+          }
+        } else {
+          const created = await client.newSession(opts.cwd);
+          activeSessionId = created.sessionId;
+        }
+
+        if (activeSessionId) {
+          opts.callbacks.onNativeSessionId?.(activeSessionId);
+        }
+
+        await client.prompt(activeSessionId!, opts.prompt);
+        const outputText = chunks.join("").trim();
+        return {
+          ok: !cancelled,
+          nativeSessionId: activeSessionId,
+          outputText,
+          summary: summarizeTurnOutput(outputText || "Turn completed"),
+          cancelled,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (cancelled) {
+          return {
+            ok: false,
+            nativeSessionId: activeSessionId,
+            outputText: chunks.join("").trim(),
+            summary: "Cancelled",
+            cancelled: true,
+          };
+        }
+        return {
+          ok: false,
+          nativeSessionId: activeSessionId,
+          outputText: chunks.join("").trim(),
+          summary: truncateSummary(`Error: ${message}`),
+          error: message,
+        };
+      } finally {
+        if (client) {
+          await client.close();
+        }
+      }
+    })();
+
+    return { handle: { cancel }, resultPromise };
+  }
+
+  private runViaCli(opts: StartTurnOptions): {
+    handle: TurnHandle;
+    resultPromise: Promise<TurnResult>;
+  } {
+    let proc: ReturnType<typeof Bun.spawn> | null = null;
+    let cancelled = false;
+    let resolvedNativeId: string | null = opts.nativeSessionId;
+
+    const cancel = async (): Promise<void> => {
+      cancelled = true;
+      if (proc) {
+        try {
+          proc.kill("SIGTERM");
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    const resultPromise = (async (): Promise<TurnResult> => {
+      const binaryPath = await resolveBinaryPath(this.getBinary());
+      if (!binaryPath) {
+        return {
+          ok: false,
+          nativeSessionId: opts.nativeSessionId,
+          outputText: "",
+          summary: "Hermes binary not found",
+          error: `Hermes binary '${this.getBinary()}' not found in PATH`,
+        };
+      }
+
+      const args = [
+        binaryPath,
+        "chat",
+        "-q",
+        opts.prompt,
+        "--oneshot",
+        "--format",
+        "stream-json",
+        "--in",
+        opts.cwd,
+      ];
+      if (opts.model && opts.model.trim().length > 0) {
+        args.push("--model", opts.model.trim());
+      }
+      if (opts.nativeSessionId) {
+        args.push("--resume", opts.nativeSessionId);
+      }
+
+      const chunks: string[] = [];
+      const toolState = createLegacyToolState();
+      let finalResult = "";
+
+      try {
+        proc = Bun.spawn(args, {
+          cwd: opts.cwd,
+          // The key of the assistant stays with the daemon.
+          env: agentEnvironment(),
+          // stdin must be closed: a non-interactive run that inherits an open stdin can wait on it forever
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+
+        const stderrPromise =
+          proc.stderr && typeof proc.stderr !== "number"
+            ? new Response(proc.stderr).text()
+            : Promise.resolve("");
+
+        if (proc.stdout && typeof proc.stdout !== "number") {
+          const reader = proc.stdout.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              let nl = buffer.indexOf("\n");
+              while (nl !== -1) {
+                const line = buffer.slice(0, nl).trim();
+                buffer = buffer.slice(nl + 1);
+                if (line) {
+                  this.handleCliLine(line, opts, { chunks, toolState }, (sid) => {
+                    resolvedNativeId = sid;
+                    opts.callbacks.onNativeSessionId?.(sid);
+                  }, (res) => {
+                    finalResult = res;
+                  });
+                }
+                nl = buffer.indexOf("\n");
+              }
+            }
+            const tail = buffer.trim();
+            if (tail) {
+              this.handleCliLine(tail, opts, { chunks, toolState }, (sid) => {
+                resolvedNativeId = sid;
+                opts.callbacks.onNativeSessionId?.(sid);
+              }, (res) => {
+                finalResult = res;
+              });
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        }
+
+        const [exitCode, stderrText] = await Promise.all([proc.exited, stderrPromise]);
+        const outputText = (finalResult || chunks.join("")).trim();
+
+        if (cancelled) {
+          return {
+            ok: false,
+            nativeSessionId: resolvedNativeId,
+            outputText,
+            summary: "Cancelled",
+            cancelled: true,
+          };
+        }
+
+        if (exitCode !== 0) {
+          const errMsg = outputText || stderrText.trim() || `Hermes exited with code ${exitCode}`;
+          return {
+            ok: false,
+            nativeSessionId: resolvedNativeId,
+            outputText,
+            summary: truncateSummary(`Error: ${errMsg}`),
+            error: errMsg,
+          };
+        }
+
+        return {
+          ok: true,
+          nativeSessionId: resolvedNativeId,
+          outputText,
+          summary: summarizeTurnOutput(outputText || "Turn completed"),
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          nativeSessionId: resolvedNativeId,
+          outputText: chunks.join("").trim(),
+          summary: truncateSummary(`Error: ${message}`),
+          error: message,
+        };
+      }
+    })();
+
+    return { handle: { cancel }, resultPromise };
+  }
+
+  private handleCliLine(
+    line: string,
+    opts: StartTurnOptions,
+    stream: { chunks: string[]; toolState: LegacyToolState },
+    onSessionId: (sid: string) => void,
+    onResult: (text: string) => void,
+  ): void {
+    let parsed: Record<string, unknown>;
+    try {
+      const val = JSON.parse(line);
+      if (!val || typeof val !== "object") {
+        stream.chunks.push(`${line}\n`);
+        opts.callbacks.onDelta?.(`${line}\n`);
+        return;
+      }
+      parsed = val as Record<string, unknown>;
+    } catch {
+      stream.chunks.push(`${line}\n`);
+      opts.callbacks.onDelta?.(`${line}\n`);
+      return;
+    }
+
+    const sid =
+      typeof parsed.session_id === "string"
+        ? parsed.session_id
+        : typeof parsed.sessionId === "string"
+          ? parsed.sessionId
+          : null;
+    if (sid) onSessionId(sid);
+
+    const eventType = typeof parsed.type === "string" ? parsed.type.toLowerCase() : "";
+    if (
+      eventType === "final" ||
+      eventType === "result" ||
+      eventType === "done" ||
+      eventType === "complete" ||
+      eventType === "assistant" ||
+      eventType === "message"
+    ) {
+      const finalText =
+        typeof parsed.result === "string"
+          ? parsed.result
+          : typeof parsed.content === "string"
+            ? parsed.content
+            : typeof parsed.text === "string"
+              ? parsed.text
+              : "";
+      if (finalText.length > 0) {
+        onResult(finalText);
+      }
+      return;
+    }
+
+    const event = classifyAgentLine(parsed);
+    if (event.type !== "none") {
+      applyAgentLine(event, opts.callbacks, stream.chunks, stream.toolState);
+      return;
+    }
+
+    if (typeof parsed.response === "string" && parsed.response.length > 0) {
+      onResult(parsed.response);
+      if (stream.chunks.length === 0) {
+        stream.chunks.push(parsed.response);
+        opts.callbacks.onDelta?.(parsed.response);
+      }
+    } else if (typeof parsed.result === "string" && parsed.result.length > 0) {
+      onResult(parsed.result);
+      if (stream.chunks.length === 0) {
+        stream.chunks.push(parsed.result);
+        opts.callbacks.onDelta?.(parsed.result);
+      }
+    }
+  }
+}

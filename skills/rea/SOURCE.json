@@ -1,0 +1,19 @@
+{
+  "id": "rea",
+  "name": "REA",
+  "repository": "https://github.com/morluto/rea",
+  "license": "MIT",
+  "version": "7.0.0",
+  "tag": "rea-agents-7.0.0",
+  "commit": "fc6867c5145d81031fe7637a56b75e4b720f20c9",
+  "syncedAt": "2026-12-03T21:43:10.003Z",
+  "count": 1,
+  "description": "Reverse engineer anything with agents, from app behavior down to native binaries.",
+  "requirement": {
+    "tools": [
+      "npx"
+    ],
+    "install": "npx rea-agents@latest setup",
+    "optional": false
+  }
+}

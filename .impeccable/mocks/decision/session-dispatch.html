@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ThinnyTT : dépêche avec suite</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:1440px; height:900px; overflow:hidden; }
+body { font-family:-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif; background:#1b1d21; color:#e9e7e2; font-size:14px; font-variant-numeric:tabular-nums; display:flex; flex-direction:column; }
+button { font-family:inherit; cursor:pointer; }
+.main { flex:1; display:flex; min-height:0; }
+.rail { width:64px; border-right:1px solid #3a3e45; display:flex; flex-direction:column; align-items:center; padding:16px 0; gap:8px; }
+.logo { width:32px; height:32px; margin-bottom:8px; background:#f2b705; color:#1b1d21; font-size:14px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:4px; }
+.nav { width:40px; height:40px; background:none; border:1px solid #3a3e45; color:#6f7887; font-size:12px; font-weight:600; border-radius:4px; }
+.nav.on { background:#2a2d33; border-color:#4a4f58; color:#e9e7e2; }
+.nav.end { margin-top:auto; }
+.list { width:280px; background:#1f2126; border-right:1px solid #3a3e45; overflow:hidden; }
+.lhead { height:48px; padding:0 16px; border-bottom:1px solid #3a3e45; display:flex; align-items:center; gap:4px; }
+.lhead b { flex:1; min-width:0; font-size:12px; font-weight:600; }
+.lhead span { font-size:12px; color:#a4abb6; }
+.mbtn { flex:none; height:24px; padding:0 4px; background:#2a2d33; border:1px solid #3a3e45; border-radius:4px; color:#b4bac4; font-size:11px; white-space:nowrap; }
+.srow { padding:16px; }
+.search { height:32px; background:#141518; border:1px solid #3a3e45; border-radius:4px; display:flex; align-items:center; gap:8px; padding:0 8px; color:#6f7887; }
+.search input { flex:1; min-width:0; background:none; border:none; outline:none; color:#e9e7e2; font-size:13px; font-family:inherit; }
+.search input::placeholder { color:#6f7887; }
+.grp { padding:16px 16px 4px; font-size:12px; color:#a4abb6; display:flex; justify-content:space-between; }
+.row { height:32px; padding:0 16px; display:flex; align-items:center; gap:8px; }
+.row.sel { background:#353a42; }
+.dot { width:6px; height:6px; flex:none; }
+.row span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row em { font-style:normal; font-size:12px; white-space:nowrap; }
+.cY { background:#f2b705; } .cG { background:#4cc38a; } .cR { background:#f06a6f; } .cW { background:#6f7887; }
+.tY { color:#f2b705; } .tG { color:#4cc38a; } .tR { color:#f06a6f; } .tW { color:#6f7887; }
+.center { flex:1; display:flex; flex-direction:column; min-width:0; }
+.tbar { height:48px; padding:0 24px; border-bottom:1px solid #3a3e45; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.sbtn { height:24px; padding:0 8px; background:#2a2d33; border:1px solid #4a4f58; border-radius:4px; color:#e9e7e2; font-size:12px; font-weight:600; display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.tright { display:flex; align-items:center; gap:8px; flex:none; }
+.tab { height:24px; padding:0 8px; display:flex; align-items:center; font-size:12px; font-weight:600; color:#a4abb6; }
+.tab.on { background:#2a2d33; border:1px solid #3a3e45; border-radius:4px; color:#e9e7e2; }
+.page { flex:1; min-height:0; overflow:hidden; }
+.col { width:760px; margin:0 auto; padding-top:32px; }
+.col h1 { font-size:28px; font-weight:600; line-height:1.2; }
+.rule { height:1px; background:#4a4f58; margin:8px 0; }
+.meta { font-size:12px; color:#a4abb6; }
+.chap { margin-top:24px; font-size:18px; line-height:1.6; color:#b4bac4; }
+.art { margin-top:32px; }
+.art h2, .art h3 { font-size:16px; font-weight:600; line-height:1.3; }
+.art > p { margin-top:8px; font-size:16px; line-height:1.6; color:#e9e7e2; }
+.art table { margin-top:16px; width:100%; border-collapse:collapse; }
+.art th { background:#1f2126; font-size:12px; font-weight:600; color:#a4abb6; text-align:left; padding:8px; border-bottom:1px solid #3a3e45; }
+.art td { font-size:14px; padding:8px; border-bottom:1px solid #3a3e45; }
+.art h3 { margin-top:16px; }
+.art ul { margin-top:8px; list-style:none; }
+.art li { position:relative; padding-left:16px; font-size:16px; line-height:1.6; }
+.art li::before { content:"-"; position:absolute; left:0; color:#6f7887; }
+.foot { margin-top:32px; border-top:1px solid #3a3e45; padding-top:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.jump { display:flex; align-items:center; gap:4px; font-size:14px; color:#e9e7e2; background:none; border:none; padding:0; }
+.jnext { font-size:14px; color:#6f7887; }
+.jarvis { height:96px; background:#2a2d33; border-top:1px solid #3a3e45; display:flex; align-items:center; gap:16px; padding:0 24px; }
+.slime { width:44px; height:36px; flex:none; background:#4cc38a; border-radius:46% 54% 42% 42% / 64% 64% 36% 36%; position:relative; }
+.eye { position:absolute; top:12px; width:5px; height:8px; background:#1b1d21; border-radius:2px; }
+.el { left:12px; } .er { right:12px; }
+.jid { width:96px; }
+.jid b { display:block; font-size:16px; font-weight:600; }
+.jid span { font-size:12px; color:#6f7887; }
+.mic { width:40px; height:40px; flex:none; display:flex; align-items:center; justify-content:center; background:#1b1d21; border:1px solid #4a4f58; border-radius:4px; color:#f2b705; }
+.inp { flex:1; height:48px; background:#1b1d21; border:1px solid #3a3e45; border-radius:4px; padding:0 16px; font-size:14px; color:#e9e7e2; }
+.inp::placeholder { color:#6f7887; }
+.send { height:48px; padding:0 24px; border:none; border-radius:4px; background:#f2b705; color:#1b1d21; font-size:14px; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="main">
+  <nav class="rail">
+    <div class="logo">TT</div>
+    <button class="nav">ja</button>
+    <button class="nav on">tt</button>
+    <button class="nav">ob</button>
+    <button class="nav">ru</button>
+    <button class="nav end" aria-label="Réglages"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/></svg></button>
+    <button class="nav" aria-label="Nouveau">+</button>
+  </nav>
+  <aside class="list">
+    <div class="lhead"><b>Sessions par projet</b><span>8</span><button class="mbtn">Ajouter un projet</button></div>
+    <div class="srow"><label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg><input placeholder="Rechercher"></label></div>
+    <div class="grp"><span>ThinnyTT</span><span>6</span></div>
+    <div class="row"><i class="dot cW"></i><span>Refactor de la passe d'adaptation ZCode</span><em class="tW">À valider</em></div>
+    <div class="row"><i class="dot cR"></i><span>Passe de tests voice-echo</span><em class="tR">En échec</em></div>
+    <div class="row"><i class="dot cY"></i><span>Sync des sources de compétences</span><em class="tY">En cours</em></div>
+    <div class="row sel"><i class="dot cG"></i><span>Test</span><em class="tG">Terminé</em></div>
+    <div class="row"><i class="dot cG"></i><span>Passe DeepSeek Harness</span><em class="tG">Terminé</em></div>
+    <div class="row"><i class="dot cW"></i><span>Say the word BANANA</span><em class="tW">Inactif</em></div>
+    <div class="grp"><span>OBDPrime</span><span>1</span></div>
+    <div class="row"><i class="dot cY"></i><span>Nettoyage du script de build</span><em class="tY">En cours</em></div>
+    <div class="grp"><span>runtime</span><span>1</span></div>
+    <div class="row"><i class="dot cG"></i><span>Portrait des sessions Hermes</span><em class="tG">Terminé</em></div>
+  </aside>
+  <section class="center">
+    <div class="tbar">
+      <button class="sbtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>Retour</button>
+      <div class="tright">
+        <div class="tab on">Rapport</div>
+        <div class="tab">Détail</div>
+        <div class="tab">Tâches</div>
+        <div class="tab">Diff</div>
+        <div class="tab">Contexte</div>
+        <button class="sbtn">Copier</button>
+        <button class="sbtn">Archiver</button>
+      </div>
+    </div>
+    <div class="page">
+      <div class="col">
+        <h1>Test</h1>
+        <div class="rule"></div>
+        <p class="meta">Tâche planifiée · Chaque jour à 9 h 27 · ThinnyTT · Claude · <span class="tG">terminé</span> à 09:30 · 3 min 23 · 1,43 USD</p>
+        <p class="chap">Ta boîte Outlook compte 12 messages ce matin. Trois demandes sont à traiter aujourd'hui, dont une facture à payer avant vendredi. Rien d'urgent pour le reste de la semaine.</p>
+        <div class="art">
+          <h2>Boîte de réception du 5 décembre</h2>
+          <p>Douze messages reçus depuis hier soir, dont quatre demandent une réponse. Le reste est constitué de lettres d'information et de notifications.</p>
+          <table>
+            <tr><th style="width:180px">De</th><th>Objet</th><th style="width:160px">À traiter</th></tr>
+            <tr><td>Banque</td><td>Échéance de la facture 2041</td><td>Avant vendredi</td></tr>
+            <tr><td>Client</td><td>Question sur la livraison</td><td>Aujourd'hui</td></tr>
+            <tr><td>Lettre d'information</td><td>Résumé hebdomadaire</td><td>Non</td></tr>
+            <tr><td>Interne</td><td>Compte rendu de réunion</td><td>Aujourd'hui</td></tr>
+          </table>
+          <h3>À faire aujourd'hui</h3>
+          <ul>
+            <li>Répondre au client sur la livraison</li>
+            <li>Payer la facture 2041</li>
+          </ul>
+        </div>
+        <div class="foot">
+          <button class="jump"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>Lancer précédent : hier, 21:01 · 0,28 USD</button>
+          <span class="jnext">Lancer suivant : aucun</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<footer class="jarvis">
+  <div class="slime"><i class="eye el"></i><i class="eye er"></i></div>
+  <div class="jid"><b>Jarvis</b><span>Je suis prêt.</span></div>
+  <button class="mic" aria-label="Micro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0" stroke="currentColor" stroke-width="2"/><path d="M12 18v3" stroke="currentColor" stroke-width="2"/></svg></button>
+  <input class="inp" placeholder="Donne un ordre à Jarvis en français ou en anglais...">
+  <button class="send">Envoyer</button>
+</footer>
+</body>
+</html>

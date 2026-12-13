@@ -1,0 +1,247 @@
+{
+  "title": "Choisir le monde visuel de ThinnyTT",
+  "question": "Le tirage a attribué la Console de mixage. La garder, prendre une autre direction, ou relancer.",
+  "options": [
+    {
+      "id": "assigned",
+      "kind": "assigned",
+      "label": "Console de mixage",
+      "kicker": "LE TIRAGE",
+      "lineage": "consoles de studio et tables de broadcast",
+      "thesis": "Chaque session est une voie verticale sur une table de mixage, avec son niveau d'activite en direct.",
+      "palette": [
+        "#1b1d21",
+        "#2a2d33",
+        "#f2b705",
+        "#4cc38a",
+        "#e5484d",
+        "#e9e7e2"
+      ],
+      "materials": [
+        "voies verticales graduees",
+        "curseurs",
+        "voyants lumineux"
+      ],
+      "viewport": "Rail gaucheetroite avec les projets, le centre en voies verticales une par session ouverte, chaque voie avec son curseur d'etat et son niveau, la voix Jarvis en bandeau en bas.",
+      "risk": "Le geste peut prendre trop de place et repousser les transcrirets hors du premier ecran.",
+      "raised": [
+        {
+          "from": "challenger-character-goods-catalog",
+          "raise": "La session active prend la couleur de son ruban et le reste passe en gris tant qu'elle a le focus."
+        },
+        {
+          "from": "challenger-jet-age-ticket-wallet",
+          "raise": "Une session fermee ou archivee ne disparait pas: elle reste affichee avec son tampon d'etat."
+        }
+      ],
+      "comp": ".impeccable/mocks/decision/assigned.webp",
+      "html": ".impeccable/mocks/decision/assigned.html"
+    },
+    {
+      "id": "model-pick",
+      "kind": "pick",
+      "label": "Tableau de regie",
+      "kicker": "CHOIX D'IMPECCABLE",
+      "lineage": "tableaux d'affichage de salles de regie et de studios",
+      "thesis": "Les sessions vivent dans des colonnes par etat, comme les operations d'une regie.",
+      "palette": [
+        "#f4f1ea",
+        "#1c1b18",
+        "#c8552b",
+        "#3f6b4a",
+        "#8a8578"
+      ],
+      "materials": [
+        "cartes de papier",
+        "colonnes gravees",
+        "tampons encreurs"
+      ],
+      "viewport": "Quatre colonnes (en cours, en attente, termine, en echec) occupant tout l'ecran, une carte par session avec son resume, le rail Jarvis en bandeau.",
+      "risk": "Familier: c'est un kanban, et beaucoup d'outils de ce type en proposent un.",
+      "comp": ".impeccable/mocks/decision/model-pick.webp",
+      "html": ".impeccable/mocks/decision/model-pick.html"
+    },
+    {
+      "id": "challenger-goods-catalog",
+      "kind": "challenger",
+      "catalogId": "pop-culture-shelf-character-goods-catalog",
+      "label": "Catalogue de mascottes",
+      "verdict": "competitive",
+      "lineage": "catalogues de personnages, grilles pastel",
+      "thesis": "Chaque session est un personnage sur une grille, avec son nom, son projet et une ligne d'etat.",
+      "palette": [
+        "#f6d7e0",
+        "#d7e8f6",
+        "#fff4c2",
+        "#2b2b2b",
+        "#e85d9a"
+      ],
+      "materials": [
+        "aplats pastel",
+        "filet blanc autour de chaque figure",
+        "ruban sature par personnage"
+      ],
+      "viewport": "Une grille de mascottes, une par session ouverte, le Slime en personne en premier, chaque cellule avec son ruban de couleur et une ligne d'etat dessous, Jarvis en bandeau en bas.",
+      "case": "Fusionne tres bien: le Slime est deja une mascotte et le produit a un visage. Gagne sur l'identification, egale sur la clarte.",
+      "risk": "Une grille de mascottes n'a pas de place pour les transcrits longs ni la vue par projet.",
+      "comp": ".impeccable/mocks/decision/challenger-goods-catalog.webp",
+      "html": ".impeccable/mocks/decision/challenger-goods-catalog.html",
+      "hero": "https://impeccable.style/worlds/cards/pop-culture-shelf-character-goods-catalog-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/pop-culture-shelf-character-goods-catalog.webp"
+    },
+    {
+      "id": "challenger-ticket-wallet",
+      "kind": "challenger",
+      "catalogId": "vernacular-ephemera-jet-age-ticket-wallet",
+      "label": "Portefeuille de billets",
+      "verdict": "competitive",
+      "lineage": "portefeuilles de billets de la jet-age, coupons carbone",
+      "thesis": "Chaque session est un coupon: valide, utilise ou annule, et rien ne disparait, tout s'annule.",
+      "palette": [
+        "#0f2a4a",
+        "#d7263d",
+        "#f7f4ee",
+        "#6b3fa0",
+        "#c9c4ba"
+      ],
+      "materials": [
+        "papier coupon",
+        "chiffres carbone violets",
+        "tampon VOID rouge"
+      ],
+      "viewport": "Un portefeuille de coupons, une session par coupon avec ses champs rules (projet, agent, etat), le tampon rouge sur les sessions annulees, Jarvis en bandeau en bas.",
+      "case": "Fusionne tres bien: le cycle de vie d'une session (ouverte, fermee, archivee) est exactement celui d'un coupon, et rien ne disparait. Gagne sur la clarte, egale sur l'identification.",
+      "risk": "Le vocabulaire aerien est eloigne du quotidien d'un developpeur et le fond papier refuse l'obscurite.",
+      "comp": ".impeccable/mocks/decision/challenger-ticket-wallet.webp",
+      "html": ".impeccable/mocks/decision/challenger-ticket-wallet.html",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-jet-age-ticket-wallet-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/vernacular-ephemera-jet-age-ticket-wallet.webp"
+    },
+    {
+      "id": "challenger-orienteering-map",
+      "kind": "challenger",
+      "catalogId": "notation-diagram-systems-orienteering-map",
+      "label": "Carte d'orientation",
+      "verdict": "declined",
+      "lineage": "cartes de course d'orientation, normes iso",
+      "thesis": "Les projets sont des zones de couleur et les sessions des balises sur un parcours.",
+      "palette": [
+        "#ffffff",
+        "#2e8b57",
+        "#a0522d",
+        "#5b2a86",
+        "#f5deb3"
+      ],
+      "materials": [
+        "zones iso",
+        "courbes de niveau",
+        "parcours violet"
+      ],
+      "viewport": "Une carte ou chaque projet est une zone de couleur et les sessions des balisses reliees par le parcours violet.",
+      "case": "Fusionne mal: une carte n'a pas d'ordre de lecture, et l'utilisateur cherche une liste rangee par projet.",
+      "risk": "Les zones de couleur par projet, lisibles sans legende.",
+      "hero": "https://impeccable.style/worlds/cards/notation-diagram-systems-orienteering-map-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/notation-diagram-systems-orienteering-map.webp"
+    },
+    {
+      "id": "challenger-plate-section",
+      "kind": "challenger",
+      "catalogId": "design-annual-s-plate-section",
+      "label": "Annuaire de design",
+      "verdict": "declined",
+      "lineage": "annuaires de design, sections de planches",
+      "thesis": "Des planches sur papier presque blanc avec des croix de registration.",
+      "palette": [
+        "#f5f4f6",
+        "#16181a",
+        "#dcdff3",
+        "#c9c7c4"
+      ],
+      "materials": [
+        "papier non couche",
+        "croix de registration",
+        "filets fins"
+      ],
+      "viewport": "Des planches claires avec des filets fins et un tampon d'attribution.",
+      "case": "Fusionne mal: un fond clair a filets fins est illisible a distance et pour un ecran regarde en coup d'oeil.",
+      "risk": "Une seule grotesque pour tout, aucun italique.",
+      "hero": "https://impeccable.style/worlds/cards/design-annual-s-plate-section-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/design-annual-s-plate-section.webp"
+    },
+    {
+      "id": "challenger-grid-specimen",
+      "kind": "challenger",
+      "catalogId": "crouwel-grid-specimen",
+      "label": "Specimen Crouwel",
+      "verdict": "declined",
+      "lineage": "specimens typographiques sur grille",
+      "thesis": "Des lettres construites cellule par cellule sur une grille visible.",
+      "palette": [
+        "#ffffff",
+        "#111111",
+        "#2a4dd0",
+        "#c9c7c4"
+      ],
+      "materials": [
+        "grille de construction",
+        "lettres monumentales"
+      ],
+      "viewport": "Une grille visible partout avec de tres grands chiffres pour les comptes.",
+      "case": "Fusionne mal: la grille visible est de l'ornement pour un outil, et l'utilisateur a demande plat et sobre.",
+      "risk": "Les chiffres en colonnes tabulaires alignees sur la grille.",
+      "hero": "https://impeccable.style/worlds/cards/crouwel-grid-specimen-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/crouwel-grid-specimen.webp"
+    },
+    {
+      "id": "challenger-ikeda-datamatics",
+      "kind": "challenger",
+      "catalogId": "ikeda-datamatics",
+      "label": "Champ de donnees",
+      "verdict": "declined",
+      "lineage": "installations de barres de donnees en noir et blanc",
+      "thesis": "Des colonnes de barres et des trames qui stroboscopent en noir et blanc pur.",
+      "palette": [
+        "#000000",
+        "#ffffff"
+      ],
+      "materials": [
+        "barres de donnees",
+        "trames sinusoidales"
+      ],
+      "viewport": "Des colonnes de barres denses en noir et blanc pur pour l'activite des agents.",
+      "case": "Fusionne mal: le stroboscope en noir et blanc pur est fatigant et illisible, ce que l'utilisateur a dit vouloir eviter.",
+      "risk": "L'activite dessinee comme une densite, pas comme une couleur.",
+      "hero": "https://impeccable.style/worlds/cards/ikeda-datamatics-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/ikeda-datamatics.webp"
+    }
+  ],
+  "reroll": {
+    "registers": [
+      "safer",
+      "bolder"
+    ]
+  },
+  "buildPath": {
+    "value": "code",
+    "toggle": false
+  },
+  "canon": true,
+  "canonCard": {
+    "kind": "canon",
+    "label": "Le standard de la categorie",
+    "thesis": "Ce que livrent les outils de ce type, execute parfaitement.",
+    "palette": [
+      "#ffffff",
+      "#111827",
+      "#2563eb"
+    ],
+    "materials": [
+      "grille propre",
+      "composants natifs"
+    ],
+    "viewport": "L'arrangement attendu: rail de navigation, zone de travail, inspecteur, au meilleur niveau.",
+    "risk": "Indiscernable de la concurrence par construction.",
+    "html": ".impeccable/mocks/decision/canon.html"
+  },
+  "steer": true
+}

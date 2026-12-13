@@ -1,0 +1,21 @@
+{
+  "id": "openviking",
+  "name": "OpenViking",
+  "repository": "https://github.com/volcengine/OpenViking",
+  "license": "Apache-2.0",
+  "version": "0.2.3",
+  "tag": null,
+  "commit": "ed367d762ddb2fed535f58291487a25cf6d68004",
+  "syncedAt": "2026-12-03T21:43:10.206Z",
+  "count": 8,
+  "description": "Persistent context engine for coding agents. Recall memories, resources and skills with the find/search/read MCP tools and persist durable facts with remember/write, backed by an OpenViking server.",
+  "requirement": {
+    "tools": [
+      "openviking-server",
+      "openviking",
+      "ov"
+    ],
+    "install": "uv tool install openviking --upgrade && openviking-server init",
+    "optional": false
+  }
+}

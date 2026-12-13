@@ -1,0 +1,1916 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { MAX_STORED_FACTS, foldFact } from "./assistant-memory";
+import { plainSnippet, plainText } from "./search-snippet";
+import {
+  DEFAULT_SETTINGS,
+  type AgentType,
+  type ApprovalRequest,
+  type ApprovalStatus,
+  type AssistantFact,
+  type JarvisActionResult,
+  type JarvisMessage,
+  type JarvisMission,
+  type MessageKind,
+  type MessageRole,
+  type MissionStatus,
+  type MissionStep,
+  normalizeAssistantName,
+  normalizeDashboardTheme,
+  type ProjectRecord,
+  type ResolvedLanguage,
+  type ScheduleRecord,
+  type ScheduleRun,
+  type ScheduleRunStatus,
+  type ScheduleTarget,
+  type ScheduleTiming,
+  type SearchResult,
+  type SessionGoal,
+  type SessionGoalPhase,
+  type SessionMessage,
+  type SessionOrigin,
+  type SessionRecord,
+  type SessionStatus,
+  type ThinnySettings,
+  type ToolStatus,
+  type TurnUsage,
+} from "@thinnytt/shared";
+
+export interface SessionListFilters {
+  activeOnly?: boolean;
+  archived?: boolean;
+  projectId?: string;
+  agentType?: AgentType;
+}
+
+export interface UpsertDiscoveredSessionInput {
+  projectId: string | null;
+  projectName: string;
+  agentType: AgentType;
+  nativeSessionId: string;
+  cwd: string;
+  title: string;
+  status: SessionStatus;
+  lastSummary: string;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  path: string;
+  default_agent: string;
+  git_branch: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SessionRow {
+  id: string;
+  project_id: string | null;
+  project_name: string;
+  agent_type: string;
+  model: string | null;
+  native_session_id: string | null;
+  cwd: string;
+  worktree_path: string | null;
+  title: string;
+  status: string;
+  origin: string;
+  last_summary: string;
+  progress_text: string | null;
+  last_activity_at: string | null;
+  status_since: string | null;
+  last_turn_ms: number | null;
+  cost_usd: number | null;
+  recap_at: string | null;
+  mission_id: string | null;
+  closed_at: string | null;
+  archived_at: string | null;
+  pinned_skills: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MessageRow {
+  id: string;
+  session_id: string;
+  role: string;
+  content: string;
+  tool_name: string | null;
+  tool_input: string | null;
+  kind: string | null;
+  tool_status: string | null;
+  tool_output: string | null;
+  tool_call_id: string | null;
+  file_paths: string | null;
+  duration_ms: number | null;
+  spill_id: string | null;
+  spill_bytes: number | null;
+  created_at: string;
+}
+
+interface SpillRow {
+  id: string;
+  session_id: string;
+  message_id: string | null;
+  content: string;
+  bytes: number;
+  created_at: string;
+}
+
+interface SessionGoalRow {
+  id: string;
+  session_id: string;
+  objective: string;
+  phase: string;
+  blocked_code: string | null;
+  blocked_message: string | null;
+  rounds_started: number;
+  max_rounds: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface TurnUsageRow {
+  id: string;
+  session_id: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number | null;
+  model: string | null;
+  created_at: string;
+}
+
+interface ScheduleRow {
+  id: string;
+  title: string;
+  prompt: string;
+  agent_type: string;
+  project_id: string | null;
+  cwd: string | null;
+  timing_json: string;
+  target: string;
+  enabled: number;
+  session_id: string | null;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  run_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ScheduleRunRow {
+  id: string;
+  schedule_id: string;
+  scheduled_for: string;
+  session_id: string | null;
+  status: string;
+  reason: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+interface AssistantFactRow {
+  id: string;
+  text: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ApprovalRow {
+  id: string;
+  session_id: string;
+  agent_type: string;
+  tool_name: string;
+  description: string;
+  payload_json: string;
+  status: string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+interface MissionRow {
+  id: string;
+  goal: string;
+  language: string;
+  status: string;
+  steps_json: string;
+  summary: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface JarvisMessageRow {
+  id: string;
+  role: string;
+  source: string;
+  language: string;
+  text: string;
+  speech_text: string | null;
+  actions_json: string;
+  mission_id: string | null;
+  created_at: string;
+}
+
+interface ArchiveSnapshotRow {
+  session_id: string;
+  snapshot_json: string;
+  archived_at: string;
+}
+
+export function getDefaultDbPath(): string {
+  return join(homedir(), ".thinnytt", "thinnytt.sqlite");
+}
+
+function mapProjectRow(row: ProjectRow): ProjectRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    path: row.path,
+    defaultAgent: row.default_agent as AgentType,
+    gitBranch: row.git_branch,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** The skills pinned on a session are stored as a JSON array of names; anything else reads as none. */
+function readPinnedSkills(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((name): name is string => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapSessionRow(row: SessionRow): SessionRecord {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    projectName: row.project_name,
+    agentType: row.agent_type as AgentType,
+    model: row.model ?? null,
+    nativeSessionId: row.native_session_id,
+    cwd: row.cwd,
+    worktreePath: row.worktree_path,
+    title: row.title,
+    status: row.status as SessionStatus,
+    origin: row.origin as SessionOrigin,
+    lastSummary: row.last_summary,
+    progressText: row.progress_text ?? null,
+    lastActivityAt: row.last_activity_at ?? null,
+    statusSince: row.status_since ?? null,
+    lastTurnMs: row.last_turn_ms ?? null,
+    costUsd: row.cost_usd ?? null,
+    recapAt: row.recap_at ?? null,
+    missionId: row.mission_id,
+    closedAt: row.closed_at,
+    archivedAt: row.archived_at,
+    pinnedSkills: readPinnedSkills(row.pinned_skills),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapMessageRow(row: MessageRow): SessionMessage {
+  let filePaths: string[] | null = null;
+  if (row.file_paths) {
+    try {
+      const parsed = JSON.parse(row.file_paths) as unknown;
+      if (Array.isArray(parsed)) {
+        filePaths = parsed.filter((p): p is string => typeof p === "string");
+      }
+    } catch {
+      filePaths = null;
+    }
+  }
+  const kind =
+    row.kind === "thinking" ||
+    row.kind === "tool_call" ||
+    row.kind === "tool_result" ||
+    row.kind === "error"
+      ? row.kind
+      : undefined;
+  const toolStatus =
+    row.tool_status === "running" || row.tool_status === "success" || row.tool_status === "failed"
+      ? row.tool_status
+      : null;
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    role: row.role as MessageRole,
+    ...(kind ? { kind } : {}),
+    content: row.content,
+    toolName: row.tool_name,
+    toolInput: row.tool_input,
+    ...(toolStatus ? { toolStatus } : {}),
+    ...(row.tool_output ? { toolOutput: row.tool_output } : {}),
+    ...(row.tool_call_id ? { toolCallId: row.tool_call_id } : {}),
+    ...(filePaths && filePaths.length > 0 ? { filePaths } : {}),
+    ...(typeof row.duration_ms === "number" ? { durationMs: row.duration_ms } : {}),
+    ...(row.spill_id ? { spillId: row.spill_id } : {}),
+    ...(typeof row.spill_bytes === "number" ? { spillBytes: row.spill_bytes } : {}),
+    createdAt: row.created_at,
+  };
+}
+
+function mapGoalRow(row: SessionGoalRow): SessionGoal {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    objective: row.objective,
+    phase: row.phase as SessionGoalPhase,
+    blockedReason:
+      row.blocked_code && row.blocked_message ? { code: row.blocked_code, message: row.blocked_message } : null,
+    roundsStarted: row.rounds_started,
+    maxRounds: row.max_rounds,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapUsageRow(row: TurnUsageRow): TurnUsage {
+  return {
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    cacheReadTokens: row.cache_read_tokens,
+    cacheWriteTokens: row.cache_write_tokens,
+    costUsd: row.cost_usd,
+    model: row.model,
+    createdAt: row.created_at,
+  };
+}
+
+function mapScheduleRow(row: ScheduleRow): ScheduleRecord {
+  let timing: ScheduleTiming = { kind: "daily", time: "09:00" };
+  try {
+    timing = JSON.parse(row.timing_json) as ScheduleTiming;
+  } catch {
+    timing = { kind: "daily", time: "09:00" };
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    prompt: row.prompt,
+    agentType: row.agent_type as AgentType,
+    projectId: row.project_id,
+    cwd: row.cwd,
+    timing,
+    target: row.target === "new" ? "new" : "reuse",
+    enabled: row.enabled === 1,
+    sessionId: row.session_id,
+    lastRunAt: row.last_run_at,
+    nextRunAt: row.next_run_at,
+    runCount: row.run_count,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapScheduleRunRow(row: ScheduleRunRow): ScheduleRun {
+  return {
+    id: row.id,
+    scheduleId: row.schedule_id,
+    scheduledFor: row.scheduled_for,
+    sessionId: row.session_id,
+    status: row.status as ScheduleRunStatus,
+    ...(row.reason === "missed" ? { reason: "missed" as const } : {}),
+    error: row.error,
+    createdAt: row.created_at,
+  };
+}
+
+function mapAssistantFactRow(row: AssistantFactRow): AssistantFact {
+  return {
+    id: row.id,
+    text: row.text,
+    source: row.source === "user" ? "user" : "auto",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapApprovalRow(row: ApprovalRow): ApprovalRequest {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    agentType: row.agent_type as AgentType,
+    toolName: row.tool_name,
+    description: row.description,
+    payloadJson: row.payload_json,
+    status: row.status as ApprovalStatus,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+  };
+}
+
+function mapMissionRow(row: MissionRow): JarvisMission {
+  let steps: MissionStep[] = [];
+  try {
+    const parsed = JSON.parse(row.steps_json);
+    if (Array.isArray(parsed)) {
+      steps = parsed as MissionStep[];
+    }
+  } catch {
+    steps = [];
+  }
+  return {
+    id: row.id,
+    goal: row.goal,
+    language: (row.language === "en" ? "en" : "fr") as ResolvedLanguage,
+    status: row.status as MissionStatus,
+    steps,
+    summary: row.summary,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapJarvisMessageRow(row: JarvisMessageRow): JarvisMessage {
+  let actions: JarvisActionResult[] = [];
+  try {
+    const parsed = JSON.parse(row.actions_json);
+    if (Array.isArray(parsed)) {
+      actions = parsed as JarvisActionResult[];
+    }
+  } catch {
+    actions = [];
+  }
+  return {
+    id: row.id,
+    role: row.role as "user" | "jarvis",
+    source: row.source as "voice" | "text" | "autonomous",
+    language: (row.language === "en" ? "en" : "fr") as ResolvedLanguage,
+    text: row.text,
+    speechText: row.speech_text,
+    actions,
+    missionId: row.mission_id,
+    createdAt: row.created_at,
+  };
+}
+
+const DISCOVERED_ACTIVE_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/** Runs kept per schedule. */
+export const SCHEDULE_RUNS_KEPT = 20;
+
+/** Case folded and without diacritics, so "Resume" and "résumé" compare equal. */
+export function foldSearchText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Turns what a person typed into a full-text match expression: every word is a quoted
+ * term, so the text is searched as data and never read as search syntax.
+ */
+export function buildSearchMatch(query: string): string | null {
+  const terms = query
+    .split(/\s+/)
+    .slice(0, 8)
+    .map((word) => word.replace(/"/g, "").replace(/^\W+|\W+$/g, ""))
+    .filter((word) => word.length > 0)
+    .map((word) => `"${word}"`);
+  return terms.length > 0 ? terms.join(" ") : null;
+}
+
+/** Brings back the markers the interface highlights, then strips the Markdown marks:
+    the stored answers of an agent are Markdown and SQLite only cut the excerpt. */
+function cleanSnippet(snippet: string): string {
+  return plainText(snippet.replace(/\u0001/g, "[[").replace(/\u0002/g, "]]"));
+}
+
+function shouldMarkDiscoveredClosed(status: SessionStatus, updatedAt: string): boolean {
+  if (status === "running" || status === "waiting_approval") {
+    return false;
+  }
+  if (status === "archived" || status === "completed") {
+    return true;
+  }
+  const ts = Date.parse(updatedAt);
+  if (!Number.isFinite(ts)) {
+    return true;
+  }
+  return Date.now() - ts > DISCOVERED_ACTIVE_WINDOW_MS;
+}
+
+export class ThinnyDatabase {
+  private readonly db: Database;
+  public readonly dbPath: string;
+
+  constructor(dbPath: string = getDefaultDbPath()) {
+    this.dbPath = dbPath;
+    if (dbPath !== ":memory:") {
+      mkdirSync(dirname(dbPath), { recursive: true });
+    }
+    this.db = new Database(dbPath, { create: true });
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec("PRAGMA synchronous = NORMAL;");
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    this.initSchema();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        path TEXT NOT NULL UNIQUE,
+        default_agent TEXT NOT NULL,
+        git_branch TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        project_name TEXT NOT NULL,
+        agent_type TEXT NOT NULL,
+        model TEXT,
+        native_session_id TEXT,
+        cwd TEXT NOT NULL,
+        worktree_path TEXT,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        last_summary TEXT NOT NULL DEFAULT '',
+        progress_text TEXT,
+        last_activity_at TEXT,
+        status_since TEXT,
+        last_turn_ms INTEGER,
+        cost_usd REAL,
+        recap_at TEXT,
+        mission_id TEXT,
+        closed_at TEXT,
+        archived_at TEXT,
+        pinned_skills TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_sessions_native
+        ON sessions (agent_type, native_session_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_updated
+        ON sessions (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tool_name TEXT,
+        tool_input TEXT,
+        kind TEXT,
+        tool_status TEXT,
+        tool_output TEXT,
+        tool_call_id TEXT,
+        file_paths TEXT,
+        duration_ms INTEGER,
+        spill_id TEXT,
+        spill_bytes INTEGER,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_messages_session_created
+        ON messages (session_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS approvals (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        agent_type TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_approvals_status
+        ON approvals (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS missions (
+        id TEXT PRIMARY KEY,
+        goal TEXT NOT NULL,
+        language TEXT NOT NULL,
+        status TEXT NOT NULL,
+        steps_json TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS jarvis_messages (
+        id TEXT PRIMARY KEY,
+        role TEXT NOT NULL,
+        source TEXT NOT NULL,
+        language TEXT NOT NULL,
+        text TEXT NOT NULL,
+        speech_text TEXT,
+        actions_json TEXT NOT NULL DEFAULT '[]',
+        mission_id TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_jarvis_messages_created
+        ON jarvis_messages (created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS archive_snapshots (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL,
+        archived_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS spills (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        message_id TEXT,
+        content TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_spills_session
+        ON spills (session_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS session_goals (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+        objective TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        blocked_code TEXT,
+        blocked_message TEXT,
+        rounds_started INTEGER NOT NULL DEFAULT 0,
+        max_rounds INTEGER NOT NULL DEFAULT 10,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS turn_usage (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL,
+        model TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_turn_usage_session
+        ON turn_usage (session_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS schedules (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        agent_type TEXT NOT NULL,
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        cwd TEXT,
+        timing_json TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT 'reuse',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        session_id TEXT,
+        last_run_at TEXT,
+        next_run_at TEXT,
+        run_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS schedule_runs (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+        scheduled_for TEXT NOT NULL,
+        session_id TEXT,
+        status TEXT NOT NULL,
+        reason TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule
+        ON schedule_runs (schedule_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS schema_flags (
+        flag TEXT PRIMARY KEY
+      );
+
+      CREATE TABLE IF NOT EXISTS assistant_facts (
+        id TEXT PRIMARY KEY,
+        text TEXT NOT NULL,
+        folded TEXT NOT NULL UNIQUE,
+        source TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+        content,
+        content='messages',
+        content_rowid='rowid',
+        tokenize = 'unicode61 remove_diacritics 2'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+        INSERT INTO messages_fts (rowid, content) VALUES (new.rowid, new.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+        INSERT INTO messages_fts (messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE OF content ON messages BEGIN
+        INSERT INTO messages_fts (messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+        INSERT INTO messages_fts (rowid, content) VALUES (new.rowid, new.content);
+      END;
+    `);
+
+    // First opening with the full-text index: it indexes the transcripts already stored.
+    // Later openings fail on the flag's primary key and leave the index to the triggers.
+    try {
+      this.db.query("INSERT INTO schema_flags (flag) VALUES ('messages_fts_built')").run();
+      this.db.query("INSERT INTO messages_fts (messages_fts) VALUES ('rebuild')").run();
+    } catch {
+      // Index already built.
+    }
+
+    // Safe additive migrations for existing databases
+    const sessionMigrations = [
+      "ALTER TABLE sessions ADD COLUMN progress_text TEXT",
+      "ALTER TABLE sessions ADD COLUMN last_activity_at TEXT",
+      "ALTER TABLE sessions ADD COLUMN status_since TEXT",
+      "ALTER TABLE sessions ADD COLUMN last_turn_ms INTEGER",
+      "ALTER TABLE sessions ADD COLUMN cost_usd REAL",
+      "ALTER TABLE sessions ADD COLUMN recap_at TEXT",
+      "ALTER TABLE sessions ADD COLUMN model TEXT",
+      "ALTER TABLE sessions ADD COLUMN pinned_skills TEXT",
+      "ALTER TABLE messages ADD COLUMN kind TEXT",
+      "ALTER TABLE messages ADD COLUMN tool_status TEXT",
+      "ALTER TABLE messages ADD COLUMN tool_output TEXT",
+      "ALTER TABLE messages ADD COLUMN tool_call_id TEXT",
+      "ALTER TABLE messages ADD COLUMN file_paths TEXT",
+      "ALTER TABLE messages ADD COLUMN duration_ms INTEGER",
+      "ALTER TABLE messages ADD COLUMN spill_id TEXT",
+      "ALTER TABLE messages ADD COLUMN spill_bytes INTEGER",
+      "ALTER TABLE schedule_runs ADD COLUMN reason TEXT",
+    ];
+    for (const sql of sessionMigrations) {
+      try {
+        this.db.exec(sql);
+      } catch {
+        // Column already exists
+      }
+    }
+  }
+
+  public close(): void {
+    this.db.close();
+  }
+
+  // Projects
+
+  public listProjects(): ProjectRecord[] {
+    const rows = this.db
+      .query<ProjectRow, []>("SELECT * FROM projects ORDER BY updated_at DESC, name ASC")
+      .all();
+    return rows.map(mapProjectRow);
+  }
+
+  public getProject(id: string): ProjectRecord | null {
+    const row = this.db
+      .query<ProjectRow, [string]>("SELECT * FROM projects WHERE id = ?")
+      .get(id);
+    return row ? mapProjectRow(row) : null;
+  }
+
+  public getProjectByPath(projectPath: string): ProjectRecord | null {
+    const row = this.db
+      .query<ProjectRow, [string]>("SELECT * FROM projects WHERE path = ?")
+      .get(projectPath);
+    return row ? mapProjectRow(row) : null;
+  }
+
+  public findProjectByNameOrPath(query: string): ProjectRecord | null {
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed) return null;
+    const all = this.listProjects();
+
+    const normalize = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+
+    const normQuery = normalize(trimmed);
+
+    // Known French/English STT mishearings of "ThinnyTT"
+    const thinnyAliases = new Set([
+      "thinnytt",
+      "thinny",
+      "thinytt",
+      "tinytt",
+      "tinitt",
+      "tinite",
+      "tinity",
+      "dignite",
+      "trinite",
+      "finitt",
+      "tt",
+    ]);
+    if (thinnyAliases.has(normQuery)) {
+      const thinny = all.find((p) => normalize(p.name) === "thinnytt");
+      if (thinny) return thinny;
+    }
+
+    const exact = all.find(
+      (p) =>
+        p.name.toLowerCase() === trimmed ||
+        p.path.toLowerCase() === trimmed ||
+        normalize(p.name) === normQuery,
+    );
+    if (exact) return exact;
+    return (
+      all.find(
+        (p) =>
+          p.name.toLowerCase().includes(trimmed) ||
+          trimmed.includes(p.name.toLowerCase()) ||
+          (normQuery.length >= 2 && normalize(p.name).includes(normQuery)) ||
+          p.path.toLowerCase().endsWith("/" + trimmed),
+      ) ?? null
+    );
+  }
+
+  public upsertProject(input: {
+    id?: string;
+    name: string;
+    path: string;
+    defaultAgent: AgentType;
+    gitBranch: string | null;
+  }): ProjectRecord {
+    const existing = this.getProjectByPath(input.path);
+    const now = new Date().toISOString();
+    if (existing) {
+      this.db
+        .query(
+          `UPDATE projects
+           SET name = ?, default_agent = ?, git_branch = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(input.name, input.defaultAgent, input.gitBranch, now, existing.id);
+      return this.getProject(existing.id)!;
+    }
+
+    const id = input.id ?? crypto.randomUUID();
+    this.db
+      .query(
+        `INSERT INTO projects (id, name, path, default_agent, git_branch, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.name, input.path, input.defaultAgent, input.gitBranch, now, now);
+    return this.getProject(id)!;
+  }
+
+  public deleteProject(id: string): boolean {
+    const result = this.db.query("DELETE FROM projects WHERE id = ?").run(id);
+    return result.changes > 0;
+  }
+
+  // Sessions
+
+  public listSessions(filters: SessionListFilters = {}): SessionRecord[] {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (filters.activeOnly) {
+      conditions.push("status != 'archived' AND archived_at IS NULL AND closed_at IS NULL");
+    }
+    if (filters.archived === true) {
+      conditions.push("(status = 'archived' OR archived_at IS NOT NULL)");
+    } else if (filters.archived === false) {
+      conditions.push("status != 'archived' AND archived_at IS NULL");
+    }
+    if (filters.projectId) {
+      conditions.push("project_id = ?");
+      params.push(filters.projectId);
+    }
+    if (filters.agentType) {
+      conditions.push("agent_type = ?");
+      params.push(filters.agentType);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const sql = `SELECT * FROM sessions ${whereClause} ORDER BY updated_at DESC`;
+    const rows = this.db.query<SessionRow, (string | number)[]>(sql).all(...params);
+    return rows.map(mapSessionRow);
+  }
+
+  public getSession(id: string): SessionRecord | null {
+    const row = this.db
+      .query<SessionRow, [string]>("SELECT * FROM sessions WHERE id = ?")
+      .get(id);
+    return row ? mapSessionRow(row) : null;
+  }
+
+  public getSessionByNativeId(agentType: AgentType, nativeSessionId: string): SessionRecord | null {
+    const row = this.db
+      .query<SessionRow, [string, string]>(
+        "SELECT * FROM sessions WHERE agent_type = ? AND native_session_id = ? LIMIT 1",
+      )
+      .get(agentType, nativeSessionId);
+    return row ? mapSessionRow(row) : null;
+  }
+
+  public createSession(input: {
+    id?: string;
+    projectId: string | null;
+    projectName: string;
+    agentType: AgentType;
+    model?: string | null;
+    nativeSessionId?: string | null;
+    cwd: string;
+    worktreePath?: string | null;
+    title: string;
+    status?: SessionStatus;
+    origin?: SessionOrigin;
+    lastSummary?: string;
+    progressText?: string | null;
+    lastActivityAt?: string | null;
+    missionId?: string | null;
+    closedAt?: string | null;
+    archivedAt?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+  }): SessionRecord {
+    const now = new Date().toISOString();
+    const id = input.id ?? crypto.randomUUID();
+    const createdAt = input.createdAt ?? now;
+    const updatedAt = input.updatedAt ?? now;
+    const lastActivityAt = input.lastActivityAt !== undefined ? input.lastActivityAt : updatedAt;
+
+    this.db
+      .query(
+        `INSERT INTO sessions (
+          id, project_id, project_name, agent_type, model, native_session_id,
+          cwd, worktree_path, title, status, origin,
+          last_summary, progress_text, last_activity_at, status_since, mission_id, closed_at, archived_at,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.projectId,
+        input.projectName,
+        input.agentType,
+        input.model ?? null,
+        input.nativeSessionId ?? null,
+        input.cwd,
+        input.worktreePath ?? null,
+        input.title,
+        input.status ?? "idle",
+        input.origin ?? "managed",
+        input.lastSummary ?? "",
+        input.progressText ?? null,
+        lastActivityAt,
+        updatedAt,
+        input.missionId ?? null,
+        input.closedAt ?? null,
+        input.archivedAt ?? null,
+        createdAt,
+        updatedAt,
+      );
+
+    return this.getSession(id)!;
+  }
+
+  public upsertDiscoveredSession(input: UpsertDiscoveredSessionInput): SessionRecord {
+    const existing = this.getSessionByNativeId(input.agentType, input.nativeSessionId);
+    if (!existing) {
+      return this.createSession({
+        projectId: input.projectId,
+        projectName: input.projectName,
+        agentType: input.agentType,
+        nativeSessionId: input.nativeSessionId,
+        cwd: input.cwd,
+        title: input.title,
+        status: input.status,
+        origin: "discovered",
+        lastSummary: input.lastSummary,
+        progressText: null,
+        lastActivityAt: input.updatedAt,
+        closedAt: shouldMarkDiscoveredClosed(input.status, input.updatedAt) ? input.updatedAt : null,
+        archivedAt: input.archivedAt,
+        createdAt: input.createdAt,
+        updatedAt: input.updatedAt,
+      });
+    }
+
+    // Preserve user close/archive choices and running state of actively driven sessions
+    const nextStatus =
+      existing.status === "running" || existing.status === "waiting_approval" || existing.status === "archived"
+        ? existing.status
+        : input.status;
+    const nextArchivedAt = existing.archivedAt ?? input.archivedAt;
+    const nextUpdatedAt = input.updatedAt > existing.updatedAt ? input.updatedAt : existing.updatedAt;
+    const nextLastActivityAt =
+      !existing.lastActivityAt || nextUpdatedAt > existing.lastActivityAt
+        ? nextUpdatedAt
+        : existing.lastActivityAt;
+    const nextSummary = input.lastSummary || existing.lastSummary;
+    const nextTitle = existing.title && existing.title !== "Untitled session" ? existing.title : input.title;
+
+    this.db
+      .query(
+        `UPDATE sessions
+         SET project_id = COALESCE(project_id, ?),
+             project_name = CASE WHEN project_id IS NULL OR project_name = '' THEN ? ELSE project_name END,
+             title = ?,
+             status = ?,
+             last_summary = ?,
+             last_activity_at = ?,
+             archived_at = ?,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        input.projectId,
+        input.projectName,
+        nextTitle,
+        nextStatus,
+        nextSummary,
+        nextLastActivityAt,
+        nextArchivedAt,
+        nextUpdatedAt,
+        existing.id,
+      );
+
+    return this.getSession(existing.id)!;
+  }
+
+  public updateSession(
+    id: string,
+    patch: Partial<
+      Pick<
+        SessionRecord,
+        | "projectId"
+        | "projectName"
+        | "nativeSessionId"
+        | "cwd"
+        | "worktreePath"
+        | "title"
+        | "status"
+        | "lastSummary"
+        | "progressText"
+        | "lastActivityAt"
+        | "statusSince"
+        | "lastTurnMs"
+        | "costUsd"
+        | "recapAt"
+        | "missionId"
+        | "closedAt"
+        | "archivedAt"
+      >
+    >,
+  ): SessionRecord | null {
+    const existing = this.getSession(id);
+    if (!existing) return null;
+
+    const now = new Date().toISOString();
+    // The date of the status moves when the status changes, and only then.
+    const statusSince =
+      patch.status !== undefined && patch.status !== existing.status
+        ? now
+        : patch.statusSince !== undefined
+          ? patch.statusSince
+          : (existing.statusSince ?? null);
+    this.db
+      .query(
+        `UPDATE sessions
+         SET project_id = ?,
+             project_name = ?,
+             native_session_id = ?,
+             cwd = ?,
+             worktree_path = ?,
+             title = ?,
+             status = ?,
+             last_summary = ?,
+             progress_text = ?,
+             last_activity_at = ?,
+             status_since = ?,
+             last_turn_ms = ?,
+             cost_usd = ?,
+             recap_at = ?,
+             mission_id = ?,
+             closed_at = ?,
+             archived_at = ?,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.projectId !== undefined ? patch.projectId : existing.projectId,
+        patch.projectName !== undefined ? patch.projectName : existing.projectName,
+        patch.nativeSessionId !== undefined ? patch.nativeSessionId : existing.nativeSessionId,
+        patch.cwd !== undefined ? patch.cwd : existing.cwd,
+        patch.worktreePath !== undefined ? patch.worktreePath : existing.worktreePath,
+        patch.title !== undefined ? patch.title : existing.title,
+        patch.status !== undefined ? patch.status : existing.status,
+        patch.lastSummary !== undefined ? patch.lastSummary : existing.lastSummary,
+        patch.progressText !== undefined ? patch.progressText : (existing.progressText ?? null),
+        patch.lastActivityAt !== undefined ? patch.lastActivityAt : now,
+        statusSince,
+        patch.lastTurnMs !== undefined ? patch.lastTurnMs : (existing.lastTurnMs ?? null),
+        patch.costUsd !== undefined ? patch.costUsd : (existing.costUsd ?? null),
+        patch.recapAt !== undefined ? patch.recapAt : (existing.recapAt ?? null),
+        patch.missionId !== undefined ? patch.missionId : existing.missionId,
+        patch.closedAt !== undefined ? patch.closedAt : existing.closedAt,
+        patch.archivedAt !== undefined ? patch.archivedAt : existing.archivedAt,
+        now,
+        id,
+      );
+
+    return this.getSession(id);
+  }
+
+  /** Replaces the skills pinned on a session. Pinning is not activity: the session keeps its place in the lists. */
+  public setSessionPinnedSkills(id: string, names: readonly string[]): SessionRecord | null {
+    this.db
+      .query("UPDATE sessions SET pinned_skills = ? WHERE id = ?")
+      .run(JSON.stringify(names), id);
+    return this.getSession(id);
+  }
+
+  public closeSession(id: string): SessionRecord | null {
+    const existing = this.getSession(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const nextStatus: SessionStatus =
+      existing.status === "running" || existing.status === "waiting_approval"
+        ? "completed"
+        : existing.status;
+    return this.updateSession(id, {
+      status: nextStatus,
+      progressText: null,
+      closedAt: now,
+    });
+  }
+
+  public reopenSession(id: string): SessionRecord | null {
+    const existing = this.getSession(id);
+    if (!existing) return null;
+    const nextStatus: SessionStatus = existing.status === "archived" ? "idle" : existing.status;
+    return this.updateSession(id, {
+      status: nextStatus,
+      closedAt: null,
+      archivedAt: null,
+    });
+  }
+
+  public archiveSession(id: string, snapshotJson?: string): SessionRecord | null {
+    const existing = this.getSession(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const updated = this.updateSession(id, {
+      status: "archived",
+      progressText: null,
+      closedAt: existing.closedAt ?? now,
+      archivedAt: now,
+    });
+    if (updated) {
+      const payload =
+        snapshotJson ??
+        JSON.stringify({
+          session: updated,
+          messages: this.listMessages(id),
+          archivedAt: now,
+        });
+      this.db
+        .query(
+          `INSERT INTO archive_snapshots (session_id, snapshot_json, archived_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET
+             snapshot_json = excluded.snapshot_json,
+             archived_at = excluded.archived_at`,
+        )
+        .run(id, payload, now);
+    }
+    return updated;
+  }
+
+  public getArchiveSnapshot(sessionId: string): { snapshotJson: string; archivedAt: string } | null {
+    const row = this.db
+      .query<ArchiveSnapshotRow, [string]>(
+        "SELECT session_id, snapshot_json, archived_at FROM archive_snapshots WHERE session_id = ?",
+      )
+      .get(sessionId);
+    if (!row) return null;
+    return {
+      snapshotJson: row.snapshot_json,
+      archivedAt: row.archived_at,
+    };
+  }
+
+  // Messages
+
+  public listMessages(sessionId: string, limit = 500): SessionMessage[] {
+    const rows = this.db
+      .query<MessageRow, [string, number]>(
+        "SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
+      )
+      .all(sessionId, limit);
+    return rows.map(mapMessageRow);
+  }
+
+  public addMessage(input: {
+    id?: string;
+    sessionId: string;
+    role: MessageRole;
+    content: string;
+    kind?: MessageKind;
+    toolName?: string | null;
+    toolInput?: string | null;
+    toolStatus?: ToolStatus | null;
+    toolOutput?: string | null;
+    toolCallId?: string | null;
+    filePaths?: string[] | null;
+    durationMs?: number | null;
+    spillId?: string | null;
+    spillBytes?: number | null;
+    createdAt?: string;
+  }): SessionMessage {
+    const id = input.id ?? crypto.randomUUID();
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    const filePathsJson =
+      Array.isArray(input.filePaths) && input.filePaths.length > 0
+        ? JSON.stringify(input.filePaths.slice(0, 50))
+        : null;
+    const durationMs =
+      typeof input.durationMs === "number" && input.durationMs >= 0
+        ? Math.round(input.durationMs)
+        : null;
+    const spillBytes =
+      typeof input.spillBytes === "number" && input.spillBytes >= 0 ? Math.round(input.spillBytes) : null;
+    this.db
+      .query(
+        `INSERT INTO messages
+           (id, session_id, role, content, tool_name, tool_input, kind, tool_status, tool_output, tool_call_id, file_paths, duration_ms, spill_id, spill_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.sessionId,
+        input.role,
+        input.content,
+        input.toolName ?? null,
+        input.toolInput ?? null,
+        input.kind ?? null,
+        input.toolStatus ?? null,
+        input.toolOutput ?? null,
+        input.toolCallId ?? null,
+        filePathsJson,
+        durationMs,
+        input.spillId ?? null,
+        spillBytes,
+        createdAt,
+      );
+    const row = this.db
+      .query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?")
+      .get(id);
+    return row
+      ? mapMessageRow(row)
+      : {
+          id,
+          sessionId: input.sessionId,
+          role: input.role,
+          content: input.content,
+          toolName: input.toolName ?? null,
+          toolInput: input.toolInput ?? null,
+          createdAt,
+        };
+  }
+
+  /**
+   * Updates a tool_call row in place (same id) so the UI shows one invocation card
+   * moving from running to success or failed. Null or omitted fields are left untouched.
+   */
+  public patchToolCall(messageId: string, patch: {
+    toolName?: string | null;
+    toolInput?: string | null;
+    status?: ToolStatus | null;
+    output?: string | null;
+    filePaths?: string[] | null;
+    durationMs?: number | null;
+    spillId?: string | null;
+    spillBytes?: number | null;
+  }): SessionMessage | null {
+    const existing = this.db
+      .query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?")
+      .get(messageId);
+    if (!existing) return null;
+    const incomingFiles =
+      Array.isArray(patch.filePaths) && patch.filePaths.length > 0
+        ? JSON.stringify(patch.filePaths.slice(0, 50))
+        : null;
+    const filePathsJson = incomingFiles ?? existing.file_paths;
+    const durationMs =
+      typeof patch.durationMs === "number" && patch.durationMs >= 0
+        ? Math.round(patch.durationMs)
+        : null;
+    const spillBytes =
+      typeof patch.spillBytes === "number" && patch.spillBytes >= 0 ? Math.round(patch.spillBytes) : null;
+    this.db
+      .query(
+        `UPDATE messages
+         SET kind = 'tool_call',
+             tool_name = COALESCE(?, tool_name),
+             tool_input = COALESCE(?, tool_input),
+             tool_status = COALESCE(?, tool_status),
+             tool_output = COALESCE(?, tool_output),
+             file_paths = ?,
+             duration_ms = COALESCE(?, duration_ms),
+             spill_id = COALESCE(?, spill_id),
+             spill_bytes = COALESCE(?, spill_bytes)
+         WHERE id = ?`,
+      )
+      .run(
+        patch.toolName ?? null,
+        patch.toolInput ?? null,
+        patch.status ?? null,
+        patch.output ?? null,
+        filePathsJson,
+        durationMs,
+        patch.spillId ?? null,
+        spillBytes,
+        messageId,
+      );
+    const row = this.db
+      .query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?")
+      .get(messageId);
+    return row ? mapMessageRow(row) : null;
+  }
+
+  public seedMessagesIfEmpty(
+    sessionId: string,
+    messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
+  ): SessionMessage[] {
+    const existing = this.listMessages(sessionId, 1);
+    if (existing.length > 0 || messages.length === 0) {
+      return this.listMessages(sessionId);
+    }
+    const tx = this.db.transaction(() => {
+      for (const msg of messages) {
+        this.addMessage({
+          sessionId,
+          role: msg.role,
+          content: msg.content,
+          kind: msg.kind,
+          toolName: msg.toolName ?? null,
+          toolInput: msg.toolInput ?? null,
+          toolStatus: msg.toolStatus ?? null,
+          toolOutput: msg.toolOutput ?? null,
+          toolCallId: msg.toolCallId ?? null,
+          filePaths: msg.filePaths ?? null,
+          durationMs: msg.durationMs ?? null,
+          createdAt: msg.createdAt,
+        });
+      }
+    });
+    tx();
+    return this.listMessages(sessionId);
+  }
+
+  // Full tool output (kept apart from the transcript when the inline preview is clipped)
+
+  public addSpill(input: {
+    sessionId: string;
+    messageId?: string | null;
+    content: string;
+  }): { id: string; bytes: number } {
+    const id = crypto.randomUUID();
+    const bytes = Buffer.byteLength(input.content, "utf8");
+    this.db
+      .query("INSERT INTO spills (id, session_id, message_id, content, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, input.sessionId, input.messageId ?? null, input.content, bytes, new Date().toISOString());
+    return { id, bytes };
+  }
+
+  /** The spill is returned only when it belongs to the given session. */
+  public getSpill(
+    sessionId: string,
+    id: string,
+  ): { id: string; content: string; bytes: number; createdAt: string } | null {
+    const row = this.db
+      .query<SpillRow, [string, string]>("SELECT * FROM spills WHERE id = ? AND session_id = ?")
+      .get(id, sessionId);
+    return row
+      ? { id: row.id, content: row.content, bytes: row.bytes, createdAt: row.created_at }
+      : null;
+  }
+
+  // Session goal
+
+  public getSessionGoal(sessionId: string): SessionGoal | null {
+    const row = this.db
+      .query<SessionGoalRow, [string]>("SELECT * FROM session_goals WHERE session_id = ?")
+      .get(sessionId);
+    return row ? mapGoalRow(row) : null;
+  }
+
+  /** Inserts the goal of a session, or replaces the one it already has. */
+  public upsertSessionGoal(goal: SessionGoal): void {
+    this.db
+      .query(
+        "INSERT INTO session_goals (id, session_id, objective, phase, blocked_code, blocked_message, rounds_started, max_rounds, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET objective = excluded.objective, phase = excluded.phase, blocked_code = excluded.blocked_code, blocked_message = excluded.blocked_message, rounds_started = excluded.rounds_started, max_rounds = excluded.max_rounds, updated_at = excluded.updated_at",
+      )
+      .run(
+        goal.id,
+        goal.sessionId,
+        goal.objective,
+        goal.phase,
+        goal.blockedReason?.code ?? null,
+        goal.blockedReason?.message ?? null,
+        goal.roundsStarted,
+        goal.maxRounds,
+        goal.createdAt,
+        goal.updatedAt,
+      );
+  }
+
+  public deleteSessionGoal(sessionId: string): boolean {
+    return this.db.query("DELETE FROM session_goals WHERE session_id = ?").run(sessionId).changes > 0;
+  }
+
+  // Usage reported by the agents
+
+  public addTurnUsage(sessionId: string, usage: TurnUsage): void {
+    this.db
+      .query(
+        "INSERT INTO turn_usage (id, session_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        crypto.randomUUID(),
+        sessionId,
+        Math.max(0, Math.round(usage.inputTokens)),
+        Math.max(0, Math.round(usage.outputTokens)),
+        Math.max(0, Math.round(usage.cacheReadTokens)),
+        Math.max(0, Math.round(usage.cacheWriteTokens)),
+        typeof usage.costUsd === "number" && usage.costUsd >= 0 ? usage.costUsd : null,
+        usage.model ?? null,
+        usage.createdAt ?? new Date().toISOString(),
+      );
+  }
+
+  public listTurnUsage(sessionId: string): TurnUsage[] {
+    return this.db
+      .query<TurnUsageRow, [string]>("SELECT * FROM turn_usage WHERE session_id = ? ORDER BY created_at ASC")
+      .all(sessionId)
+      .map(mapUsageRow);
+  }
+
+  // Approvals
+
+  public listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
+    if (status) {
+      const rows = this.db
+        .query<ApprovalRow, [string]>(
+          "SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC",
+        )
+        .all(status);
+      return rows.map(mapApprovalRow);
+    }
+    const rows = this.db
+      .query<ApprovalRow, []>("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 200")
+      .all();
+    return rows.map(mapApprovalRow);
+  }
+
+  public getApproval(id: string): ApprovalRequest | null {
+    const row = this.db
+      .query<ApprovalRow, [string]>("SELECT * FROM approvals WHERE id = ?")
+      .get(id);
+    return row ? mapApprovalRow(row) : null;
+  }
+
+  public createApproval(input: {
+    id?: string;
+    sessionId: string;
+    agentType: AgentType;
+    toolName: string;
+    description: string;
+    payloadJson: string;
+  }): ApprovalRequest {
+    const id = input.id ?? crypto.randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .query(
+        `INSERT INTO approvals (
+          id, session_id, agent_type, tool_name, description, payload_json, status, created_at, resolved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+      )
+      .run(id, input.sessionId, input.agentType, input.toolName, input.description, input.payloadJson, now);
+    return this.getApproval(id)!;
+  }
+
+  public resolveApproval(id: string, status: "allowed" | "denied"): ApprovalRequest | null {
+    const existing = this.getApproval(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .query("UPDATE approvals SET status = ?, resolved_at = ? WHERE id = ?")
+      .run(status, now, id);
+    return this.getApproval(id);
+  }
+
+  // Missions
+
+  public listMissions(limit = 50): JarvisMission[] {
+    const rows = this.db
+      .query<MissionRow, [number]>("SELECT * FROM missions ORDER BY updated_at DESC LIMIT ?")
+      .all(limit);
+    return rows.map(mapMissionRow);
+  }
+
+  public getMission(id: string): JarvisMission | null {
+    const row = this.db
+      .query<MissionRow, [string]>("SELECT * FROM missions WHERE id = ?")
+      .get(id);
+    return row ? mapMissionRow(row) : null;
+  }
+
+  public upsertMission(mission: JarvisMission): JarvisMission {
+    this.db
+      .query(
+        `INSERT INTO missions (id, goal, language, status, steps_json, summary, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           goal = excluded.goal,
+           language = excluded.language,
+           status = excluded.status,
+           steps_json = excluded.steps_json,
+           summary = excluded.summary,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        mission.id,
+        mission.goal,
+        mission.language,
+        mission.status,
+        JSON.stringify(mission.steps),
+        mission.summary,
+        mission.createdAt,
+        mission.updatedAt,
+      );
+    return this.getMission(mission.id)!;
+  }
+
+  // Jarvis messages
+
+  public listJarvisMessages(limit = 100): JarvisMessage[] {
+    // The order of insertion breaks the ties of a date given to the millisecond: a reply that
+    // lands in the same millisecond as its message stays after it.
+    const rows = this.db
+      .query<JarvisMessageRow, [number]>(
+        "SELECT * FROM (SELECT rowid AS seq, * FROM jarvis_messages ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at ASC, seq ASC",
+      )
+      .all(limit);
+    return rows.map(mapJarvisMessageRow);
+  }
+
+  public addJarvisMessage(input: {
+    id?: string;
+    role: "user" | "jarvis";
+    source: "voice" | "text" | "autonomous";
+    language: ResolvedLanguage;
+    text: string;
+    speechText: string | null;
+    actions?: JarvisActionResult[];
+    missionId?: string | null;
+    createdAt?: string;
+  }): JarvisMessage {
+    const id = input.id ?? crypto.randomUUID();
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    const actions = input.actions ?? [];
+    this.db
+      .query(
+        `INSERT INTO jarvis_messages (
+          id, role, source, language, text, speech_text, actions_json, mission_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.role,
+        input.source,
+        input.language,
+        input.text,
+        input.speechText,
+        JSON.stringify(actions),
+        input.missionId ?? null,
+        createdAt,
+      );
+
+    return {
+      id,
+      role: input.role,
+      source: input.source,
+      language: input.language,
+      text: input.text,
+      speechText: input.speechText,
+      actions,
+      missionId: input.missionId ?? null,
+      createdAt,
+    };
+  }
+
+  /** Messages still in the conversation of the assistant. */
+  public countJarvisMessages(): number {
+    return this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM jarvis_messages").get()?.n ?? 0;
+  }
+
+  /** Empties the conversation of the assistant, and returns how many messages went. */
+  public clearJarvisMessages(): number {
+    return this.db.query("DELETE FROM jarvis_messages").run().changes;
+  }
+
+  // Memory of the assistant
+
+  /** The facts the assistant keeps about the user, the latest first. */
+  public listAssistantFacts(limit = MAX_STORED_FACTS): AssistantFact[] {
+    return this.db
+      .query<AssistantFactRow, [number]>(
+        "SELECT * FROM assistant_facts ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+      )
+      .all(limit)
+      .map(mapAssistantFactRow);
+  }
+
+  /**
+   * Keeps facts about the user. A fact already kept, whatever its capitals or its accents, is
+   * not written twice: it becomes recent. Beyond the agreed size the oldest facts read from
+   * conversations go; one written by hand is never dropped.
+   */
+  public addAssistantFacts(
+    texts: readonly string[],
+    source: "auto" | "user",
+    now: Date = new Date(),
+  ): { added: number; touched: number } {
+    const at = now.toISOString();
+    const find = this.db.query<{ id: string }, [string]>("SELECT id FROM assistant_facts WHERE folded = ?");
+    const touch = this.db.query("UPDATE assistant_facts SET updated_at = ? WHERE id = ?");
+    const insert = this.db.query(
+      "INSERT INTO assistant_facts (id, text, folded, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    let added = 0;
+    let touched = 0;
+    for (const text of texts) {
+      const clean = text.trim();
+      const folded = foldFact(clean);
+      if (!folded) continue;
+      const existing = find.get(folded);
+      if (existing) {
+        touch.run(at, existing.id);
+        touched += 1;
+      } else {
+        insert.run(crypto.randomUUID(), clean, folded, source, at, at);
+        added += 1;
+      }
+    }
+    if (added > 0) this.forgetOldestReadFacts();
+    return { added, touched };
+  }
+
+  private forgetOldestReadFacts(): void {
+    const total = this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM assistant_facts").get()?.n ?? 0;
+    const excess = total - MAX_STORED_FACTS;
+    if (excess <= 0) return;
+    this.db
+      .query(
+        "DELETE FROM assistant_facts WHERE id IN (SELECT id FROM assistant_facts WHERE source = 'auto' ORDER BY updated_at ASC, created_at ASC LIMIT ?)",
+      )
+      .run(excess);
+  }
+
+  public deleteAssistantFact(id: string): boolean {
+    return this.db.query("DELETE FROM assistant_facts WHERE id = ?").run(id).changes > 0;
+  }
+
+  /** Forgets every fact, and returns how many went. */
+  public clearAssistantFacts(): number {
+    return this.db.query("DELETE FROM assistant_facts").run().changes;
+  }
+
+  // Settings
+
+  public getSettings(): ThinnySettings {
+    const row = this.db
+      .query<{ value_json: string }, [string]>("SELECT value_json FROM settings WHERE key = ?")
+      .get("thinny_settings");
+    if (!row) {
+      return {
+        ...DEFAULT_SETTINGS,
+        agentModels: { ...DEFAULT_SETTINGS.agentModels },
+        agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
+      };
+    }
+    try {
+      const parsed = JSON.parse(row.value_json) as Partial<ThinnySettings>;
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        agentModels: {
+          ...DEFAULT_SETTINGS.agentModels,
+          ...(parsed.agentModels ?? {}),
+        },
+        agentBinaries: {
+          ...DEFAULT_SETTINGS.agentBinaries,
+          ...(parsed.agentBinaries ?? {}),
+        },
+      };
+    } catch {
+      return {
+        ...DEFAULT_SETTINGS,
+        agentModels: { ...DEFAULT_SETTINGS.agentModels },
+        agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
+      };
+    }
+  }
+
+  public updateSettings(patch: Partial<ThinnySettings>): ThinnySettings {
+    const current = this.getSettings();
+    const merged: ThinnySettings = {
+      ...current,
+      ...patch,
+      agentModels: {
+        ...current.agentModels,
+        ...(patch.agentModels ?? {}),
+      },
+      agentBinaries: {
+        ...current.agentBinaries,
+        ...(patch.agentBinaries ?? {}),
+      },
+    };
+    // The name is stored clean whatever the caller sent (menu, panel, raw API call).
+    merged.assistantName = normalizeAssistantName(merged.assistantName);
+    // An unknown theme falls back to the default one.
+    merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
+    this.db
+      .query(
+        `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(JSON.stringify(merged));
+    return merged;
+  }
+
+  // Schedules
+
+  public listSchedules(): ScheduleRecord[] {
+    return this.db.query<ScheduleRow, []>("SELECT * FROM schedules ORDER BY created_at ASC").all().map(mapScheduleRow);
+  }
+
+  public getSchedule(id: string): ScheduleRecord | null {
+    const row = this.db.query<ScheduleRow, [string]>("SELECT * FROM schedules WHERE id = ?").get(id);
+    return row ? mapScheduleRow(row) : null;
+  }
+
+  /** Inserts a schedule, or replaces every field of the one with the same id. */
+  public upsertSchedule(schedule: ScheduleRecord): void {
+    this.db
+      .query("INSERT INTO schedules (id, title, prompt, agent_type, project_id, cwd, timing_json, target, enabled, session_id, last_run_at, next_run_at, run_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
+      .run(
+        schedule.id,
+        schedule.title,
+        schedule.prompt,
+        schedule.agentType,
+        schedule.projectId,
+        schedule.cwd,
+        JSON.stringify(schedule.timing),
+        schedule.target,
+        schedule.enabled ? 1 : 0,
+        schedule.sessionId,
+        schedule.lastRunAt,
+        schedule.nextRunAt,
+        schedule.runCount,
+        schedule.createdAt,
+        schedule.updatedAt,
+      );
+    this.db
+      .query("UPDATE schedules SET title = ?, prompt = ?, agent_type = ?, project_id = ?, cwd = ?, timing_json = ?, target = ?, enabled = ?, session_id = ?, last_run_at = ?, next_run_at = ?, run_count = ?, updated_at = ? WHERE id = ?")
+      .run(
+        schedule.title,
+        schedule.prompt,
+        schedule.agentType,
+        schedule.projectId,
+        schedule.cwd,
+        JSON.stringify(schedule.timing),
+        schedule.target,
+        schedule.enabled ? 1 : 0,
+        schedule.sessionId,
+        schedule.lastRunAt,
+        schedule.nextRunAt,
+        schedule.runCount,
+        schedule.updatedAt,
+        schedule.id,
+      );
+  }
+
+  public deleteSchedule(id: string): boolean {
+    return this.db.query("DELETE FROM schedules WHERE id = ?").run(id).changes > 0;
+  }
+
+  /** Newest first. */
+  public listScheduleRuns(scheduleId: string, limit = SCHEDULE_RUNS_KEPT): ScheduleRun[] {
+    return this.db
+      .query<ScheduleRunRow, [string, number]>("SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC LIMIT ?")
+      .all(scheduleId, limit)
+      .map(mapScheduleRunRow);
+  }
+
+  public addScheduleRun(run: ScheduleRun): void {
+    this.db
+      .query("INSERT INTO schedule_runs (id, schedule_id, scheduled_for, session_id, status, reason, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(run.id, run.scheduleId, run.scheduledFor, run.sessionId, run.status, run.reason ?? null, run.error, run.createdAt);
+    // Keep the history of each schedule bounded.
+    this.db
+      .query("DELETE FROM schedule_runs WHERE schedule_id = ? AND id NOT IN (SELECT id FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC LIMIT ?)")
+      .run(run.scheduleId, run.scheduleId, SCHEDULE_RUNS_KEPT);
+  }
+
+  // Search
+
+  /**
+   * Sessions whose title, summary or messages contain every word of the query. Message
+   * matches come first with an extract around the match, most recent session first.
+   */
+  public searchSessions(query: string, limit = 30): SearchResult[] {
+    const needle = query.trim();
+    if (!needle) return [];
+    const results = new Map<string, SearchResult>();
+
+    const match = buildSearchMatch(needle);
+    if (match) {
+      const rows = this.db
+        .query<{ session_id: string; snippet: string; created_at: string }, [string, number]>("SELECT m.session_id, snippet(messages_fts, 0, '\u0001', '\u0002', '...', 12) AS snippet, m.created_at FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ? ORDER BY m.created_at DESC LIMIT ?")
+        .all(match, 400);
+      for (const row of rows) {
+        if (results.has(row.session_id)) continue;
+        const session = this.getSession(row.session_id);
+        if (!session) continue;
+        results.set(session.id, {
+          sessionId: session.id,
+          title: session.title,
+          projectName: session.projectName,
+          agentType: session.agentType,
+          status: session.status,
+          archivedAt: session.archivedAt,
+          snippet: cleanSnippet(row.snippet),
+          createdAt: session.createdAt,
+          lastActivityAt: session.lastActivityAt ?? session.updatedAt,
+        });
+      }
+    }
+
+    const foldedNeedle = foldSearchText(needle);
+    if (foldedNeedle) {
+      for (const session of this.listSessions()) {
+        if (results.has(session.id)) continue;
+        const haystack = `${foldSearchText(session.title)} ${foldSearchText(session.lastSummary)}`;
+        if (!haystack.includes(foldedNeedle)) continue;
+        results.set(session.id, {
+          sessionId: session.id,
+          title: session.title,
+          projectName: session.projectName,
+          agentType: session.agentType,
+          status: session.status,
+          archivedAt: session.archivedAt,
+          // The summary carries raw Markdown: the marks go before the interface shows it.
+          snippet: plainSnippet(session.lastSummary || session.title, needle.split(/\s+/)),
+          createdAt: session.createdAt,
+          lastActivityAt: session.lastActivityAt ?? session.updatedAt,
+        });
+      }
+    }
+
+    return Array.from(results.values())
+      .sort((a, b) => (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""))
+      .slice(0, limit);
+  }
+}

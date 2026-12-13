@@ -1,0 +1,190 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { AssistantMemoryPayload } from "@thinnytt/shared";
+import { useT } from "../i18n";
+
+export interface AssistantMemorySectionProps {
+  /** What the daemon keeps; null until it answered. */
+  memory: AssistantMemoryPayload | null;
+  /** The switch, as the form of the settings holds it: it is saved with the other settings. */
+  enabled: boolean;
+  onToggle: (enabled: boolean) => void;
+  onAdd: (text: string) => Promise<void>;
+  onForget: (id: string) => Promise<void>;
+  onForgetAll: () => Promise<void>;
+  onForgetConversation: () => Promise<void>;
+}
+
+/** How long a forget command waits for its confirmation before it takes its name back. */
+const CONFIRM_MS = 4000;
+/** Facts shown at most in the list: the rest is kept, only not drawn. */
+const SHOWN_FACTS = 50;
+
+type ForgetCommand = "conversation" | "all";
+
+/**
+ * The memory of the assistant in the settings: its switch, a fact kept by hand, what is kept
+ * with a way to forget it, and the conversation it recalls. Every command is in view at rest.
+ */
+export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
+  memory,
+  enabled,
+  onToggle,
+  onAdd,
+  onForget,
+  onForgetAll,
+  onForgetConversation,
+}) => {
+  const t = useT();
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  // The forget command that waits for a second click.
+  const [confirming, setConfirming] = useState<ForgetCommand | null>(null);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+    },
+    [],
+  );
+
+  const facts = memory?.facts ?? [];
+  const conversationMessages = memory?.conversationMessages ?? 0;
+
+  const run = async (action: () => Promise<void>, done: string) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+      setMessage(done);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      setMessage(
+        reason === "Fact refused" ? t("memoryFactRefused") : reason ? reason : t("memoryFailed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleKeep = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    await run(async () => {
+      await onAdd(text);
+      setDraft("");
+    }, t("memoryKept"));
+  };
+
+  // A first click arms the command, a second one runs it. Forgetting cannot be undone.
+  const handleForget = async (command: ForgetCommand) => {
+    if (confirming !== command) {
+      setConfirming(command);
+      if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+      confirmTimer.current = setTimeout(() => setConfirming(null), CONFIRM_MS);
+      return;
+    }
+    if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+    setConfirming(null);
+    await run(command === "all" ? onForgetAll : onForgetConversation, t("memoryForgotten"));
+  };
+
+  return (
+    <section className="panel-section" aria-labelledby="set-memory-title">
+      <h3 id="set-memory-title">{t("memorySection")}</h3>
+      <label className="check">
+        <input
+          id="set-memory"
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => onToggle(event.target.checked)}
+        />
+        <span>{t("memoryEnabled")}</span>
+      </label>
+      <p className="field-hint">{t("memoryHint")}</p>
+
+      <div className="memory-add">
+        <div className="form-row">
+          <label htmlFor="set-memory-fact">{t("memoryAddLabel")}</label>
+          <input
+            id="set-memory-fact"
+            className="field"
+            type="text"
+            maxLength={200}
+            value={draft}
+            placeholder={t("memoryAddPlaceholder")}
+            onChange={(event) => setDraft(event.target.value)}
+            // Enter keeps the fact alone: the form of the settings must not be sent.
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && draft.trim()) {
+                event.preventDefault();
+                void handleKeep();
+              }
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={busy || draft.trim().length === 0}
+          onClick={() => void handleKeep()}
+        >
+          {t("memoryKeep")}
+        </button>
+      </div>
+
+      {memory && (
+        <p className="field-hint">
+          {t("memorySummary", { facts: facts.length, messages: conversationMessages })}
+        </p>
+      )}
+
+      {facts.length === 0 ? (
+        <p className="field-hint">{t("memoryEmpty")}</p>
+      ) : (
+        <ul className="memory-facts" aria-label={t("memoryFacts")}>
+          {facts.slice(0, SHOWN_FACTS).map((fact) => (
+            <li key={fact.id} className="memory-fact">
+              <span className="memory-fact-text">{fact.text}</span>
+              {fact.source === "user" && <span className="memory-fact-flag">{t("memoryByHand")}</span>}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() => void run(() => onForget(fact.id), t("memoryForgotten"))}
+              >
+                {t("memoryForgetOne")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="cua-actions">
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={busy || conversationMessages === 0}
+          onClick={() => void handleForget("conversation")}
+        >
+          {confirming === "conversation" ? t("memoryConfirm") : t("memoryForgetConversation")}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-danger"
+          disabled={busy || facts.length === 0}
+          onClick={() => void handleForget("all")}
+        >
+          {confirming === "all" ? t("memoryConfirm") : t("memoryForgetAll")}
+        </button>
+      </div>
+
+      {message && (
+        <p className="field-hint" role="status">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+};

@@ -1,0 +1,496 @@
+/*
+ * The page of a report, drawn in its own frame. Nothing loads there and no script runs. The frame
+ * passes the colours and fonts of the console under their names; the fallbacks are their values.
+ * Its ground is the surface of the centre, so the page reads as part of it.
+ */
+html,
+body {
+  margin: 0;
+  background: var(--console-surface);
+}
+
+/* A flow root: the margins of the page stay inside the body, whose box is then the height of the
+   page the frame takes, and shrinks again when a disclosure closes */
+body {
+  display: flow-root;
+  color: var(--console-text, #f3f1ea);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+table,
+pre,
+blockquote,
+figure,
+aside,
+details {
+  margin: 0 0 16px;
+}
+
+h1 {
+  margin-bottom: 8px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h2 {
+  margin-top: 32px;
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+h3,
+h4 {
+  margin-top: 24px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--console-text-muted, #b9b6ac);
+}
+
+p,
+.r-lead {
+  max-width: 72ch;
+}
+
+ul,
+ol {
+  padding-left: 24px;
+}
+
+li {
+  margin-bottom: 4px;
+}
+
+::marker {
+  color: var(--console-text-faint, #a3a096);
+}
+
+strong {
+  font-weight: 600;
+}
+
+/* Only what opens somewhere is drawn as a link: an address the page dropped leaves plain text. */
+a[href] {
+  color: var(--console-text, #f3f1ea);
+  text-decoration: underline;
+  text-decoration-color: var(--console-line-strong, #4a4943);
+  text-underline-offset: 2px;
+  transition: text-decoration-color var(--speed, 150ms) var(--ease, ease);
+}
+
+a[href]:hover {
+  text-decoration-color: var(--console-text-faint, #a3a096);
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal-yellow, #f2b705);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--signal-yellow, #f2b705);
+  color: var(--on-yellow, #1b1d21);
+}
+
+code,
+kbd {
+  padding: 0 4px;
+  font-family: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+  font-size: 12px;
+}
+
+code {
+  background: var(--console-well, #1a1917);
+  border-radius: var(--radius-sm, 6px);
+}
+
+kbd {
+  border: 1px solid var(--console-line-strong, #4a4943);
+  border-radius: var(--radius-sm, 6px);
+}
+
+pre {
+  padding: 16px;
+  overflow-x: auto;
+  background: var(--console-well, #1a1917);
+  border: 1px solid var(--console-line, #3a3934);
+  border-radius: var(--radius-lg, 12px);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+pre::-webkit-scrollbar {
+  height: 8px;
+}
+
+pre::-webkit-scrollbar-track {
+  background: var(--console-well, #1a1917);
+}
+
+pre::-webkit-scrollbar-thumb {
+  background: var(--console-line-strong, #4a4943);
+  border-radius: var(--radius-pill, 999px);
+}
+
+blockquote {
+  padding-left: 16px;
+  border-left: 1px solid var(--console-line, #3a3934);
+  color: var(--console-text-muted, #b9b6ac);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+caption {
+  padding-bottom: 8px;
+  font-size: 12px;
+  color: var(--console-text-faint, #a3a096);
+  text-align: left;
+}
+
+th,
+td {
+  padding: 8px 16px;
+  border-top: 1px solid var(--console-line, #3a3934);
+  border-right: 1px solid var(--console-line, #3a3934);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  border-top: 0;
+  background: var(--console-strip);
+  color: var(--console-text-faint, #a3a096);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+/* A table without its head starts without a line above its first row. */
+table > tbody:first-child > tr:first-child > td,
+table > tr:first-child > td {
+  border-top: 0;
+}
+
+/* Figures to read at a glance. A cell keeps its value at the bottom of its row, so the values
+   line up even when a label runs on two lines. */
+.r-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 16px 24px;
+}
+
+.r-kpis > div {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+  border-top: 1px solid var(--console-line, #3a3934);
+}
+
+.r-kpis dt {
+  font-size: 12px;
+  color: var(--console-text-faint, #a3a096);
+}
+
+.r-kpis dd {
+  margin: auto 0 0;
+  padding-top: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* What is done and what is left: the state box of the task list, its fill alone carrying the state */
+.r-todo,
+.r-steps {
+  padding-left: 0;
+  list-style: none;
+}
+
+.r-todo li,
+.r-steps li {
+  position: relative;
+  max-width: 72ch;
+  margin-bottom: 8px;
+  padding-left: 32px;
+}
+
+.r-todo li::before {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  background: var(--console-well, #1a1917);
+  border: 1px solid var(--console-line-strong, #4a4943);
+  border-radius: var(--radius-sm, 6px);
+  content: "";
+}
+
+.r-todo li.is-done::before {
+  background: var(--signal-green-dim, #16352a);
+}
+
+.r-todo li.is-done::after {
+  position: absolute;
+  top: 6px;
+  left: 5px;
+  width: 4px;
+  height: 8px;
+  box-sizing: border-box;
+  border-right: 2px solid var(--signal-green, #4cc38a);
+  border-bottom: 2px solid var(--signal-green, #4cc38a);
+  transform: rotate(45deg);
+  content: "";
+}
+
+.r-todo li.is-failed::before {
+  background: var(--signal-red-dim, #3c1a1d);
+}
+
+.r-todo li.is-failed::after {
+  position: absolute;
+  top: 8px;
+  left: 4px;
+  width: 8px;
+  height: 8px;
+  background: var(--signal-red, #f06a6f);
+  content: "";
+}
+
+.r-todo li.is-skipped {
+  color: var(--console-text-faint, #a3a096);
+}
+
+.r-todo li.is-skipped::before {
+  background: transparent;
+  border-style: dashed;
+}
+
+/* A sequence: its rank in the margin, coloured by its state */
+.r-steps {
+  counter-reset: step;
+}
+
+.r-steps li::before {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--console-text-muted, #b9b6ac);
+  text-align: center;
+  counter-increment: step;
+  content: counter(step);
+}
+
+.r-steps li.is-done::before {
+  color: var(--signal-green-text, #8fd9b6);
+}
+
+.r-steps li.is-failed::before {
+  color: var(--signal-red-text, #f4a3a6);
+}
+
+.r-steps li.is-skipped {
+  color: var(--console-text-faint, #a3a096);
+}
+
+.r-steps li.is-skipped::before {
+  color: var(--console-text-faint, #a3a096);
+}
+
+/* Two sections side by side, one under the other on a narrow page */
+.r-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.r-grid > * {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/* The sections of the grid start level with each other */
+.r-grid h2,
+.r-grid h3 {
+  margin-top: 0;
+}
+
+@media (max-width: 639px) {
+  .r-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What needs the reader's attention: an opaque surface, a neutral border, a tone for its text */
+.r-note {
+  padding: 16px;
+  background: var(--console-strip);
+  border: 1px solid var(--console-line, #3a3934);
+  border-radius: var(--radius-lg, 12px);
+}
+
+.r-note > :last-child {
+  margin-bottom: 0;
+}
+
+.r-note h2,
+.r-note h3 {
+  margin-top: 0;
+}
+
+.r-note a[href] {
+  color: inherit;
+}
+
+.is-good {
+  color: var(--signal-green-text, #8fd9b6);
+}
+
+.is-warn {
+  color: var(--signal-yellow-text, #f2d27a);
+}
+
+.is-bad {
+  color: var(--signal-red-text, #f4a3a6);
+}
+
+.r-note.is-warn {
+  background: var(--signal-yellow-dim, #3f3208);
+}
+
+.r-note.is-good {
+  background: var(--signal-green-dim, #16352a);
+}
+
+.r-note.is-bad {
+  background: var(--signal-red-dim, #3c1a1d);
+}
+
+/* Technical details, closed until the reader asks. Nothing runs in the frame, so the chevron of
+   every disclosure of the console is drawn here in CSS and turns when the details opens. */
+details {
+  padding: 0 16px;
+  border: 1px solid var(--console-line, #3a3934);
+  border-radius: var(--radius, 8px);
+}
+
+details[open] {
+  padding-bottom: 16px;
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--console-text-muted, #b9b6ac);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 2px;
+  box-sizing: border-box;
+  border-right: 1.5px solid var(--console-text-faint, #a3a096);
+  border-bottom: 1.5px solid var(--console-text-faint, #a3a096);
+  transform: rotate(-45deg);
+  transition: transform var(--speed, 150ms) var(--ease, ease);
+  content: "";
+}
+
+details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+summary:hover {
+  color: var(--console-text, #f3f1ea);
+}
+
+/* The quiet parts */
+small,
+time,
+figcaption,
+footer {
+  font-size: 12px;
+  color: var(--console-text-faint, #a3a096);
+}
+
+footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--console-line, #3a3934);
+}
+
+hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--console-line, #3a3934);
+}
+
+mark {
+  padding: 0 4px;
+  background: var(--signal-yellow-dim, #3f3208);
+  color: var(--signal-yellow-text, #f2d27a);
+}
+
+figure pre {
+  margin-bottom: 8px;
+}
+
+abbr[title] {
+  text-decoration: underline dotted var(--console-text-faint, #a3a096);
+  text-underline-offset: 2px;
+}

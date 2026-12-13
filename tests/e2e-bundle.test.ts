@@ -1,0 +1,517 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..");
+const APP_BUNDLE = join(ROOT, "dist", "ThinnyTT.app");
+const DAEMON_BIN = join(APP_BUNDLE, "Contents", "Resources", "thinny-daemon");
+const SHELL_BIN = join(APP_BUNDLE, "Contents", "MacOS", "ThinnyShell");
+const UI_DIR = join(APP_BUNDLE, "Contents", "Resources", "ui");
+const ICON_FILE = join(APP_BUNDLE, "Contents", "Resources", "AppIcon.icns");
+const INFO_PLIST = join(APP_BUNDLE, "Contents", "Info.plist");
+
+describe("ThinnyTT.app end-to-end bundle verification", () => {
+  let tempDir = "";
+  let proc: ReturnType<typeof Bun.spawn> | null = null;
+  let port = 47391;
+  let testToken = "";
+  let baseUrl = "";
+
+  beforeAll(async () => {
+    expect(existsSync(APP_BUNDLE)).toBe(true);
+    expect(existsSync(DAEMON_BIN)).toBe(true);
+    expect(existsSync(SHELL_BIN)).toBe(true);
+    expect(existsSync(join(UI_DIR, "index.html"))).toBe(true);
+    expect(existsSync(ICON_FILE)).toBe(true);
+    expect(existsSync(INFO_PLIST)).toBe(true);
+
+    tempDir = mkdtempSync(join(tmpdir(), "thinnytt-e2e-"));
+    testToken = `e2e-${crypto.randomUUID()}`;
+    const randBuf = new Uint16Array(1);
+    crypto.getRandomValues(randBuf);
+    port = 47400 + (randBuf[0]! % 500);
+    baseUrl = `http://127.0.0.1:${port}`;
+
+    // Started away from the repository: what the bundle does not carry cannot be found there.
+    proc = Bun.spawn([DAEMON_BIN], {
+      cwd: tempDir,
+      env: {
+        ...process.env,
+        THINNY_PORT: String(port),
+        THINNY_TOKEN: testToken,
+        THINNY_DB_PATH: join(tempDir, "e2e.sqlite"),
+        THINNY_WRITE_DAEMON_JSON: "false",
+        THINNY_UI_DIR: UI_DIR,
+        // Keys stay with this daemon: the bundle under test never reads the Keychain of the machine.
+        THINNY_SECRETS_STORE: "memory",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    // Wait for /health to become ready
+    let healthy = false;
+    for (let i = 0; i < 40; i += 1) {
+      try {
+        const res = await fetch(`${baseUrl}/health`);
+        if (res.ok) {
+          healthy = true;
+          break;
+        }
+      } catch {
+        // Still starting
+      }
+      await Bun.sleep(150);
+    }
+    expect(healthy).toBe(true);
+  });
+
+  afterAll(async () => {
+    if (proc) {
+      proc.kill("SIGTERM");
+      await proc.exited;
+      proc = null;
+    }
+    if (tempDir) {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("health endpoint detects local AI CLIs (Claude Code, ZCode, Hermes)", async () => {
+    const res = await fetch(`${baseUrl}/health`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      agentsDetected: Array<{ agentType: string; installed: boolean }>;
+    };
+    expect(body.ok).toBe(true);
+    const byType = new Map(body.agentsDetected.map((a) => [a.agentType, a.installed]));
+    expect(byType.get("claude")).toBe(true);
+    expect(byType.get("zcode")).toBe(true);
+    expect(byType.get("hermes")).toBe(true);
+  });
+
+  test("serves bundled thinny-ui index.html and protects /api/* with Bearer auth", async () => {
+    const uiRes = await fetch(`${baseUrl}/`);
+    expect(uiRes.status).toBe(200);
+    const html = await uiRes.text();
+    expect(html).toContain("<title>ThinnyTT Control Plane</title>");
+
+    const unauth = await fetch(`${baseUrl}/api/state`);
+    expect(unauth.status).toBe(401);
+
+    const auth = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    expect(auth.status).toBe(200);
+    const snapshot = (await auth.json()) as {
+      sessions: unknown[];
+      slimeState: { mood: string; activeSessionCount: number };
+      settings: { language: string; voiceMode: string; assistantName: string; wakeWordEnabled: boolean; alwaysOnMicrophone: boolean };
+    };
+    expect(snapshot.slimeState).toBeDefined();
+    expect(snapshot.settings.language).toBe("fr");
+    expect(snapshot.settings.voiceMode).toBe("local");
+    // The assistant keeps its default name and the wake word is on, but the microphone is not armed until asked.
+    expect(snapshot.settings.assistantName).toBe("Jarvis");
+    expect(snapshot.settings.wakeWordEnabled).toBe(true);
+    expect(snapshot.settings.alwaysOnMicrophone).toBe(false);
+
+    // The standby of the wake word is a voice state of its own; a line sent with it is shown as is.
+    const voiceHeaders = { Authorization: `Bearer ${testToken}`, "Content-Type": "application/json" };
+    const standbyRes = await fetch(`${baseUrl}/api/voice/state`, {
+      method: "POST",
+      headers: voiceHeaders,
+      body: JSON.stringify({ state: "standby", subtitle: "wake word test" }),
+    });
+    expect(standbyRes.status).toBe(200);
+    const standbyBody = (await standbyRes.json()) as { slimeState: { mood: string; subtitle: string } };
+    // Sessions found on this machine can take precedence over the standby; the voice ones cannot.
+    expect(["standby", "needs_approval", "error", "working"]).toContain(standbyBody.slimeState.mood);
+    expect(standbyBody.slimeState.subtitle).toBe("wake word test");
+    const invalidRes = await fetch(`${baseUrl}/api/voice/state`, {
+      method: "POST",
+      headers: voiceHeaders,
+      body: JSON.stringify({ state: "sleeping" }),
+    });
+    expect(invalidRes.status).toBe(400);
+    // Back to idle for the tests that follow
+    await fetch(`${baseUrl}/api/voice/state`, { method: "POST", headers: voiceHeaders, body: JSON.stringify({ state: "idle" }) });
+  });
+
+  test("Jarvis responds in both French and English with dual text + speech output", async () => {
+    const frRes = await fetch(`${baseUrl}/api/jarvis/message`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text: "Quel est le statut des sessions ?", source: "voice", language: "fr" }),
+    });
+    expect(frRes.status).toBe(200);
+    const frBody = (await frRes.json()) as {
+      replyText: string;
+      speechText: string;
+      language: string;
+    };
+    expect(frBody.language).toBe("fr");
+    expect(frBody.replyText.length).toBeGreaterThan(0);
+    expect(frBody.speechText.length).toBeGreaterThan(0);
+
+    const enRes = await fetch(`${baseUrl}/api/jarvis/message`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text: "What is the current status?", source: "voice", language: "en" }),
+    });
+    expect(enRes.status).toBe(200);
+    const enBody = (await enRes.json()) as {
+      replyText: string;
+      speechText: string;
+      language: string;
+    };
+    expect(enBody.language).toBe("en");
+    expect(enBody.replyText.length).toBeGreaterThan(0);
+    expect(enBody.speechText.length).toBeGreaterThan(0);
+  });
+
+  test("session lifecycle: create -> visible in Slime -> close -> reopen -> archive", async () => {
+    const createRes = await fetch(`${baseUrl}/api/sessions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${testToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        cwd: ROOT,
+        agentType: "claude",
+        title: "E2E Lifecycle Test",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { session } = (await createRes.json()) as { session: { id: string } };
+    expect(session.id).toBeTruthy();
+
+    // Visible in Slime when open
+    let stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    let state = (await stateRes.json()) as { slimeState: { activeSessions: Array<{ id: string }> } };
+    expect(state.slimeState.activeSessions.some((s) => s.id === session.id)).toBe(true);
+
+    // Close -> hidden from Slime
+    const closeRes = await fetch(`${baseUrl}/api/sessions/${session.id}/close`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    expect(closeRes.status).toBe(200);
+    stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    state = (await stateRes.json()) as { slimeState: { activeSessions: Array<{ id: string }> } };
+    expect(state.slimeState.activeSessions.some((s) => s.id === session.id)).toBe(false);
+
+    // Reopen -> back in Slime
+    const reopenRes = await fetch(`${baseUrl}/api/sessions/${session.id}/reopen`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    expect(reopenRes.status).toBe(200);
+    stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    state = (await stateRes.json()) as { slimeState: { activeSessions: Array<{ id: string }> } };
+    expect(state.slimeState.activeSessions.some((s) => s.id === session.id)).toBe(true);
+
+    // Archive -> hidden from Slime
+    const archRes = await fetch(`${baseUrl}/api/sessions/${session.id}/archive`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    expect(archRes.status).toBe(200);
+    stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${testToken}` },
+    });
+    state = (await stateRes.json()) as { slimeState: { activeSessions: Array<{ id: string }> } };
+    expect(state.slimeState.activeSessions.some((s) => s.id === session.id)).toBe(false);
+  });
+
+  test("WebSocket /ws delivers initial snapshot over authenticated loopback socket", async () => {
+    const received = await new Promise<{ type: string }>((resolvePromise, rejectPromise) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(testToken)}`);
+      const timer = setTimeout(() => {
+        ws.close();
+        rejectPromise(new Error("WebSocket snapshot timeout"));
+      }, 5000);
+      ws.onmessage = (evt) => {
+        clearTimeout(timer);
+        const parsed = JSON.parse(String(evt.data)) as { type: string };
+        ws.close();
+        resolvePromise(parsed);
+      };
+      ws.onerror = () => {
+        clearTimeout(timer);
+        rejectPromise(new Error("WebSocket error"));
+      };
+    });
+    expect(received.type).toBe("snapshot");
+  });
+
+  test("commands run without a model turn; schedules, search and skills are served by the bundle", async () => {
+    const headers = { Authorization: `Bearer ${testToken}`, "Content-Type": "application/json" };
+    const call = async (path: string, init?: RequestInit) => {
+      const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+
+    // A command is answered by the daemon itself: the session never leaves the idle state.
+    const created = await call("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({ cwd: tempDir, agentType: "claude", title: "E2E Harness Test" }),
+    });
+    expect(created.status).toBe(201);
+    const sessionId = (created.body.session as { id: string }).id;
+    const catalog = await call("/api/commands");
+    expect((catalog.body.commands as { name: string }[]).map((command) => command.name)).toContain("goal");
+
+    const helped = await call(`/api/sessions/${sessionId}/commands`, {
+      method: "POST",
+      body: JSON.stringify({ text: "/help" }),
+    });
+    expect(helped.body).toMatchObject({ handled: true, ok: true, name: "help" });
+    expect(String(helped.body.text)).toContain("/goal");
+    const unhandled = await call(`/api/sessions/${sessionId}/commands`, {
+      method: "POST",
+      body: JSON.stringify({ text: "just an order" }),
+    });
+    expect(unhandled.body).toEqual({ handled: false });
+    const detail = await call(`/api/sessions/${sessionId}`);
+    expect((detail.body.session as { status: string }).status).toBe("idle");
+    expect(detail.body).toMatchObject({ goal: null, usage: { turns: 0, costUsd: null } });
+
+    // A scheduled task whose folder is gone is written down as failed, without any agent run.
+    const schedule = await call("/api/schedules", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "E2E schedule",
+        prompt: "Summarize",
+        agentType: "claude",
+        cwd: join(tempDir, "gone"),
+        timing: { kind: "every", everyMinutes: 60 },
+      }),
+    });
+    expect(schedule.status).toBe(201);
+    expect(schedule.body.schedule).toMatchObject({ projectId: null, folderMissing: true });
+    const scheduleId = (schedule.body.schedule as { id: string }).id;
+    // The interface reads the tasks from the snapshot: the state of the folder travels there too.
+    const state = await call("/api/state");
+    expect((state.body.schedules as Array<{ id: string; folderMissing?: boolean }>).find((item) => item.id === scheduleId)).toMatchObject({
+      folderMissing: true,
+    });
+    // A task with neither project nor folder is accepted: it runs in the workspace of ThinnyTT.
+    const loose = await call("/api/schedules", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "E2E loose",
+        prompt: "List the open apps",
+        agentType: "claude",
+        projectId: null,
+        cwd: null,
+        timing: { kind: "daily", time: "07:26" },
+      }),
+    });
+    expect(loose.status).toBe(201);
+    expect(loose.body.schedule).toMatchObject({ projectId: null, cwd: null, folderMissing: false });
+    expect((await call(`/api/schedules/${(loose.body.schedule as { id: string }).id}`, { method: "DELETE" })).status).toBe(200);
+    const run = await call(`/api/schedules/${scheduleId}/run`, { method: "POST" });
+    expect(run.body.run).toMatchObject({ status: "failed", sessionId: null });
+    expect(String((run.body.run as { error: string }).error)).toContain("no longer exists");
+    const runs = await call(`/api/schedules/${scheduleId}/runs`);
+    expect((runs.body.runs as unknown[]).length).toBe(1);
+    expect((await call(`/api/schedules/${scheduleId}`, { method: "DELETE" })).status).toBe(200);
+
+    // The search finds the note the command left; the skills of the user are listed.
+    const found = await call(`/api/search?q=${encodeURIComponent("command")}`);
+    expect((found.body.results as { sessionId: string }[]).map((result) => result.sessionId)).toContain(sessionId);
+    const skills = await call("/api/skills");
+    expect(Array.isArray(skills.body.skills)).toBe(true);
+
+    await call(`/api/sessions/${sessionId}/archive`, { method: "POST" });
+  });
+
+  test("the skill base travels in the bundle: six sources, served, matched and pinned from any folder", async () => {
+    const headers = { Authorization: `Bearer ${testToken}`, "Content-Type": "application/json" };
+    const call = async (path: string, init?: RequestInit) => {
+      const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    type Skill = { name: string; source: string; file: string; hasScripts: boolean; needs?: string[] };
+    type Source = { id: string; license: string; commit: string; count: number; ready: boolean; requirement: { tools: string[] } | null };
+    const bundledSkills = join(APP_BUNDLE, "Contents", "Resources", "skills");
+    expect(existsSync(join(bundledSkills, "ecc", "SOURCE.json"))).toBe(true);
+    expect(existsSync(join(bundledSkills, "open-design", "SOURCE.json"))).toBe(true);
+
+    // The base comes from the bundle, and every SKILL.md it names is inside it too.
+    const base = await call("/api/skills/base");
+    expect(base.status).toBe(200);
+    const sources = base.body.sources as Source[];
+    expect(sources.map((source) => source.id)).toEqual(["archify", "ecc", "open-design", "openviking", "rea", "weknora"]);
+    const skills = base.body.skills as Skill[];
+    expect(skills.length).toBe(sources.reduce((sum, source) => sum + source.count, 0));
+    expect(skills.length).toBeGreaterThan(470);
+    for (const source of sources) {
+      expect(source.commit, source.id).toMatch(/^[0-9a-f]{40}$/);
+      expect(["MIT", "Apache-2.0"]).toContain(source.license);
+      expect(existsSync(join(bundledSkills, source.id, "LICENSE"))).toBe(true);
+    }
+    for (const skill of skills) {
+      expect(skill.file.startsWith(bundledSkills)).toBe(true);
+      expect(existsSync(skill.file)).toBe(true);
+    }
+    const ready = Object.fromEntries(sources.map((source) => [source.id, source.ready]));
+    // The sources that need nothing are ready; the ones whose tool nothing installed here are not.
+    expect(ready).toMatchObject({ ecc: true, "open-design": true, weknora: false, openviking: false });
+    expect(ready.archify).toBe(Bun.which("node") !== null);
+    expect(ready.rea).toBe(Bun.which("npx") !== null);
+    // A skill of a source that is not ready says which tool it needs; a ready one says nothing.
+    const weknora = skills.find((skill) => skill.source === "weknora")!;
+    expect(weknora.needs).toEqual(["weknora"]);
+    expect(skills.find((skill) => skill.source === "ecc")!.needs).toBeUndefined();
+
+    // An order in French calls its skill; a search in French finds the skills named after its word.
+    const match = await call(`/api/skills/match?q=${encodeURIComponent("fais une revue de sécurité de ce module")}`);
+    expect((match.body.skills as Skill[]).map((skill) => skill.name)).toEqual(["security-review"]);
+    const named = await call(`/api/skills/match?q=${encodeURIComponent("applique la compétence tdd-workflow")}`);
+    expect((named.body.skills as Skill[])[0]?.name).toBe("tdd-workflow");
+    const idle = await call(`/api/skills/match?q=${encodeURIComponent("réserve un billet de train pour demain")}`);
+    expect(idle.body.skills).toEqual([]);
+    // The kanban skill needs the OpenViking server, which is not there: the order calls nothing.
+    expect((await call(`/api/skills/match?q=${encodeURIComponent("mets cette tâche sur le kanban")}`)).body.skills).toEqual([]);
+    const searched = await call(`/api/skills/base?q=${encodeURIComponent("sécurité")}`);
+    expect((searched.body.skills as Skill[]).slice(0, 1).map((skill) => skill.name)).toEqual(["defi-amm-security"]);
+    const shared = await call(`/api/skills/base?q=${encodeURIComponent("frontend-slides")}`);
+    expect((shared.body.skills as Skill[]).map((skill) => `${skill.source}:${skill.name}`)).toEqual([
+      "ecc:frontend-slides",
+      "open-design:open-design/frontend-slides",
+    ]);
+
+    // A skill is pinned on a session, and the /skill command reports it without a model turn.
+    const catalog = await call("/api/commands");
+    expect((catalog.body.commands as { name: string }[]).map((command) => command.name)).toContain("skill");
+    const created = await call("/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({ cwd: tempDir, agentType: "claude", title: "E2E Skill Base" }),
+    });
+    expect(created.status).toBe(201);
+    const sessionId = (created.body.session as { id: string }).id;
+    const pinned = await call(`/api/sessions/${sessionId}/skills`, {
+      method: "PATCH",
+      body: JSON.stringify({ pin: ["tdd-workflow", "design-brief"] }),
+    });
+    expect(pinned.status).toBe(200);
+    expect((pinned.body.session as { pinnedSkills: string[] }).pinnedSkills).toEqual(["tdd-workflow", "design-brief"]);
+    expect((pinned.body.skills as Skill[]).map((skill) => `${skill.source}/${skill.name}`)).toEqual(["ecc/tdd-workflow", "open-design/design-brief"]);
+    const unknown = await call(`/api/sessions/${sessionId}/skills`, {
+      method: "PATCH",
+      body: JSON.stringify({ pin: ["no-such-skill"] }),
+    });
+    expect(unknown.status).toBe(400);
+    const reported = await call(`/api/sessions/${sessionId}/commands`, {
+      method: "POST",
+      body: JSON.stringify({ text: "/skill" }),
+    });
+    expect(reported.body).toMatchObject({ handled: true, ok: true, name: "skill" });
+    expect(String(reported.body.text)).toContain("design-brief");
+    const detail = await call(`/api/sessions/${sessionId}`);
+    expect((detail.body.session as { status: string }).status).toBe("idle");
+
+    await call(`/api/sessions/${sessionId}/archive`, { method: "POST" });
+  });
+
+  test("serves Computer Use to an agent through the MCP server of the binary, up to the helper", async () => {
+    // The daemon listens next to its database, and only its user may connect.
+    const socketPath = join(tempDir, "computer-use.sock");
+    expect(existsSync(socketPath)).toBe(true);
+    expect(statSync(socketPath).mode & 0o777).toBe(0o600);
+
+    // What Claude Code starts for a session.
+    const mcp = Bun.spawn([DAEMON_BIN, "computer-use-mcp", "--socket", socketPath], {
+      cwd: tempDir,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    try {
+      const reader = mcp.stdout.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const readLine = async (): Promise<Record<string, unknown>> => {
+        for (;;) {
+          const newline = buffer.indexOf("\n");
+          if (newline !== -1) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            return JSON.parse(line) as Record<string, unknown>;
+          }
+          const { value, done } = await reader.read();
+          if (done) throw new Error(`The MCP server ended early: ${await new Response(mcp.stderr).text()}`);
+          buffer += decoder.decode(value);
+        }
+      };
+      const send = (message: unknown): void => {
+        mcp.stdin.write(`${JSON.stringify(message)}\n`);
+        mcp.stdin.flush();
+      };
+      const call = async (message: unknown): Promise<Record<string, unknown>> => {
+        send(message);
+        return readLine();
+      };
+      const toolText = (reply: Record<string, unknown>): string =>
+        ((reply.result as { content: Array<{ text: string }> }).content[0] ?? { text: "" }).text;
+
+      const initialized = await call({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } },
+      });
+      expect(initialized).toMatchObject({
+        id: 1,
+        result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "thinnytt" } },
+      });
+      send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
+      expect(tools).toHaveLength(14);
+      // The wire format of the protocol: Claude Code refuses a list whose schemas are not under `inputSchema`.
+      for (const tool of tools) {
+        expect(tool.inputSchema).toMatchObject({ type: "object" });
+        expect(tool).not.toHaveProperty("input_schema");
+      }
+
+      // Through the daemon to its helper: what macOS grants, and the open applications.
+      const status = await call({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "computer_status", arguments: {} } });
+      expect(status).toMatchObject({ id: 3, result: { isError: false } });
+      expect(JSON.parse(toolText(status))).toMatchObject({ accessibility: expect.any(Boolean), screenRecording: expect.any(Boolean) });
+      const apps = await call({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "computer_list_apps", arguments: {} } });
+      expect(apps).toMatchObject({ id: 4, result: { isError: false } });
+      const open = (JSON.parse(toolText(apps)).apps as Array<{ bundleId: string }>).map((app) => app.bundleId);
+      expect(open).toContain("com.apple.finder");
+
+      // The name of the tool decides: no argument makes the daemon ask macOS for its permissions.
+      const spoof = await call({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: { name: "computer_status", arguments: { action: "request_permissions" } },
+      });
+      expect(JSON.parse(toolText(spoof))).toMatchObject({ accessibility: expect.any(Boolean) });
+    } finally {
+      mcp.stdin.end();
+      expect(await mcp.exited).toBe(0);
+    }
+  });
+});

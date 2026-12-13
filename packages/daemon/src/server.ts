@@ -1,0 +1,1106 @@
+import { timingSafeEqual } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import type { ServerWebSocket } from "bun";
+import {
+  ASSISTANT_KEY_VAR,
+  DEFAULT_DAEMON_PORT,
+  type AgentType,
+  type AssistantMemoryPayload,
+  type ComputerUseActionRequest,
+  type ComputerUseBatchRequest,
+  type LanguageCode,
+  type ResolvedLanguage,
+  type ServerEvent,
+  type ThinnySettings,
+} from "@thinnytt/shared";
+import { MAX_FACT_CHARS, isRecordableFact } from "./assistant-memory";
+import { ThinnyDatabase } from "./db";
+import { JarvisSupervisor } from "./jarvis";
+import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
+import { buildModelsCatalog } from "./models-catalog";
+import { validateOutboundLlmUrl } from "./net-guard";
+import { SESSION_COMMANDS } from "./commands";
+import { ThinnyOrchestrator, type VoiceState } from "./orchestrator";
+import { listSkills, resolveSkillsFolder } from "./skills";
+import { resolveSkillBaseDir } from "./skill-base";
+import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
+import { synthesizeSpeech, transcribeAudio } from "./voice";
+
+export interface DaemonServerOptions {
+  port?: number;
+  hostname?: string;
+  token?: string;
+  hookSecret?: string;
+  dbPath?: string;
+  uiDir?: string;
+  /** Folder holding the skill bases. Defaults to the one bundled with the daemon, or found in the repository. */
+  skillBaseDir?: string;
+  writeDaemonJson?: boolean;
+  daemonJsonPath?: string;
+  autoDiscoverOnInit?: boolean;
+  /** Serves Computer Use to the agents on a local socket (on by default). */
+  computerUseSocket?: boolean;
+  orchestrator?: ThinnyOrchestrator;
+  jarvis?: JarvisSupervisor;
+  /** When the daemon builds the assistant itself: true to give it its memory (the default). */
+  assistantMemory?: boolean;
+  /** Keeps the key of the assistant. The daemon entry gives the Keychain of the machine. */
+  secrets?: SecretStore;
+}
+
+export interface DaemonServerHandle {
+  port: number;
+  hostname: string;
+  baseUrl: string;
+  wsUrl: string;
+  token: string;
+  hookSecret: string;
+  orchestrator: ThinnyOrchestrator;
+  jarvis: JarvisSupervisor;
+  stop: () => Promise<void>;
+}
+
+interface WsClientData {
+  connectedAt: string;
+}
+
+const VERSION = "0.1.0";
+
+function generateRandomHex(bytes = 32): string {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function safeTokenEquals(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  const isLocalOrigin =
+    origin.startsWith("http://127.0.0.1") ||
+    origin.startsWith("http://localhost") ||
+    origin.startsWith("thinnytt://");
+
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Thinny-Hook-Secret",
+  };
+  if (isLocalOrigin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function jsonResponse(
+  req: Request,
+  body: unknown,
+  status = 200,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders(req),
+    },
+  });
+}
+
+async function parseJsonBody(req: Request): Promise<Record<string, unknown>> {
+  const raw = await req.text();
+  if (!raw.trim()) return {};
+  const parsed = JSON.parse(raw);
+  return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+}
+
+function mimeTypeForExt(filePath: string): string {
+  switch (extname(filePath).toLowerCase()) {
+    case ".html":
+      return "text/html; charset=utf-8";
+    case ".js":
+    case ".mjs":
+      return "application/javascript; charset=utf-8";
+    case ".css":
+      return "text/css; charset=utf-8";
+    case ".json":
+      return "application/json; charset=utf-8";
+    case ".svg":
+      return "image/svg+xml";
+    case ".png":
+      return "image/png";
+    case ".ico":
+      return "image/x-icon";
+    case ".woff2":
+      return "font/woff2";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function serveStaticUi(uiDir: string, pathname: string, rawUrl: string): Response | null {
+  if (!uiDir || !existsSync(uiDir)) return null;
+  if (rawUrl.toLowerCase().includes("%2e%2e") || rawUrl.includes("\\") || pathname.includes("..")) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  const resolvedRoot = resolve(uiDir);
+  const cleanedPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(cleanedPath);
+  } catch {
+    return new Response("Bad Request", { status: 400 });
+  }
+
+  if (decodedPath.includes("..") || decodedPath.includes("\0")) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  const candidate = resolve(resolvedRoot, decodedPath);
+  if (candidate !== resolvedRoot && !candidate.startsWith(`${resolvedRoot}${sep}`)) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  if (existsSync(candidate) && statSync(candidate).isFile()) {
+    return new Response(Bun.file(candidate), {
+      status: 200,
+      headers: {
+        "Content-Type": mimeTypeForExt(candidate),
+      },
+    });
+  }
+
+  // SPA fallback to index.html for client-side routes without file extension
+  const indexHtml = join(resolvedRoot, "index.html");
+  if (!extname(decodedPath) && existsSync(indexHtml)) {
+    return new Response(Bun.file(indexHtml), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+      },
+    });
+  }
+
+  return null;
+}
+
+function resolveDefaultUiDir(): string {
+  const candidates = [
+    join(dirname(process.execPath), "ui"),
+    join(dirname(process.execPath), "..", "Resources", "ui"),
+    resolve(process.cwd(), "packages", "ui", "dist"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, "index.html"))) {
+      return candidate;
+    }
+  }
+  return "";
+}
+
+export async function createDaemonServer(
+  options: DaemonServerOptions = {},
+): Promise<DaemonServerHandle> {
+  const hostname = options.hostname ?? "127.0.0.1";
+  const requestedPort =
+    options.port !== undefined
+      ? options.port
+      : Number(process.env.THINNY_PORT ?? DEFAULT_DAEMON_PORT);
+
+  const token = options.token ?? process.env.THINNY_TOKEN?.trim() ?? generateRandomHex(32);
+  const hookSecret =
+    options.hookSecret ?? process.env.THINNY_HOOK_SECRET?.trim() ?? generateRandomHex(24);
+  const uiDir =
+    options.uiDir ??
+    process.env.THINNY_UI_DIR ??
+    process.env.THINNY_UI_DIST ??
+    resolveDefaultUiDir();
+
+  const dbPath = options.dbPath ?? process.env.THINNY_DB_PATH;
+  const ownedOrchestrator = !options.orchestrator;
+  const orchestrator =
+    options.orchestrator ??
+    new ThinnyOrchestrator({
+      db: new ThinnyDatabase(dbPath),
+      autoDiscoverOnInit: options.autoDiscoverOnInit ?? true,
+      scheduler: true,
+      skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
+    });
+  // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
+  const jarvis = options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true });
+  // The model requests read their keys in the environment of the daemon: the key saved in the
+  // settings is put there at start. A server created without a store (a test, an isolated
+  // daemon) keeps its keys in memory and never reads the Keychain of the machine.
+  const secrets: SecretStore = options.secrets ?? new MemorySecretStore();
+  await loadSavedKey(secrets);
+
+  await orchestrator.init();
+
+  const clients = new Set<ServerWebSocket<WsClientData>>();
+
+  const unsubscribeEvents = orchestrator.onEvent((event: ServerEvent) => {
+    if (clients.size === 0) return;
+    const serialized = JSON.stringify(event);
+    for (const ws of clients) {
+      try {
+        ws.send(serialized);
+      } catch {
+        clients.delete(ws);
+      }
+    }
+  });
+
+  const isAuthorized = (req: Request, url: URL): boolean => {
+    const authHeader = req.headers.get("authorization") ?? "";
+    if (authHeader.startsWith("Bearer ")) {
+      const provided = authHeader.slice(7).trim();
+      if (safeTokenEquals(provided, token)) return true;
+    }
+    const queryToken = url.searchParams.get("token") ?? "";
+    if (queryToken && safeTokenEquals(queryToken, token)) return true;
+    return false;
+  };
+
+  const isHookAuthorized = (req: Request, url: URL): boolean => {
+    if (isAuthorized(req, url)) return true;
+    const headerSecret = req.headers.get("x-thinny-hook-secret") ?? "";
+    if (headerSecret && safeTokenEquals(headerSecret, hookSecret)) return true;
+    const querySecret = url.searchParams.get("secret") ?? "";
+    if (querySecret && safeTokenEquals(querySecret, hookSecret)) return true;
+    return false;
+  };
+
+  const server = Bun.serve<WsClientData>({
+    hostname,
+    port: requestedPort,
+    websocket: {
+      open(ws) {
+        clients.add(ws);
+        const snapshotEvent: ServerEvent = {
+          type: "snapshot",
+          payload: orchestrator.getSnapshot(),
+        };
+        ws.send(JSON.stringify(snapshotEvent));
+      },
+      message(_ws, rawMessage) {
+        try {
+          const text = typeof rawMessage === "string" ? rawMessage : new TextDecoder().decode(rawMessage);
+          const parsed = JSON.parse(text) as Record<string, unknown>;
+          if (parsed.type === "voice.state") {
+            const st = parsed.state;
+            if (st === "idle" || st === "listening" || st === "thinking" || st === "speaking" || st === "standby") {
+              orchestrator.setVoiceState(
+                st,
+                typeof parsed.subtitle === "string" ? parsed.subtitle : "",
+              );
+            }
+          } else if (parsed.type === "voice.stop" || parsed.type === "stopVoice") {
+            orchestrator.setVoiceState("idle", "");
+          }
+        } catch {
+          // Ignore malformed WS client messages
+        }
+      },
+      close(ws) {
+        clients.delete(ws);
+      },
+    },
+    fetch: async (req, srv) => {
+      const url = new URL(req.url);
+      const { pathname } = url;
+      const method = req.method.toUpperCase();
+
+      if (method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: corsHeaders(req) });
+      }
+
+      // Public health endpoint
+      if (method === "GET" && pathname === "/health") {
+        const agents = await orchestrator.listAgents();
+        return jsonResponse(req, {
+          ok: true,
+          version: VERSION,
+          pid: process.pid,
+          agentsDetected: agents,
+        });
+      }
+
+      // WebSocket upgrade
+      if (pathname === "/ws") {
+        if (!isAuthorized(req, url)) {
+          return jsonResponse(req, { error: "Unauthorized" }, 401);
+        }
+        const upgraded = srv.upgrade(req, {
+          data: { connectedAt: new Date().toISOString() },
+        });
+        if (upgraded) {
+          return undefined as unknown as Response;
+        }
+        return jsonResponse(req, { error: "WebSocket upgrade failed" }, 400);
+      }
+
+      // Local agent hooks
+      if (method === "POST" && (pathname === "/hooks/claude" || pathname === "/hooks/agent")) {
+        if (!isHookAuthorized(req, url)) {
+          return jsonResponse(req, { error: "Unauthorized hook request" }, 401);
+        }
+        try {
+          const body = await parseJsonBody(req);
+          const source = pathname === "/hooks/claude" ? "claude" : "agent";
+          const result = await orchestrator.ingestHookEvent(source, body);
+          return jsonResponse(req, { ok: true, ...result }, 200);
+        } catch (err) {
+          return jsonResponse(
+            req,
+            { error: err instanceof Error ? err.message : "Invalid hook payload" },
+            400,
+          );
+        }
+      }
+
+      // Protected /api/* routes
+      if (pathname.startsWith("/api/")) {
+        if (!isAuthorized(req, url)) {
+          return jsonResponse(req, { error: "Unauthorized" }, 401);
+        }
+
+        try {
+          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Internal server error";
+          return jsonResponse(req, { error: message }, 500);
+        }
+      }
+
+      // Static UI serving
+      if (method === "GET" && uiDir) {
+        const staticRes = serveStaticUi(uiDir, pathname, req.url);
+        if (staticRes) return staticRes;
+      }
+
+      return jsonResponse(req, { error: "Not found" }, 404);
+    },
+  });
+
+  // The port is bound: the agents can now be given the Computer Use tools through the daemon.
+  // Without the socket, they simply get none; Jarvis keeps its own access.
+  let computerUseSocket: ComputerUseSocketServer | null = null;
+  if (options.computerUseSocket !== false) {
+    const socketServer = new ComputerUseSocketServer({
+      path: computerUseSocketPath(orchestrator.db.dbPath),
+      service: orchestrator.computerUse,
+    });
+    try {
+      await socketServer.start();
+      computerUseSocket = socketServer;
+      orchestrator.attachComputerUseMcp(computerUseMcpCommand(socketServer.socketPath));
+    } catch (err) {
+      console.error(
+        `[computer-use] agents will not get the Computer Use tools: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  const boundPort = server.port ?? requestedPort;
+  const startedAt = new Date().toISOString();
+
+  const shouldWriteDaemonJson =
+    options.writeDaemonJson ?? process.env.THINNY_WRITE_DAEMON_JSON !== "false";
+
+  if (shouldWriteDaemonJson) {
+    const daemonJsonPath =
+      options.daemonJsonPath ?? join(homedir(), ".thinnytt", "daemon.json");
+    mkdirSync(dirname(daemonJsonPath), { recursive: true });
+    writeFileSync(
+      daemonJsonPath,
+      JSON.stringify(
+        {
+          port: boundPort,
+          hostname,
+          token,
+          hookSecret,
+          pid: process.pid,
+          startedAt,
+        },
+        null,
+        2,
+      ),
+      { encoding: "utf8", mode: 0o600 },
+    );
+    try {
+      chmodSync(daemonJsonPath, 0o600);
+    } catch {
+      // Ignore chmod errors on non-POSIX filesystems
+    }
+  }
+
+  return {
+    port: boundPort,
+    hostname,
+    baseUrl: `http://${hostname}:${boundPort}`,
+    wsUrl: `ws://${hostname}:${boundPort}/ws?token=${encodeURIComponent(token)}`,
+    token,
+    hookSecret,
+    orchestrator,
+    jarvis,
+    stop: async () => {
+      unsubscribeEvents();
+      for (const ws of clients) {
+        try {
+          ws.close();
+        } catch {
+          // Ignore close error
+        }
+      }
+      clients.clear();
+      // The extractions of facts still waiting are given up: nothing may call a model after this.
+      jarvis.stopMemory();
+      computerUseSocket?.stop();
+      server.stop(true);
+      if (ownedOrchestrator) {
+        await orchestrator.shutdown();
+      }
+    },
+  };
+}
+
+async function handleApiRequest(
+  req: Request,
+  url: URL,
+  method: string,
+  pathname: string,
+  orchestrator: ThinnyOrchestrator,
+  jarvis: JarvisSupervisor,
+  secrets: SecretStore,
+): Promise<Response> {
+  // GET /api/state
+  if (method === "GET" && pathname === "/api/state") {
+    return jsonResponse(req, orchestrator.getSnapshot());
+  }
+
+  // Projects
+  if (method === "GET" && pathname === "/api/projects") {
+    return jsonResponse(req, { projects: orchestrator.db.listProjects() });
+  }
+
+  if (method === "POST" && pathname === "/api/projects") {
+    const body = await parseJsonBody(req);
+    const projectPath = typeof body.path === "string" ? body.path.trim() : "";
+    if (!projectPath) {
+      return jsonResponse(req, { error: "Project path is required" }, 400);
+    }
+    const project = await orchestrator.addProject({
+      name: typeof body.name === "string" ? body.name : undefined,
+      path: projectPath,
+      defaultAgent: body.defaultAgent as AgentType | undefined,
+    });
+    return jsonResponse(req, { project }, 201);
+  }
+
+  const projectDeleteMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+  if (method === "DELETE" && projectDeleteMatch) {
+    const id = decodeURIComponent(projectDeleteMatch[1]!);
+    const deleted = orchestrator.deleteProject(id);
+    if (!deleted) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { ok: true, id });
+  }
+
+  // Sessions
+  if (method === "GET" && pathname === "/api/sessions") {
+    const activeOnly = url.searchParams.get("activeOnly") === "true";
+    const archivedParam = url.searchParams.get("archived");
+    const archived =
+      archivedParam === "true" ? true : archivedParam === "false" ? false : undefined;
+    const projectId = url.searchParams.get("projectId") ?? undefined;
+    const agentType = (url.searchParams.get("agentType") ?? undefined) as AgentType | undefined;
+
+    const sessions = orchestrator.listSessions({
+      activeOnly,
+      archived,
+      projectId,
+      agentType,
+    });
+    return jsonResponse(req, { sessions });
+  }
+
+  if (method === "POST" && pathname === "/api/sessions") {
+    const body = await parseJsonBody(req);
+    try {
+      const created = await orchestrator.createSession({
+        projectId: typeof body.projectId === "string" ? body.projectId : undefined,
+        cwd: typeof body.cwd === "string" ? body.cwd : undefined,
+        agentType: body.agentType as AgentType | undefined,
+        model: typeof body.model === "string" ? body.model : undefined,
+        title: typeof body.title === "string" ? body.title : undefined,
+        prompt: typeof body.prompt === "string" ? body.prompt : undefined,
+        useWorktree: body.useWorktree === true,
+        worktreeBranch: typeof body.worktreeBranch === "string" ? body.worktreeBranch : undefined,
+      });
+      return jsonResponse(req, { session: created.session }, 201);
+    } catch (err) {
+      return jsonResponse(
+        req,
+        { error: err instanceof Error ? err.message : "Failed to create session" },
+        400,
+      );
+    }
+  }
+
+  if (method === "POST" && pathname === "/api/sessions/discover") {
+    const discovered = await orchestrator.discoverExternalSessions();
+    return jsonResponse(req, { count: discovered.length, sessions: discovered });
+  }
+
+  const sessionDetailMatch = pathname.match(/^\/api\/sessions\/([^/]+)$/);
+  if (method === "GET" && sessionDetailMatch) {
+    const id = decodeURIComponent(sessionDetailMatch[1]!);
+    const detail = await orchestrator.getSessionDetail(id);
+    if (!detail) {
+      return jsonResponse(req, { error: "Session not found" }, 404);
+    }
+    return jsonResponse(req, detail);
+  }
+
+  const sessionActionMatch = pathname.match(
+    /^\/api\/sessions\/([^/]+)\/(messages|cancel|close|reopen|archive|retry|reveal)$/,
+  );
+  if (method === "POST" && sessionActionMatch) {
+    const id = decodeURIComponent(sessionActionMatch[1]!);
+    const action = sessionActionMatch[2]!;
+
+    if (action === "messages") {
+      const body = await parseJsonBody(req);
+      const prompt = String(body.prompt ?? body.text ?? body.content ?? "").trim();
+      if (!prompt) {
+        return jsonResponse(req, { error: "Message prompt is required" }, 400);
+      }
+      try {
+        const skipSkills = Array.isArray(body.skipSkills)
+          ? body.skipSkills.filter((name): name is string => typeof name === "string")
+          : [];
+        const result = orchestrator.sendMessageToSession(id, prompt, { skipSkills });
+        return jsonResponse(req, { session: result.session }, 202);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to send message";
+        const status = msg.includes("not found") ? 404 : 409;
+        return jsonResponse(req, { error: msg }, status);
+      }
+    }
+
+    if (action === "retry") {
+      const body = await parseJsonBody(req);
+      const prompt = typeof body.prompt === "string" ? body.prompt : undefined;
+      try {
+        const result = orchestrator.retrySession(id, prompt);
+        if (!result) return jsonResponse(req, { error: "Session not found" }, 404);
+        return jsonResponse(req, { session: result.session }, result.turnPromise ? 202 : 200);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to retry session";
+        return jsonResponse(req, { error: msg }, 409);
+      }
+    }
+
+    if (action === "cancel") {
+      const updated = await orchestrator.cancelSession(id);
+      if (!updated) return jsonResponse(req, { error: "Session not found" }, 404);
+      return jsonResponse(req, { session: updated });
+    }
+
+    if (action === "close") {
+      const updated = await orchestrator.closeSession(id);
+      if (!updated) return jsonResponse(req, { error: "Session not found" }, 404);
+      return jsonResponse(req, { session: updated });
+    }
+
+    if (action === "reopen") {
+      const updated = orchestrator.reopenSession(id);
+      if (!updated) return jsonResponse(req, { error: "Session not found" }, 404);
+      return jsonResponse(req, { session: updated });
+    }
+
+    if (action === "archive") {
+      const updated = await orchestrator.archiveSession(id);
+      if (!updated) return jsonResponse(req, { error: "Session not found" }, 404);
+      return jsonResponse(req, { session: updated });
+    }
+
+    if (action === "reveal") {
+      const body = await parseJsonBody(req);
+      const rawPath = typeof body.path === "string" ? body.path : "";
+      try {
+        const revealed = await orchestrator.revealSessionPath(id, rawPath);
+        if (!revealed) return jsonResponse(req, { error: "Session not found" }, 404);
+        return jsonResponse(req, revealed);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to reveal path";
+        return jsonResponse(req, { error: msg }, 400);
+      }
+    }
+  }
+
+  // Session objective
+  const sessionGoalMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/goal(?:\/(pause|resume|complete))?$/);
+  if (sessionGoalMatch) {
+    const id = decodeURIComponent(sessionGoalMatch[1]!);
+    const action = sessionGoalMatch[2];
+    const missing = "Session not found, or without an objective";
+    try {
+      if (method === "PUT" && !action) {
+        const body = await parseJsonBody(req);
+        return jsonResponse(req, {
+          goal: orchestrator.setSessionGoal(id, { objective: body.objective, maxRounds: body.maxRounds }),
+        });
+      }
+      if (method === "DELETE" && !action) {
+        const removed = orchestrator.clearSessionGoal(id);
+        return jsonResponse(req, removed ? { ok: true } : { error: missing }, removed ? 200 : 404);
+      }
+      if (method === "POST" && action === "pause") {
+        const goal = orchestrator.pauseSessionGoal(id);
+        return jsonResponse(req, goal ? { goal } : { error: missing }, goal ? 200 : 404);
+      }
+      if (method === "POST" && action === "resume") {
+        const body = await parseJsonBody(req);
+        return jsonResponse(req, { goal: orchestrator.resumeSessionGoal(id, body.maxRounds) });
+      }
+      if (method === "POST" && action === "complete") {
+        const goal = orchestrator.completeSessionGoal(id);
+        return jsonResponse(req, goal ? { goal } : { error: missing }, goal ? 200 : 404);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to update the session objective";
+      return jsonResponse(req, { error: msg }, msg.includes("not found") ? 404 : 409);
+    }
+  }
+
+  // Skills of the base pinned on a session: every later order there is briefed with them
+  const sessionSkillsMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/skills$/);
+  if (sessionSkillsMatch && method === "PATCH") {
+    const id = decodeURIComponent(sessionSkillsMatch[1]!);
+    try {
+      const body = await parseJsonBody(req);
+      const names = (value: unknown): string[] =>
+        Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+      return jsonResponse(req, orchestrator.pinSessionSkills(id, { pin: names(body.pin), unpin: names(body.unpin) }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to pin the skill";
+      return jsonResponse(req, { error: msg }, msg.includes("not found") ? 404 : 400);
+    }
+  }
+
+  // Full tool output kept beside a clipped card
+  const spillMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/spills\/([^/]+)$/);
+  if (method === "GET" && spillMatch) {
+    const spill = orchestrator.getSessionSpill(
+      decodeURIComponent(spillMatch[1]!),
+      decodeURIComponent(spillMatch[2]!),
+    );
+    if (!spill) {
+      return jsonResponse(req, { error: "Full output not found" }, 404);
+    }
+    return jsonResponse(req, spill);
+  }
+
+  // Slash commands run without a model turn
+  if (method === "GET" && pathname === "/api/commands") {
+    return jsonResponse(req, { commands: SESSION_COMMANDS });
+  }
+  const sessionCommandMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/commands$/);
+  if (method === "POST" && sessionCommandMatch) {
+    const id = decodeURIComponent(sessionCommandMatch[1]!);
+    const body = await parseJsonBody(req);
+    const text = typeof body.text === "string" ? body.text : "";
+    try {
+      const result = await orchestrator.runSessionCommand(id, text);
+      return jsonResponse(req, result ? { handled: true, ...result } : { handled: false });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to run the command";
+      return jsonResponse(req, { error: msg }, msg.includes("not found") ? 404 : 400);
+    }
+  }
+
+  // Scheduled tasks
+  if (method === "GET" && pathname === "/api/schedules") {
+    return jsonResponse(req, { schedules: orchestrator.schedules.list() });
+  }
+  if (method === "POST" && pathname === "/api/schedules") {
+    const body = await parseJsonBody(req);
+    try {
+      return jsonResponse(req, { schedule: orchestrator.schedules.create(body) }, 201);
+    } catch (err) {
+      return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid schedule" }, 400);
+    }
+  }
+  const scheduleMatch = pathname.match(/^\/api\/schedules\/([^/]+)(?:\/(run|runs))?$/);
+  if (scheduleMatch) {
+    const id = decodeURIComponent(scheduleMatch[1]!);
+    const action = scheduleMatch[2];
+    if (!action) {
+      if (method === "PATCH") {
+        const body = await parseJsonBody(req);
+        try {
+          const updated = orchestrator.schedules.update(id, body);
+          if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
+          return jsonResponse(req, { schedule: updated });
+        } catch (err) {
+          return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid schedule" }, 400);
+        }
+      }
+      if (method === "DELETE") {
+        const removed = orchestrator.schedules.delete(id);
+        return jsonResponse(req, removed ? { ok: true } : { error: "Schedule not found" }, removed ? 200 : 404);
+      }
+    } else if (action === "run" && method === "POST") {
+      const run = await orchestrator.schedules.runNow(id);
+      if (!run) return jsonResponse(req, { error: "Schedule not found" }, 404);
+      return jsonResponse(req, { run });
+    } else if (action === "runs" && method === "GET") {
+      if (!orchestrator.schedules.list().some((schedule) => schedule.id === id)) {
+        return jsonResponse(req, { error: "Schedule not found" }, 404);
+      }
+      return jsonResponse(req, { runs: orchestrator.schedules.runs(id) });
+    }
+  }
+
+  // Approvals
+  const approvalMatch = pathname.match(/^\/api\/approvals\/([^/]+)\/resolve$/);
+  if (method === "POST" && approvalMatch) {
+    const id = decodeURIComponent(approvalMatch[1]!);
+    const body = await parseJsonBody(req);
+    const decision = body.decision;
+    if (decision !== "allow" && decision !== "deny") {
+      return jsonResponse(req, { error: "decision must be 'allow' or 'deny'" }, 400);
+    }
+    const resolved = orchestrator.resolveApproval(
+      id,
+      decision,
+      typeof body.note === "string" ? body.note : undefined,
+    );
+    if (!resolved) {
+      return jsonResponse(req, { error: "Approval not found" }, 404);
+    }
+    return jsonResponse(req, { approval: resolved });
+  }
+
+  // Jarvis
+  if (method === "POST" && pathname === "/api/jarvis/message") {
+    const body = await parseJsonBody(req);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text) {
+      return jsonResponse(req, { error: "text is required" }, 400);
+    }
+    const source = body.source === "voice" ? "voice" : "text";
+    const language = body.language as LanguageCode | undefined;
+    const autonomous = body.autonomous === true;
+    const reply = await jarvis.handleMessage({ text, language, source, autonomous });
+    // Contract: speakId matches the single jarvis.speak WebSocket event so clients dedupe TTS across HTTP and WS.
+    return jsonResponse(req, {
+      speakId: reply.speakId,
+      messageId: reply.message.id,
+      replyText: reply.replyText,
+      speechText: reply.speechText,
+      language: reply.language,
+      actions: reply.actions,
+      missionId: reply.missionId,
+      message: reply.message,
+    });
+  }
+
+  if (method === "GET" && pathname === "/api/jarvis/missions") {
+    return jsonResponse(req, { missions: jarvis.listMissions() });
+  }
+
+  const missionStopMatch = pathname.match(/^\/api\/jarvis\/missions\/([^/]+)\/stop$/);
+  if (method === "POST" && missionStopMatch) {
+    const id = decodeURIComponent(missionStopMatch[1]!);
+    const updated = await jarvis.stopMission(id);
+    if (!updated) {
+      return jsonResponse(req, { error: "Mission not found" }, 404);
+    }
+    return jsonResponse(req, { mission: updated });
+  }
+
+  const missionResumeMatch = pathname.match(/^\/api\/jarvis\/missions\/([^/]+)\/resume$/);
+  if (method === "POST" && missionResumeMatch) {
+    const id = decodeURIComponent(missionResumeMatch[1]!);
+    const body = await parseJsonBody(req);
+    const updated = jarvis.resumeMission(id, {
+      skipFailedStep: body.skipFailedStep === true,
+      retryPrompt: typeof body.retryPrompt === "string" ? body.retryPrompt : undefined,
+    });
+    if (!updated) {
+      return jsonResponse(req, { error: "Mission not found" }, 404);
+    }
+    return jsonResponse(req, { mission: updated });
+  }
+
+  // Session search
+  if (method === "GET" && pathname === "/api/search") {
+    const query = (url.searchParams.get("q") ?? "").trim();
+    return jsonResponse(req, { results: orchestrator.searchSessions(query) });
+  }
+
+  // Skills the agents of a project can use: those of the project, then those of the user
+  if (method === "GET" && pathname === "/api/skills") {
+    try {
+      const folder = resolveSkillsFolder(url.searchParams.get("cwd"));
+      return jsonResponse(req, { cwd: folder, skills: listSkills(folder) });
+    } catch (err) {
+      return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid folder" }, 400);
+    }
+  }
+
+  // The skill base bundled with ThinnyTT: the sources with what their skills need and whether this
+  // machine has it, the whole catalogue for the interface (or what a search typed there matches),
+  // then the skills an order calls for, as the composer shows them before sending
+  if (method === "GET" && pathname === "/api/skills/base") {
+    const query = url.searchParams.get("q") ?? "";
+    return jsonResponse(req, {
+      sources: orchestrator.skillBase.sources(),
+      skills: orchestrator.skillBase.present(query ? orchestrator.skillBase.search(query) : orchestrator.skillBase.list()),
+    });
+  }
+
+  if (method === "GET" && pathname === "/api/skills/match") {
+    return jsonResponse(req, { skills: orchestrator.skillBase.present(orchestrator.matchSkills(url.searchParams.get("q") ?? "")) });
+  }
+
+  // Key of the assistant: kept in the Keychain. The daemon says whether one is saved, never
+  // what it is, and puts it in its environment at once, so no relaunch is needed.
+  if (pathname === "/api/assistant-key" && (method === "PUT" || method === "DELETE")) {
+    if (method === "PUT") {
+      const body = await parseJsonBody(req);
+      const value = typeof body.value === "string" ? body.value.trim() : "";
+      if (!isValidSecretValue(value)) {
+        return jsonResponse(req, { error: "Key refused", saved: false }, 400);
+      }
+      try {
+        await secrets.set(value);
+      } catch {
+        return jsonResponse(req, { error: "Keychain unavailable", saved: false }, 500);
+      }
+      process.env[ASSISTANT_KEY_VAR] = value;
+      return jsonResponse(req, { saved: true });
+    }
+    await secrets.delete();
+    delete process.env[ASSISTANT_KEY_VAR];
+    return jsonResponse(req, { saved: false });
+  }
+
+  // Memory of the assistant: what it keeps about the user, and the conversation it recalls.
+  // The facts can be read, written by hand, forgotten one by one or all together; the
+  // conversation can be forgotten apart from them.
+  const memoryFactMatch = pathname.match(/^\/api\/assistant\/memory\/([^/]+)$/);
+  if (method === "DELETE" && memoryFactMatch) {
+    const removed = orchestrator.db.deleteAssistantFact(decodeURIComponent(memoryFactMatch[1]!));
+    if (!removed) return jsonResponse(req, { error: "Fact not found" }, 404);
+    return jsonResponse(req, { ok: true });
+  }
+
+  if (pathname === "/api/assistant/memory") {
+    if (method === "GET") {
+      const memory: AssistantMemoryPayload = {
+        enabled: orchestrator.db.getSettings().assistantMemory,
+        facts: orchestrator.db.listAssistantFacts(),
+        conversationMessages: orchestrator.db.countJarvisMessages(),
+      };
+      return jsonResponse(req, memory);
+    }
+    if (method === "POST") {
+      const body = await parseJsonBody(req);
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      // The same rule as for a fact read from a conversation: a note goes back to the model
+      // with every request, so it never carries a key, a password or an order.
+      if (!text || text.length > MAX_FACT_CHARS || !isRecordableFact(text)) {
+        return jsonResponse(req, { error: "Fact refused" }, 400);
+      }
+      orchestrator.db.addAssistantFacts([text], "user");
+      const fact = orchestrator.db.listAssistantFacts().find((item) => item.text === text);
+      return jsonResponse(req, { fact }, 201);
+    }
+    if (method === "DELETE") {
+      return jsonResponse(req, { cleared: orchestrator.db.clearAssistantFacts() });
+    }
+  }
+
+  if (method === "DELETE" && pathname === "/api/jarvis/messages") {
+    return jsonResponse(req, { cleared: orchestrator.db.clearJarvisMessages() });
+  }
+
+  // Models catalog (presets + locally detected model names, never secrets)
+  if (method === "GET" && pathname === "/api/models") {
+    return jsonResponse(req, buildModelsCatalog(await secrets.saved()));
+  }
+
+  // Computer Use (macOS Accessibility & Screen Recording)
+  if (method === "GET" && pathname === "/api/computer-use/status") {
+    const status = await orchestrator.computerUse.getStatus();
+    return jsonResponse(req, { status });
+  }
+
+  if (method === "POST" && pathname === "/api/computer-use/permissions") {
+    const status = await orchestrator.computerUse.requestPermissions();
+    return jsonResponse(req, { status });
+  }
+
+  if (method === "POST" && pathname === "/api/computer-use/action") {
+    const body = await parseJsonBody(req);
+    const action = typeof body.action === "string" ? body.action : "";
+    if (!action) {
+      return jsonResponse(req, { error: "action is required" }, 400);
+    }
+    const result = await orchestrator.computerUse.executeAction(
+      body as unknown as ComputerUseActionRequest,
+    );
+    return jsonResponse(req, result, result.ok ? 200 : 400);
+  }
+
+  if (method === "POST" && pathname === "/api/computer-use/batch") {
+    const body = await parseJsonBody(req);
+    if (!Array.isArray(body.steps) || body.steps.length === 0) {
+      return jsonResponse(req, { error: "steps array is required" }, 400);
+    }
+    const result = await orchestrator.computerUse.executeBatch(
+      body as unknown as ComputerUseBatchRequest,
+    );
+    return jsonResponse(req, result, result.ok ? 200 : 400);
+  }
+
+  if (method === "GET" && pathname === "/api/computer-use/steps") {
+    return jsonResponse(req, { steps: orchestrator.listComputerUseSteps() });
+  }
+
+  if (method === "DELETE" && pathname === "/api/computer-use/steps") {
+    orchestrator.clearComputerUseSteps();
+    return jsonResponse(req, { ok: true });
+  }
+
+  // Settings
+  if (method === "GET" && pathname === "/api/settings") {
+    return jsonResponse(req, { settings: orchestrator.db.getSettings() });
+  }
+
+  if (method === "PATCH" && pathname === "/api/settings") {
+    const body = (await parseJsonBody(req)) as Partial<ThinnySettings>;
+    if (typeof body.jarvisBaseUrl === "string" && body.jarvisBaseUrl.trim().length > 0) {
+      try {
+        validateOutboundLlmUrl(body.jarvisBaseUrl);
+      } catch (err) {
+        return jsonResponse(
+          req,
+          { error: err instanceof Error ? err.message : "Invalid base URL" },
+          400,
+        );
+      }
+    }
+    const prev = orchestrator.db.getSettings();
+    const updated = orchestrator.updateSettings(body);
+    let agents = orchestrator.getSnapshot().agents;
+    if (
+      (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||
+      body.agentBinaries !== undefined
+    ) {
+      agents = await orchestrator.listAgents(true);
+    }
+    return jsonResponse(req, { settings: updated, agents });
+  }
+
+  // Voice endpoints
+  if (method === "POST" && pathname === "/api/voice/state") {
+    const body = await parseJsonBody(req);
+    const state = body.state as VoiceState;
+    if (
+      state !== "idle" &&
+      state !== "listening" &&
+      state !== "thinking" &&
+      state !== "speaking" &&
+      state !== "standby"
+    ) {
+      return jsonResponse(req, { error: "Invalid voice state" }, 400);
+    }
+    const slimeState = orchestrator.setVoiceState(
+      state,
+      typeof body.subtitle === "string" ? body.subtitle : "",
+    );
+    return jsonResponse(req, { slimeState });
+  }
+
+  if (method === "POST" && pathname === "/api/voice/transcribe") {
+    const contentType = req.headers.get("content-type") ?? "";
+    let audioBytes = new Uint8Array(0);
+    let mimeType = "audio/wav";
+    let fileName = "audio.wav";
+    let language = url.searchParams.get("language") as ResolvedLanguage | null;
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      const fileEntry = form.get("file") ?? form.get("audio");
+      const langEntry = form.get("language");
+      if (typeof langEntry === "string" && (langEntry === "fr" || langEntry === "en")) {
+        language = langEntry;
+      }
+      if (fileEntry && fileEntry instanceof Blob) {
+        audioBytes = new Uint8Array(await fileEntry.arrayBuffer());
+        mimeType = fileEntry.type || mimeType;
+        if ("name" in fileEntry && typeof fileEntry.name === "string" && fileEntry.name) {
+          fileName = fileEntry.name;
+        }
+      }
+    } else if (contentType.includes("application/json")) {
+      const body = await parseJsonBody(req);
+      if (typeof body.audioBase64 === "string" && body.audioBase64.length > 0) {
+        audioBytes = new Uint8Array(Buffer.from(body.audioBase64, "base64"));
+      }
+      if (typeof body.mimeType === "string" && body.mimeType.trim()) {
+        mimeType = body.mimeType.trim();
+      }
+      if (body.language === "fr" || body.language === "en") {
+        language = body.language;
+      }
+    } else {
+      audioBytes = new Uint8Array(await req.arrayBuffer());
+      if (contentType) mimeType = contentType.split(";")[0]!.trim();
+    }
+
+    const result = await transcribeAudio({
+      audio: audioBytes,
+      mimeType,
+      fileName,
+      language: language ?? undefined,
+    });
+    if (!result.ok) {
+      return jsonResponse(req, { error: result.error }, result.status);
+    }
+    return jsonResponse(req, { text: result.text, provider: result.provider });
+  }
+
+  if (method === "POST" && pathname === "/api/voice/synthesize") {
+    const body = await parseJsonBody(req);
+    const text = typeof body.text === "string" ? body.text : "";
+    const language = body.language === "fr" || body.language === "en" ? body.language : undefined;
+    const voice = typeof body.voice === "string" ? body.voice : undefined;
+
+    const result = await synthesizeSpeech({ text, language, voice });
+    if (!result.ok) {
+      return jsonResponse(req, { error: result.error }, result.status);
+    }
+    return new Response(result.audio, {
+      status: 200,
+      headers: {
+        "Content-Type": result.contentType,
+        "X-Thinny-Voice-Provider": result.provider,
+        ...corsHeaders(req),
+      },
+    });
+  }
+
+  return jsonResponse(req, { error: "Not found" }, 404);
+}

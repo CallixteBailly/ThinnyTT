@@ -1,0 +1,19 @@
+{
+  "id": "archify",
+  "name": "Archify",
+  "repository": "https://github.com/tt-a1i/archify",
+  "license": "Apache-2.0",
+  "version": "3.3.4",
+  "tag": "v3.3.4",
+  "commit": "0bca221f87be336615c56f1e93dcb16a038e5ec7",
+  "syncedAt": "2026-12-03T21:43:10.125Z",
+  "count": 2,
+  "description": null,
+  "requirement": {
+    "tools": [
+      "node"
+    ],
+    "install": null,
+    "optional": false
+  }
+}

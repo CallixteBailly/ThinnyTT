@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.build/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+packages/ui/dist/
+packages/daemon/dist/
+macos/ThinnyShell/.build/
+.playwright-mcp/
+.mimosa/

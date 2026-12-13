@@ -1,0 +1,645 @@
+/*
+ * The session page: a session as a full page in the centre of the console, and its report
+ * tab. With a report page from the agent, the tab is that page drawn in its frame under a line
+ * of facts; without one, it is a data sheet (facts grid, duration band, recap points, answer,
+ * signature).
+ * Loaded after console.css, so its rules win at equal specificity.
+ * Surfaces opaque, borders neutral, spacing on the token scale, no colour of its own
+ * beyond the state word and the approval notice.
+ */
+
+/* ============ Page frame ============ */
+
+.session-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-top {
+  height: var(--h-head);
+  flex: none;
+  padding: 0 var(--sp-6);
+  border-bottom: 1px solid var(--console-line);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.session-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.session-titlewrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-title {
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-meta {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-12);
+  color: var(--console-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ============ Tabs ============ */
+
+.session-tabs {
+  height: 40px;
+  flex: none;
+  padding: 0 var(--sp-6);
+  border-bottom: 1px solid var(--console-line);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.session-tab {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--console-text-faint);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius);
+}
+
+.session-tab:hover {
+  color: var(--console-text);
+}
+
+.session-tab.is-on {
+  background: var(--console-strip);
+  border-color: transparent;
+  color: var(--console-text);
+}
+
+/* ============ Scroll area and reading columns ============ */
+
+.session-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-8) var(--sp-6) var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  min-width: 0;
+}
+
+.session-col {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.session-col.is-transcript {
+  max-width: 800px;
+}
+
+.session-col.is-diff {
+  max-width: 1200px;
+}
+
+.session-jump {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--sp-2);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* ============ Composer under the scroll area ============ */
+
+.session-foot {
+  flex: none;
+  padding: var(--sp-2) var(--sp-6) var(--sp-4);
+}
+
+.session-foot-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.session-foot .composer-reply {
+  margin: 0;
+}
+
+/* ============ Report: facts grid ============ */
+
+.report {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.report-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* Cells separated by hairlines, no boxes. The named areas let the grid change its rows
+   with the width of the centre without touching the cells. */
+.report-facts {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 2.2fr) minmax(0, 1.6fr)
+    minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 1.15fr);
+  grid-template-areas: "order order task when duration cost result";
+}
+
+/* Without an order the task leads the row */
+.report-facts:not(:has(.report-fact.is-order)) {
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.6fr) minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 1.15fr);
+  grid-template-areas: "task when duration cost result";
+}
+
+.report-fact {
+  min-width: 0;
+  padding: 0 var(--sp-4);
+  border-left: 1px solid var(--console-line);
+}
+
+.report-fact.is-order {
+  grid-area: order;
+  padding-left: 0;
+  border-left: 0;
+}
+
+.report-fact.is-result {
+  grid-area: result;
+  padding-right: 0;
+}
+
+.report-fact.is-schedule,
+.report-fact.is-started {
+  grid-area: task;
+}
+
+.report-fact.is-last-run,
+.report-fact.is-activity {
+  grid-area: when;
+}
+
+.report-fact.is-duration {
+  grid-area: duration;
+}
+
+.report-fact.is-cost {
+  grid-area: cost;
+}
+
+.report-fact b {
+  display: block;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--console-text-faint);
+  /* A label keeps its line: the widest one names where the columns stop */
+  white-space: nowrap;
+}
+
+.report-fact-value {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+
+/* The order and the task read on two lines at most */
+.report-fact.is-order .report-fact-value,
+.report-fact.is-schedule .report-fact-value,
+.report-fact.is-started .report-fact-value {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* A second line under a value: the rhythm of a task under its title */
+.report-fact-detail {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  color: var(--console-text-faint);
+}
+
+/* From 720 to 1049 px of centre: the order leads with the result at its right, the rest follows */
+@container centre (max-width: 1049px) {
+  .report-facts {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      "order order order result"
+      "task when duration cost";
+    row-gap: var(--sp-4);
+  }
+
+  .report-facts:not(:has(.report-fact.is-order)) {
+    grid-template-areas:
+      "task task task when"
+      "duration cost result result";
+  }
+
+  /* The first cell of each row carries no hairline */
+  .report-fact.is-order,
+  .report-fact.is-schedule,
+  .report-fact.is-started {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .report-facts:not(:has(.report-fact.is-order)) .report-fact.is-duration {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* Under 720 px of centre: two columns, the order and the task on a row of their own */
+@container centre (max-width: 719px) {
+  .report-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "order order"
+      "task task"
+      "when duration"
+      "cost result";
+  }
+
+  .report-fact {
+    padding: 0;
+    border-left: 0;
+  }
+
+  /* Only the right column carries a hairline */
+  .report-fact.is-duration,
+  .report-fact.is-result {
+    padding-left: var(--sp-4);
+    border-left: 1px solid var(--console-line);
+  }
+}
+
+/* ============ Report: duration band ============ */
+
+.report-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.report-band-bar {
+  height: var(--fs-16);
+  display: flex;
+  column-gap: 2px;
+  background: var(--console-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.report-band-seg {
+  min-width: 0;
+  flex-basis: 0;
+}
+
+/* The tones of the band, on its segments and on the swatches of its legend */
+.report-band-seg.is-tone-0,
+.report-band-swatch.is-tone-0 {
+  background: var(--console-strip-active);
+}
+
+.report-band-seg.is-tone-1,
+.report-band-swatch.is-tone-1 {
+  background: var(--console-line-strong);
+}
+
+.report-band-seg.is-tone-2,
+.report-band-swatch.is-tone-2 {
+  background: var(--signal-grey);
+}
+
+/* The closing segment: the time spent outside the tool calls */
+.report-band-seg.is-rest,
+.report-band-swatch.is-rest {
+  background: var(--console-strip);
+}
+
+.report-band-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-11);
+  color: var(--console-text-faint);
+}
+
+.report-band-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A swatch of the tone of its segment: the legend maps onto the band */
+.report-band-swatch {
+  flex: none;
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: 50%;
+}
+
+.report-band-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-band-item-dur {
+  flex: none;
+}
+
+/* ============ Report: the reading column ============ */
+
+.report-col {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding-top: var(--sp-8);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.report-opener {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.report-points {
+  margin-top: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.report-point {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* The large faint figure in the margin column, from the sketch the user chose */
+.report-point-num {
+  width: var(--sp-12);
+  flex: none;
+  font-size: var(--fs-28);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--signal-grey);
+}
+
+.report-point p {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-16);
+  line-height: 1.6;
+}
+
+.report-notice {
+  margin: var(--sp-4) 0 0 var(--sp-12);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--signal-yellow-dim);
+  color: var(--signal-yellow-text);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  border-radius: var(--radius);
+}
+
+.report-actions {
+  margin-top: var(--sp-4);
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.report-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.report-answer {
+  margin-top: var(--sp-8);
+}
+
+.report-doc {
+  margin-top: var(--sp-2);
+}
+
+/* The answer reads as a document: the body of the Markdown steps up to 16px, its tables to 14px,
+   and none of its headings rises above the opener of the answer */
+.report-doc .chat-md {
+  font-size: var(--fs-16);
+}
+
+.report-doc .chat-h-h1 {
+  font-size: var(--fs-16);
+}
+
+.report-doc .chat-table {
+  font-size: var(--fs-14);
+}
+
+.report-sign {
+  margin-top: var(--sp-8);
+  border-top: 1px solid var(--console-line);
+  padding-top: var(--sp-4);
+  font-size: var(--fs-12);
+  color: var(--console-text-faint);
+}
+
+/* ============ Report: the page written for the order ============ */
+
+/* The page reads in a column of its own, a little wider than the sheet: a table needs the room */
+.report.is-page {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+/* The facts of the run on as few lines as they need, each value after its name */
+.report-runline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-6);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+}
+
+.report-run-fact {
+  display: inline-flex;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A value that outgrows its line is cut with an ellipsis, never wrapped away from its name */
+.report-run-label,
+.report-run-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-run-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--console-text-faint);
+}
+
+/* Without specificity, so the class of a state on the result word keeps its colour */
+:where(.report-run-value) {
+  color: var(--console-text);
+}
+
+/* The order the page answers, under its facts and on two lines at most; its whole text follows
+   the pointer and reads in the transcript */
+.report-order {
+  margin: var(--sp-2) 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-14);
+  line-height: 1.6;
+  color: var(--console-text-muted);
+}
+
+.report-order .report-run-label {
+  color: var(--console-text-faint);
+}
+
+/* The frame of the page: no border and no bar of its own, as tall as its content, and a floor
+   while the document is on its way */
+.report-frame {
+  display: block;
+  width: 100%;
+  min-height: var(--sp-16);
+  margin-top: var(--sp-4);
+  border: 0;
+  background: transparent;
+}
+
+/* Scoped to the root of the page, never to the centre, whose own `is-page` would reach the sheet */
+.report.is-page .report-notice {
+  margin-left: 0;
+}
+
+.report-foot {
+  margin-top: var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.report.is-page .report-actions {
+  margin-top: 0;
+}
+
+/* The account of the run folds under the page: it is closed until the reader asks for it. Its
+   chevron is the one of every disclosure of the console, and turns the same way when it opens */
+.report-annex {
+  border-top: 1px solid var(--console-line);
+  padding-top: var(--sp-1);
+}
+
+.report-annex > summary {
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) 0;
+  border-radius: var(--radius);
+  list-style: none;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--console-text-faint);
+  cursor: pointer;
+  transition: color var(--speed) var(--ease);
+}
+
+.report-annex > summary::-webkit-details-marker {
+  display: none;
+}
+
+.report-annex > summary:hover {
+  color: var(--console-text);
+}
+
+.report-annex > summary .disclosure-chevron {
+  margin-left: 0;
+}
+
+.report-annex[open] > summary {
+  margin-bottom: var(--sp-2);
+}
+
+/* The lines of the recap, as the agent wrote them, under the page they sum up */
+.report-recap-lines p {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-14);
+  line-height: 1.6;
+}
+
+/* A session that holds several runs names the one shown: its label, then the field of the console
+   close behind it, no wider than its longest name needs */
+.report-runs {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 480px);
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+  font-size: var(--fs-12);
+}

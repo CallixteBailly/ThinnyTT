@@ -1,0 +1,20 @@
+{
+  "id": "open-design",
+  "name": "OpenDesign",
+  "repository": "https://github.com/nexu-io/open-design",
+  "license": "Apache-2.0",
+  "version": "1.0.0",
+  "tag": "open-design-v0.27.3",
+  "commit": "2fadcd53cdd628e4e5f771f31a7298c15a288658",
+  "syncedAt": "2026-12-03T21:43:10.425Z",
+  "count": 169,
+  "description": "Local-first design app · 139 skills + 150 DESIGN.md systems · exposes projects/files/preview tools to your coding agent over stdio MCP. Requires the `od` daemon on PATH.",
+  "requirement": {
+    "tools": [
+      "od"
+    ],
+    "install": null,
+    "optional": true,
+    "ignoreSystem": true
+  }
+}

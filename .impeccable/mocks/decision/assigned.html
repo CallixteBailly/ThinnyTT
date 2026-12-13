@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ThinnyTT : console des sessions</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:1440px; height:900px; overflow:hidden; }
+body { font-family:-apple-system, "Segoe UI", Inter, system-ui, sans-serif; background:#1b1d21; color:#e9e7e2; font-size:14px; font-variant-numeric:tabular-nums; display:flex; flex-direction:column; }
+button { font-family:inherit; cursor:pointer; }
+.main { flex:1; display:flex; min-height:0; }
+.rail { width:64px; border-right:1px solid #3a3e45; display:flex; flex-direction:column; align-items:center; padding:16px 0; gap:8px; }
+.logo { width:32px; height:32px; margin-bottom:8px; background:#f2b705; color:#1b1d21; font-size:14px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:6px; }
+.nav { width:40px; height:40px; background:none; border:1px solid #3a3e45; color:#6f7887; font-size:12px; font-weight:600; border-radius:6px; }
+.nav.on { background:#2a2d33; border-color:#4a4f58; color:#e9e7e2; }
+.list { width:280px; background:#1f2126; border-right:1px solid #3a3e45; overflow:hidden; }
+.lhead { height:48px; padding:0 16px; border-bottom:1px solid #3a3e45; display:flex; align-items:center; justify-content:space-between; font-size:12px; letter-spacing:1px; color:#6f7887; }
+.lhead b { color:#e9e7e2; font-weight:600; }
+.grp { padding:16px 16px 4px; font-size:12px; color:#6f7887; display:flex; justify-content:space-between; }
+.row { height:32px; padding:0 16px; display:flex; align-items:center; gap:8px; }
+.row.sel { background:#2a2d33; }
+.dot { width:6px; height:6px; flex:none; }
+.row span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row em { font-style:normal; font-size:12px; }
+.cY { background:#f2b705; } .cG { background:#4cc38a; } .cR { background:#e5484d; } .cW { background:#6f7887; }
+.tY { color:#f2b705; } .tG { color:#4cc38a; } .tR { color:#e5484d; } .tW { color:#6f7887; }
+.center { flex:1; display:flex; flex-direction:column; min-width:0; }
+.chead { height:48px; padding:0 24px; border-bottom:1px solid #3a3e45; display:flex; align-items:center; justify-content:space-between; }
+.chead h1 { font-size:20px; font-weight:600; }
+.chead p { font-size:12px; color:#6f7887; }
+.strips { flex:1; display:flex; gap:16px; padding:24px; }
+.strip { width:124px; background:#2a2d33; border:1px solid #3a3e45; border-radius:4px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+.ch { font-size:12px; color:#6f7887; }
+.stitle { font-size:16px; font-weight:600; line-height:1.25; height:40px; overflow:hidden; }
+.smeta { font-size:12px; color:#6f7887; white-space:nowrap; overflow:hidden; }
+.sstate { font-size:12px; font-weight:600; }
+.sbody { flex:1; display:flex; gap:8px; min-height:0; }
+.meter { width:14px; position:relative; background:#1b1d21; border:1px solid #3a3e45; }
+.meter::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(to top, transparent 0 12px, #1b1d21 12px 14px); }
+.fill { position:absolute; left:0; right:0; bottom:0; }
+.mark { position:absolute; left:-4px; right:-4px; height:2px; background:#e9e7e2; }
+.stats { flex:1; display:flex; flex-direction:column; gap:4px; font-size:12px; color:#6f7887; min-width:0; }
+.stats b { color:#e9e7e2; font-weight:600; }
+.insp { width:360px; background:#1f2126; border-left:1px solid #3a3e45; display:flex; flex-direction:column; }
+.ihead { padding:16px 16px 8px; border-bottom:1px solid #3a3e45; }
+.ihead h2 { font-size:28px; font-weight:600; line-height:1.2; }
+.isub { margin-top:4px; font-size:12px; color:#6f7887; }
+.tr { flex:1; padding:16px; display:flex; flex-direction:column; gap:16px; overflow:hidden; }
+.who { font-size:12px; font-weight:600; margin-bottom:4px; }
+.who time { color:#6f7887; font-weight:400; margin-left:8px; }
+.msg p { font-size:14px; line-height:1.45; }
+.iact { height:64px; padding:16px; border-top:1px solid #3a3e45; display:flex; gap:8px; }
+.btn { flex:1; height:32px; font-size:14px; border-radius:4px; background:#2a2d33; border:1px solid #4a4f58; color:#e9e7e2; }
+.btn.go { background:#f2b705; border:none; color:#1b1d21; font-weight:600; }
+.jarvis { height:96px; background:#2a2d33; border-top:1px solid #3a3e45; display:flex; align-items:center; gap:16px; padding:0 24px; }
+.slime { width:44px; height:36px; flex:none; background:#4cc38a; border-radius:46% 54% 42% 42% / 64% 64% 36% 36%; position:relative; }
+.eye { position:absolute; top:11px; width:5px; height:8px; background:#1b1d21; border-radius:2px; }
+.el { left:12px; } .er { right:12px; }
+.jid { width:96px; }
+.jid b { display:block; font-size:16px; font-weight:600; }
+.jid span { font-size:12px; color:#6f7887; }
+.mic { width:40px; height:40px; flex:none; display:flex; align-items:center; justify-content:center; background:#1b1d21; border:1px solid #4a4f58; border-radius:4px; color:#f2b705; }
+.inp { flex:1; height:48px; background:#1b1d21; border:1px solid #3a3e45; border-radius:4px; padding:0 16px; font-size:14px; color:#e9e7e2; }
+.inp::placeholder { color:#6f7887; }
+.send { height:48px; padding:0 24px; border:none; border-radius:4px; background:#f2b705; color:#1b1d21; font-size:14px; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="main">
+  <nav class="rail">
+    <div class="logo">TT</div>
+    <button class="nav on">dp</button>
+    <button class="nav">ad</button>
+    <button class="nav">tt</button>
+    <button class="nav">pc</button>
+  </nav>
+  <aside class="list">
+    <div class="lhead"><b>SESSIONS</b><span>10</span></div>
+    <div class="grp"><span>deskpat</span><span>2</span></div>
+    <div class="row sel"><i class="dot cY"></i><span>Grille tarifaire</span><em class="tY">En cours</em></div>
+    <div class="row"><i class="dot cG"></i><span>Tarifs 2026</span><em class="tG">Termine</em></div>
+    <div class="grp"><span>anyDash</span><span>4</span></div>
+    <div class="row"><i class="dot cW"></i><span>Widgets meteo</span><em class="tW">En attente</em></div>
+    <div class="row"><i class="dot cR"></i><span>Cron nocturne</span><em class="tR">En echec</em></div>
+    <div class="row"><i class="dot cG"></i><span>Nettoyage du cache</span><em class="tG">Termine</em></div>
+    <div class="row"><i class="dot cR"></i><span>Export CSV</span><em class="tR">En echec</em></div>
+    <div class="grp"><span>ThinnyTT</span><span>2</span></div>
+    <div class="row"><i class="dot cY"></i><span>Console de mixage</span><em class="tY">En cours</em></div>
+    <div class="row"><i class="dot cW"></i><span>Sketch kanban</span><em class="tW">En attente</em></div>
+    <div class="grp"><span>pick-colors</span><span>2</span></div>
+    <div class="row"><i class="dot cG"></i><span>Contraste AA</span><em class="tG">Termine</em></div>
+    <div class="row"><i class="dot cY"></i><span>Palette sombre</span><em class="tY">En cours</em></div>
+  </aside>
+  <section class="center">
+    <div class="chead"><h1>Sessions ouvertes</h1><p>10 sessions · 5 voies actives</p></div>
+    <div class="strips">
+      <div class="strip">
+        <div class="ch">CH 1</div>
+        <div class="stitle">Grille tarifaire</div>
+        <div class="smeta">deskpat · Claude</div>
+        <div class="sstate tY">En cours</div>
+        <div class="sbody">
+          <div class="meter"><div class="fill cY" style="height:64%"></div></div>
+          <div class="stats"><b>12:41</b><span>étape 4/9</span><span>24 msg</span></div>
+        </div>
+      </div>
+      <div class="strip">
+        <div class="ch">CH 2</div>
+        <div class="stitle">Palette sombre</div>
+        <div class="smeta">pick-colors · ZCode</div>
+        <div class="sstate tY">En cours</div>
+        <div class="sbody">
+          <div class="meter"><div class="fill cY" style="height:30%"></div></div>
+          <div class="stats"><b>00:32</b><span>étape 2/6</span><span>9 msg</span></div>
+        </div>
+      </div>
+      <div class="strip">
+        <div class="ch">CH 3</div>
+        <div class="stitle">Widgets meteo</div>
+        <div class="smeta">anyDash · Hermes</div>
+        <div class="sstate tW">En attente</div>
+        <div class="sbody">
+          <div class="meter"><div class="fill cW" style="height:40%"></div><div class="mark" style="bottom:40%"></div></div>
+          <div class="stats"><b>rang 2</b><span>0/5</span><span>18 min</span></div>
+        </div>
+      </div>
+      <div class="strip">
+        <div class="ch">CH 4</div>
+        <div class="stitle">Tarifs 2026</div>
+        <div class="smeta">deskpat · ZCode</div>
+        <div class="sstate tG">Termine</div>
+        <div class="sbody">
+          <div class="meter"><div class="fill cG" style="height:100%"></div></div>
+          <div class="stats"><b>13:58</b><span>9/9</span><span>26 min</span></div>
+        </div>
+      </div>
+      <div class="strip">
+        <div class="ch">CH 5</div>
+        <div class="stitle">Cron nocturne</div>
+        <div class="smeta">anyDash · Claude</div>
+        <div class="sstate tR">En echec</div>
+        <div class="sbody">
+          <div class="meter"><div class="fill cR" style="height:22%"></div><div class="mark" style="bottom:22%"></div></div>
+          <div class="stats"><b>14:12</b><span>6/9</span><span>code 1</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <aside class="insp">
+    <div class="ihead">
+      <h2>Grille tarifaire</h2>
+      <p class="isub">deskpat · Claude · démarrée à 14:02 · <span class="tY">En cours</span></p>
+    </div>
+    <div class="tr">
+      <div class="msg"><div class="who tW">Vous<time>14:02</time></div><p>Aligne les quotas de la grille sur le palier B.</p></div>
+      <div class="msg"><div class="who tG">Jarvis<time>14:02</time></div><p>Session ouverte sur deskpat, Claude prend la main.</p></div>
+      <div class="msg"><div class="who tY">Claude<time>14:03</time></div><p>Lecture de quotas.json : 42 lignes, 6 écarts détectés.</p></div>
+      <div class="msg"><div class="who tY">Claude<time>14:05</time></div><p>Patch prêt : +3,2% sur les tranches 2 et 4, -1% sur la tranche 6.</p></div>
+      <div class="msg"><div class="who tG">Jarvis<time>14:06</time></div><p>Modifications en attente de votre validation.</p></div>
+    </div>
+    <div class="iact">
+      <button class="btn">Interrompre</button>
+      <button class="btn go">Valider le patch</button>
+    </div>
+  </aside>
+</div>
+<footer class="jarvis">
+  <div class="slime"><i class="eye el"></i><i class="eye er"></i></div>
+  <div class="jid"><b>Jarvis</b><span>Écoute active</span></div>
+  <button class="mic" aria-label="Micro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0" stroke="currentColor" stroke-width="2"/><path d="M12 18v3" stroke="currentColor" stroke-width="2"/></svg></button>
+  <input class="inp" placeholder="Demander à Jarvis...">
+  <button class="send">Envoyer</button>
+</footer>
+</body>
+</html>

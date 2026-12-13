@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ThinnyTT · Billets</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1440px;height:900px;overflow:hidden}
+body{font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#0f2a4a;color:#fff;display:flex;flex-direction:column}
+button,input{font:inherit;border:none;background:none}
+.top{flex:none;height:64px;background:#0b2038;border-bottom:1px solid #223c58;display:flex;align-items:center;gap:24px;padding:0 32px}
+.brand{font-size:18px;font-weight:800;color:#f7f4ee}
+.topnav{display:flex;gap:4px}
+.topnav span{padding:8px 16px;border-radius:6px;font-weight:600;color:#9fb2c8}
+.topnav .on{background:#f7f4ee;color:#1c1a17}
+.sp{flex:1}
+.lang{display:flex;border:1px solid #3a5574;border-radius:6px;overflow:hidden}
+.lang span{padding:6px 12px;font-size:12px;font-weight:700;color:#9fb2c8}
+.lang .on{background:#f7f4ee;color:#1c1a17}
+.mic{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #3a5574;border-radius:6px;font-size:12px;font-weight:700;color:#f7f4ee}
+.mic i{width:8px;height:8px;border-radius:50%;background:#d7263d}
+.main{flex:1;display:flex;min-height:0}
+.side{flex:none;width:280px;background:#0b2038;border-right:1px solid #223c58;padding:24px 16px;display:flex;flex-direction:column}
+.side h3{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#7e93ac;padding:0 8px;margin-bottom:12px}
+.pg{margin-bottom:16px}
+.pn{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;font-weight:800;font-size:13px;color:#f7f4ee}
+.pn .n{font-size:11px;color:#7e93ac;font-variant-numeric:tabular-nums}
+.ts{display:flex;align-items:baseline;gap:8px;padding:6px 8px;border-radius:6px;font-size:12px}
+.ts .tn{font-weight:700;color:#9fb2c8;font-variant-numeric:tabular-nums}
+.ts .tt{flex:1;color:#dfe8f2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ts .st{font-size:10px;font-weight:800;letter-spacing:1px;color:#c9c4ba}
+.ts.on{background:#17395c}
+.ts.x{box-shadow:inset 3px 0 0 #d7263d}
+.newbil{margin-top:auto;padding:10px 12px;border:1px solid #3a5574;border-radius:8px;font-weight:700;text-align:center;color:#f7f4ee}
+.centre{flex:1;padding:16px 24px;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+.head h2{font-size:22px;font-weight:800;color:#f7f4ee}
+.head .meta{font-size:13px;font-weight:600;color:#9fb2c8}
+.new{margin-left:auto;padding:8px 16px;border-radius:6px;background:#6b3fa0;color:#fff;font-weight:700}
+.cp{margin-bottom:16px}
+.tab{display:inline-flex;align-items:center;gap:12px;height:26px;padding:0 16px;background:#6b3fa0;color:#fff;border-radius:4px 4px 0 0;font-size:11px;font-weight:800;letter-spacing:1px}
+.tab .dt{font-weight:600;letter-spacing:0;color:#d9c8ef;font-variant-numeric:tabular-nums}
+.cbody{background:#f7f4ee;color:#1c1a17;border-radius:0 4px 4px 4px;display:flex}
+.cleft{flex:1;display:flex;flex-direction:column}
+.frow{display:flex}
+.f{flex:1;padding:12px 16px 10px;border-right:1px solid #c9c4ba}
+.f:last-child{border-right:none}
+.f label,.rz label{display:block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#8a857c;margin-bottom:2px}
+.f b{font-size:13px}
+.f b.x{color:#d7263d}
+.rz{border-top:1px solid #c9c4ba;padding:10px 16px 12px}
+.rz p{font-size:12.5px;color:#3d3a35}
+.stub{flex:none;width:140px;border-left:1px dashed #c9c4ba;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.stamp{transform:rotate(-8deg);padding:4px 10px;border:3px solid currentColor;border-radius:4px;font-size:13px;font-weight:800;letter-spacing:2px}
+.stamp.v{color:#6b3fa0}
+.stamp.u{color:#8a857c}
+.stamp.x{color:#d7263d;transform:rotate(-12deg);font-size:15px}
+.no{font-size:11px;font-weight:700;color:#8a857c;font-variant-numeric:tabular-nums}
+.jarvis{flex:none;height:96px;background:#123152;border-top:1px solid #223c58;display:flex;align-items:center;gap:16px;padding:0 32px}
+.blob{position:relative;width:52px;height:44px;flex:none;background:#6b3fa0;border-radius:46% 54% 48% 52%/60% 60% 40% 40%;box-shadow:0 0 0 3px #f7f4ee,0 0 0 4px #3a5574}
+.blob i{position:absolute;top:13px;width:8px;height:10px;background:#fff;border-radius:50%}
+.blob i:first-child{left:14px}
+.blob i:last-child{right:14px}
+.blob i::after{content:"";position:absolute;left:2px;top:3px;width:4px;height:5px;background:#1c1a17;border-radius:50%}
+.jwho b{display:block;font-size:14px;font-weight:800;color:#f7f4ee}
+.jwho span{font-size:12px;font-weight:600;color:#9fb2c8}
+.jarvis input{flex:1;height:48px;background:#f7f4ee;border-radius:6px;padding:0 16px;color:#1c1a17}
+.jarvis input::placeholder{color:#8a857c}
+.mbtn{flex:none;width:48px;height:48px;border:1px solid #3a5574;border-radius:24px;display:flex;align-items:center;justify-content:center;background:#0f2a4a}
+.mbtn i{display:block;position:relative;width:10px;height:16px;border-radius:5px;background:#f7f4ee}
+.mbtn i::after{content:"";position:absolute;left:-4px;right:-4px;bottom:-5px;height:2px;background:#f7f4ee}
+.send{flex:none;height:48px;padding:0 24px;border-radius:6px;background:#d7263d;color:#fff;font-weight:800}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">ThinnyTT</div>
+  <nav class="topnav"><span class="on">Billets</span><span>Projets</span><span>Agents</span><span>Archive</span></nav>
+  <div class="sp"></div>
+  <div class="lang"><span class="on">FR</span><span>EN</span></div>
+  <div class="mic"><i></i>Micro actif</div>
+</header>
+<div class="main">
+  <aside class="side">
+    <h3>Projets</h3>
+    <div class="pg">
+      <div class="pn">deskpat<span class="n">2</span></div>
+      <div class="ts on"><span class="tn">0142</span><span class="tt">Panneau latéral</span><span class="st">VALIDE</span></div>
+      <div class="ts"><span class="tn">0135</span><span class="tt">Migration tests</span><span class="st">UTILISE</span></div>
+    </div>
+    <div class="pg">
+      <div class="pn">anyDash<span class="n">1</span></div>
+      <div class="ts"><span class="tn">0139</span><span class="tt">Graphe des ventes</span><span class="st">VALIDE</span></div>
+    </div>
+    <div class="pg">
+      <div class="pn">ThinnyTT<span class="n">1</span></div>
+      <div class="ts"><span class="tn">0131</span><span class="tt">Guide de style</span><span class="st">UTILISE</span></div>
+    </div>
+    <div class="pg">
+      <div class="pn">pick-colors<span class="n">1</span></div>
+      <div class="ts x"><span class="tn">0137</span><span class="tt">Palette sombre</span><span class="st">ANNULE</span></div>
+    </div>
+    <button class="newbil">Nouveau billet</button>
+  </aside>
+  <section class="centre">
+    <div class="head">
+      <h2>Billets récents</h2>
+      <span class="meta">4 billets · 4 projets</span>
+      <button class="new">Nouveau billet</button>
+    </div>
+    <div class="cp">
+      <div class="tab">BILLET 0142<span class="dt">02.12.2026</span></div>
+      <div class="cbody">
+        <div class="cleft">
+          <div class="frow">
+            <div class="f"><label>Projet</label><b>deskpat</b></div>
+            <div class="f"><label>Agent</label><b>Claude</b></div>
+            <div class="f"><label>État</label><b>VALIDE</b></div>
+          </div>
+          <div class="rz"><label>Résumé</label><p>Refonte du panneau latéral : structure posée, il reste la barre d'outils.</p></div>
+        </div>
+        <div class="stub"><div class="stamp v">VALIDE</div><span class="no">N° 0142</span></div>
+      </div>
+    </div>
+    <div class="cp">
+      <div class="tab">BILLET 0139<span class="dt">01.12.2026</span></div>
+      <div class="cbody">
+        <div class="cleft">
+          <div class="frow">
+            <div class="f"><label>Projet</label><b>anyDash</b></div>
+            <div class="f"><label>Agent</label><b>Hermes</b></div>
+            <div class="f"><label>État</label><b>VALIDE</b></div>
+          </div>
+          <div class="rz"><label>Résumé</label><p>Graphe des ventes : données branchées, axes et légende à ajuster.</p></div>
+        </div>
+        <div class="stub"><div class="stamp v">VALIDE</div><span class="no">N° 0139</span></div>
+      </div>
+    </div>
+    <div class="cp">
+      <div class="tab">BILLET 0137<span class="dt">30.11.2026</span></div>
+      <div class="cbody">
+        <div class="cleft">
+          <div class="frow">
+            <div class="f"><label>Projet</label><b>pick-colors</b></div>
+            <div class="f"><label>Agent</label><b>ZCode</b></div>
+            <div class="f"><label>État</label><b class="x">ANNULE</b></div>
+          </div>
+          <div class="rz"><label>Résumé</label><p>Palette sombre : échec au contrôle des contrastes, session fermée et archivée.</p></div>
+        </div>
+        <div class="stub"><div class="stamp x">ANNULE</div><span class="no">N° 0137</span></div>
+      </div>
+    </div>
+    <div class="cp">
+      <div class="tab">BILLET 0135<span class="dt">28.11.2026</span></div>
+      <div class="cbody">
+        <div class="cleft">
+          <div class="frow">
+            <div class="f"><label>Projet</label><b>deskpat</b></div>
+            <div class="f"><label>Agent</label><b>ZCode</b></div>
+            <div class="f"><label>État</label><b>UTILISE</b></div>
+          </div>
+          <div class="rz"><label>Résumé</label><p>Migration des tests : 214 tests passent, billet consommé.</p></div>
+        </div>
+        <div class="stub"><div class="stamp u">UTILISE</div><span class="no">N° 0135</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+<footer class="jarvis">
+  <div class="blob"><i></i><i></i></div>
+  <div class="jwho"><b>Jarvis</b><span>à l'écoute</span></div>
+  <input placeholder="Parler à Jarvis ou taper une demande...">
+  <button class="mbtn"><i></i></button>
+  <button class="send">Envoyer</button>
+</footer>
+</body>
+</html>

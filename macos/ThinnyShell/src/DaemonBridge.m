@@ -1,0 +1,795 @@
+#import "DaemonBridge.h"
+
+static NSString * const kThinnyDefaultHost = @"127.0.0.1";
+static const NSInteger kThinnyDefaultPort = 47321;
+
+@interface DaemonBridge () <NSURLSessionWebSocketDelegate>
+@property (nonatomic, assign, readwrite) NSInteger daemonPort;
+@property (nonatomic, copy, readwrite, nullable) NSString *daemonToken;
+@property (nonatomic, assign, readwrite) BOOL isConnected;
+@property (nonatomic, strong) NSURLSession *httpSession;
+@property (nonatomic, strong) NSURLSession *wsSession;
+@property (nonatomic, strong, nullable) NSURLSessionWebSocketTask *wsTask;
+@property (nonatomic, strong, nullable) NSTask *managedDaemonTask;
+@property (nonatomic, assign) BOOL didSpawnDaemon;
+@property (nonatomic, assign) BOOL isStopping;
+@property (nonatomic, assign) NSTimeInterval reconnectDelay;
+@property (nonatomic, assign) NSInteger pollAttempts;
+@end
+
+@implementation DaemonBridge
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _daemonPort = kThinnyDefaultPort;
+        _reconnectDelay = 1.0;
+
+        NSURLSessionConfiguration *httpConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        httpConfig.timeoutIntervalForRequest = 30.0;
+        httpConfig.timeoutIntervalForResource = 60.0;
+        _httpSession = [NSURLSession sessionWithConfiguration:httpConfig];
+
+        NSURLSessionConfiguration *wsConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        _wsSession = [NSURLSession sessionWithConfiguration:wsConfig delegate:self delegateQueue:nil];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [self stopManagedDaemon];
+}
+
+- (NSString *)daemonConfigPath {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@".thinnytt/daemon.json"];
+}
+
+- (BOOL)loadDaemonConfig {
+    NSString *path = [self daemonConfigPath];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) {
+        return NO;
+    }
+    NSError *err = nil;
+    id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&err];
+    if (err || ![json isKindOfClass:[NSDictionary class]]) {
+        return NO;
+    }
+    NSDictionary *dict = (NSDictionary *)json;
+    NSInteger port = ThinnySafeInteger(dict[@"port"], kThinnyDefaultPort);
+    NSString *token = ThinnySafeString(dict[@"token"], @"");
+    if (port <= 0 || token.length == 0) {
+        return NO;
+    }
+    self.daemonPort = port;
+    self.daemonToken = token;
+    return YES;
+}
+
+- (void)start {
+    self.isStopping = NO;
+    self.pollAttempts = 0;
+
+    if ([self loadDaemonConfig]) {
+        __weak typeof(self) weakSelf = self;
+        [self checkHealthWithCompletion:^(BOOL healthy) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.isStopping) {
+                return;
+            }
+            if (healthy) {
+                [strongSelf connectWebSocket];
+            } else {
+                [strongSelf spawnDaemonIfNeeded];
+                [strongSelf pollUntilReady];
+            }
+        }];
+    } else {
+        [self spawnDaemonIfNeeded];
+        [self pollUntilReady];
+    }
+}
+
+- (void)stopManagedDaemon {
+    self.isStopping = YES;
+    if (self.wsTask) {
+        [self.wsTask cancelWithCloseCode:NSURLSessionWebSocketCloseCodeGoingAway reason:nil];
+        self.wsTask = nil;
+    }
+    if (self.didSpawnDaemon && self.managedDaemonTask && self.managedDaemonTask.isRunning) {
+        [self.managedDaemonTask terminate];
+        self.managedDaemonTask = nil;
+        self.didSpawnDaemon = NO;
+    }
+}
+
+- (nullable NSString *)findDevRepoRoot {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSMutableArray<NSString *> *candidates = [NSMutableArray array];
+
+    NSString *cwd = [fm currentDirectoryPath];
+    if (cwd.length > 0) {
+        [candidates addObject:cwd];
+    }
+
+    NSString *execPath = [[NSBundle mainBundle] executablePath];
+    if (execPath.length > 0) {
+        NSString *dir = [execPath stringByDeletingLastPathComponent];
+        for (int i = 0; i < 6; i++) {
+            if (dir.length == 0 || [dir isEqualToString:@"/"]) {
+                break;
+            }
+            [candidates addObject:dir];
+            dir = [dir stringByDeletingLastPathComponent];
+        }
+    }
+
+    for (NSString *dir in candidates) {
+        NSString *daemonSrc = [dir stringByAppendingPathComponent:@"packages/daemon/src/index.ts"];
+        NSString *daemonDist = [dir stringByAppendingPathComponent:@"packages/daemon/dist/thinny-daemon"];
+        if ([fm fileExistsAtPath:daemonSrc] || [fm fileExistsAtPath:daemonDist]) {
+            return dir;
+        }
+    }
+    return nil;
+}
+
+- (nullable NSString *)findBunBinary {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray<NSString *> *paths = @[
+        [NSHomeDirectory() stringByAppendingPathComponent:@".bun/bin/bun"],
+        @"/opt/homebrew/bin/bun",
+        @"/usr/local/bin/bun"
+    ];
+    for (NSString *path in paths) {
+        if ([fm isExecutableFileAtPath:path]) {
+            return path;
+        }
+    }
+    return nil;
+}
+
+- (void)spawnDaemonIfNeeded {
+    if (self.managedDaemonTask && self.managedDaemonTask.isRunning) {
+        return;
+    }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSMutableDictionary<NSString *, NSString *> *env = [NSMutableDictionary dictionaryWithDictionary:[[NSProcessInfo processInfo] environment]];
+
+    // Build a reliable PATH instead of trusting the inherited one. When the app is opened from
+    // another app (or by launchd) the inherited PATH can be a single unrelated directory, which
+    // leaves the agent CLIs (claude, hermes, node, git) unable to find their own tools and hanging.
+    NSString *home = NSHomeDirectory();
+    NSMutableArray<NSString *> *pathDirs = [NSMutableArray array];
+    [pathDirs addObject:[NSString stringWithFormat:@"%@/.bun/bin", home]];
+    [pathDirs addObject:[NSString stringWithFormat:@"%@/.local/bin", home]];
+    [pathDirs addObject:@"/opt/homebrew/bin"];
+    [pathDirs addObject:@"/opt/homebrew/sbin"];
+    [pathDirs addObject:@"/usr/local/bin"];
+    [pathDirs addObject:@"/usr/local/sbin"];
+    [pathDirs addObject:[NSString stringWithFormat:@"%@/.cargo/bin", home]];
+    [pathDirs addObject:[NSString stringWithFormat:@"%@/go/bin", home]];
+    // Keep any inherited entry that is a real directory, appended after the standard ones
+    NSString *inheritedPath = env[@"PATH"];
+    if (inheritedPath.length > 0) {
+        for (NSString *dir in [inheritedPath componentsSeparatedByString:@":"]) {
+            if (dir.length == 0 || [pathDirs containsObject:dir]) {
+                continue;
+            }
+            if ([fm fileExistsAtPath:dir isDirectory:NULL]) {
+                [pathDirs addObject:dir];
+            }
+        }
+    }
+    [pathDirs addObject:@"/usr/bin"];
+    [pathDirs addObject:@"/bin"];
+    [pathDirs addObject:@"/usr/sbin"];
+    [pathDirs addObject:@"/sbin"];
+    env[@"PATH"] = [pathDirs componentsJoinedByString:@":"];
+
+    // Non-interactive context: make sure nothing waits on a terminal that does not exist
+    if (!env[@"HOME"] || [env[@"HOME"] length] == 0) {
+        env[@"HOME"] = home;
+    }
+    if (!env[@"USER"] || [env[@"USER"] length] == 0) {
+        env[@"USER"] = NSUserName() ?: @"";
+    }
+
+    NSString *bundledUI = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui"];
+    if (bundledUI && [fm fileExistsAtPath:bundledUI]) {
+        if (!env[@"THINNY_UI_DIR"]) {
+            env[@"THINNY_UI_DIR"] = bundledUI;
+        }
+        if (!env[@"THINNY_UI_DIST"]) {
+            env[@"THINNY_UI_DIST"] = bundledUI;
+        }
+    }
+
+    NSString *launchPath = nil;
+    NSArray<NSString *> *arguments = @[];
+    NSString *workingDir = nil;
+
+    // 1. THINNY_DAEMON_BIN env var
+    NSString *envBin = env[@"THINNY_DAEMON_BIN"];
+    if (envBin.length > 0 && [fm isExecutableFileAtPath:envBin]) {
+        launchPath = envBin;
+    }
+
+    // 2. Bundled Resources/thinny-daemon
+    if (!launchPath) {
+        NSString *bundledBin = [[NSBundle mainBundle] pathForResource:@"thinny-daemon" ofType:nil];
+        if (bundledBin.length > 0 && [fm isExecutableFileAtPath:bundledBin]) {
+            launchPath = bundledBin;
+        }
+    }
+
+    // 3. Dev fallback relative to repo
+    if (!launchPath) {
+        NSString *repoRoot = [self findDevRepoRoot];
+        if (repoRoot) {
+            workingDir = repoRoot;
+            NSString *distBin = [repoRoot stringByAppendingPathComponent:@"packages/daemon/dist/thinny-daemon"];
+            NSString *srcEntry = [repoRoot stringByAppendingPathComponent:@"packages/daemon/src/index.ts"];
+            if ([fm isExecutableFileAtPath:distBin]) {
+                launchPath = distBin;
+            } else if ([fm fileExistsAtPath:srcEntry]) {
+                NSString *bunPath = [self findBunBinary];
+                if (bunPath) {
+                    launchPath = bunPath;
+                    arguments = @[ @"run", srcEntry ];
+                }
+            }
+            NSString *devUIDist = [repoRoot stringByAppendingPathComponent:@"packages/ui/dist"];
+            if ([fm fileExistsAtPath:devUIDist]) {
+                if (!env[@"THINNY_UI_DIR"]) {
+                    env[@"THINNY_UI_DIR"] = devUIDist;
+                }
+                if (!env[@"THINNY_UI_DIST"]) {
+                    env[@"THINNY_UI_DIST"] = devUIDist;
+                }
+            }
+        }
+    }
+
+    if (!launchPath) {
+        NSLog(@"[ThinnyShell] Unable to locate thinny-daemon binary or dev entrypoint.");
+        return;
+    }
+
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:launchPath];
+    task.arguments = arguments;
+    task.environment = env;
+    // Never leave the daemon with "/" as working directory (launchd's default): relative paths
+    // and tools that read the cwd would behave unexpectedly.
+    task.currentDirectoryURL = [NSURL fileURLWithPath:(workingDir.length > 0 ? workingDir : home)];
+
+    NSError *launchErr = nil;
+    if ([task launchAndReturnError:&launchErr]) {
+        self.managedDaemonTask = task;
+        self.didSpawnDaemon = YES;
+        NSLog(@"[ThinnyShell] Spawned managed thinny-daemon (%@)", launchPath);
+    } else {
+        NSLog(@"[ThinnyShell] Failed to launch thinny-daemon: %@", launchErr);
+    }
+}
+
+- (void)pollUntilReady {
+    if (self.isStopping) {
+        return;
+    }
+    self.pollAttempts += 1;
+
+    __weak typeof(self) weakSelf = self;
+    if ([self loadDaemonConfig]) {
+        [self checkHealthWithCompletion:^(BOOL healthy) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.isStopping) {
+                return;
+            }
+            if (healthy) {
+                strongSelf.reconnectDelay = 1.0;
+                [strongSelf connectWebSocket];
+            } else {
+                [strongSelf scheduleNextPoll];
+            }
+        }];
+    } else {
+        [self scheduleNextPoll];
+    }
+}
+
+- (void)scheduleNextPoll {
+    if (self.isStopping) {
+        return;
+    }
+    NSTimeInterval delay = self.pollAttempts < 20 ? 0.5 : 2.0;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf pollUntilReady];
+    });
+}
+
+- (void)checkHealthWithCompletion:(void (^)(BOOL healthy))completion {
+    NSString *urlString = [NSString stringWithFormat:@"http://%@:%ld/health",
+                           kThinnyDefaultHost, (long)self.daemonPort];
+    NSURL *url = [NSURL URLWithString:urlString];
+    NSURLRequest *req = [NSURLRequest requestWithURL:url
+                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                     timeoutInterval:2.0];
+    NSURLSessionDataTask *task = [self.httpSession dataTaskWithRequest:req
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        BOOL ok = NO;
+        if (!error && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+            if (httpResp.statusCode == 200 && data) {
+                id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([json isKindOfClass:[NSDictionary class]] && ThinnySafeBool(json[@"ok"], NO)) {
+                    ok = YES;
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) {
+                completion(ok);
+            }
+        });
+    }];
+    [task resume];
+}
+
+#pragma mark - WebSocket Connection
+
+- (void)connectWebSocket {
+    if (self.isStopping) {
+        return;
+    }
+    if (!self.daemonToken || self.daemonToken.length == 0) {
+        if (![self loadDaemonConfig]) {
+            [self scheduleReconnect];
+            return;
+        }
+    }
+
+    if (self.wsTask) {
+        [self.wsTask cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];
+        self.wsTask = nil;
+    }
+
+    NSString *encodedToken = [self.daemonToken stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+    NSString *wsURLString = [NSString stringWithFormat:@"ws://%@:%ld/ws?token=%@",
+                             kThinnyDefaultHost, (long)self.daemonPort, encodedToken ?: @""];
+    NSURL *url = [NSURL URLWithString:wsURLString];
+    if (!url) {
+        return;
+    }
+
+    NSURLSessionWebSocketTask *task = [self.wsSession webSocketTaskWithURL:url];
+    self.wsTask = task;
+    [task resume];
+    [self receiveNextWebSocketMessage];
+}
+
+- (void)receiveNextWebSocketMessage {
+    NSURLSessionWebSocketTask *currentTask = self.wsTask;
+    if (!currentTask || self.isStopping) {
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [currentTask receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *message, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.isStopping) {
+            return;
+        }
+        if (error) {
+            [strongSelf handleWebSocketDisconnect];
+            return;
+        }
+        if (message.type == NSURLSessionWebSocketMessageTypeString && message.string) {
+            [strongSelf handleIncomingEventString:message.string];
+        } else if (message.type == NSURLSessionWebSocketMessageTypeData && message.data) {
+            NSString *str = [[NSString alloc] initWithData:message.data encoding:NSUTF8StringEncoding];
+            if (str) {
+                [strongSelf handleIncomingEventString:str];
+            }
+        }
+        [strongSelf receiveNextWebSocketMessage];
+    }];
+}
+
+- (void)handleWebSocketDisconnect {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL wasConnected = self.isConnected;
+        self.isConnected = NO;
+        self.wsTask = nil;
+        if (wasConnected && [self.delegate respondsToSelector:@selector(daemonBridgeDidDisconnect:)]) {
+            [self.delegate daemonBridgeDidDisconnect:self];
+        }
+        [self scheduleReconnect];
+    });
+}
+
+- (void)scheduleReconnect {
+    if (self.isStopping) {
+        return;
+    }
+    NSTimeInterval delay = self.reconnectDelay;
+    self.reconnectDelay = MIN(self.reconnectDelay * 2.0, 10.0);
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.isStopping) {
+            return;
+        }
+        [strongSelf loadDaemonConfig];
+        [strongSelf checkHealthWithCompletion:^(BOOL healthy) {
+            if (strongSelf.isStopping) {
+                return;
+            }
+            if (healthy) {
+                [strongSelf connectWebSocket];
+            } else {
+                [strongSelf spawnDaemonIfNeeded];
+                [strongSelf scheduleReconnect];
+            }
+        }];
+    });
+}
+
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+didOpenWithProtocol:(nullable NSString *)protocol {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.isConnected = YES;
+        self.reconnectDelay = 1.0;
+        if ([self.delegate respondsToSelector:@selector(daemonBridgeDidConnect:)]) {
+            [self.delegate daemonBridgeDidConnect:self];
+        }
+        [self fetchSnapshot:nil];
+    });
+}
+
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+  didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode
+            reason:(nullable NSData *)reason {
+    [self handleWebSocketDisconnect];
+}
+
+- (void)handleIncomingEventString:(NSString *)jsonString {
+    NSData *data = [jsonString dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) {
+        return;
+    }
+    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![parsed isKindOfClass:[NSDictionary class]]) {
+        return;
+    }
+    NSDictionary *event = (NSDictionary *)parsed;
+    NSString *type = ThinnySafeString(event[@"type"], @"");
+    id payload = event[@"payload"];
+    if (![payload isKindOfClass:[NSDictionary class]]) {
+        return;
+    }
+    NSDictionary *payloadDict = (NSDictionary *)payload;
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([type isEqualToString:@"snapshot"]) {
+            if ([payloadDict[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
+                ThinnySlimeState *state = [ThinnySlimeState fromDictionary:payloadDict[@"slimeState"]];
+                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+                    [self.delegate daemonBridge:self didReceiveSlimeState:state];
+                }
+            }
+            if ([payloadDict[@"settings"] isKindOfClass:[NSDictionary class]]) {
+                ThinnySettingsState *settings = [ThinnySettingsState fromDictionary:payloadDict[@"settings"]];
+                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
+                    [self.delegate daemonBridge:self didReceiveSettings:settings];
+                }
+            }
+        } else if ([type isEqualToString:@"slime.state"]) {
+            ThinnySlimeState *state = [ThinnySlimeState fromDictionary:payloadDict];
+            if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+                [self.delegate daemonBridge:self didReceiveSlimeState:state];
+            }
+        } else if ([type isEqualToString:@"settings.updated"]) {
+            ThinnySettingsState *settings = [ThinnySettingsState fromDictionary:payloadDict];
+            if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
+                [self.delegate daemonBridge:self didReceiveSettings:settings];
+            }
+        } else if ([type isEqualToString:@"jarvis.speak"]) {
+            ThinnyJarvisSpeech *speech = [ThinnyJarvisSpeech fromDictionary:payloadDict];
+            if (speech && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveJarvisSpeech:)]) {
+                [self.delegate daemonBridge:self didReceiveJarvisSpeech:speech];
+            }
+        } else if ([type isEqualToString:@"jarvis.message"]) {
+            ThinnyJarvisSpeech *msg = [ThinnyJarvisSpeech fromDictionary:payloadDict];
+            NSString *role = ThinnySafeString(payloadDict[@"role"], @"jarvis");
+            if (msg && [role isEqualToString:@"jarvis"] && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveJarvisMessage:)]) {
+                [self.delegate daemonBridge:self didReceiveJarvisMessage:msg];
+            }
+        } else if ([type isEqualToString:@"approval.created"]) {
+            ThinnyApprovalItem *approval = [ThinnyApprovalItem fromDictionary:payloadDict];
+            if (approval && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveApprovalCreated:)]) {
+                [self.delegate daemonBridge:self didReceiveApprovalCreated:approval];
+            }
+        }
+    });
+}
+
+#pragma mark - URL Helpers
+
+- (nullable NSURL *)dashboardURLWithSessionId:(nullable NSString *)sessionId {
+    if (!self.daemonToken || self.daemonToken.length == 0) {
+        [self loadDaemonConfig];
+    }
+    NSMutableString *urlStr = [NSMutableString stringWithFormat:@"http://%@:%ld/",
+                               kThinnyDefaultHost, (long)self.daemonPort];
+    if (sessionId.length > 0) {
+        NSString *encodedSid = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+        if (encodedSid.length > 0) {
+            [urlStr appendFormat:@"?session=%@", encodedSid];
+        }
+    }
+    return [NSURL URLWithString:urlStr];
+}
+
+- (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle {
+    if (!self.wsTask || !self.isConnected) {
+        return;
+    }
+    NSDictionary *payload = @{
+        @"type": @"voice.state",
+        @"state": state ?: @"idle",
+        @"subtitle": subtitle ?: @""
+    };
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    if (!jsonData) {
+        return;
+    }
+    NSString *jsonStr = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+    if (!jsonStr) {
+        return;
+    }
+    NSURLSessionWebSocketMessage *msg = [[NSURLSessionWebSocketMessage alloc] initWithString:jsonStr];
+    [self.wsTask sendMessage:msg completionHandler:^(NSError * _Nullable error) {
+        (void)error;
+    }];
+}
+
+- (NSMutableURLRequest *)authorizedRequestForPath:(NSString *)path method:(NSString *)method body:(nullable NSDictionary *)body {
+    if (!self.daemonToken || self.daemonToken.length == 0) {
+        [self loadDaemonConfig];
+    }
+    NSString *urlString = [NSString stringWithFormat:@"http://%@:%ld%@",
+                           kThinnyDefaultHost, (long)self.daemonPort, path];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
+    req.HTTPMethod = method;
+    if (self.daemonToken.length > 0) {
+        [req setValue:[NSString stringWithFormat:@"Bearer %@", self.daemonToken] forHTTPHeaderField:@"Authorization"];
+    }
+    if (body) {
+        [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+        req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    }
+    return req;
+}
+
+- (void)performJSONRequest:(NSURLRequest *)request
+                completion:(void (^ _Nullable)(NSDictionary * _Nullable json, NSError * _Nullable error))completion {
+    NSURLSessionDataTask *task = [self.httpSession dataTaskWithRequest:request
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSDictionary *resultDict = nil;
+        NSError *outError = error;
+
+        if (!outError && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+            if (data.length > 0) {
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:[NSDictionary class]]) {
+                    resultDict = (NSDictionary *)obj;
+                }
+            }
+            if (httpResp.statusCode < 200 || httpResp.statusCode >= 300) {
+                NSString *msg = ThinnySafeString(resultDict[@"error"], [NSString stringWithFormat:@"HTTP %ld", (long)httpResp.statusCode]);
+                outError = [NSError errorWithDomain:@"ThinnyDaemonError"
+                                               code:httpResp.statusCode
+                                           userInfo:@{ NSLocalizedDescriptionKey: msg }];
+            }
+        }
+
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(resultDict, outError);
+            });
+        }
+    }];
+    [task resume];
+}
+
+#pragma mark - REST API Methods
+
+- (void)fetchSnapshot:(void (^ _Nullable)(ThinnySlimeState * _Nullable state,
+                                          ThinnySettingsState * _Nullable settings,
+                                          NSError * _Nullable error))completion {
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/state" method:@"GET" body:nil];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        ThinnySlimeState *state = nil;
+        ThinnySettingsState *settings = nil;
+        if (json) {
+            if ([json[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
+                state = [ThinnySlimeState fromDictionary:json[@"slimeState"]];
+                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+                    [self.delegate daemonBridge:self didReceiveSlimeState:state];
+                }
+            }
+            if ([json[@"settings"] isKindOfClass:[NSDictionary class]]) {
+                settings = [ThinnySettingsState fromDictionary:json[@"settings"]];
+                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
+                    [self.delegate daemonBridge:self didReceiveSettings:settings];
+                }
+            }
+        }
+        if (completion) {
+            completion(state, settings, error);
+        }
+    }];
+}
+
+- (void)sendJarvisMessage:(NSString *)text
+                 language:(nullable NSString *)language
+                   source:(NSString *)source
+               completion:(void (^ _Nullable)(NSDictionary * _Nullable response, NSError * _Nullable error))completion {
+    NSMutableDictionary *body = [NSMutableDictionary dictionary];
+    body[@"text"] = text ?: @"";
+    body[@"source"] = source ?: @"text";
+    if (language.length > 0) {
+        body[@"language"] = language;
+    }
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/jarvis/message" method:@"POST" body:body];
+    [self performJSONRequest:req completion:completion];
+}
+
+- (void)resolveApproval:(NSString *)approvalId
+               decision:(NSString *)decision
+             completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
+    NSString *encodedId = [approvalId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: approvalId;
+    NSString *path = [NSString stringWithFormat:@"/api/approvals/%@/resolve", encodedId];
+    NSURLRequest *req = [self authorizedRequestForPath:path
+                                                method:@"POST"
+                                                  body:@{ @"decision": decision ?: @"deny" }];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (completion) {
+            completion(error == nil, error);
+        }
+    }];
+}
+
+- (void)closeSession:(NSString *)sessionId
+          completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
+    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
+    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/close", encodedId];
+    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (completion) {
+            completion(error == nil, error);
+        }
+    }];
+}
+
+- (void)archiveSession:(NSString *)sessionId
+            completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
+    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
+    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/archive", encodedId];
+    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (completion) {
+            completion(error == nil, error);
+        }
+    }];
+}
+
+- (void)triggerDiscovery:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/sessions/discover" method:@"POST" body:@{}];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (completion) {
+            completion(error == nil, error);
+        }
+    }];
+}
+
+- (void)updateSettings:(NSDictionary *)patch
+            completion:(void (^ _Nullable)(ThinnySettingsState * _Nullable settings, NSError * _Nullable error))completion {
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/settings" method:@"PATCH" body:patch ?: @{}];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        ThinnySettingsState *settings = nil;
+        if (json) {
+            NSDictionary *settingsDict = [json[@"settings"] isKindOfClass:[NSDictionary class]] ? json[@"settings"] : json;
+            settings = [ThinnySettingsState fromDictionary:settingsDict];
+        }
+        if (completion) {
+            completion(settings, error);
+        }
+    }];
+}
+
+- (void)transcribeCloudAudio:(NSData *)wavData
+                    language:(nullable NSString *)language
+                  completion:(void (^)(NSString * _Nullable transcript, NSError * _Nullable error))completion {
+    NSString *b64 = [wavData base64EncodedStringWithOptions:0];
+    NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"audioBase64": b64 ?: @"",
+        @"mimeType": @"audio/wav"
+    }];
+    if (language.length > 0) {
+        body[@"language"] = language;
+    }
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/voice/transcribe" method:@"POST" body:body];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (error || !json) {
+            completion(nil, error ?: [NSError errorWithDomain:@"ThinnyVoiceError" code:-1 userInfo:@{ NSLocalizedDescriptionKey: @"Cloud transcription failed" }]);
+            return;
+        }
+        NSString *text = ThinnySafeString(json[@"text"], @"");
+        if (text.length == 0) {
+            text = ThinnySafeString(json[@"transcript"], @"");
+        }
+        if (text.length == 0) {
+            completion(nil, [NSError errorWithDomain:@"ThinnyVoiceError" code:-2 userInfo:@{ NSLocalizedDescriptionKey: @"Empty cloud transcript" }]);
+            return;
+        }
+        completion(text, nil);
+    }];
+}
+
+- (void)synthesizeCloudSpeech:(NSString *)text
+                     language:(nullable NSString *)language
+                   completion:(void (^)(NSData * _Nullable audioData, NSError * _Nullable error))completion {
+    NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"text": text ?: @""
+    }];
+    if (language.length > 0) {
+        body[@"language"] = language;
+    }
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/voice/synthesize" method:@"POST" body:body];
+    NSURLSessionDataTask *task = [self.httpSession dataTaskWithRequest:req
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSData *audio = nil;
+        NSError *outErr = error;
+        if (!outErr && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+            NSString *contentType = [[httpResp valueForHTTPHeaderField:@"Content-Type"] lowercaseString] ?: @"";
+            if (httpResp.statusCode >= 200 && httpResp.statusCode < 300 && data.length > 0) {
+                if ([contentType hasPrefix:@"audio/"]) {
+                    audio = data;
+                } else {
+                    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                    if ([obj isKindOfClass:[NSDictionary class]]) {
+                        NSString *b64 = ThinnySafeString(obj[@"audioBase64"], @"");
+                        if (b64.length > 0) {
+                            audio = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
+                        }
+                    }
+                }
+            } else {
+                outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                             code:httpResp.statusCode
+                                         userInfo:@{ NSLocalizedDescriptionKey: @"Cloud TTS unavailable" }];
+            }
+        }
+        if (!audio && !outErr) {
+            outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                         code:-3
+                                     userInfo:@{ NSLocalizedDescriptionKey: @"No audio payload returned" }];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(audio, outErr);
+        });
+    }];
+    [task resume];
+}
+
+@end

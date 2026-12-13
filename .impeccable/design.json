@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06",
+  "title": "Design System: ThinnyTT",
+  "extensions": {
+    "colorMeta": {
+      "signal-yellow": {
+        "role": "primary",
+        "displayName": "Signal Yellow",
+        "canonical": "#f2b705",
+        "cssVar": "--signal-yellow",
+        "tonalRamp": ["#110a00", "#312200", "#553e00", "#7b5c09", "#a47b0c", "#cf9c0d", "#f4c148", "#f1eee9"]
+      },
+      "signal-yellow-hover": {
+        "role": "primary",
+        "displayName": "Signal Yellow Hover",
+        "canonical": "#ffc61a",
+        "cssVar": "--signal-yellow-hover",
+        "tonalRamp": ["#100a00", "#302303", "#533f05", "#795d06", "#a27c07", "#cc9d06", "#f3c241", "#f1eee9"]
+      },
+      "signal-yellow-text": {
+        "role": "primary",
+        "displayName": "Signal Yellow Text",
+        "canonical": "#f2d27a",
+        "cssVar": "--signal-yellow-text",
+        "tonalRamp": ["#100a01", "#2f2402", "#514006", "#775e09", "#9d7e1f", "#c1a249", "#e2c77b", "#f0eee9"]
+      },
+      "signal-yellow-dim": {
+        "role": "primary",
+        "displayName": "Signal Yellow Dim",
+        "canonical": "#3f3208",
+        "cssVar": "--signal-yellow-dim",
+        "tonalRamp": ["#100a00", "#2f2401", "#4e4119", "#6e6038", "#908159", "#b3a47a", "#d6c8a3", "#f0eee9"]
+      },
+      "on-yellow": {
+        "role": "neutral",
+        "displayName": "On-Yellow Ink",
+        "canonical": "#1b1d21",
+        "cssVar": "--on-yellow",
+        "tonalRamp": ["#090b0f", "#232529", "#404247", "#5f6166", "#808287", "#a2a5aa", "#c6c9ce", "#eceef4"]
+      },
+      "signal-green": {
+        "role": "secondary",
+        "displayName": "Signal Green",
+        "canonical": "#4cc38a",
+        "cssVar": "--signal-green",
+        "tonalRamp": ["#010f07", "#002e1a", "#054f31", "#02744a", "#0e9a64", "#47bf86", "#7fe1ad", "#eaf0ec"]
+      },
+      "signal-green-text": {
+        "role": "secondary",
+        "displayName": "Signal Green Text",
+        "canonical": "#8fd9b6",
+        "cssVar": "--signal-green-text",
+        "tonalRamp": ["#000f07", "#022d1d", "#014f35", "#257153", "#4a9373", "#6eb795", "#9adabb", "#eaf0ed"]
+      },
+      "signal-green-dim": {
+        "role": "secondary",
+        "displayName": "Signal Green Dim",
+        "canonical": "#16352a",
+        "cssVar": "--signal-green-dim",
+        "tonalRamp": ["#030e09", "#102b22", "#2a493e", "#49695d", "#6a8b7d", "#8caea0", "#b3d1c4", "#eaf0ed"]
+      },
+      "signal-red": {
+        "role": "tertiary",
+        "displayName": "Signal Red",
+        "canonical": "#f06a6f",
+        "cssVar": "--signal-red",
+        "tonalRamp": ["#1e0003", "#4c000d", "#7f031d", "#ab2937", "#d35057", "#fb7479", "#feb2b1", "#f4ecec"]
+      },
+      "signal-red-text": {
+        "role": "tertiary",
+        "displayName": "Signal Red Text",
+        "canonical": "#f4a3a6",
+        "cssVar": "--signal-red-text",
+        "tonalRamp": ["#1b0205", "#460d16", "#6c282f", "#90484d", "#b5696d", "#db8c8f", "#fcb3b5", "#f4ecec"]
+      },
+      "signal-red-dim": {
+        "role": "tertiary",
+        "displayName": "Signal Red Dim",
+        "canonical": "#3c1a1d",
+        "cssVar": "--signal-red-dim",
+        "tonalRamp": ["#150707", "#391b1d", "#5b3638", "#7d5557", "#a07677", "#c4989a", "#e6bdbf", "#f4eced"]
+      },
+      "signal-red-hover": {
+        "role": "tertiary",
+        "displayName": "Signal Red Hover",
+        "canonical": "#4a2024",
+        "cssVar": "--signal-red-hover",
+        "tonalRamp": ["#160607", "#3c181c", "#5f3336", "#825255", "#a57375", "#ca9598", "#ecbbbd", "#f4eced"]
+      },
+      "signal-grey": {
+        "role": "neutral",
+        "displayName": "Signal Grey",
+        "canonical": "#827f76",
+        "cssVar": "--signal-grey",
+        "tonalRamp": ["#0c0b08", "#27251e", "#45423a", "#646158", "#858279", "#a8a59b", "#ccc9c0", "#f0eee9"]
+      },
+      "console-modal-ground": {
+        "role": "neutral",
+        "displayName": "Modal Ground",
+        "canonical": "#161514",
+        "cssVar": "--console-modal-ground",
+        "tonalRamp": ["#0d0b08", "#282421", "#45413e", "#64605c", "#86817d", "#a8a4a0", "#cdc8c4", "#f2eee9"]
+      },
+      "console-well": {
+        "role": "neutral",
+        "displayName": "Console Well",
+        "canonical": "#1a1917",
+        "cssVar": "--console-well",
+        "tonalRamp": ["#0d0b08", "#272521", "#44423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f1eee9"]
+      },
+      "console-ground": {
+        "role": "neutral",
+        "displayName": "Console Ground",
+        "canonical": "#1f1e1c",
+        "cssVar": "--console-ground",
+        "tonalRamp": ["#0d0b08", "#272521", "#44423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f1eee9"]
+      },
+      "console-surface": {
+        "role": "neutral",
+        "displayName": "Console Surface",
+        "canonical": "#262522",
+        "cssVar": "--console-surface",
+        "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f0eee9"]
+      },
+      "console-strip": {
+        "role": "neutral",
+        "displayName": "Console Strip",
+        "canonical": "#2e2d29",
+        "cssVar": "--console-strip",
+        "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#62615c", "#84827d", "#a6a59f", "#cbc9c3", "#f0eee9"]
+      },
+      "console-strip-hover": {
+        "role": "neutral",
+        "displayName": "Console Strip Hover",
+        "canonical": "#35342f",
+        "cssVar": "--console-strip-hover",
+        "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#62615c", "#84827d", "#a6a59f", "#cac9c3", "#f0efe9"]
+      },
+      "console-strip-active": {
+        "role": "neutral",
+        "displayName": "Console Strip Active",
+        "canonical": "#3b3a35",
+        "cssVar": "--console-strip-active",
+        "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#62615c", "#84827d", "#a6a59f", "#cac9c3", "#f0efe9"]
+      },
+      "console-raise": {
+        "role": "neutral",
+        "displayName": "Console Raise",
+        "canonical": "#45443e",
+        "cssVar": "--console-raise",
+        "tonalRamp": ["#0c0b08", "#262520", "#43423c", "#62615b", "#84827c", "#a6a59e", "#cac9c3", "#f0efe9"]
+      },
+      "console-raise-hover": {
+        "role": "neutral",
+        "displayName": "Console Raise Hover",
+        "canonical": "#504f48",
+        "cssVar": "--console-raise-hover",
+        "tonalRamp": ["#0c0b08", "#262520", "#43423b", "#62615a", "#84837b", "#a6a59d", "#cac9c2", "#efefe9"]
+      },
+      "console-line": {
+        "role": "neutral",
+        "displayName": "Console Line",
+        "canonical": "#3a3934",
+        "cssVar": "--console-line",
+        "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#62615c", "#84827d", "#a6a59f", "#cac9c3", "#f0efe9"]
+      },
+      "console-line-strong": {
+        "role": "neutral",
+        "displayName": "Console Line Strong",
+        "canonical": "#4a4943",
+        "cssVar": "--console-line-strong",
+        "tonalRamp": ["#0c0b08", "#262520", "#43423c", "#62615b", "#84827c", "#a6a59e", "#cac9c3", "#f0efe9"]
+      },
+      "console-text": {
+        "role": "neutral",
+        "displayName": "Console Text (ivory)",
+        "canonical": "#f3f1ea",
+        "cssVar": "--console-text",
+        "tonalRamp": ["#0c0b08", "#262521", "#44423c", "#63615b", "#84827c", "#a7a59e", "#cbc9c3", "#f0eee9"]
+      },
+      "console-text-muted": {
+        "role": "neutral",
+        "displayName": "Console Text Muted",
+        "canonical": "#b9b6ac",
+        "cssVar": "--console-text-muted",
+        "tonalRamp": ["#0c0b08", "#27251e", "#44423a", "#646158", "#858279", "#a8a59b", "#ccc9c0", "#f0eee9"]
+      },
+      "console-text-faint": {
+        "role": "neutral",
+        "displayName": "Console Text Faint",
+        "canonical": "#a3a096",
+        "cssVar": "--console-text-faint",
+        "tonalRamp": ["#0c0b08", "#27251e", "#454239", "#646158", "#858279", "#a8a59b", "#ccc9c0", "#f0eee9"]
+      }
+    },
+    "typographyMeta": {
+      "panel-title": { "displayName": "Panel Title", "purpose": "Heading of a generic panel (project overview, settings, new session)." },
+      "centre-title": { "displayName": "Centre Title", "purpose": "Centre header title, session page title, modal headings." },
+      "fiche-title": { "displayName": "Fiche Title", "purpose": "Advanced fiche titles, scheduled task titles, report openers, Jarvis identity." },
+      "body": { "displayName": "Body", "purpose": "Rows, bubbles, fields, buttons, table cells; agent prose reads at 1.6 line-height." },
+      "label": { "displayName": "Label", "purpose": "Section heads, group heads, table headers, chips, tabs, state words, form labels." },
+      "micro": { "displayName": "Micro", "purpose": "The since label, fiche figures, bubble metadata, legends and flags." },
+      "mono": { "displayName": "Monospace", "purpose": "Tool names, commands, skill names, file chips, code, git diffs." }
+    },
+    "shadows": [
+      { "name": "shadow-1", "value": "0 1px 2px rgba(0, 0, 0, 0.24)", "purpose": "Resting card: approval and mission cards, Computer Use feed, schedule form." },
+      { "name": "shadow-2", "value": "0 4px 12px rgba(0, 0, 0, 0.3)", "purpose": "Raised shell: Jarvis composer, follow-up composer, Jump-to-latest pill." },
+      { "name": "shadow-3", "value": "0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28)", "purpose": "Overlay: modal, select menus, command menu, skill picker. A shadow never grows on hover." }
+    ],
+    "motion": [
+      { "name": "speed", "value": "150ms", "purpose": "The one duration of the system: colour, border, opacity, chevron rotation, the fold of the Simple board, the entry fade of a changed view. 0ms under prefers-reduced-motion." },
+      { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "The one curve, paired with speed on every transition." }
+    ],
+    "breakpoints": [
+      { "name": "window-list-narrow", "value": "max-width: 980px", "purpose": "The session list narrows from 280px to 240px." },
+      { "name": "centre-tight", "value": "container centre max-width: 649px", "purpose": "Header buttons show their icon only; a Simple row's tail and a fiche's extra figures hide." },
+      { "name": "centre-min", "value": "container centre max-width: 549px", "purpose": "The header summary line hides; the fiche's side column of figures hides." },
+      { "name": "centre-french", "value": "container centre 650px to 709px, :lang(fr)", "purpose": "In French the summary line hides while the button labels are back." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled action of a view: New Session, Add Project, Send. Yellow at rest, lighter on hover, never lifted.",
+      "html": "<button class=\"ds-btn-primary\">Nouvelle session</button>",
+      "css": ".ds-btn-primary { background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; font-weight: 600; height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius, 8px); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn-primary:hover { background: var(--signal-yellow-hover, #ffc61a); } .ds-btn-primary:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; } .ds-btn-primary:disabled { background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); opacity: 0.55; cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Strip-toned action with a neutral border: Sync, Cancel, Deny. Hover steps the fill and the border up one tone.",
+      "html": "<button class=\"ds-btn\">Synchroniser</button>",
+      "css": ".ds-btn { background: var(--console-strip, #2e2d29); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; height: 32px; padding: 0 16px; border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius, 8px); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn:hover { background: var(--console-strip-hover, #35342f); border-color: var(--console-line-strong, #4a4943); } .ds-btn:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+    },
+    {
+      "name": "Action Chip",
+      "kind": "button",
+      "refersTo": "action-chip",
+      "description": "The small written action (Open, Close, Archive, Retry): always visible at rest in muted ink, raised fill under the pointer.",
+      "html": "<button class=\"ds-chip\">Fermer</button>",
+      "css": ".ds-chip { height: 24px; padding: 0 8px; font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; background: var(--console-chip, var(--console-strip-hover, #35342f)); border: 0; border-radius: var(--radius-sm, 6px); color: var(--console-text-muted, #b9b6ac); white-space: nowrap; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-chip:hover { background: var(--console-chip-hover, var(--console-strip-active, #3b3a35)); color: var(--console-text, #f3f1ea); } .ds-chip:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "filter-chip",
+      "description": "State filter of the Advanced deck: a pill that names a state and counts its sessions.",
+      "html": "<button class=\"ds-filter ds-filter-on\">En cours <em>5</em></button> <button class=\"ds-filter\">Terminées <em>9</em></button>",
+      "css": ".ds-filter { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; background: transparent; border: 0; border-radius: var(--radius-pill, 999px); color: var(--console-text-muted, #b9b6ac); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-filter em { font-style: normal; font-weight: 400; } .ds-filter:hover { background: var(--console-strip, #2e2d29); color: var(--console-text, #f3f1ea); } .ds-filter-on, .ds-filter-on:hover { background: var(--console-strip-active, #3b3a35); color: var(--console-text, #f3f1ea); } .ds-filter:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented-option",
+      "description": "Pill switch between two modes (Simple | Avancé, FR/EN). Unselected on ground, selected on strip-active.",
+      "html": "<div class=\"ds-seg\" role=\"group\"><button class=\"ds-seg-btn ds-seg-on\">Simple</button><button class=\"ds-seg-btn\">Avancé</button></div>",
+      "css": ".ds-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius-pill, 999px); } .ds-seg-btn { background: var(--console-ground, #1f1e1c); border: 0; border-radius: var(--radius-pill, 999px); color: var(--console-text-faint, #a3a096); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; font-weight: 600; height: 24px; padding: 0 8px; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-seg-btn:hover { color: var(--console-text, #f3f1ea); background: var(--console-strip, #2e2d29); } .ds-seg-on, .ds-seg-on:hover { background: var(--console-strip-active, #3b3a35); color: var(--console-text, #f3f1ea); } .ds-seg-btn:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Recessed field on the well tone. Focus is its border stepping to the faint ink, never a ring; the caret is yellow.",
+      "html": "<input class=\"ds-field\" placeholder=\"Rechercher\" />",
+      "css": ".ds-field { width: 100%; height: 36px; padding: 0 8px; background: var(--console-well, #1a1917); border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius, 8px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; caret-color: var(--signal-yellow, #f2b705); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-field::placeholder { color: var(--console-text-faint, #a3a096); } .ds-field:focus { outline: none; border-color: var(--console-text-faint, #a3a096); }"
+    },
+    {
+      "name": "Simple Row",
+      "kind": "custom",
+      "refersTo": "simple-row",
+      "description": "One row of the Simple dashboard: round state dot, title, state sentence, time spent in the state. Hover fills one tonal step.",
+      "html": "<article class=\"ds-row\"><span class=\"ds-row-dot\" style=\"background: var(--signal-yellow, #f2b705)\"></span><span class=\"ds-row-main\"><span class=\"ds-row-title\">Correction du menu mobile</span><span class=\"ds-row-sub\"><span>En cours : modifie src/Header.tsx</span><span class=\"ds-row-tail\"> · Site-vitrine · ZCode</span></span></span><span class=\"ds-row-time\"><b>5 h</b><span>depuis</span></span></article>",
+      "css": ".ds-row { display: flex; align-items: stretch; gap: 16px; padding: 8px 16px; border-radius: var(--radius-lg, 12px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-row:hover { background: var(--console-strip, #2e2d29); } .ds-row-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; } .ds-row-main { flex: 1; min-width: 0; } .ds-row-title { display: block; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-row-sub { display: flex; min-width: 0; font-size: 12px; color: var(--console-text-muted, #b9b6ac); line-height: 16px; } .ds-row-tail { flex: none; white-space: nowrap; color: var(--console-text-faint, #a3a096); } .ds-row-time { flex: none; min-width: 64px; text-align: right; } .ds-row-time b { display: block; font-size: 14px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; } .ds-row-time span { display: block; font-size: 11px; color: var(--console-text-faint, #a3a096); line-height: 16px; }"
+    },
+    {
+      "name": "Session Fiche",
+      "kind": "card",
+      "refersTo": "fiche",
+      "description": "The Advanced dashboard card: one tonal step lighter than the centre, no border and no shadow, state told by the dot and the word.",
+      "html": "<article class=\"ds-fiche\"><div class=\"ds-fiche-main\"><span class=\"ds-fiche-line\"><i class=\"ds-fiche-dot\" style=\"background: var(--signal-green, #4cc38a)\"></i><span class=\"ds-fiche-title\">Audit des images du site</span><span class=\"ds-fiche-state\" style=\"color: var(--signal-green, #4cc38a)\">Terminé</span></span><span class=\"ds-fiche-summary\">12 images trop lourdes, 4 Mo à gagner</span><span class=\"ds-fiche-foot\"><span class=\"ds-fiche-meta\">Site-vitrine · ZCode</span><button class=\"ds-chip ds-chip-raised\">Fermer</button><button class=\"ds-chip ds-chip-raised\">Archiver</button></span></div><div class=\"ds-fiche-side\"><b>10 h</b><span>tour 10 min 40</span><span>$0,31</span></div></article>",
+      "css": ".ds-fiche { display: flex; gap: 16px; padding: 16px; background: var(--console-strip, #2e2d29); border-radius: var(--radius-lg, 12px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-fiche:hover { background: var(--console-strip-hover, #35342f); } .ds-fiche-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; } .ds-fiche-line { display: flex; align-items: center; gap: 8px; min-width: 0; } .ds-fiche-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; } .ds-fiche-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; line-height: 22px; } .ds-fiche-state { flex: none; font-size: 12px; font-weight: 600; } .ds-fiche-summary { font-size: 12px; color: var(--console-text-muted, #b9b6ac); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-fiche-foot { display: flex; align-items: center; gap: 8px; min-height: 24px; } .ds-fiche-meta { flex: 1; min-width: 0; font-size: 12px; color: var(--console-text-faint, #a3a096); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-chip-raised { background: transparent; } .ds-chip-raised:hover { background: var(--console-raise, #45443e); color: var(--console-text, #f3f1ea); } .ds-fiche-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; } .ds-fiche-side b { font-size: 14px; font-weight: 600; line-height: 22px; font-variant-numeric: tabular-nums; } .ds-fiche-side span { font-size: 12px; color: var(--console-text-faint, #a3a096); line-height: 16px; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Jarvis Composer",
+      "kind": "custom",
+      "refersTo": "composer-shell",
+      "description": "The signature shell at the foot of every view: a raised rounded composer holding the round mic, the input and the yellow Send.",
+      "html": "<form class=\"ds-composer\"><button class=\"ds-mic\" type=\"button\" aria-label=\"Micro\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"4\" height=\"7\" rx=\"2\"></rect><path d=\"M4 8a4 4 0 0 0 8 0\"></path><line x1=\"8\" y1=\"12\" x2=\"8\" y2=\"14\"></line><line x1=\"5.5\" y1=\"14\" x2=\"10.5\" y2=\"14\"></line></svg></button><input class=\"ds-composer-input\" placeholder=\"Donnez un ordre à Jarvis\" /><button class=\"ds-send\" type=\"submit\">Envoyer</button></form>",
+      "css": ".ds-composer { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 4px 0 8px; background: var(--console-surface, #262522); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius-xl, 16px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-composer:focus-within { border-color: var(--console-text-faint, #a3a096); } .ds-mic { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 50%; color: var(--signal-yellow, #f2b705); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-mic:hover { background: var(--console-strip, #2e2d29); } .ds-composer-input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; caret-color: var(--signal-yellow, #f2b705); } .ds-composer-input::placeholder { color: var(--console-text-faint, #a3a096); } .ds-composer-input:focus { outline: none; } .ds-send { flex: none; height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-lg, 12px); background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-send:hover { background: var(--signal-yellow-hover, #ffc61a); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Calm Desktop Client",
+    "overview": "ThinnyTT is a local macOS orchestrator for a solo developer supervising multiple parallel AI coding agents (Claude Code, ZCode, Hermes, ACP) by voice and keyboard. Its control panel, served inside an on-demand WKWebView, is held to the craft level of Claude desktop and Codex desktop: a warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth, and one short smooth transition on every state change. It is a desktop client, not a studio console; the earlier mixing-console world is retired.\n\nTwo dashboards answer the same question at two depths, behind one Simple | Avancé switch in the centre header. Simple is a centred list that goes straight to what needs the reader: rounded rows under three headings (what waits for the reader, what failed, what runs), the finished and idle sessions folded under one quiet line. Avancé is a deck of filter chips and wide tonal fiches grouped by project. Neither keeps a selection: opening a session replaces the centre with its page.\n\nEvery surface is opaque and warm; depth comes from a ladder of tonal steps reinforced by three soft shadows that never grow. A state is told by a round dot and by its word, never by a coloured stripe on a card. The interface is bilingual (French and English) and keeps the Jarvis voice-and-text command band, built as one raised rounded composer shell, at the foot of every view.",
+    "keyCharacteristics": [
+      "Warm charcoal surface ladder from the modal ground (#161514) to the raised chip (#504f48), every step opaque, with ivory ink (#f3f1ea).",
+      "Rounded corners on a four-step scale (6, 8, 12, 16 px) plus pills for switches, chips and the microphone; round 8px state dots everywhere.",
+      "Depth as tonal steps plus three soft shadows (shadow-1 cards, shadow-2 raised shells, shadow-3 overlays), none of which ever grows on hover.",
+      "One motion token: 150ms on the curve cubic-bezier(0.2, 0, 0, 1), and nothing else; a view change fades once, on entry only.",
+      "Two dashboards behind one switch: the Simple list under three headings, the Advanced deck of fiches; the Jarvis composer shell as the signature move at the foot of every view.",
+      "Native system sans and monospace with global tabular figures, custom 16px stroke SVG icons, and the CSS Slime as the one organic silhouette."
+    ],
+    "rules": [
+      { "name": "The State-Only Signal Rule", "body": "Signal yellow, green, red, and grey exist exclusively to communicate live session state, primary commitment actions, and keyboard focus. Never use them as decorative accents.", "section": "colors" },
+      { "name": "The Neutral Border Rule", "body": "Every divider and border in the interface uses only #3a3934 or #4a4943, with one exception: the border of a focused text field, #a3a096, which says where the caret is. Never apply colored, luminous, or gradient borders to any element.", "section": "colors" },
+      { "name": "The Opaque Surface Rule", "body": "Every background, card, rail, band, and modal backdrop (#161514) is 100% opaque. Never apply backdrop-filter or translucent surfaces.", "section": "colors" },
+      { "name": "The Dot and the Word Rule", "body": "A session's state is told by its round 8px dot and by its state word in the signal colour of that state. Never paint the state as a stripe, a band, a filled edge, or a tinted card: a fiche keeps one surface tone whatever its state.", "section": "colors" },
+      { "name": "The Tabular Figures Rule", "body": "font-variant-numeric: tabular-nums is applied globally on body so counts, elapsed figures, timestamps, costs, and durations stay aligned as live data streams in.", "section": "typography" },
+      { "name": "The Flat Solid Heading Rule", "body": "Every heading renders in solid #f3f1ea ink. Never apply gradient text, italic serif accent words, Space Grotesk, emojis, or adjacent pill badges.", "section": "typography" },
+      { "name": "The Still Shadow Rule", "body": "A shadow belongs to a surface at rest. It never grows on hover, and no control ever lifts: hover changes background, border, or text colour only.", "section": "elevation" },
+      { "name": "The Tonal Fiche Rule", "body": "An Advanced fiche is one tonal step lighter than the centre, with no border and no shadow of its own: the step alone groups what belongs to the session, and a border on every fiche would stack boxes on the page.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use custom minimal inline SVGs (Icons.tsx, 16x16 viewBox, 1.5px stroke) when an icon is needed.",
+      "Do render all headings in solid flat colour (#f3f1ea).",
+      "Do write headings, section labels, state words, and buttons in plain text (or minimal inline SVGs) without emojis.",
+      "Do build every card, panel, bar, and modal backdrop (#161514) with 100% opaque surfaces.",
+      "Do use only the two neutral border greys (#3a3934, #4a4943) for every divider and border, except the border of a focused text field (#a3a096).",
+      "Do cap every CSS transition at 200ms or less (150ms standard, curve cubic-bezier(0.2, 0, 0, 1)) and disable motion under prefers-reduced-motion: reduce.",
+      "Do place clean headings directly above plain metadata text without decorative title pills.",
+      "Do use simple, factual product terminology (session, project, running, waiting, failed, archive, reopen) in French and English.",
+      "Do restrict all padding, gaps, and margins to the 7-step spacing scale (4, 8, 16, 24, 32, 48, 64 px).",
+      "Do render all views and content immediately visible on load with no scroll-triggered reveals.",
+      "Do style any future chart or data visualization to match the warm tonal tokens, neutral grids, and tabular typography (preferring purpose-built graphics like the duration band).",
+      "Do use the native system sans stack and system monospace stack with tabular-nums.",
+      "Do take corners from the radius scale (4, 6, 8, 12, 16 px, pills for switches, chips and round controls).",
+      "Do tell a session's state with its 8px round dot and its state word, and keep cards to one surface tone.",
+      "Do use the three shadows for what they name: shadow-1 under resting cards, shadow-2 under raised shells, shadow-3 under overlays.",
+      "Do use simple hyphens (-) or clear punctuation in all code, labels, and documentation.",
+      "Do keep all row, fiche, card, and panel action buttons visible and legible at rest (including disabled primary actions at 0.55 opacity on #f2b705).",
+      "Do restrict hover feedback to flat background, border, or text colour changes.",
+      "Do carry the state of a task, a schedule or an objective with fills and text alone; their boxes keep neutral borders.",
+      "Do show the focus of a text field as its border stepping to the faint tone (#a3a096), keeping the yellow ring for buttons, rows and rail entries.",
+      "Do keep closed and archived sessions visible in the project overview table with explicit state words and a Reopen control."
+    ],
+    "donts": [
+      "Don't import lucide-react or paste Lucide SVGs anywhere in the codebase.",
+      "Don't apply gradient text (background-clip: text) to any title or heading.",
+      "Don't insert emojis in h1-h6 headings, section headers, status labels, badges, or buttons.",
+      "Don't use glassmorphism (backdrop-filter: blur() or semi-transparent backgrounds) on cards, panels, bars, or modals.",
+      "Don't use colored, glowing, or gradient borders (use neutral #3a3934 or #4a4943 only).",
+      "Don't author transitions longer than 200ms or looping decorative keyframe animations.",
+      "Don't place small badges or pills (e.g., New, v2) above or next to titles.",
+      "Don't use hype or marketing buzzwords (revolutionary, powerful, ultimate, magic, reinvent, new era, or French equivalents).",
+      "Don't use arbitrary off-scale spacing values outside 4, 8, 16, 24, 32, 48, 64 px.",
+      "Don't add scroll-driven fade-in animations (IntersectionObserver, whileInView, data-animate).",
+      "Don't drop unstyled default shadcn/Recharts charts into the interface.",
+      "Don't load Space Grotesk or use italic serif accent words inside titles.",
+      "Don't overlay grain, noise filters, or SVG turbulence textures on any background.",
+      "Don't use em dash characters (U+2014) anywhere in code, UI copy, or documentation.",
+      "Don't hide action buttons until hover or style an action as invisible at rest (the written actions of fiches and table rows stay readable muted text at rest).",
+      "Don't lift, scale, or grow a box-shadow on hover (translateY, scale, and shadow growth are banned).",
+      "Don't paint a state as a coloured stripe, band, filled edge, or tinted card; the retired sign bands and channel strips, the square state dots and the level meter are gone and stay gone.",
+      "Don't reintroduce the retired cold charcoal palette or the flat 4 px hardware corner on cards, fiches and modals: the warm ladder and the radius scale above are the system.",
+      "Don't hide closed or archived sessions from project history or remove the bottom Jarvis band on secondary views."
+    ]
+  }
+}

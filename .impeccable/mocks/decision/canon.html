@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>ThinnyTT</title>
+<style>
+:root{--ink:#111827;--soft:#374151;--mut:#6b7280;--faint:#9ca3af;--line:#e5e7eb;--surf:#f9fafb;--blue:#2563eb;--ok:#16a34a;--err:#dc2626}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1440px;height:900px;overflow:hidden}
+body{font-family:Inter,-apple-system,"Segoe UI",system-ui,sans-serif;background:#ffffff;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:240px 1fr 300px}
+button,input{font:inherit;color:inherit}
+
+/* Sidebar */
+.side{border-right:1px solid var(--line);padding:16px 0;overflow:hidden}
+.brand{padding:0 16px 16px}
+.brand-name{font-size:16px;font-weight:600}
+.brand-sub{font-size:12px;color:var(--mut);margin-top:4px}
+.label{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);padding:0 16px;margin:16px 0 8px}
+.proj{padding:8px 16px;font-size:14px;font-weight:500}
+.sess{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--soft);padding:4px 16px 4px 32px}
+.sess.on{background:var(--surf);color:var(--blue)}
+.none{font-size:12px;color:var(--faint);padding:4px 16px 4px 32px}
+.dot{width:6px;height:6px;border-radius:50%;flex:none}
+.dot.run{background:var(--blue)}.dot.wait{background:var(--faint)}.dot.done{background:var(--ok)}.dot.fail{background:var(--err)}
+
+/* Centre */
+.main{display:flex;flex-direction:column;min-width:0}
+.head{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid var(--line)}
+.head-left{display:flex;align-items:center;gap:16px}
+.head-title{font-size:16px;font-weight:600}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.head-actions{display:flex;gap:8px}
+.btn{height:32px;padding:0 16px;font-size:12px;font-weight:500;background:#ffffff;border:1px solid var(--line);border-radius:6px}
+.btn:hover{background:var(--surf)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#ffffff}
+.btn.primary:hover{background:#1d4ed8}
+.stream{flex:1;padding:24px 32px;display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.who{font-size:12px;color:var(--mut);margin-bottom:4px}
+.text{font-size:14px;line-height:1.5;max-width:640px}
+.run-card{border:1px solid var(--line);border-radius:6px;padding:16px;max-width:640px}
+.step{display:flex;align-items:center;gap:16px;padding:8px 0}
+.step + .step{border-top:1px solid var(--line)}
+.step-name{font-size:14px;font-weight:500;width:72px;flex:none}
+.step-desc{font-size:12px;color:var(--mut);flex:1}
+.step-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.composer{flex:none;display:flex;align-items:center;gap:8px;padding:16px 32px;border-top:1px solid var(--line)}
+.mic{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;background:#ffffff;border:1px solid var(--line);border-radius:6px}
+.mic:hover{background:var(--surf)}
+.input{flex:1;height:32px;border:1px solid var(--line);border-radius:6px;padding:0 16px;font-size:14px}
+.input::placeholder{color:var(--faint)}
+
+/* Inspecteur */
+.insp{border-left:1px solid var(--line);background:var(--surf);padding:16px;overflow:hidden}
+.meta{margin-bottom:16px}
+.meta-row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.meta-row dt{font-size:12px;color:var(--mut)}
+.meta-row dd{font-size:12px;display:flex;align-items:center;gap:8px}
+.files{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.file{display:flex;justify-content:space-between;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.add{color:var(--ok)}.del{color:var(--err)}
+.diff{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.6;background:#ffffff;border:1px solid var(--line);border-radius:6px;padding:8px 0}
+.diff span{display:block;padding:0 8px}
+.dh{color:var(--mut)}.dc{color:var(--soft)}
+.da{color:var(--ok);background:#f0fdf4}.dl{color:var(--err);background:#fef2f2}
+</style>
+</head>
+<body>
+
+<aside class="side">
+  <div class="brand">
+    <p class="brand-name">ThinnyTT</p>
+    <p class="brand-sub">Espace de travail</p>
+  </div>
+  <p class="label">Projets</p>
+  <div class="proj">deskpat</div>
+  <div class="sess"><span class="dot run"></span>Migration API v2</div>
+  <div class="sess"><span class="dot done"></span>Schema de donnees</div>
+  <div class="proj">anyDash</div>
+  <div class="sess on"><span class="dot run"></span>Correction deltas hebdo</div>
+  <div class="sess"><span class="dot fail"></span>Tableau temps reel</div>
+  <div class="proj">ThinnyTT</div>
+  <div class="sess"><span class="dot wait"></span>Refonte inspecteur</div>
+  <div class="proj">pick-colors</div>
+  <div class="none">Aucune session</div>
+</aside>
+
+<main class="main">
+  <header class="head">
+    <div class="head-left">
+      <h1 class="head-title">Correction deltas hebdo</h1>
+      <p class="status"><span class="dot run"></span>En cours</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn">Journal</button>
+      <button class="btn primary">Relancer</button>
+    </div>
+  </header>
+
+  <section class="stream">
+    <div>
+      <p class="who">Vous</p>
+      <p class="text">Le total hebdomadaire ignore les sessions de la nuit. Corrige le calcul des deltas.</p>
+    </div>
+    <div>
+      <p class="who">Jarvis</p>
+      <p class="text">Je lance Claude sur anyDash pour corriger le calcul. ZCode prend la verification des tests ensuite, Hermes reste en attente pour la revue du diff.</p>
+    </div>
+    <div class="run-card">
+      <p class="who">Execution</p>
+      <div class="step">
+        <p class="step-name">Claude</p>
+        <p class="step-desc">Correction du calcul des deltas</p>
+        <p class="step-status"><span class="dot run"></span>En cours</p>
+      </div>
+      <div class="step">
+        <p class="step-name">ZCode</p>
+        <p class="step-desc">Tests unitaires sur la vue hebdomadaire</p>
+        <p class="step-status"><span class="dot wait"></span>En attente</p>
+      </div>
+      <div class="step">
+        <p class="step-name">Hermes</p>
+        <p class="step-desc">Revue du diff avant validation</p>
+        <p class="step-status"><span class="dot wait"></span>En attente</p>
+      </div>
+    </div>
+    <div>
+      <p class="who">Jarvis</p>
+      <p class="text">Claude a modifie trois fichiers. Le diff complet est dans l'inspecteur.</p>
+    </div>
+  </section>
+
+  <footer class="composer">
+    <button class="mic" aria-label="Micro">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+    </button>
+    <input class="input" placeholder="Envoyer une instruction a Jarvis">
+    <button class="btn primary">Envoyer</button>
+  </footer>
+</main>
+
+<aside class="insp">
+  <p class="label">Inspecteur</p>
+  <dl class="meta">
+    <div class="meta-row"><dt>Projet</dt><dd>anyDash</dd></div>
+    <div class="meta-row"><dt>Branche</dt><dd>fix/delta-hebdo</dd></div>
+    <div class="meta-row"><dt>Agent</dt><dd>Claude</dd></div>
+    <div class="meta-row"><dt>Statut</dt><dd><span class="dot run"></span>En cours</dd></div>
+    <div class="meta-row"><dt>Duree</dt><dd>12 min 04 s</dd></div>
+  </dl>
+  <p class="label">Modifications</p>
+  <div class="files">
+    <p class="file"><span>src/weekly.ts</span><span><span class="add">+24</span> <span class="del">-6</span></span></p>
+    <p class="file"><span>src/deltas.ts</span><span><span class="add">+12</span> <span class="del">-3</span></span></p>
+    <p class="file"><span>tests/weekly.test.ts</span><span><span class="add">+8</span> <span class="del">-0</span></span></p>
+  </div>
+  <p class="label">Diff</p>
+  <div class="diff">
+    <span class="dh">@@ -41,7 +41,10 @@</span>
+    <span class="dc">  const rows = loadWeek(range);</span>
+    <span class="dl">- const total = rows.reduce(sum);</span>
+    <span class="da">+ const nights = rows.filter(isNight);</span>
+    <span class="da">+ const total = rows.reduce(sum, { skip: nights });</span>
+    <span class="dc">  return { total };</span>
+  </div>
+</aside>
+
+</body>
+</html>
