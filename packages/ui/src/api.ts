@@ -4,6 +4,7 @@ import type {
   ApprovalRequest,
   AssistantFact,
   AssistantMemoryPayload,
+  AssistantRule,
   ComputerUseActionRequest,
   ComputerUseActionResult,
   ComputerUseStatus,
@@ -12,9 +13,15 @@ import type {
   JarvisMessage,
   JarvisMission,
   LanguageCode,
+  LearnedSkill,
+  MemoryArea,
+  MemoryStage,
   ModelsCatalogPayload,
+  PendingProposal,
   ProjectRecord,
   ResolvedLanguage,
+  RuleCategory,
+  ScheduleIdea,
   ScheduleRecord,
   ScheduleRun,
   ScheduleTarget,
@@ -29,6 +36,7 @@ import type {
   BaseSkill,
   SkillSourceInfo,
   ThinnySettings,
+  UsageReport,
 } from "@thinnytt/shared";
 import { resolveUiLang, tr, type TKey } from "./i18n";
 
@@ -199,6 +207,22 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   return (await response.json()) as T;
 }
 
+async function requestText(path: string, init: RequestInit = {}): Promise<string> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const response = await fetch(resolveApiUrl(path), {
+    ...init,
+    headers,
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response.text();
+}
+
 export interface UiSession extends SessionRecord {
   progressText?: string | null;
   lastActivityAt?: string | null;
@@ -296,6 +320,34 @@ export interface JarvisReplyResponse {
   actions: JarvisActionResult[];
   missionId?: string | null;
   message?: JarvisMessage;
+}
+
+export interface TelegramStatusPayload {
+  tokenSaved: boolean;
+  tokenFromEnv: boolean;
+  connected: boolean;
+  bot: { id: number; name: string } | null;
+  polling: boolean;
+  recaps: boolean;
+  chats: number[];
+  unknown: Array<{ id: number; name: string; at: string }>;
+  lastError: string | null;
+}
+
+export interface OutlookDevicePromptPayload {
+  userCode: string;
+  verificationUri: string;
+  message: string;
+  expiresAt: string;
+}
+
+export interface OutlookStatusPayload {
+  clientIdSaved: boolean;
+  clientIdFromEnv: boolean;
+  connected: boolean;
+  signingIn: boolean;
+  devicePrompt: OutlookDevicePromptPayload | null;
+  lastError: string | null;
 }
 
 export const api = {
@@ -769,6 +821,221 @@ export const api = {
 
   async clearComputerUseSteps(): Promise<void> {
     await requestJson("/api/computer-use/steps", { method: "DELETE" });
+  },
+
+  async getTelegramStatus(): Promise<TelegramStatusPayload> {
+    return requestJson<TelegramStatusPayload>("/api/connectors/telegram");
+  },
+
+  async saveTelegramToken(value: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/connectors/telegram/token", {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    });
+  },
+
+  async clearTelegramToken(): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/connectors/telegram/token", { method: "DELETE" });
+  },
+
+  async allowTelegramChat(chatId: number): Promise<{ chats: number[] }> {
+    return requestJson<{ chats: number[] }>("/api/connectors/telegram/chats", {
+      method: "POST",
+      body: JSON.stringify({ chatId }),
+    });
+  },
+
+  async removeTelegramChat(chatId: number): Promise<{ chats: number[] }> {
+    return requestJson<{ chats: number[] }>("/api/connectors/telegram/chats", {
+      method: "DELETE",
+      body: JSON.stringify({ chatId }),
+    });
+  },
+
+  async getOutlookStatus(): Promise<OutlookStatusPayload> {
+    return requestJson<OutlookStatusPayload>("/api/connectors/outlook");
+  },
+
+  async saveOutlookClientId(value: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/connectors/outlook/client", {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    });
+  },
+
+  async clearOutlookClientId(): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>("/api/connectors/outlook/client", { method: "DELETE" });
+  },
+
+  async startOutlookSignIn(): Promise<{ devicePrompt: OutlookDevicePromptPayload }> {
+    return requestJson<{ devicePrompt: OutlookDevicePromptPayload }>("/api/connectors/outlook/signin", {
+      method: "POST",
+    });
+  },
+
+  async disconnectOutlook(): Promise<{ connected: boolean }> {
+    return requestJson<{ connected: boolean }>("/api/connectors/outlook", { method: "DELETE" });
+  },
+
+  async getPendingProposal(): Promise<PendingProposal | null> {
+    const res = await requestJson<{ proposal: PendingProposal | null }>("/api/jarvis/proposal");
+    return res.proposal ?? null;
+  },
+
+  async decidePendingProposal(
+    id: string,
+    accepted: boolean,
+    language?: LanguageCode
+  ): Promise<{ reply: JarvisReplyResponse; proposal: PendingProposal | null }> {
+    return requestJson<{ reply: JarvisReplyResponse; proposal: PendingProposal | null }>(
+      `/api/jarvis/proposal/${encodeURIComponent(id)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ accepted, language }),
+      }
+    );
+  },
+
+  async listScheduleIdeas(lang?: ResolvedLanguage): Promise<ScheduleIdea[]> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    const res = await requestJson<{ ideas: ScheduleIdea[] }>(`/api/schedules/ideas${qs}`);
+    return res.ideas ?? [];
+  },
+
+  async getUsageReport(month?: string): Promise<UsageReport> {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    return requestJson<UsageReport>(`/api/usage${qs}`);
+  },
+
+  async exportUsageCsv(month?: string): Promise<string> {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    return requestText(`/api/usage/export${qs}`);
+  },
+
+  async updateUsageLimits(input: {
+    monthlyBudgetUsd?: number | null;
+    taskCheckInUsd?: number | null;
+  }): Promise<{ settings: ThinnySettings }> {
+    return requestJson<{ settings: ThinnySettings }>("/api/usage/limit", {
+      method: "PUT",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async getFullAssistantMemory(includeArchived = true): Promise<AssistantMemoryPayload & { importPrompt?: string }> {
+    const qs = includeArchived ? "?includeArchived=1" : "";
+    return requestJson<AssistantMemoryPayload & { importPrompt?: string }>(`/api/assistant/memory${qs}`);
+  },
+
+  async addAssistantFactItem(input: {
+    text: string;
+    area?: MemoryArea;
+    stage?: MemoryStage;
+    expiresAt?: string | null;
+  }): Promise<{ fact: AssistantFact }> {
+    return requestJson<{ fact: AssistantFact }>("/api/assistant/memory", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async updateAssistantFact(
+    id: string,
+    patch: {
+      text?: string;
+      area?: MemoryArea;
+      stage?: MemoryStage;
+      expiresAt?: string | null;
+      archiveReason?: string | null;
+    }
+  ): Promise<{ fact: AssistantFact }> {
+    return requestJson<{ fact: AssistantFact }>(`/api/assistant/memory/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async importAssistantFacts(text: string): Promise<{ added: number; skipped: number; facts: AssistantFact[] }> {
+    return requestJson<{ added: number; skipped: number; facts: AssistantFact[] }>(
+      "/api/assistant/memory/import",
+      {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      }
+    );
+  },
+
+  async exportAssistantMemoryMarkdown(lang?: ResolvedLanguage): Promise<string> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return requestText(`/api/assistant/memory/export${qs}`);
+  },
+
+  async listRules(): Promise<{ rules: AssistantRule[]; standingInstruction: string }> {
+    return requestJson<{ rules: AssistantRule[]; standingInstruction: string }>("/api/assistant/rules");
+  },
+
+  async addRule(text: string, category: RuleCategory): Promise<{ rule: AssistantRule; rules: AssistantRule[] }> {
+    return requestJson<{ rule: AssistantRule; rules: AssistantRule[] }>("/api/assistant/rules", {
+      method: "POST",
+      body: JSON.stringify({ text, category }),
+    });
+  },
+
+  async updateRule(
+    id: string,
+    patch: { text?: string; category?: RuleCategory; enabled?: boolean }
+  ): Promise<{ rule: AssistantRule; rules: AssistantRule[] }> {
+    return requestJson<{ rule: AssistantRule; rules: AssistantRule[] }>(
+      `/api/assistant/rules/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }
+    );
+  },
+
+  async deleteRule(id: string): Promise<{ ok: boolean; rules: AssistantRule[] }> {
+    return requestJson<{ ok: boolean; rules: AssistantRule[] }>(
+      `/api/assistant/rules/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  async listLearnedSkills(): Promise<{ skills: LearnedSkill[] }> {
+    return requestJson<{ skills: LearnedSkill[] }>("/api/assistant/skills");
+  },
+
+  async saveLearnedSkill(input: {
+    id?: string;
+    name: string;
+    description: string;
+    body: string;
+    note?: string;
+  }): Promise<{ skill: LearnedSkill; skills: LearnedSkill[] }> {
+    return requestJson<{ skill: LearnedSkill; skills: LearnedSkill[] }>("/api/assistant/skills", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async rollbackLearnedSkill(
+    id: string,
+    version: number
+  ): Promise<{ skill: LearnedSkill; skills: LearnedSkill[] }> {
+    return requestJson<{ skill: LearnedSkill; skills: LearnedSkill[] }>(
+      `/api/assistant/skills/${encodeURIComponent(id)}/rollback`,
+      {
+        method: "POST",
+        body: JSON.stringify({ version }),
+      }
+    );
+  },
+
+  async deleteLearnedSkill(id: string): Promise<{ ok: boolean; skills: LearnedSkill[] }> {
+    return requestJson<{ ok: boolean; skills: LearnedSkill[] }>(
+      `/api/assistant/skills/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
   },
 };
 

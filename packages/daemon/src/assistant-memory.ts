@@ -26,6 +26,16 @@ export const MEMORY_NOTES_MAX_CHARS = 2000;
 export const MAX_STORED_FACTS = 200;
 export const MAX_FACTS_PER_EXCHANGE = 10;
 export const MAX_FACT_CHARS = 200;
+/**
+ * How long a fact read from a conversation stays when nothing says it again. One written by
+ * hand never ages out.
+ */
+export const FACT_TTL_MS = 90 * 24 * 60 * 60_000;
+/**
+ * Facts one exchange may prove false, at most: a small model that puts the whole list of what is
+ * known under "forget" empties little.
+ */
+export const MAX_FORGOTTEN_PER_EXCHANGE = 5;
 /** Characters kept from each side of an exchange handed to the extraction. */
 export const EXCHANGE_MAX_CHARS = 2000;
 /** The extraction waits this long after the reply, so it never holds the reply. */
@@ -33,16 +43,27 @@ export const FACT_EXTRACTION_DELAY_MS = 400;
 /** Extractions waiting at once, at most: beyond it an exchange is left unread. */
 export const MEMORY_MAX_PENDING = 4;
 
-/** What is asked of the model about one exchange. It answers with a JSON array of facts. */
+/** What an extraction answered: the new facts, those it says again, those it proves false. */
+export interface FactUpdate {
+  add: string[];
+  seen: string[];
+  forget: string[];
+}
+
+/** What is asked of the model about one exchange. It answers with a JSON object of three lists. */
 export const FACT_EXTRACTION_PROMPT = [
   "You extract durable, long-term facts about the user from a single conversation exchange.",
   "A good fact will still be true about the user next week: who they are, what they like, their work, the people and tools around them, what they are trying to do over time.",
   'Write each fact in the third person, in the language the user speaks ("The user ..." or "L\'utilisateur ...").',
   "Never keep what the exchange did: an order or a request made in it, a task, a reminder or a scheduled task created, listed, paused or deleted, a session, the state of the application, or anything the assistant said it did. The application keeps its own state.",
   "Never write a fact that holds a password, a key or a token.",
-  "When the request says what is already known about the user, leave it out: answer the new only.",
-  "Respond with ONLY a JSON array of short fact strings (each under 200 characters).",
-  "If there is nothing new worth remembering, respond with [].",
+  "When the request lists what is already known about the user, leave those facts out of the new ones.",
+  'Respond with ONLY a JSON object of three lists: {"add": [...], "seen": [...], "forget": [...]}.',
+  '"add" holds the new facts, as short strings (each under 200 characters): [] when there is nothing new.',
+  '"seen" holds the known facts this exchange says again, copied word for word from the list of what is already known.',
+  '"forget" holds the known facts this exchange proves false, copied word for word from that same list.',
+  'When the exchange neither says a known fact again nor proves one false, "seen" and "forget" are [].',
+  'When there is nothing at all to answer, respond with {"add": [], "seen": [], "forget": []}.',
 ].join(" ");
 
 function cut(text: string, maxChars: number): string {
@@ -161,11 +182,8 @@ function listFromLines(text: string): string[] {
   return marked.map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter((line) => line.length > 0);
 }
 
-/** The facts worth keeping in what the model answered: cleaned, without doubles, at most ten. */
-export function parseFacts(modelOutput: string): string[] {
-  const text = (modelOutput ?? "").trim();
-  if (!text) return [];
-  const items = listFromJson(text) ?? listFromLines(text);
+/** The facts worth keeping in a list the model gave: cleaned, without doubles, at most ten. */
+function cleanFactList(items: readonly string[]): string[] {
   const facts: string[] = [];
   const seen = new Set<string>();
   for (const item of items) {
@@ -178,6 +196,64 @@ export function parseFacts(modelOutput: string): string[] {
     if (facts.length >= MAX_FACTS_PER_EXCHANGE) break;
   }
   return facts;
+}
+
+/** The items of a list the model answered as strings, or none when it answered something else. */
+function listItems(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((item) => (typeof item === "string" ? item : JSON.stringify(item))) : [];
+}
+
+/** The known facts a list names, each cleaned, without doubles. */
+function cleanNamedList(items: readonly string[], max: number): string[] {
+  const named: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const fact = cleanFact(item);
+    if (!fact) continue;
+    const key = foldFact(fact);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    named.push(fact);
+    if (named.length >= max) break;
+  }
+  return named;
+}
+
+/** The facts worth keeping in what the model answered: cleaned, without doubles, at most ten. */
+export function parseFacts(modelOutput: string): string[] {
+  const text = (modelOutput ?? "").trim();
+  if (!text) return [];
+  const items = listFromJson(text) ?? listFromLines(text);
+  return cleanFactList(items);
+}
+
+/** The object the model answered, with the three lists it was asked for. */
+function updateFromJson(text: string): FactUpdate | null {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[0]);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    return {
+      add: cleanFactList(listItems(record.add)),
+      seen: cleanNamedList(listItems(record.seen), MAX_STORED_FACTS),
+      forget: cleanNamedList(listItems(record.forget), MAX_FORGOTTEN_PER_EXCHANGE),
+    };
+  } catch {
+    // Not a JSON object: an older model may still answer a bare array, read next.
+    return null;
+  }
+}
+
+/**
+ * What the model answered about an exchange. The object it was asked for, or else the bare
+ * array, or the bare lines, that older prompts asked for: read as facts to add.
+ */
+export function parseFactUpdate(modelOutput: string): FactUpdate {
+  const text = (modelOutput ?? "").trim();
+  if (!text) return { add: [], seen: [], forget: [] };
+  return updateFromJson(text) ?? { add: parseFacts(text), seen: [], forget: [] };
 }
 
 /** The notes as the prompt carries them, or an empty string when there is none. */

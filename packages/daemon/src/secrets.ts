@@ -80,15 +80,23 @@ const runSecurity: CommandRunner = async (args, stdin) => {
 };
 
 export class KeychainSecretStore implements SecretStore {
-  constructor(private readonly run: CommandRunner = runSecurity) {}
+  constructor(
+    private readonly run: CommandRunner = runSecurity,
+    private readonly service: string = KEYCHAIN_SERVICE,
+    private readonly account: string = KEYCHAIN_ACCOUNT,
+  ) {
+    if (!/^[A-Za-z0-9._-]+$/.test(service) || !/^[A-Za-z0-9._-]+$/.test(account)) {
+      throw new Error("invalid keychain entry");
+    }
+  }
 
   public async get(): Promise<string | null> {
     const { exitCode, stdout } = await this.run([
       "find-generic-password",
       "-s",
-      KEYCHAIN_SERVICE,
+      this.service,
       "-a",
-      KEYCHAIN_ACCOUNT,
+      this.account,
       "-w",
     ]);
     if (exitCode !== 0) return null;
@@ -101,7 +109,7 @@ export class KeychainSecretStore implements SecretStore {
     // would show in the list of processes for a moment.
     const { exitCode } = await this.run(
       ["-i"],
-      `add-generic-password -U -s "${KEYCHAIN_SERVICE}" -a "${KEYCHAIN_ACCOUNT}" -w "${value}"\n`,
+      `add-generic-password -U -s "${this.service}" -a "${this.account}" -w "${value}"\n`,
     );
     // The interactive mode does not report a failed line by its exit code: the write is checked.
     if (exitCode !== 0 || !(await this.saved())) {
@@ -110,16 +118,16 @@ export class KeychainSecretStore implements SecretStore {
   }
 
   public async delete(): Promise<void> {
-    await this.run(["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT]);
+    await this.run(["delete-generic-password", "-s", this.service, "-a", this.account]);
   }
 
   public async saved(): Promise<boolean> {
     const { exitCode } = await this.run([
       "find-generic-password",
       "-s",
-      KEYCHAIN_SERVICE,
+      this.service,
       "-a",
-      KEYCHAIN_ACCOUNT,
+      this.account,
     ]);
     return exitCode === 0;
   }
@@ -129,11 +137,15 @@ export class KeychainSecretStore implements SecretStore {
  * The Keychain on macOS, unless `THINNY_SECRETS_STORE=memory` asks for a key that lives with the
  * process only: an isolated daemon or a test must never read the keys of the machine.
  */
-export function createSecretStore(env: Record<string, string | undefined> = process.env): SecretStore {
+export function createSecretStore(
+  env: Record<string, string | undefined> = process.env,
+  service: string = KEYCHAIN_SERVICE,
+  account: string = KEYCHAIN_ACCOUNT,
+): SecretStore {
   if (env.THINNY_SECRETS_STORE === "memory" || process.platform !== "darwin") {
     return new MemorySecretStore();
   }
-  return new KeychainSecretStore();
+  return new KeychainSecretStore(runSecurity, service, account);
 }
 
 /**

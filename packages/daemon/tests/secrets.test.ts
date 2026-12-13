@@ -133,6 +133,14 @@ describe("Keychain store", () => {
     await store.delete();
     expect(await store.get()).toBeNull();
   });
+
+  test("keeps separate connectors under their own service and account, and refuses unsafe names", async () => {
+    const { run, calls } = fakeSecurity(null);
+    const store = new KeychainSecretStore(run, "thinnytt.telegram", "bot");
+    await store.set(FAKE_KEY);
+    expect(calls[0]!.stdin).toBe(`add-generic-password -U -s "thinnytt.telegram" -a "bot" -w "${FAKE_KEY}"\n`);
+    expect(() => new KeychainSecretStore(run, 'bad"service', "bot")).toThrow("invalid keychain entry");
+  });
 });
 
 describe("key of the assistant loaded into the environment", () => {

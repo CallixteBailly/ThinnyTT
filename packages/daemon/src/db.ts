@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { MAX_STORED_FACTS, foldFact } from "./assistant-memory";
+import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
 import { plainSnippet, plainText } from "./search-snippet";
 import {
   DEFAULT_SETTINGS,
@@ -10,17 +10,28 @@ import {
   type ApprovalRequest,
   type ApprovalStatus,
   type AssistantFact,
+  type AssistantRule,
   type JarvisActionResult,
   type JarvisMessage,
   type JarvisMission,
+  type LearnedSkill,
+  type LearnedSkillVersion,
+  type MemoryArea,
+  type MemoryStage,
   type MessageKind,
   type MessageRole,
   type MissionStatus,
   type MissionStep,
   normalizeAssistantName,
+  normalizeClockTime,
   normalizeDashboardTheme,
+  normalizeExperienceMode,
+  normalizeMemoryArea,
+  normalizeMemoryStage,
+  normalizeRuleCategory,
   type ProjectRecord,
   type ResolvedLanguage,
+  type RuleCategory,
   type ScheduleRecord,
   type ScheduleRun,
   type ScheduleRunStatus,
@@ -181,8 +192,52 @@ interface AssistantFactRow {
   id: string;
   text: string;
   source: string;
+  area?: string | null;
+  stage?: string | null;
+  expires_at?: string | null;
+  archive_reason?: string | null;
+  mention_count?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+interface AssistantRuleRow {
+  id: string;
+  text: string;
+  category: string;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface LearnedSkillRow {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  version: number;
+  history_json: string;
+  stale: number;
+  source_session_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TurnUsageJoinedRow {
+  id: string;
+  sessionId: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number | null;
+  model: string | null;
+  createdAt: string;
+  sessionTitle: string;
+  agentType: AgentType;
+  sessionStatus: SessionStatus;
+  lastSummary: string;
+  missionId: string | null;
 }
 
 interface ApprovalRow {
@@ -391,10 +446,50 @@ function mapScheduleRunRow(row: ScheduleRunRow): ScheduleRun {
 }
 
 function mapAssistantFactRow(row: AssistantFactRow): AssistantFact {
+  const source: "auto" | "user" = row.source === "user" ? "user" : "auto";
+  const defaultStage: MemoryStage = source === "user" ? "stated" : "observed";
   return {
     id: row.id,
     text: row.text,
-    source: row.source === "user" ? "user" : "auto",
+    source,
+    area: normalizeMemoryArea(row.area),
+    stage: normalizeMemoryStage(row.stage, defaultStage),
+    expiresAt: row.expires_at ?? null,
+    archiveReason: row.archive_reason ?? null,
+    mentionCount: typeof row.mention_count === "number" && row.mention_count > 0 ? row.mention_count : 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapAssistantRuleRow(row: AssistantRuleRow): AssistantRule {
+  return {
+    id: row.id,
+    text: row.text,
+    category: normalizeRuleCategory(row.category),
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapLearnedSkillRow(row: LearnedSkillRow): LearnedSkill {
+  let history: LearnedSkillVersion[] = [];
+  try {
+    const parsed = JSON.parse(row.history_json);
+    if (Array.isArray(parsed)) history = parsed as LearnedSkillVersion[];
+  } catch {
+    history = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    body: row.body,
+    version: row.version,
+    history,
+    stale: row.stale === 1,
+    sourceSessionId: row.source_session_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -720,6 +815,33 @@ export class ThinnyDatabase {
         text TEXT NOT NULL,
         folded TEXT NOT NULL UNIQUE,
         source TEXT NOT NULL,
+        area TEXT NOT NULL DEFAULT 'about',
+        stage TEXT NOT NULL DEFAULT 'observed',
+        expires_at TEXT,
+        archive_reason TEXT,
+        mention_count INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS assistant_rules (
+        id TEXT PRIMARY KEY,
+        text TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'approval',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS learned_skills (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        history_json TEXT NOT NULL DEFAULT '[]',
+        stale INTEGER NOT NULL DEFAULT 0,
+        source_session_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -773,6 +895,11 @@ export class ThinnyDatabase {
       "ALTER TABLE messages ADD COLUMN spill_id TEXT",
       "ALTER TABLE messages ADD COLUMN spill_bytes INTEGER",
       "ALTER TABLE schedule_runs ADD COLUMN reason TEXT",
+      "ALTER TABLE assistant_facts ADD COLUMN area TEXT NOT NULL DEFAULT 'about'",
+      "ALTER TABLE assistant_facts ADD COLUMN stage TEXT NOT NULL DEFAULT 'observed'",
+      "ALTER TABLE assistant_facts ADD COLUMN expires_at TEXT",
+      "ALTER TABLE assistant_facts ADD COLUMN archive_reason TEXT",
+      "ALTER TABLE assistant_facts ADD COLUMN mention_count INTEGER NOT NULL DEFAULT 1",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -1486,6 +1613,85 @@ export class ThinnyDatabase {
       .map(mapUsageRow);
   }
 
+  /** Turn usage rows within [startIso, endIso) joined with their session metadata. */
+  public listTurnUsageWithSessions(startIso: string, endIso: string): TurnUsageJoinedRow[] {
+    interface JoinedRow {
+      id: string;
+      session_id: string;
+      input_tokens: number;
+      output_tokens: number;
+      cache_read_tokens: number;
+      cache_write_tokens: number;
+      cost_usd: number | null;
+      model: string | null;
+      created_at: string;
+      session_title: string;
+      agent_type: string;
+      session_status: string;
+      last_summary: string;
+      mission_id: string | null;
+    }
+    const rows = this.db
+      .query<JoinedRow, [string, string]>(
+        `SELECT u.id, u.session_id, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens,
+                u.cost_usd, u.model, u.created_at,
+                s.title AS session_title, s.agent_type, s.status AS session_status, s.last_summary, s.mission_id
+           FROM turn_usage u
+           JOIN sessions s ON s.id = u.session_id
+          WHERE u.created_at >= ? AND u.created_at < ?
+          ORDER BY u.created_at DESC`,
+      )
+      .all(startIso, endIso);
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      inputTokens: r.input_tokens,
+      outputTokens: r.output_tokens,
+      cacheReadTokens: r.cache_read_tokens,
+      cacheWriteTokens: r.cache_write_tokens,
+      costUsd: r.cost_usd,
+      model: r.model,
+      createdAt: r.created_at,
+      sessionTitle: r.session_title,
+      agentType: r.agent_type as AgentType,
+      sessionStatus: r.session_status as SessionStatus,
+      lastSummary: r.last_summary,
+      missionId: r.mission_id,
+    }));
+  }
+
+  /** Sum of recorded USD costs within [startIso, endIso). */
+  public sumTurnCostInRange(startIso: string, endIso: string): number {
+    const row = this.db
+      .query<{ total: number | null }, [string, string]>(
+        "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM turn_usage WHERE created_at >= ? AND created_at < ? AND cost_usd IS NOT NULL",
+      )
+      .get(startIso, endIso);
+    return typeof row?.total === "number" && Number.isFinite(row.total) ? row.total : 0;
+  }
+
+  /** Average non-zero turn cost across recent turns, or null if none recorded. */
+  public averageTurnCost(): number | null {
+    const row = this.db
+      .query<{ avg_cost: number | null }, []>(
+        "SELECT AVG(cost_usd) AS avg_cost FROM (SELECT cost_usd FROM turn_usage WHERE cost_usd IS NOT NULL AND cost_usd > 0 ORDER BY created_at DESC LIMIT 50)",
+      )
+      .get();
+    return typeof row?.avg_cost === "number" && Number.isFinite(row.avg_cost) && row.avg_cost > 0
+      ? row.avg_cost
+      : null;
+  }
+
+  /** Jarvis user messages within [startIso, endIso), newest first. */
+  public listJarvisMessagesInRange(startIso: string, endIso: string): JarvisMessage[] {
+    return this.db
+      .query<JarvisMessageRow, [string, string]>(
+        "SELECT * FROM jarvis_messages WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 200",
+      )
+      .all(startIso, endIso)
+      .map(mapJarvisMessageRow);
+  }
+
   // Approvals
 
   public listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
@@ -1652,14 +1858,36 @@ export class ThinnyDatabase {
 
   // Memory of the assistant
 
-  /** The facts the assistant keeps about the user, the latest first. */
-  public listAssistantFacts(limit = MAX_STORED_FACTS): AssistantFact[] {
+  /** The facts the assistant keeps about the user, the latest first. Excludes archived and expired by default. */
+  public listAssistantFacts(
+    limit = MAX_STORED_FACTS,
+    options?: { includeArchived?: boolean; now?: Date },
+  ): AssistantFact[] {
+    if (options?.includeArchived) {
+      return this.db
+        .query<AssistantFactRow, [number]>(
+          "SELECT * FROM assistant_facts ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+        )
+        .all(limit)
+        .map(mapAssistantFactRow);
+    }
+    const nowIso = (options?.now ?? new Date()).toISOString();
     return this.db
-      .query<AssistantFactRow, [number]>(
-        "SELECT * FROM assistant_facts ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+      .query<AssistantFactRow, [string, number]>(
+        `SELECT * FROM assistant_facts
+          WHERE COALESCE(stage, 'observed') != 'archived'
+            AND (expires_at IS NULL OR expires_at > ?)
+          ORDER BY updated_at DESC, created_at DESC LIMIT ?`,
       )
-      .all(limit)
+      .all(nowIso, limit)
       .map(mapAssistantFactRow);
+  }
+
+  public getAssistantFact(id: string): AssistantFact | null {
+    const row = this.db
+      .query<AssistantFactRow, [string]>("SELECT * FROM assistant_facts WHERE id = ?")
+      .get(id);
+    return row ? mapAssistantFactRow(row) : null;
   }
 
   /**
@@ -1673,10 +1901,15 @@ export class ThinnyDatabase {
     now: Date = new Date(),
   ): { added: number; touched: number } {
     const at = now.toISOString();
-    const find = this.db.query<{ id: string }, [string]>("SELECT id FROM assistant_facts WHERE folded = ?");
-    const touch = this.db.query("UPDATE assistant_facts SET updated_at = ? WHERE id = ?");
+    const defaultStage: MemoryStage = source === "user" ? "stated" : "observed";
+    const find = this.db.query<{ id: string; stage: string | null }, [string]>(
+      "SELECT id, stage FROM assistant_facts WHERE folded = ?",
+    );
+    const touch = this.db.query(
+      "UPDATE assistant_facts SET updated_at = ?, mention_count = COALESCE(mention_count, 1) + 1, stage = ? WHERE id = ?",
+    );
     const insert = this.db.query(
-      "INSERT INTO assistant_facts (id, text, folded, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, created_at, updated_at) VALUES (?, ?, ?, ?, 'about', ?, NULL, NULL, 1, ?, ?)",
     );
     let added = 0;
     let touched = 0;
@@ -1686,15 +1919,249 @@ export class ThinnyDatabase {
       if (!folded) continue;
       const existing = find.get(folded);
       if (existing) {
-        touch.run(at, existing.id);
+        const nextStage =
+          source === "user"
+            ? "stated"
+            : existing.stage === "tentative" || existing.stage === "archived"
+              ? "observed"
+              : (existing.stage ?? defaultStage);
+        touch.run(at, nextStage, existing.id);
         touched += 1;
       } else {
-        insert.run(crypto.randomUUID(), clean, folded, source, at, at);
+        insert.run(crypto.randomUUID(), clean, folded, source, defaultStage, at, at);
         added += 1;
       }
     }
     if (added > 0) this.forgetOldestReadFacts();
     return { added, touched };
+  }
+
+  /** Adds or updates a single categorized memory with optional stage and expiry date. */
+  public addAssistantFactItem(
+    input: {
+      text: string;
+      source?: "auto" | "user";
+      area?: MemoryArea;
+      stage?: MemoryStage;
+      expiresAt?: string | null;
+    },
+    now: Date = new Date(),
+  ): AssistantFact | null {
+    const clean = input.text.trim();
+    const folded = foldFact(clean);
+    if (!folded) return null;
+    const at = now.toISOString();
+    const source: "auto" | "user" = input.source ?? "user";
+    const area = normalizeMemoryArea(input.area);
+    const stage = normalizeMemoryStage(input.stage, source === "user" ? "stated" : "observed");
+    const expiresAt = input.expiresAt && Number.isFinite(Date.parse(input.expiresAt)) ? input.expiresAt : null;
+
+    const existing = this.db
+      .query<{ id: string }, [string]>("SELECT id FROM assistant_facts WHERE folded = ?")
+      .get(folded);
+    if (existing) {
+      this.db
+        .query(
+          "UPDATE assistant_facts SET text = ?, area = ?, stage = ?, expires_at = ?, archive_reason = NULL, mention_count = COALESCE(mention_count, 1) + 1, updated_at = ? WHERE id = ?",
+        )
+        .run(clean, area, stage, expiresAt, at, existing.id);
+      return this.getAssistantFact(existing.id);
+    }
+    const id = crypto.randomUUID();
+    this.db
+      .query(
+        "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)",
+      )
+      .run(id, clean, folded, source, area, stage, expiresAt, at, at);
+    this.forgetOldestReadFacts();
+    return this.getAssistantFact(id);
+  }
+
+  /** Updates a saved memory's text, area, stage (including archive/restore), or expiry date. */
+  public updateAssistantFact(
+    id: string,
+    patch: {
+      text?: string;
+      area?: MemoryArea;
+      stage?: MemoryStage;
+      expiresAt?: string | null;
+      archiveReason?: string | null;
+    },
+    now: Date = new Date(),
+  ): AssistantFact | null {
+    const existing = this.getAssistantFact(id);
+    if (!existing) return null;
+    const at = now.toISOString();
+    const nextText = typeof patch.text === "string" && patch.text.trim() ? patch.text.trim() : existing.text;
+    const nextFolded = foldFact(nextText);
+    if (!nextFolded) return null;
+    const duplicate = this.db
+      .query<{ id: string }, [string, string]>("SELECT id FROM assistant_facts WHERE folded = ? AND id != ?")
+      .get(nextFolded, id);
+    if (duplicate) return null;
+
+    const nextArea = patch.area !== undefined ? normalizeMemoryArea(patch.area) : (existing.area ?? "about");
+    const nextStage =
+      patch.stage !== undefined
+        ? normalizeMemoryStage(patch.stage, existing.stage ?? "observed")
+        : (existing.stage ?? "observed");
+    const nextExpires =
+      patch.expiresAt === undefined
+        ? (existing.expiresAt ?? null)
+        : patch.expiresAt && Number.isFinite(Date.parse(patch.expiresAt))
+          ? patch.expiresAt
+          : null;
+    const nextArchiveReason =
+      nextStage === "archived"
+        ? (patch.archiveReason ?? existing.archiveReason ?? null)
+        : null;
+
+    this.db
+      .query(
+        "UPDATE assistant_facts SET text = ?, folded = ?, area = ?, stage = ?, expires_at = ?, archive_reason = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(nextText, nextFolded, nextArea, nextStage, nextExpires, nextArchiveReason, at, id);
+    return this.getAssistantFact(id);
+  }
+
+  // Owner trust & autonomy rules
+
+  public listRules(): AssistantRule[] {
+    return this.db
+      .query<AssistantRuleRow, []>("SELECT * FROM assistant_rules ORDER BY created_at DESC")
+      .all()
+      .map(mapAssistantRuleRow);
+  }
+
+  public addRule(input: { text: string; category?: RuleCategory }, now: Date = new Date()): AssistantRule | null {
+    const clean = input.text.trim().slice(0, 300);
+    if (!clean) return null;
+    const id = crypto.randomUUID();
+    const at = now.toISOString();
+    const category = normalizeRuleCategory(input.category);
+    this.db
+      .query(
+        "INSERT INTO assistant_rules (id, text, category, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
+      )
+      .run(id, clean, category, at, at);
+    const row = this.db.query<AssistantRuleRow, [string]>("SELECT * FROM assistant_rules WHERE id = ?").get(id);
+    return row ? mapAssistantRuleRow(row) : null;
+  }
+
+  public updateRule(
+    id: string,
+    patch: { text?: string; category?: RuleCategory; enabled?: boolean },
+    now: Date = new Date(),
+  ): AssistantRule | null {
+    const row = this.db.query<AssistantRuleRow, [string]>("SELECT * FROM assistant_rules WHERE id = ?").get(id);
+    if (!row) return null;
+    const nextText = typeof patch.text === "string" && patch.text.trim() ? patch.text.trim().slice(0, 300) : row.text;
+    const nextCat = patch.category !== undefined ? normalizeRuleCategory(patch.category) : normalizeRuleCategory(row.category);
+    const nextEnabled = patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : row.enabled;
+    const at = now.toISOString();
+    this.db
+      .query("UPDATE assistant_rules SET text = ?, category = ?, enabled = ?, updated_at = ? WHERE id = ?")
+      .run(nextText, nextCat, nextEnabled, at, id);
+    const updated = this.db.query<AssistantRuleRow, [string]>("SELECT * FROM assistant_rules WHERE id = ?").get(id);
+    return updated ? mapAssistantRuleRow(updated) : null;
+  }
+
+  public deleteRule(id: string): boolean {
+    return this.db.query("DELETE FROM assistant_rules WHERE id = ?").run(id).changes > 0;
+  }
+
+  // Versioned learned skills / procedures
+
+  public listLearnedSkills(): LearnedSkill[] {
+    return this.db
+      .query<LearnedSkillRow, []>("SELECT * FROM learned_skills ORDER BY updated_at DESC, name ASC")
+      .all()
+      .map(mapLearnedSkillRow);
+  }
+
+  public getLearnedSkill(id: string): LearnedSkill | null {
+    const row = this.db.query<LearnedSkillRow, [string]>("SELECT * FROM learned_skills WHERE id = ?").get(id);
+    return row ? mapLearnedSkillRow(row) : null;
+  }
+
+  /** Creates a new learned skill or appends a new version preserving prior body in history. */
+  public upsertLearnedSkill(
+    input: {
+      id?: string;
+      name: string;
+      description?: string;
+      body: string;
+      note?: string;
+      stale?: boolean;
+      sourceSessionId?: string | null;
+    },
+    now: Date = new Date(),
+  ): LearnedSkill | null {
+    const name = input.name.trim().slice(0, 80);
+    const body = input.body.trim().slice(0, 8000);
+    if (!name || !body) return null;
+    const description = (input.description ?? "").trim().slice(0, 240);
+    const at = now.toISOString();
+
+    const existingRow = input.id
+      ? this.db.query<LearnedSkillRow, [string]>("SELECT * FROM learned_skills WHERE id = ?").get(input.id)
+      : this.db.query<LearnedSkillRow, [string]>("SELECT * FROM learned_skills WHERE lower(name) = lower(?)").get(name);
+
+    if (existingRow) {
+      const existing = mapLearnedSkillRow(existingRow);
+      const history = existing.history.slice(-9);
+      if (existing.body !== body) {
+        history.push({
+          version: existing.version,
+          body: existing.body,
+          updatedAt: existing.updatedAt,
+          ...(input.note ? { note: input.note } : {}),
+        });
+      }
+      const nextVersion = existing.body !== body ? existing.version + 1 : existing.version;
+      const stale = input.stale !== undefined ? (input.stale ? 1 : 0) : 0;
+      this.db
+        .query(
+          "UPDATE learned_skills SET name = ?, description = ?, body = ?, version = ?, history_json = ?, stale = ?, updated_at = ? WHERE id = ?",
+        )
+        .run(name, description, body, nextVersion, JSON.stringify(history), stale, at, existing.id);
+      return this.getLearnedSkill(existing.id);
+    }
+
+    const id = crypto.randomUUID();
+    this.db
+      .query(
+        "INSERT INTO learned_skills (id, name, description, body, version, history_json, stale, source_session_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, '[]', 0, ?, ?, ?)",
+      )
+      .run(id, name, description, body, input.sourceSessionId ?? null, at, at);
+    return this.getLearnedSkill(id);
+  }
+
+  /** Rolls a learned skill back to a previously recorded version, saving the current body into history. */
+  public rollbackLearnedSkill(id: string, targetVersion: number, now: Date = new Date()): LearnedSkill | null {
+    const existing = this.getLearnedSkill(id);
+    if (!existing) return null;
+    const snapshot = existing.history.find((v) => v.version === targetVersion);
+    if (!snapshot) return null;
+    const at = now.toISOString();
+    const history = existing.history.slice(-9);
+    history.push({
+      version: existing.version,
+      body: existing.body,
+      updatedAt: existing.updatedAt,
+      note: `Before rollback to v${targetVersion}`,
+    });
+    const nextVersion = existing.version + 1;
+    this.db
+      .query(
+        "UPDATE learned_skills SET body = ?, version = ?, history_json = ?, stale = 0, updated_at = ? WHERE id = ?",
+      )
+      .run(snapshot.body, nextVersion, JSON.stringify(history), at, id);
+    return this.getLearnedSkill(id);
+  }
+
+  public deleteLearnedSkill(id: string): boolean {
+    return this.db.query("DELETE FROM learned_skills WHERE id = ?").run(id).changes > 0;
   }
 
   private forgetOldestReadFacts(): void {
@@ -1706,6 +2173,49 @@ export class ThinnyDatabase {
         "DELETE FROM assistant_facts WHERE id IN (SELECT id FROM assistant_facts WHERE source = 'auto' ORDER BY updated_at ASC, created_at ASC LIMIT ?)",
       )
       .run(excess);
+  }
+
+  /**
+   * Applies what an extraction answered, on one clock: the facts it proves false go, those it
+   * says again are dated again, then the new ones are kept. Both lists name known facts, as a
+   * title matches whatever its capitals and its accents. Only facts read from conversations are
+   * concerned: on what the model says, one written by hand is neither forgotten nor dated again.
+   */
+  public applyFactUpdate(
+    update: FactUpdate,
+    now: Date = new Date(),
+  ): { added: number; touched: number; forgotten: number } {
+    const at = now.toISOString();
+    const known = new Map(
+      this.listAssistantFacts().map((fact) => [foldFact(fact.text), fact] as const),
+    );
+    const touch = this.db.query("UPDATE assistant_facts SET updated_at = ? WHERE id = ?");
+    let forgotten = 0;
+    for (const text of update.forget) {
+      const fact = known.get(foldFact(text));
+      if (!fact || fact.source !== "auto") continue;
+      if (this.deleteAssistantFact(fact.id)) forgotten += 1;
+    }
+    let touched = 0;
+    for (const text of update.seen) {
+      const fact = known.get(foldFact(text));
+      if (!fact || fact.source !== "auto") continue;
+      touch.run(at, fact.id);
+      touched += 1;
+    }
+    const { added } = this.addAssistantFacts(update.add, "auto", now);
+    return { added, touched, forgotten };
+  }
+
+  /**
+   * Forgets the facts read from conversations that nothing said again for ninety days. One
+   * written by hand is never forgotten this way. Returns how many went.
+   */
+  public forgetStaleFacts(now: Date = new Date()): number {
+    const cutoff = new Date(now.getTime() - FACT_TTL_MS).toISOString();
+    return this.db
+      .query("DELETE FROM assistant_facts WHERE source = 'auto' AND updated_at <= ?")
+      .run(cutoff).changes;
   }
 
   public deleteAssistantFact(id: string): boolean {
@@ -1726,6 +2236,7 @@ export class ThinnyDatabase {
     if (!row) {
       return {
         ...DEFAULT_SETTINGS,
+        telegramChats: [...DEFAULT_SETTINGS.telegramChats],
         agentModels: { ...DEFAULT_SETTINGS.agentModels },
         agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
       };
@@ -1735,6 +2246,9 @@ export class ThinnyDatabase {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        telegramChats: Array.isArray(parsed.telegramChats)
+          ? parsed.telegramChats.filter((id): id is number => typeof id === "number" && Number.isInteger(id))
+          : [...DEFAULT_SETTINGS.telegramChats],
         agentModels: {
           ...DEFAULT_SETTINGS.agentModels,
           ...(parsed.agentModels ?? {}),
@@ -1747,6 +2261,7 @@ export class ThinnyDatabase {
     } catch {
       return {
         ...DEFAULT_SETTINGS,
+        telegramChats: [...DEFAULT_SETTINGS.telegramChats],
         agentModels: { ...DEFAULT_SETTINGS.agentModels },
         agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
       };
@@ -1771,6 +2286,20 @@ export class ThinnyDatabase {
     merged.assistantName = normalizeAssistantName(merged.assistantName);
     // An unknown theme falls back to the default one.
     merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
+    merged.experienceMode = normalizeExperienceMode(merged.experienceMode);
+    merged.monthlyBudgetUsd =
+      typeof merged.monthlyBudgetUsd === "number" && Number.isFinite(merged.monthlyBudgetUsd) && merged.monthlyBudgetUsd > 0
+        ? Math.round(merged.monthlyBudgetUsd * 100) / 100
+        : null;
+    merged.taskCheckInUsd =
+      typeof merged.taskCheckInUsd === "number" && Number.isFinite(merged.taskCheckInUsd) && merged.taskCheckInUsd > 0
+        ? Math.round(merged.taskCheckInUsd * 100) / 100
+        : null;
+    merged.quietHoursEnabled = merged.quietHoursEnabled === true;
+    merged.quietHoursStart = normalizeClockTime(merged.quietHoursStart, DEFAULT_SETTINGS.quietHoursStart);
+    merged.quietHoursEnd = normalizeClockTime(merged.quietHoursEnd, DEFAULT_SETTINGS.quietHoursEnd);
+    merged.standingInstruction =
+      typeof merged.standingInstruction === "string" ? merged.standingInstruction.slice(0, 4000) : "";
     this.db
       .query(
         `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)

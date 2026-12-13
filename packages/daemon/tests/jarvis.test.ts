@@ -409,16 +409,20 @@ describe("JarvisSupervisor", () => {
       if (ev.type === "jarvis.speak") spoken.push(ev.payload.speechText);
     });
 
-    // What happened on 2026-12-04 at 21:48: an order nobody recognises starts a mission, and Jarvis says so.
+    // What happened on 2026-12-04 at 21:48: an order nobody recognises. It is now proposed as a
+    // mission, and Jarvis asks: nothing runs before a yes.
     const first = await jarvis.handleMessage({ text: "Dis-moi quel projet ou quel agent lancé", source: "voice" });
-    expect(first.speechText).toContain("Mission autonome lancee");
-    await jarvis.waitForMission(first.missionId!);
+    expect(first.speechText).toBe(
+      "Je peux lancer une mission pour : Dis-moi quel projet ou quel agent lancé. Dis « oui » pour confirmer.",
+    );
+    expect(first.missionId).toBeNull();
+    expect(db.listMissions()).toEqual([]);
     const sessionsBefore = db.listSessions().length;
     const spokenBefore = spoken.length;
 
-    // The speakers send that sentence back: nothing is launched and nothing is answered aloud.
+    // The speakers send the question back: nothing is launched and nothing is answered aloud.
     const echo = await jarvis.handleMessage({
-      text: "Mission autonome lancée je te préviens dès que c'est terminé",
+      text: "Je peux lancer une mission pour : dis-moi quel projet ou quel agent lancé, dis oui pour confirmer",
       source: "voice",
     });
     expect(db.listSessions().length).toBe(sessionsBefore);
@@ -428,12 +432,17 @@ describe("JarvisSupervisor", () => {
     // The thread says what was heard and why nothing happened.
     expect(db.listJarvisMessages().some((message) => message.role === "jarvis" && message.text.includes("micro"))).toBe(true);
 
-    // Typed on purpose, the same words are an order like any other.
+    // Typed on purpose, the same words are a message like any other.
     const typed = await jarvis.handleMessage({
-      text: "Mission autonome lancée je te préviens dès que c'est terminé",
+      text: "Je peux lancer une mission pour : dis-moi quel projet ou quel agent lancé, dis oui pour confirmer",
       source: "text",
     });
     expect(typed.speechText).not.toBe("");
+
+    // The echo took nothing away: the yes of the user still starts what was proposed last.
+    const yes = await jarvis.handleMessage({ text: "oui", source: "voice" });
+    expect(yes.speechText).toContain("Mission lancee en 1 etape");
+    expect((await jarvis.waitForMission(yes.missionId!))!.status).toBe("completed");
   });
 });
 
@@ -679,18 +688,46 @@ describe("JarvisSupervisor and the key of its model", () => {
     });
   });
 
-  test("with no model to ask, a sentence of five words still runs as a mission, as the local mode does", async () => {
+  test("with no model to ask, a sentence of five words is proposed as a mission, and runs on a yes", async () => {
     await withoutKeyVariables(async () => {
-      const { jarvis } = await start("auto");
+      const { db, jarvis } = await start("auto");
       await orchestrator!.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
-      const reply = await jarvis.handleMessage({
+      const asked = await jarvis.handleMessage({
         text: "Ajoute les tests du planificateur sur ThinnyTT",
-        source: "text",
+        source: "voice",
         language: "fr",
       });
+      // Nothing runs before the user agrees.
+      expect(asked.replyText).toBe(
+        "Je peux lancer une mission pour : Ajoute les tests du planificateur sur ThinnyTT. Dis « oui » pour confirmer.",
+      );
+      expect(asked.actions).toEqual([{ tool: "propose_mission", ok: true, summary: "Mission proposed, waiting for a yes" }]);
+      expect(asked.missionId).toBeNull();
+      expect(db.listMissions()).toEqual([]);
+
+      const reply = await jarvis.handleMessage({ text: "oui", source: "voice", language: "fr" });
       expect(reply.actions.map((action) => action.tool)).toEqual(["start_mission"]);
+      expect(reply.replyText).toBe(
+        "Mission autonome lancee (1 etape) : Ajoute les tests du planificateur sur ThinnyTT",
+      );
       const done = await jarvis.waitForMission(reply.missionId!)!;
       expect(done.status).toBe("completed");
+    });
+  });
+
+  test("a bare no drops the mission that was proposed", async () => {
+    await withoutKeyVariables(async () => {
+      const { db, jarvis } = await start("auto");
+      await orchestrator!.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
+      await jarvis.handleMessage({
+        text: "Ajoute les tests du planificateur sur ThinnyTT",
+        source: "voice",
+        language: "fr",
+      });
+      const reply = await jarvis.handleMessage({ text: "non", source: "voice", language: "fr" });
+      expect(reply.replyText).toBe("D'accord, je n'en fais rien.");
+      expect(reply.actions).toEqual([]);
+      expect(db.listMissions()).toEqual([]);
     });
   });
 });

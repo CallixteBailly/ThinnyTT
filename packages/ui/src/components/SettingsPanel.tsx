@@ -19,10 +19,11 @@ import {
   type ThinnySettings,
   type VoiceMode,
 } from "@thinnytt/shared";
-import { api, openExternalUrl } from "../api";
+import { api, openExternalUrl, type OutlookStatusPayload, type TelegramStatusPayload } from "../api";
 import { AGENT_LABELS, useT, type TKey } from "../i18n";
 import { capSkills, sourceSummaryKey } from "../skillTools";
 import { AssistantMemorySection } from "./AssistantMemorySection";
+import { ConnectorsSection } from "./ConnectorsSection";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 import { IconClose } from "./Icons";
 
@@ -100,9 +101,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [wakeWordEnabled, setWakeWordEnabled] = useState<boolean>(settings.wakeWordEnabled ?? true);
   const [assistantName, setAssistantName] = useState<string>(settings.assistantName ?? DEFAULT_ASSISTANT_NAME);
   const [skillAutoSelect, setSkillAutoSelect] = useState<boolean>(settings.skillAutoSelect ?? true);
+  const [skillModelChoice, setSkillModelChoice] = useState<boolean>(settings.skillModelChoice ?? true);
   const [assistantMemory, setAssistantMemory] = useState<boolean>(settings.assistantMemory ?? true);
+  const [telegramRecaps, setTelegramRecaps] = useState<boolean>(settings.telegramRecaps ?? false);
   // What the daemon keeps; null until it answered.
   const [memory, setMemory] = useState<AssistantMemoryPayload | null>(null);
+  const [telegram, setTelegram] = useState<TelegramStatusPayload | null>(null);
+  const [outlook, setOutlook] = useState<OutlookStatusPayload | null>(null);
   const [skillBaseQuery, setSkillBaseQuery] = useState("");
 
   const [catalog, setCatalog] = useState<ModelsCatalogPayload | null>(null);
@@ -171,10 +176,40 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         if (active) setMemory(res);
       })
       .catch(() => {});
+    void api
+      .getTelegramStatus()
+      .then((res) => {
+        if (active) setTelegram(res);
+      })
+      .catch(() => {});
+    void api
+      .getOutlookStatus()
+      .then((res) => {
+        if (active) setOutlook(res);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  // Poll Outlook status while device-code sign-in is waiting for browser confirmation.
+  useEffect(() => {
+    if (!outlook?.signingIn) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void api
+        .getOutlookStatus()
+        .then((res) => {
+          if (active) setOutlook(res);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [outlook?.signingIn]);
 
   useEffect(() => {
     let active = true;
@@ -316,6 +351,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setMemory(await api.getAssistantMemory());
   };
 
+  const readTelegram = async () => {
+    setTelegram(await api.getTelegramStatus());
+  };
+
+  const readOutlook = async () => {
+    setOutlook(await api.getOutlookStatus());
+  };
+
   const handleCheckCua = async () => {
     setCuaBusy(true);
     setCuaMessage("");
@@ -392,7 +435,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         computerUseEnabled,
         computerUseRequireApproval,
         skillAutoSelect,
+        skillModelChoice,
         assistantMemory,
+        telegramRecaps,
         voiceHotkey: voiceHotkey.trim() || settings.voiceHotkey,
         alwaysOnMicrophone,
         wakeWordEnabled,
@@ -780,6 +825,46 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             {cuaMessage && <p className="field-hint">{cuaMessage}</p>}
           </section>
 
+          <ConnectorsSection
+            telegram={telegram}
+            telegramRecaps={telegramRecaps}
+            onToggleTelegramRecaps={setTelegramRecaps}
+            onSaveTelegramToken={async (value) => {
+              await api.saveTelegramToken(value);
+              await readTelegram();
+            }}
+            onClearTelegramToken={async () => {
+              await api.clearTelegramToken();
+              await readTelegram();
+            }}
+            onAllowTelegramChat={async (chatId) => {
+              await api.allowTelegramChat(chatId);
+              await readTelegram();
+            }}
+            onRemoveTelegramChat={async (chatId) => {
+              await api.removeTelegramChat(chatId);
+              await readTelegram();
+            }}
+            outlook={outlook}
+            onSaveOutlookClientId={async (value) => {
+              await api.saveOutlookClientId(value);
+              await readOutlook();
+            }}
+            onClearOutlookClientId={async () => {
+              await api.clearOutlookClientId();
+              await readOutlook();
+            }}
+            onStartOutlookSignIn={async () => {
+              await api.startOutlookSignIn();
+              await readOutlook();
+            }}
+            onDisconnectOutlook={async () => {
+              await api.disconnectOutlook();
+              await readOutlook();
+            }}
+            onRefreshOutlook={readOutlook}
+          />
+
           <section className="panel-section">
             <h3>{t("microphone")}</h3>
             <label className="check">
@@ -834,6 +919,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 <span>{t("skillAutoSelect")}</span>
               </label>
             </div>
+            <label className="check">
+              <input
+                id="set-skill-model-choice"
+                type="checkbox"
+                checked={skillModelChoice}
+                onChange={(e) => setSkillModelChoice(e.target.checked)}
+              />
+              <span>{t("skillModelChoice")}</span>
+            </label>
 
             {skillSources.length > 0 && (
               <ul className="skill-sources" aria-label={t("skillBaseTitle")}>

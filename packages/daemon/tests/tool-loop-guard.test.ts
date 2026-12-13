@@ -102,6 +102,11 @@ describe("ToolLoopGuard", () => {
     expect(guard.check("create_session", { prompt: "Un" }).blocked).toBe(false);
     expect(guard.check("create_session", { prompt: "Un" }).blocked).toBe(true);
   });
+
+  test("is not what stops a confirmation: the yes of the user is, and a proposal runs once anyway", () => {
+    // A confirmation refused for lack of a yes keeps its own reason when the model asks again.
+    expect(ORDER_TOOLS["confirm_action"]).toBeUndefined();
+  });
 });
 
 describe("JarvisSupervisor and a model that repeats itself", () => {

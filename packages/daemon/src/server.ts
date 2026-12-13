@@ -6,16 +6,30 @@ import type { ServerWebSocket } from "bun";
 import {
   ASSISTANT_KEY_VAR,
   DEFAULT_DAEMON_PORT,
+  normalizeMemoryArea,
+  normalizeMemoryStage,
+  normalizeRuleCategory,
   type AgentType,
   type AssistantMemoryPayload,
   type ComputerUseActionRequest,
   type ComputerUseBatchRequest,
   type LanguageCode,
+  type MemoryArea,
+  type MemoryStage,
   type ResolvedLanguage,
   type ServerEvent,
   type ThinnySettings,
 } from "@thinnytt/shared";
 import { MAX_FACT_CHARS, isRecordableFact } from "./assistant-memory";
+import {
+  buildMemoryImportPrompt,
+  classifyMemoryArea,
+  exportMemoryMarkdown,
+  parseImportedMemoryText,
+} from "./memory-transfer";
+import { buildScheduleIdeas } from "./schedule-ideas";
+import { buildUsageReport, monthRange, usageReportToCsv } from "./usage-report";
+import { ConnectorsService, memoryConnectorStores, type ConnectorStores } from "./connectors";
 import { ThinnyDatabase } from "./db";
 import { JarvisSupervisor } from "./jarvis";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
@@ -26,6 +40,7 @@ import { ThinnyOrchestrator, type VoiceState } from "./orchestrator";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
+import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
 
 export interface DaemonServerOptions {
@@ -48,6 +63,12 @@ export interface DaemonServerOptions {
   assistantMemory?: boolean;
   /** Keeps the key of the assistant. The daemon entry gives the Keychain of the machine. */
   secrets?: SecretStore;
+  /** Keeps the secrets of the connectors (Telegram, Outlook). Memory only when omitted. */
+  connectorStores?: ConnectorStores;
+  /** Stand-in for `fetch` used by the connectors in tests. */
+  connectorsFetch?: Fetcher;
+  /** How long a channel waits before looking again without a token, or after a refusal. */
+  connectorsIdleMs?: number;
 }
 
 export interface DaemonServerHandle {
@@ -90,7 +111,7 @@ function corsHeaders(req: Request): Record<string, string> {
     origin.startsWith("thinnytt://");
 
   const headers: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Thinny-Hook-Secret",
   };
   if (isLocalOrigin) {
@@ -234,6 +255,10 @@ export async function createDaemonServer(
     });
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
   const jarvis = options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true });
+  // The model of the assistant chooses the skills of an order among those its words preselected.
+  if (!options.jarvis) {
+    orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+  }
   // The model requests read their keys in the environment of the daemon: the key saved in the
   // settings is put there at start. A server created without a store (a test, an isolated
   // daemon) keeps its keys in memory and never reads the Keychain of the machine.
@@ -241,6 +266,15 @@ export async function createDaemonServer(
   await loadSavedKey(secrets);
 
   await orchestrator.init();
+
+  const connectors = new ConnectorsService({
+    orchestrator,
+    jarvis,
+    stores: options.connectorStores ?? memoryConnectorStores(),
+    fetch: options.connectorsFetch,
+    idleMs: options.connectorsIdleMs,
+  });
+  connectors.start();
 
   const clients = new Set<ServerWebSocket<WsClientData>>();
 
@@ -284,7 +318,10 @@ export async function createDaemonServer(
         clients.add(ws);
         const snapshotEvent: ServerEvent = {
           type: "snapshot",
-          payload: orchestrator.getSnapshot(),
+          payload: {
+            ...orchestrator.getSnapshot(),
+            pendingProposal: jarvis.getPendingProposal(),
+          },
         };
         ws.send(JSON.stringify(snapshotEvent));
       },
@@ -371,7 +408,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, connectors);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -461,6 +498,7 @@ export async function createDaemonServer(
       clients.clear();
       // The extractions of facts still waiting are given up: nothing may call a model after this.
       jarvis.stopMemory();
+      await connectors.stop();
       computerUseSocket?.stop();
       server.stop(true);
       if (ownedOrchestrator) {
@@ -478,10 +516,98 @@ async function handleApiRequest(
   orchestrator: ThinnyOrchestrator,
   jarvis: JarvisSupervisor,
   secrets: SecretStore,
+  connectors: ConnectorsService,
 ): Promise<Response> {
+  if (pathname.startsWith("/api/connectors/")) {
+    const reply = await connectors.handleApi(method, pathname, () => parseJsonBody(req), url.searchParams);
+    if (reply) return jsonResponse(req, reply.body, reply.status);
+  }
+
   // GET /api/state
   if (method === "GET" && pathname === "/api/state") {
-    return jsonResponse(req, orchestrator.getSnapshot());
+    return jsonResponse(req, {
+      ...orchestrator.getSnapshot(),
+      pendingProposal: jarvis.getPendingProposal(),
+    });
+  }
+
+  // Schedule ideas (curated + project + conversation derived)
+  if (method === "GET" && pathname === "/api/schedules/ideas") {
+    const langParam = url.searchParams.get("lang");
+    const settings = orchestrator.db.getSettings();
+    const language: ResolvedLanguage =
+      langParam === "en" || (langParam !== "fr" && settings.language === "en") ? "en" : "fr";
+    const ideas = buildScheduleIdeas({
+      language,
+      defaultAgent: settings.defaultAgent,
+      projects: orchestrator.db.listProjects(),
+      schedules: orchestrator.schedules.list(),
+      sessions: orchestrator.db.listSessions(),
+      jarvisMessages: orchestrator.db.listJarvisMessages(40),
+      avgTurnCostUsd: orchestrator.db.averageTurnCost(),
+    });
+    return jsonResponse(req, { ideas });
+  }
+
+  // Usage, monthly budget limit, forecast, and CSV export
+  if (method === "GET" && (pathname === "/api/usage" || pathname === "/api/usage/export")) {
+    const monthParam = url.searchParams.get("month");
+    const nowDate = new Date();
+    const range = monthRange(monthParam, nowDate);
+    const settings = orchestrator.db.getSettings();
+    const scheduledSessionIds = new Set(
+      orchestrator.schedules
+        .list()
+        .map((s) => s.sessionId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const turns = orchestrator.db.listTurnUsageWithSessions(range.startIso, range.endIso).map((t) => ({
+      ...t,
+      isScheduled: scheduledSessionIds.has(t.sessionId),
+    }));
+    const jarvisInputs = orchestrator.db
+      .listJarvisMessagesInRange(range.startIso, range.endIso)
+      .filter((m) => m.role === "jarvis")
+      .map((m) => ({
+        id: m.id,
+        text: m.text,
+        createdAt: m.createdAt,
+        actionCount: m.actions.length,
+      }));
+    const report = buildUsageReport({
+      month: range.month,
+      turns,
+      jarvisMessages: jarvisInputs,
+      monthlyBudgetUsd: settings.monthlyBudgetUsd,
+      taskCheckInUsd: settings.taskCheckInUsd,
+      now: nowDate,
+    });
+    if (pathname === "/api/usage/export") {
+      const csv = usageReportToCsv(report);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="thinnytt-usage-${report.month}.csv"`,
+          ...corsHeaders(req),
+        },
+      });
+    }
+    return jsonResponse(req, report);
+  }
+
+  if (method === "PUT" && pathname === "/api/usage/limit") {
+    const body = await parseJsonBody(req);
+    const parseLimit = (raw: unknown): number | null => {
+      if (raw === null || raw === "" || raw === undefined) return null;
+      const num = typeof raw === "number" ? raw : Number(raw);
+      return Number.isFinite(num) && num > 0 ? num : null;
+    };
+    const patch: Partial<ThinnySettings> = {};
+    if ("monthlyBudgetUsd" in body) patch.monthlyBudgetUsd = parseLimit(body.monthlyBudgetUsd);
+    if ("taskCheckInUsd" in body) patch.taskCheckInUsd = parseLimit(body.taskCheckInUsd);
+    const updated = orchestrator.updateSettings(patch);
+    return jsonResponse(req, { settings: updated });
   }
 
   // Projects
@@ -586,7 +712,9 @@ async function handleApiRequest(
         const skipSkills = Array.isArray(body.skipSkills)
           ? body.skipSkills.filter((name): name is string => typeof name === "string")
           : [];
-        const result = orchestrator.sendMessageToSession(id, prompt, { skipSkills });
+        // The skills are chosen first: a model may be asked, and the turn waits for that alone.
+        const skills = await orchestrator.orderSkills(id, prompt, skipSkills);
+        const result = orchestrator.sendMessageToSession(id, prompt, { skipSkills, skills });
         return jsonResponse(req, { session: result.session }, 202);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Failed to send message";
@@ -814,6 +942,26 @@ async function handleApiRequest(
     });
   }
 
+  if (method === "GET" && pathname === "/api/jarvis/proposal") {
+    return jsonResponse(req, { proposal: jarvis.getPendingProposal() });
+  }
+
+  const proposalMatch = pathname.match(/^\/api\/jarvis\/proposal\/([^/]+)$/);
+  if (method === "POST" && proposalMatch) {
+    const id = decodeURIComponent(proposalMatch[1]!);
+    const body = await parseJsonBody(req);
+    const accepted = body.accepted === true;
+    const language = body.language as LanguageCode | undefined;
+    const reply = jarvis.settlePendingProposal(id, accepted, language);
+    if (!reply) {
+      return jsonResponse(req, { error: "Proposal expired or not found" }, 404);
+    }
+    return jsonResponse(req, {
+      reply,
+      proposal: jarvis.getPendingProposal(),
+    });
+  }
+
   if (method === "GET" && pathname === "/api/jarvis/missions") {
     return jsonResponse(req, { missions: jarvis.listMissions() });
   }
@@ -895,22 +1043,100 @@ async function handleApiRequest(
     return jsonResponse(req, { saved: false });
   }
 
-  // Memory of the assistant: what it keeps about the user, and the conversation it recalls.
-  // The facts can be read, written by hand, forgotten one by one or all together; the
-  // conversation can be forgotten apart from them.
+  // Memory of the assistant: what it keeps about the user, owner rules, learned skills,
+  // import/export, and the conversation it recalls.
+  if (method === "POST" && pathname === "/api/assistant/memory/import") {
+    const body = await parseJsonBody(req);
+    const rawText = typeof body.text === "string" ? body.text : "";
+    const parsed = parseImportedMemoryText(rawText);
+    let added = 0;
+    for (const item of parsed.accepted) {
+      const saved = orchestrator.db.addAssistantFactItem({
+        text: item.text,
+        source: "user",
+        area: item.area,
+        stage: "stated",
+      });
+      if (saved) added += 1;
+    }
+    return jsonResponse(req, {
+      added,
+      skipped: parsed.skipped,
+      facts: orchestrator.db.listAssistantFacts(200, { includeArchived: true }),
+    });
+  }
+
+  if (method === "GET" && pathname === "/api/assistant/memory/export") {
+    const langParam = url.searchParams.get("lang");
+    const settings = orchestrator.db.getSettings();
+    const language: ResolvedLanguage =
+      langParam === "en" || (langParam !== "fr" && settings.language === "en") ? "en" : "fr";
+    const md = exportMemoryMarkdown({
+      facts: orchestrator.db.listAssistantFacts(200, { includeArchived: true }),
+      rules: orchestrator.db.listRules(),
+      learnedSkills: orchestrator.db.listLearnedSkills(),
+      standingInstruction: settings.standingInstruction,
+      language,
+    });
+    return new Response(md, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="thinnytt-memory.md"',
+        ...corsHeaders(req),
+      },
+    });
+  }
+
   const memoryFactMatch = pathname.match(/^\/api\/assistant\/memory\/([^/]+)$/);
-  if (method === "DELETE" && memoryFactMatch) {
-    const removed = orchestrator.db.deleteAssistantFact(decodeURIComponent(memoryFactMatch[1]!));
-    if (!removed) return jsonResponse(req, { error: "Fact not found" }, 404);
-    return jsonResponse(req, { ok: true });
+  if (memoryFactMatch && (method === "DELETE" || method === "PATCH")) {
+    const id = decodeURIComponent(memoryFactMatch[1]!);
+    if (method === "DELETE") {
+      const removed = orchestrator.db.deleteAssistantFact(id);
+      if (!removed) return jsonResponse(req, { error: "Fact not found" }, 404);
+      return jsonResponse(req, { ok: true });
+    }
+    const body = await parseJsonBody(req);
+    const patch: {
+      text?: string;
+      area?: MemoryArea;
+      stage?: MemoryStage;
+      expiresAt?: string | null;
+      archiveReason?: string | null;
+    } = {};
+    if (typeof body.text === "string") {
+      const clean = body.text.trim();
+      if (!clean || clean.length > MAX_FACT_CHARS || !isRecordableFact(clean)) {
+        return jsonResponse(req, { error: "Fact refused" }, 400);
+      }
+      patch.text = clean;
+    }
+    if (body.area !== undefined) patch.area = normalizeMemoryArea(body.area);
+    if (body.stage !== undefined) patch.stage = normalizeMemoryStage(body.stage);
+    if (body.expiresAt !== undefined) {
+      patch.expiresAt = typeof body.expiresAt === "string" && body.expiresAt.trim() ? body.expiresAt.trim() : null;
+    }
+    if (body.archiveReason !== undefined) {
+      patch.archiveReason = typeof body.archiveReason === "string" ? body.archiveReason.trim() : null;
+    }
+    const updated = orchestrator.db.updateAssistantFact(id, patch);
+    if (!updated) return jsonResponse(req, { error: "Fact not found" }, 404);
+    return jsonResponse(req, { fact: updated });
   }
 
   if (pathname === "/api/assistant/memory") {
     if (method === "GET") {
-      const memory: AssistantMemoryPayload = {
-        enabled: orchestrator.db.getSettings().assistantMemory,
-        facts: orchestrator.db.listAssistantFacts(),
+      const includeArchived = url.searchParams.get("includeArchived") === "1";
+      const settings = orchestrator.db.getSettings();
+      const lang: ResolvedLanguage = settings.language === "en" ? "en" : "fr";
+      const memory: AssistantMemoryPayload & { importPrompt: string } = {
+        enabled: settings.assistantMemory,
+        facts: orchestrator.db.listAssistantFacts(200, { includeArchived }),
         conversationMessages: orchestrator.db.countJarvisMessages(),
+        rules: orchestrator.db.listRules(),
+        learnedSkills: orchestrator.db.listLearnedSkills(),
+        standingInstruction: settings.standingInstruction,
+        importPrompt: buildMemoryImportPrompt(lang),
       };
       return jsonResponse(req, memory);
     }
@@ -922,13 +1148,118 @@ async function handleApiRequest(
       if (!text || text.length > MAX_FACT_CHARS || !isRecordableFact(text)) {
         return jsonResponse(req, { error: "Fact refused" }, 400);
       }
-      orchestrator.db.addAssistantFacts([text], "user");
-      const fact = orchestrator.db.listAssistantFacts().find((item) => item.text === text);
+      const area: MemoryArea =
+        body.area !== undefined ? normalizeMemoryArea(body.area) : classifyMemoryArea(text);
+      const stage: MemoryStage =
+        body.stage !== undefined ? normalizeMemoryStage(body.stage, "stated") : "stated";
+      const expiresAt =
+        typeof body.expiresAt === "string" && body.expiresAt.trim() ? body.expiresAt.trim() : null;
+      const fact = orchestrator.db.addAssistantFactItem({
+        text,
+        source: "user",
+        area,
+        stage,
+        expiresAt,
+      });
       return jsonResponse(req, { fact }, 201);
     }
     if (method === "DELETE") {
       return jsonResponse(req, { cleared: orchestrator.db.clearAssistantFacts() });
     }
+  }
+
+  // Owner trust & autonomy rules
+  if (pathname === "/api/assistant/rules") {
+    if (method === "GET") {
+      return jsonResponse(req, {
+        rules: orchestrator.db.listRules(),
+        standingInstruction: orchestrator.db.getSettings().standingInstruction,
+      });
+    }
+    if (method === "POST") {
+      const body = await parseJsonBody(req);
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) return jsonResponse(req, { error: "Rule text is required" }, 400);
+      const rule = orchestrator.db.addRule({
+        text,
+        category: normalizeRuleCategory(body.category),
+      });
+      const rules = orchestrator.db.listRules();
+      orchestrator.emit({ type: "rules.updated", payload: rules });
+      return jsonResponse(req, { rule, rules }, 201);
+    }
+  }
+
+  const ruleIdMatch = pathname.match(/^\/api\/assistant\/rules\/([^/]+)$/);
+  if (ruleIdMatch && (method === "PATCH" || method === "DELETE")) {
+    const id = decodeURIComponent(ruleIdMatch[1]!);
+    if (method === "DELETE") {
+      const removed = orchestrator.db.deleteRule(id);
+      if (!removed) return jsonResponse(req, { error: "Rule not found" }, 404);
+      const rules = orchestrator.db.listRules();
+      orchestrator.emit({ type: "rules.updated", payload: rules });
+      return jsonResponse(req, { ok: true, rules });
+    }
+    const body = await parseJsonBody(req);
+    const updated = orchestrator.db.updateRule(id, {
+      text: typeof body.text === "string" ? body.text : undefined,
+      category: body.category !== undefined ? normalizeRuleCategory(body.category) : undefined,
+      enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+    });
+    if (!updated) return jsonResponse(req, { error: "Rule not found" }, 404);
+    const rules = orchestrator.db.listRules();
+    orchestrator.emit({ type: "rules.updated", payload: rules });
+    return jsonResponse(req, { rule: updated, rules });
+  }
+
+  // Versioned learned skills
+  if (pathname === "/api/assistant/skills") {
+    if (method === "GET") {
+      return jsonResponse(req, { skills: orchestrator.db.listLearnedSkills() });
+    }
+    if (method === "POST") {
+      const body = await parseJsonBody(req);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const skillBody = typeof body.body === "string" ? body.body.trim() : "";
+      if (!name || !skillBody) {
+        return jsonResponse(req, { error: "Skill name and body are required" }, 400);
+      }
+      const skill = orchestrator.db.upsertLearnedSkill({
+        id: typeof body.id === "string" ? body.id : undefined,
+        name,
+        description: typeof body.description === "string" ? body.description : "",
+        body: skillBody,
+        note: typeof body.note === "string" ? body.note : undefined,
+      });
+      const skills = orchestrator.db.listLearnedSkills();
+      orchestrator.emit({ type: "learned_skills.updated", payload: skills });
+      return jsonResponse(req, { skill, skills }, 201);
+    }
+  }
+
+  const skillRollbackMatch = pathname.match(/^\/api\/assistant\/skills\/([^/]+)\/rollback$/);
+  if (method === "POST" && skillRollbackMatch) {
+    const id = decodeURIComponent(skillRollbackMatch[1]!);
+    const body = await parseJsonBody(req);
+    const version = Number(body.version);
+    if (!Number.isInteger(version) || version < 1) {
+      return jsonResponse(req, { error: "Valid version is required" }, 400);
+    }
+    const skill = orchestrator.db.rollbackLearnedSkill(id, version);
+    if (!skill) return jsonResponse(req, { error: "Skill or version not found" }, 404);
+    const skills = orchestrator.db.listLearnedSkills();
+    orchestrator.emit({ type: "learned_skills.updated", payload: skills });
+    return jsonResponse(req, { skill, skills });
+  }
+
+  const skillDeleteMatch = pathname.match(/^\/api\/assistant\/skills\/([^/]+)$/);
+  if (method === "DELETE" && skillDeleteMatch) {
+    const id = decodeURIComponent(skillDeleteMatch[1]!);
+    const removed = orchestrator.db.deleteLearnedSkill(id);
+    if (!removed) return jsonResponse(req, { error: "Skill not found" }, 404);
+    const skills = orchestrator.db.listLearnedSkills();
+    orchestrator.emit({ type: "learned_skills.updated", payload: skills });
+    return jsonResponse(req, { ok: true, skills });
   }
 
   if (method === "DELETE" && pathname === "/api/jarvis/messages") {

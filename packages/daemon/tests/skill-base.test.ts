@@ -420,4 +420,56 @@ describe("Skill routes", () => {
     ).toBe(400);
     expect((await fetch(`${handle.baseUrl}/api/skills/base`)).status).toBe(401);
   });
+
+  test("an order sent from the interface is briefed with the skills a model chose", async () => {
+    const skillBaseDir = writeBase();
+    const db = new ThinnyDatabase(":memory:");
+    const adapter = new HeldAdapter("claude");
+    // The tool of the plugin is on the PATH: its twin of redis-patterns is a candidate too.
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: { claude: adapter },
+      skillBase: new SkillBase(skillBaseDir, () => writeTool()),
+    });
+    await orchestrator.init();
+    handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator });
+    // The model keeps one of the two twins that the words of the order cannot tell apart.
+    orchestrator.skillChooser = async () => ["redis-patterns"];
+
+    const created = await orchestrator.createSession({ cwd: "/tmp/skill-demo", agentType: "claude" });
+    const sent = await call(handle, `/api/sessions/${created.session.id}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ prompt: "Ajoute un cache Redis" }),
+    });
+    expect(sent.status).toBe(202);
+    expect(adapter.prompts[0]!.startsWith("[ThinnyTT skills]")).toBe(true);
+    expect(adapter.prompts[0]).toContain("1. redis-patterns: ");
+    expect(adapter.prompts[0]).not.toContain("plug/redis-patterns");
+    adapter.finish("Done");
+    await Bun.sleep(30);
+
+    // A model that could not choose: both go, as on the words of the order alone.
+    orchestrator.skillChooser = async () => null;
+    const again = await call(handle, `/api/sessions/${created.session.id}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ prompt: "Ajoute un cache Redis" }),
+    });
+    expect(again.status).toBe(202);
+    expect(adapter.prompts[1]).toMatch(/1\. plug\/redis-patterns: [\s\S]*2\. redis-patterns: /);
+    adapter.finish("Done");
+    await Bun.sleep(30);
+
+    // The interface still sets a skill aside, and an unknown session is refused as before.
+    const skipped = await call(handle, `/api/sessions/${created.session.id}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ prompt: "Ajoute un cache Redis", skipSkills: ["redis-patterns", "plug/redis-patterns"] }),
+    });
+    expect(skipped.status).toBe(202);
+    expect(adapter.prompts[2]).toBe("Ajoute un cache Redis");
+    adapter.finish("Done");
+    await Bun.sleep(30);
+    const unknown = await call(handle, "/api/sessions/nope/messages", { method: "POST", body: JSON.stringify({ prompt: "Bonjour" }) });
+    expect(unknown.status).toBe(404);
+  });
 });

@@ -10,17 +10,20 @@ import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../
 import {
   FACT_EXTRACTION_DELAY_MS,
   FACT_EXTRACTION_PROMPT,
+  FACT_TTL_MS,
   HISTORY_MAX_CHARS,
   HISTORY_MAX_MESSAGES,
   HISTORY_MESSAGE_MAX_CHARS,
   MAX_FACT_CHARS,
   MAX_FACTS_PER_EXCHANGE,
+  MAX_FORGOTTEN_PER_EXCHANGE,
   MAX_STORED_FACTS,
   buildConversationHistory,
   buildDynamicPrompt,
   buildStablePrompt,
   factExchange,
   extractionRequest,
+  parseFactUpdate,
   parseFacts,
 } from "../src/assistant-memory";
 import { ThinnyDatabase } from "../src/db";
@@ -252,6 +255,58 @@ describe("facts read from what the model answered", () => {
       "The user checks the weather in Rennes every morning",
     ]);
   });
+
+  test("reads an object: the facts to add, those the exchange says again, those it proves false", () => {
+    const update = parseFactUpdate(
+      '{"add": ["The user has a dog", "The user has a dog"], "seen": ["The user lives in Rennes"], ' +
+        '"forget": ["The user prefers long answers"]}',
+    );
+    expect(update).toEqual({
+      add: ["The user has a dog"],
+      seen: ["The user lives in Rennes"],
+      forget: ["The user prefers long answers"],
+    });
+    // Wrapped in prose or a fence, as small models answer, with lists left out.
+    expect(parseFactUpdate('Voici :\n```json\n{"add": ["The user has a Mac"]}\n```')).toEqual({
+      add: ["The user has a Mac"],
+      seen: [],
+      forget: [],
+    });
+    expect(parseFactUpdate('{"seen": [], "forget": ["The user has a Mac"]}')).toEqual({
+      add: [],
+      seen: [],
+      forget: ["The user has a Mac"],
+    });
+    // A fact to add goes through the same refusal as ever; a list that is not one gives nothing.
+    // An invented value: it opens nothing.
+    expect(parseFactUpdate('{"add": ["Token: ghp_0123456789abcdefghijklmnopqrstuvwxyz"], "forget": "none"}')).toEqual({
+      add: [],
+      seen: [],
+      forget: [],
+    });
+  });
+
+  test("still reads a bare array, or bare lines, as facts to add", () => {
+    expect(parseFactUpdate('["The user lives in Rennes"]')).toEqual({
+      add: ["The user lives in Rennes"],
+      seen: [],
+      forget: [],
+    });
+    expect(parseFactUpdate("- The user has a Mac\n- Il prefere le francais")).toEqual({
+      add: ["The user has a Mac", "Il prefere le francais"],
+      seen: [],
+      forget: [],
+    });
+    expect(parseFactUpdate("D'accord.")).toEqual({ add: [], seen: [], forget: [] });
+    expect(parseFactUpdate("")).toEqual({ add: [], seen: [], forget: [] });
+  });
+
+  test("lets one exchange forget a few facts at most", () => {
+    // A small model that puts the whole list of what is known under "forget" empties little.
+    const known = Array.from({ length: 12 }, (_v, i) => `Known fact ${i}`);
+    const update = parseFactUpdate(JSON.stringify({ add: [], forget: known }));
+    expect(update.forget).toEqual(known.slice(0, MAX_FORGOTTEN_PER_EXCHANGE));
+  });
 });
 
 describe("prompts of the assistant", () => {
@@ -259,6 +314,14 @@ describe("prompts of the assistant", () => {
     expect(FACT_EXTRACTION_PROMPT).toContain("next week");
     expect(FACT_EXTRACTION_PROMPT).toContain("scheduled task");
     expect(FACT_EXTRACTION_PROMPT).toContain("already known");
+    expect(FACT_EXTRACTION_PROMPT).not.toContain("\u2014");
+  });
+
+  test("asks for an object, and for a known fact copied word for word when it is said again or proved false", () => {
+    expect(FACT_EXTRACTION_PROMPT).toContain('"add"');
+    expect(FACT_EXTRACTION_PROMPT).toContain('"seen"');
+    expect(FACT_EXTRACTION_PROMPT).toContain('"forget"');
+    expect(FACT_EXTRACTION_PROMPT).toContain("word for word");
     expect(FACT_EXTRACTION_PROMPT).not.toContain("\u2014");
   });
 
@@ -397,6 +460,56 @@ describe("memory of the assistant in the base", () => {
 
     expect(db.clearAssistantFacts()).toBe(1);
     expect(db.listAssistantFacts()).toEqual([]);
+  });
+
+  test("applies what an extraction answered: forgets, dates again, adds, all on the same clock", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const first = new Date("2026-09-01T10:00:00Z");
+    db.addAssistantFacts(["The user lives in Rennes", "The user prefers long answers"], "auto", first);
+    db.addAssistantFacts(["The user asked to keep this"], "user", first);
+    const now = new Date("2026-12-13T16:00:00Z");
+
+    const applied = db.applyFactUpdate(
+      {
+        add: ["The user has a dog"],
+        // Capitals and accents aside, it is still that fact.
+        seen: ["the user lives in RENNES", "The user asked to keep this"],
+        forget: ["The user prefers long answers", "The user asked to keep this"],
+      },
+      now,
+    );
+    expect(applied).toEqual({ added: 1, touched: 1, forgotten: 1 });
+
+    const facts = db.listAssistantFacts();
+    // A fact written by hand is never forgotten, nor dated again, on what the model says.
+    expect(facts.map((f) => [f.text, f.source, f.createdAt, f.updatedAt])).toEqual([
+      ["The user has a dog", "auto", "2026-12-13T16:00:00.000Z", "2026-12-13T16:00:00.000Z"],
+      ["The user lives in Rennes", "auto", "2026-09-01T10:00:00.000Z", "2026-12-13T16:00:00.000Z"],
+      ["The user asked to keep this", "user", "2026-09-01T10:00:00.000Z", "2026-09-01T10:00:00.000Z"],
+    ]);
+  });
+
+  test("forgets after ninety days without being seen the facts read from conversations, never one by hand", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const start = new Date("2026-09-01T10:00:00Z").getTime();
+    const at = (ms: number) => new Date(start + ms);
+    db.addAssistantFacts(["The user has a Mac"], "auto", at(10 * 86_400_000));
+    db.addAssistantFacts(["The user lives in Rennes"], "auto", at(0));
+    // Said again a month later.
+    db.addAssistantFacts(["The user lives in Rennes"], "auto", at(30 * 86_400_000));
+    db.addAssistantFacts(["The user asked to keep this"], "user", at(0));
+
+    // Nothing is ninety days old yet.
+    expect(db.forgetStaleFacts(at(FACT_TTL_MS + 10 * 86_400_000 - 1))).toBe(0);
+    expect(db.forgetStaleFacts(at(FACT_TTL_MS + 10 * 86_400_000))).toBe(1);
+    expect(db.listAssistantFacts().map((f) => f.text).sort()).toEqual([
+      "The user asked to keep this",
+      "The user lives in Rennes",
+    ]);
+    // The fact said again lasted ninety days from that day.
+    expect(db.forgetStaleFacts(at(FACT_TTL_MS + 30 * 86_400_000))).toBe(1);
+    expect(db.forgetStaleFacts(at(FACT_TTL_MS + 30 * 86_400_000))).toBe(0);
+    expect(db.listAssistantFacts().map((f) => [f.text, f.source])).toEqual([["The user asked to keep this", "user"]]);
   });
 });
 
@@ -688,6 +801,69 @@ describe("JarvisSupervisor and its memory", () => {
       }
     });
   });
+
+  test("forgets what an exchange proved false, and dates again what it said once more", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const model = modelServer((_request, call) =>
+        call === 0
+          ? "Compris."
+          : '{"add": ["The user has a dog"], "seen": ["the user lives in RENNES"], ' +
+            '"forget": ["The user prefers long answers", "The user asked to keep this"]}',
+      );
+      try {
+        const { db, jarvis } = await start();
+        // Learned this morning: still far from the ninety days that would forget it first.
+        const first = new Date(Date.now() - 3_600_000);
+        db.addAssistantFacts(["The user lives in Rennes", "The user prefers long answers"], "auto", first);
+        db.addAssistantFacts(["The user asked to keep this"], "user", first);
+        await jarvis.handleMessage({
+          text: "J'habite toujours à Rennes, et je préfère les réponses courtes",
+          source: "text",
+          language: "fr",
+        });
+        await jarvis.memoryIdle();
+
+        // The false fact is gone; the one said again kept its first date and got a new last one;
+        // the one written by hand is never forgotten on what the model says.
+        const facts = db.listAssistantFacts();
+        expect(facts.map((f) => [f.text, f.source])).toEqual([
+          ["The user has a dog", "auto"],
+          ["The user lives in Rennes", "auto"],
+          ["The user asked to keep this", "user"],
+        ]);
+        const again = facts.find((f) => f.text === "The user lives in Rennes")!;
+        expect(again.createdAt).toBe(first.toISOString());
+        expect(Date.parse(again.updatedAt)).toBeGreaterThan(first.getTime());
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("forgets, before it answers, the facts nobody said again for ninety days", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const model = modelServer((_request, call) => (call === 0 ? "Bien." : "[]"));
+      try {
+        const { db } = await start();
+        const clock = new Date("2026-12-13T16:00:00Z").getTime();
+        const jarvis = new JarvisSupervisor(orchestrator!, { memory: true, now: () => clock });
+        db.addAssistantFacts(["The user lived in Paris"], "auto", new Date(clock - FACT_TTL_MS));
+        db.addAssistantFacts(["The user lives in Rennes"], "auto", new Date(clock - FACT_TTL_MS + 60_000));
+        db.addAssistantFacts(["The user asked to keep this"], "user", new Date("2026-01-01T00:00:00Z"));
+        await jarvis.handleMessage({ text: "Bonjour", source: "text", language: "fr" });
+        await jarvis.memoryIdle();
+
+        expect(db.listAssistantFacts().map((f) => f.text).sort()).toEqual([
+          "The user asked to keep this",
+          "The user lives in Rennes",
+        ]);
+      } finally {
+        model.restore();
+      }
+    });
+  });
 });
 
 describe("memory routes of the daemon", () => {
@@ -730,12 +906,15 @@ describe("memory routes of the daemon", () => {
     expect(res.status).toBe(200);
     const memory = (await res.json()) as {
       enabled: boolean;
-      facts: Array<{ text: string; source: string }>;
+      facts: Array<{ text: string; source: string; createdAt: string; updatedAt: string }>;
       conversationMessages: number;
     };
     expect(memory.enabled).toBe(true);
     expect(memory.facts.map((f) => f.text)).toEqual(["The user lives in Rennes"]);
     expect(memory.facts[0]!.source).toBe("auto");
+    // The dates the settings show: when it was learned, when it was last seen.
+    expect(memory.facts[0]!.createdAt).toBe(memory.facts[0]!.updatedAt);
+    expect(Number.isNaN(Date.parse(memory.facts[0]!.createdAt))).toBe(false);
     expect(memory.conversationMessages).toBe(1);
   });
 

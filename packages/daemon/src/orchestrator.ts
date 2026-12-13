@@ -56,8 +56,10 @@ import {
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
 import { SCHEDULE_DENIED_TOOLS, SCHEDULED_BROWSER_NOTE } from "./schedule-policy";
-import { SKILL_NOTE_PREFIX, SkillBase, buildSkillsBrief } from "./skill-base";
+import { chosenSkills } from "./skill-choice";
+import { SKILL_NOTE_PREFIX, SkillBase, buildSkillsBrief, type SkillCandidate } from "./skill-base";
 import { closesWithReport, withClosingNote } from "./task-recap";
+import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 
 const PROGRESS_THROTTLE_MS = 500;
 const PROGRESS_MAX_CHARS = 200;
@@ -137,6 +139,15 @@ export class ThinnyOrchestrator {
   public readonly schedules: ScheduleRunner;
   /** The skills bundled with ThinnyTT, briefed to the agent with the orders they answer. */
   public readonly skillBase: SkillBase;
+  /**
+   * Asks a model which candidates answer an order: the names it kept, or null when it could not
+   * choose. The daemon sets it; without it the words of the order decide alone.
+   */
+  public skillChooser:
+    | ((order: string, candidates: readonly SkillCandidate[]) => Promise<string[] | null>)
+    | null = null;
+  /** Called when a scheduled task starts a turn in a session, so a channel can send its recap once it finishes. */
+  public onScheduledTurn: ((session: SessionRecord, schedule: ScheduleRecord) => void) | null = null;
   private readonly adapters: Record<AgentType, AgentAdapter>;
   private readonly listeners = new Set<(event: ServerEvent) => void>();
   private readonly activeTurns = new Map<string, TurnHandle>();
@@ -401,7 +412,15 @@ export class ThinnyOrchestrator {
       computerUseSteps: this.computerUseSteps.slice(),
       // Through the runner: each task comes with the state of its folder.
       schedules: this.schedules.list(),
+      rules: this.db.listRules(),
+      learnedSkills: this.db.listLearnedSkills(),
     };
+  }
+
+  /** Total USD spent during the current local calendar month. */
+  public currentMonthSpendUsd(): number {
+    const range = monthRange(null, new Date(this.now()));
+    return this.db.sumTurnCostInRange(range.startIso, range.endIso);
   }
 
   public setVoiceState(state: VoiceState, subtitle = ""): SlimeStatePayload {
@@ -677,7 +696,9 @@ export class ThinnyOrchestrator {
     this.emitSlimeState();
 
     if (input.prompt && input.prompt.trim().length > 0) {
-      const turn = this.sendMessageToSession(session.id, input.prompt.trim());
+      const prompt = input.prompt.trim();
+      const skills = await this.skillsForOrder(session.pinnedSkills ?? [], prompt, true, []);
+      const turn = this.sendMessageToSession(session.id, prompt, { skills });
       return { session: turn.session, turnPromise: turn.turnPromise };
     }
 
@@ -686,12 +707,18 @@ export class ThinnyOrchestrator {
 
   /**
    * Sends an order to the agent of a session. The skills of the base that answer it are briefed first,
-   * unless the interface sets them aside for this order with `skipSkills`.
+   * unless the interface sets them aside for this order with `skipSkills`. `skills` gives them
+   * already chosen, as `skillsForOrder` does before the order is sent.
    */
   public sendMessageToSession(
     sessionId: string,
     prompt: string,
-    options: { autoSkills?: boolean; skipSkills?: readonly string[]; taskRecap?: boolean } = {},
+    options: {
+      autoSkills?: boolean;
+      skipSkills?: readonly string[];
+      skills?: readonly BaseSkill[];
+      taskRecap?: boolean;
+    } = {},
   ): { session: SessionRecord; turnPromise: Promise<TurnResult> } {
     const existing = this.db.getSession(sessionId);
     if (!existing) {
@@ -707,7 +734,9 @@ export class ThinnyOrchestrator {
       session = this.db.reopenSession(sessionId) ?? session;
     }
 
-    const attached = this.skillsForOrder(session.pinnedSkills ?? [], prompt, options.autoSkills ?? true, options.skipSkills ?? []);
+    const attached =
+      options.skills ??
+      this.lexicalSkillsForOrder(session.pinnedSkills ?? [], prompt, options.autoSkills ?? true, options.skipSkills ?? []);
     const withSkills =
       attached.length > 0 ? buildSkillsBrief(attached, prompt, this.skillBase.missingTools(attached)) : prompt;
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. Jarvis
@@ -1548,8 +1577,53 @@ export class ThinnyOrchestrator {
 
   // Skills of the base: briefed with every order they answer, or pinned on a session
 
-  /** The skills briefed with an order: those pinned on the session, then those the order calls for. */
-  private skillsForOrder(
+  /**
+   * The skills an order will be briefed with: those pinned on the session, then those the order
+   * calls for. A model chooses these among what the words of the order preselected, when one is
+   * there to ask and the setting says so; without one, when it fails or answers nothing, the
+   * order of that preselection stands.
+   */
+  public async skillsForOrder(
+    pinned: readonly string[],
+    order: string,
+    autoSelect: boolean,
+    skipped: readonly string[] = [],
+  ): Promise<BaseSkill[]> {
+    const attached = new Map<string, BaseSkill>();
+    for (const name of pinned) {
+      const skill = this.skillBase.find(name);
+      if (skill) attached.set(skill.name, skill);
+    }
+    const settings = this.db.getSettings();
+    if (!(autoSelect && settings.skillAutoSelect)) return Array.from(attached.values());
+
+    const candidates = this.skillBase.candidates(order);
+    let chosen: string[] | null = null;
+    // One candidate, or none, is not a choice to ask.
+    if (settings.skillModelChoice && this.skillChooser && candidates.length > 1) {
+      chosen = await this.skillChooser(order, candidates);
+    }
+    for (const name of chosenSkills(candidates, chosen)) {
+      if (skipped.includes(name) || attached.has(name)) continue;
+      const skill = this.skillBase.find(name);
+      if (skill) attached.set(skill.name, skill);
+    }
+    return Array.from(attached.values());
+  }
+
+  /** The skills an order about to be sent to a session is briefed with, pinned ones included. */
+  public async orderSkills(
+    sessionId: string,
+    order: string,
+    skipped: readonly string[] = [],
+  ): Promise<BaseSkill[]> {
+    const session = this.db.getSession(sessionId);
+    if (!session) throw new Error(`Session not found: ${sessionId}`);
+    return this.skillsForOrder(session.pinnedSkills ?? [], order, true, skipped);
+  }
+
+  /** The same, on the words of the order alone: what the interface shows before an order is sent. */
+  private lexicalSkillsForOrder(
     pinned: readonly string[],
     order: string,
     autoSelect: boolean,
@@ -1571,7 +1645,7 @@ export class ThinnyOrchestrator {
 
   /** The skills an order will be briefed with, as the interface shows it before sending. */
   public matchSkills(order: string): BaseSkill[] {
-    return this.skillsForOrder([], order, true);
+    return this.lexicalSkillsForOrder([], order, true);
   }
 
   /** Pins or unpins skills of the base on a session. Every later order there is briefed with the pinned ones. */
@@ -1660,6 +1734,36 @@ export class ThinnyOrchestrator {
     }
     if (goal.roundsStarted >= goal.maxRounds) {
       this.blockSessionGoal(goal);
+      return false;
+    }
+    const settings = this.db.getSettings();
+    const monthSpend = this.currentMonthSpendUsd();
+    if (isMonthlyBudgetReached(monthSpend, settings.monthlyBudgetUsd)) {
+      const msg = `Monthly spending limit reached ($${monthSpend.toFixed(2)} / $${settings.monthlyBudgetUsd!.toFixed(2)}).`;
+      this.putSessionGoal({
+        ...goal,
+        phase: "blocked",
+        blockedReason: { code: "budget-limit", message: msg },
+        updatedAt: new Date().toISOString(),
+      });
+      this.addSessionNote(goal.sessionId, `Session objective paused: ${msg}`);
+      return false;
+    }
+    if (
+      typeof settings.taskCheckInUsd === "number" &&
+      settings.taskCheckInUsd > 0 &&
+      typeof session.costUsd === "number" &&
+      session.costUsd >= settings.taskCheckInUsd &&
+      goal.roundsStarted > 0
+    ) {
+      const msg = `Task check-in reached ($${session.costUsd.toFixed(2)} >= $${settings.taskCheckInUsd.toFixed(2)}).`;
+      this.putSessionGoal({
+        ...goal,
+        phase: "blocked",
+        blockedReason: { code: "budget-check-in", message: msg },
+        updatedAt: new Date().toISOString(),
+      });
+      this.addSessionNote(goal.sessionId, `Session objective paused for check-in: ${msg}`);
       return false;
     }
     const round = goal.roundsStarted + 1;
@@ -1765,6 +1869,13 @@ export class ThinnyOrchestrator {
    * A task without project or folder runs in the workspace of ThinnyTT.
    */
   private async deliverSchedule(schedule: ScheduleRecord): Promise<ScheduleDelivery> {
+    const settings = this.db.getSettings();
+    if (isMonthlyBudgetReached(this.currentMonthSpendUsd(), settings.monthlyBudgetUsd)) {
+      return { skipped: "Monthly spending limit reached." };
+    }
+    if (isInQuietHours(new Date(this.now()), settings)) {
+      return { skipped: "Deferred during quiet hours." };
+    }
     // The workspace is created on demand; a folder of the user's must still be there.
     const own = this.schedules.folderOf(schedule);
     if (own && !existsSync(own)) return { failed: "The folder of the task no longer exists." };
@@ -1780,8 +1891,10 @@ export class ThinnyOrchestrator {
           return { skipped: "The session of the task is still working on its previous order." };
         }
         try {
+          // Chosen before the session is marked: the choice may await a model.
+          const skills = await this.skillsForOrder(existing.pinnedSkills ?? [], schedule.prompt, true, []);
           this.startScheduledOrder(existing, schedule);
-          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true });
+          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, skills });
           return { sessionId: existing.id };
         } catch (error) {
           return { failed: error instanceof Error ? error.message : String(error) };
@@ -1795,8 +1908,9 @@ export class ThinnyOrchestrator {
         agentType: schedule.agentType,
         title: schedule.title,
       });
+      const skills = await this.skillsForOrder(session.pinnedSkills ?? [], schedule.prompt, true, []);
       this.startScheduledOrder(session, schedule);
-      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true });
+      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, skills });
       return { sessionId: session.id };
     } catch (error) {
       return { failed: error instanceof Error ? error.message : String(error) };
@@ -1809,6 +1923,7 @@ export class ThinnyOrchestrator {
    */
   private startScheduledOrder(session: SessionRecord, schedule: ScheduleRecord): void {
     this.scheduledSessions.add(session.id);
+    this.onScheduledTurn?.(session, schedule);
     this.addSessionNote(session.id, `Scheduled task started: ${truncateSummary(schedule.title, SCHEDULE_TITLE_MAX_CHARS)}`);
     if (this.adapters[session.agentType].acceptsDeniedTools && !this.computerUseFor(session.agentType)) {
       this.addSessionNote(session.id, SCHEDULED_BROWSER_NOTE);

@@ -196,22 +196,147 @@ export interface JarvisActionResult {
   agentType?: AgentType;
 }
 
+/** Semantic area of a saved memory, inspired by Nod's categorized memory view. */
+export type MemoryArea = "about" | "preferences" | "people" | "routines" | "lessons";
+
+/** Lifecycle stage of a saved memory. */
+export type MemoryStage = "tentative" | "observed" | "stated" | "archived";
+
 /** A fact the assistant keeps about the user: read from a conversation, or written by hand. */
 export interface AssistantFact {
   id: string;
   text: string;
   source: "auto" | "user";
+  area?: MemoryArea;
+  stage?: MemoryStage;
+  expiresAt?: string | null;
+  archiveReason?: string | null;
+  mentionCount?: number;
   createdAt: string;
   updatedAt: string;
 }
 
-/** The memory of the assistant, as the settings read it. */
+/** Category of an owner trust or autonomy rule. */
+export type RuleCategory = "approval" | "autonomy" | "preference";
+
+/** A persistent rule authored by the user that guides the assistant's trust boundaries. */
+export interface AssistantRule {
+  id: string;
+  text: string;
+  category: RuleCategory;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One historical snapshot of a learned skill before an edit. */
+export interface LearnedSkillVersion {
+  version: number;
+  body: string;
+  updatedAt: string;
+  note?: string;
+}
+
+/** A reusable, versioned procedure learned from tasks or authored by the user. */
+export interface LearnedSkill {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  version: number;
+  history: LearnedSkillVersion[];
+  stale: boolean;
+  sourceSessionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A live action proposed by the assistant waiting for an interactive confirm/decline. */
+export interface PendingProposal {
+  id: string;
+  kind: "create" | "delete" | "mission";
+  title: string;
+  what: string;
+  detail: string;
+  timing?: ScheduleTiming;
+  agentType?: AgentType;
+  proposedAt: number;
+  expiresAt: number;
+}
+
+/** Daily cumulative spending point for the Usage chart. */
+export interface UsageDailyPoint {
+  day: string;
+  spentUsd: number;
+  cumulativeUsd: number;
+  turns: number;
+}
+
+/** One row in the unified activity & spending ledger. */
+export interface UsageLedgerEntry {
+  id: string;
+  kind: "session" | "schedule" | "jarvis";
+  sessionId: string | null;
+  title: string;
+  agentType: AgentType | "jarvis";
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  model: string | null;
+  status: string;
+  summary: string;
+  createdAt: string;
+  day: string;
+}
+
+/** Monthly spending summary, daily series, forecast, and activity ledger. */
+export interface UsageReport {
+  month: string;
+  monthlyBudgetUsd: number | null;
+  taskCheckInUsd: number | null;
+  spentUsd: number;
+  projectedMonthUsd: number;
+  remainingUsd: number | null;
+  budgetReached: boolean;
+  todayUsd: number;
+  totalTurns: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  daysElapsed: number;
+  daysInMonth: number;
+  dailySeries: UsageDailyPoint[];
+  entries: UsageLedgerEntry[];
+}
+
+/** A suggested scheduled task generated from projects, recent conversations, or curated presets. */
+export interface ScheduleIdea {
+  id: string;
+  title: string;
+  description: string;
+  prompt: string;
+  timing: ScheduleTiming;
+  agentType: AgentType;
+  projectId: string | null;
+  source: "curated" | "conversation" | "project";
+  estimatedMonthlyRuns: number;
+  estimatedMonthlyCostUsd: number | null;
+}
+
+/** The memory of the assistant, as the settings and Memory panel read it. */
 export interface AssistantMemoryPayload {
   enabled: boolean;
   /** The latest first. */
   facts: AssistantFact[];
   /** Messages still in the conversation of the assistant. */
   conversationMessages: number;
+  /** Owner trust and autonomy rules. */
+  rules?: AssistantRule[];
+  /** Versioned learned procedures. */
+  learnedSkills?: LearnedSkill[];
+  /** Owner standing instructions injected with every assistant request. */
+  standingInstruction?: string;
 }
 
 export type SessionGoalPhase = "active" | "paused" | "blocked" | "complete";
@@ -407,6 +532,11 @@ export interface ThinnySettings {
   computerUseRequireApproval: boolean;
   /** When true, each order is briefed with the skills of the base that answer it. */
   skillAutoSelect: boolean;
+  /**
+   * When true, a model chooses the skills among those the words of the order preselected. Without
+   * a model, or when it fails, the order of that preselection stands.
+   */
+  skillModelChoice: boolean;
   voiceHotkey: string;
   slimeVisible: boolean;
   // When true the microphone stays armed between orders (no hotkey needed for each command)
@@ -417,8 +547,26 @@ export interface ThinnySettings {
   assistantName: string;
   /** When true the assistant recalls the conversation and what it learned about the user. */
   assistantMemory: boolean;
-  /** Layout of the dashboard centre. */
+  /** Layout of the dashboard centre in Expert mode. */
   dashboardTheme: DashboardTheme;
+  /** Workspace experience mode: playful chat-first Simple mode, or full Expert orchestrator console. */
+  experienceMode: ExperienceMode;
+  /** Optional monthly spending cap in USD. Null means no monthly cap. */
+  monthlyBudgetUsd: number | null;
+  /** Optional per-task cost check-in threshold in USD. Null means no check-in cap. */
+  taskCheckInUsd: number | null;
+  /** When true, recurring schedules defer execution during quiet hours. */
+  quietHoursEnabled: boolean;
+  /** Quiet hours start time (local HH:mm). */
+  quietHoursStart: string;
+  /** Quiet hours end time (local HH:mm). */
+  quietHoursEnd: string;
+  /** Persistent owner standing instructions injected alongside trust rules. */
+  standingInstruction: string;
+  /** When true, the recap of a finished scheduled task goes to the allowed Telegram conversations. */
+  telegramRecaps: boolean;
+  /** Identifiers of the Telegram conversations allowed to talk to the assistant and receive recaps. */
+  telegramChats: number[];
   agentBinaries: {
     claude: string;
     zcode: string;
@@ -621,6 +769,9 @@ export interface DaemonSnapshot {
   agents: AgentAvailability[];
   computerUseSteps?: ComputerUseStepEvent[];
   schedules?: ScheduleRecord[];
+  pendingProposal?: PendingProposal | null;
+  rules?: AssistantRule[];
+  learnedSkills?: LearnedSkill[];
 }
 
 /**
@@ -665,6 +816,9 @@ export type ServerEvent =
   | { type: "approval.resolved"; payload: ApprovalRequest }
   | { type: "jarvis.message"; payload: JarvisMessage }
   | { type: "jarvis.mission_updated"; payload: JarvisMission }
+  | { type: "jarvis.proposal"; payload: PendingProposal | null }
+  | { type: "rules.updated"; payload: AssistantRule[] }
+  | { type: "learned_skills.updated"; payload: LearnedSkill[] }
   | {
       type: "jarvis.speak";
       payload: JarvisSpeakPayload;
@@ -876,6 +1030,49 @@ export function normalizeDashboardTheme(value: unknown): DashboardTheme {
   return value === "advanced" ? "advanced" : "simple";
 }
 
+/** Workspace experience mode: approachable chat-first Simple mode or full Expert console. */
+export type ExperienceMode = "simple" | "expert";
+
+/** Normalizes any unknown mode value back to "simple". */
+export function normalizeExperienceMode(value: unknown): ExperienceMode {
+  return value === "expert" ? "expert" : "simple";
+}
+
+const VALID_MEMORY_AREAS: readonly MemoryArea[] = ["about", "preferences", "people", "routines", "lessons"];
+
+export function normalizeMemoryArea(value: unknown): MemoryArea {
+  return typeof value === "string" && VALID_MEMORY_AREAS.includes(value as MemoryArea)
+    ? (value as MemoryArea)
+    : "about";
+}
+
+const VALID_MEMORY_STAGES: readonly MemoryStage[] = ["tentative", "observed", "stated", "archived"];
+
+export function normalizeMemoryStage(value: unknown, fallback: MemoryStage = "observed"): MemoryStage {
+  return typeof value === "string" && VALID_MEMORY_STAGES.includes(value as MemoryStage)
+    ? (value as MemoryStage)
+    : fallback;
+}
+
+const VALID_RULE_CATEGORIES: readonly RuleCategory[] = ["approval", "autonomy", "preference"];
+
+export function normalizeRuleCategory(value: unknown): RuleCategory {
+  return typeof value === "string" && VALID_RULE_CATEGORIES.includes(value as RuleCategory)
+    ? (value as RuleCategory)
+    : "approval";
+}
+
+/** Validates a local HH:mm time string, falling back when malformed. */
+export function normalizeClockTime(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return fallback;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return fallback;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 export const DEFAULT_SETTINGS: ThinnySettings = {
   language: "fr",
   voiceMode: "local",
@@ -897,6 +1094,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   computerUseEnabled: true,
   computerUseRequireApproval: false,
   skillAutoSelect: true,
+  skillModelChoice: true,
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   alwaysOnMicrophone: false,
@@ -904,6 +1102,15 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   assistantName: DEFAULT_ASSISTANT_NAME,
   assistantMemory: true,
   dashboardTheme: "simple",
+  experienceMode: "simple",
+  monthlyBudgetUsd: null,
+  taskCheckInUsd: null,
+  quietHoursEnabled: false,
+  quietHoursStart: "22:00",
+  quietHoursEnd: "08:00",
+  standingInstruction: "",
+  telegramRecaps: false,
+  telegramChats: [],
   agentBinaries: {
     claude: "claude",
     zcode: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",

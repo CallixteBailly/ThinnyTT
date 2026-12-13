@@ -33,6 +33,9 @@ const SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([
 /** Start of the transcript note left when skills are briefed with an order, followed by their names. */
 export const SKILL_NOTE_PREFIX = "Skills offered: ";
 
+/** A candidate for an order: a skill of the base, marked when the order names it in full. */
+export type SkillCandidate = BaseSkill & { named: boolean };
+
 /**
  * What the agent receives before an order, with the skills that answer it. The tools a skill drives
  * and this machine lacks are named, so the agent applies what needs none instead of installing.
@@ -307,10 +310,11 @@ export class SkillBase {
   }
 
   /**
-   * The skills that answer an order, best first. The automatic choice only calls the sources whose
-   * tools are on the PATH, or that need none; a skill the order names in full goes whatever its source.
+   * The skills an order calls for, best first, at most twelve. Only the sources whose tools are
+   * on the PATH, or that need none, are called on the words of the order; a skill the order names
+   * in full goes whatever its source, and is marked as named.
    */
-  select(order: string, limit?: number): BaseSkill[] {
+  candidates(order: string): SkillCandidate[] {
     this.load();
     const ranked = selectSkills(this.index!, order, { limit: AUTO_CANDIDATES });
     const path = this.path();
@@ -319,10 +323,20 @@ export class SkillBase {
         .filter((source) => sourceReady(source.requirement, path))
         .map((source) => source.id),
     );
-    const picked: BaseSkill[] = [];
+    const picked: SkillCandidate[] = [];
     for (const entry of ranked) {
-      if (picked.length >= (limit ?? MAX_SELECTED)) break;
       if (!entry.named && !callable.has(entry.source ?? "")) continue;
+      const skill = this.byName.get(entry.name);
+      if (skill) picked.push({ ...skill, named: entry.named });
+    }
+    return picked;
+  }
+
+  /** The first skills that answer an order, in the order its words ranked them. */
+  select(order: string, limit?: number): BaseSkill[] {
+    const picked: BaseSkill[] = [];
+    for (const entry of this.candidates(order)) {
+      if (picked.length >= (limit ?? MAX_SELECTED)) break;
       const skill = this.byName.get(entry.name);
       if (skill) picked.push(skill);
     }

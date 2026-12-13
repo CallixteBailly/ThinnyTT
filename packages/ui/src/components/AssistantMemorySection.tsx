@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { AssistantMemoryPayload } from "@thinnytt/shared";
-import { useT } from "../i18n";
+import type { AssistantFact, AssistantMemoryPayload } from "@thinnytt/shared";
+import { useLang, useT } from "../i18n";
+import { formatDay } from "./chat/transcript";
 
 export interface AssistantMemorySectionProps {
   /** What the daemon keeps; null until it answered. */
@@ -18,6 +19,15 @@ export interface AssistantMemorySectionProps {
 const CONFIRM_MS = 4000;
 /** Facts shown at most in the list: the rest is kept, only not drawn. */
 const SHOWN_FACTS = 50;
+/** Below this gap a fact was only written: its two dates are one. */
+const SEEN_AGAIN_MS = 1000;
+
+/** The dates of a fact under its text: the day it was learned, and the day it was last said again. */
+function factDates(fact: AssistantFact, lang: "fr" | "en", t: ReturnType<typeof useT>): string {
+  const since = t("memoryFactSince", { date: formatDay(fact.createdAt, lang) });
+  const seenAgain = Date.parse(fact.updatedAt) - Date.parse(fact.createdAt) > SEEN_AGAIN_MS;
+  return seenAgain ? `${since}, ${t("memoryFactSeen", { date: formatDay(fact.updatedAt, lang) })}` : since;
+}
 
 type ForgetCommand = "conversation" | "all";
 
@@ -35,6 +45,7 @@ export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
   onForgetConversation,
 }) => {
   const t = useT();
+  const lang = useLang();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -146,7 +157,10 @@ export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
         <ul className="memory-facts" aria-label={t("memoryFacts")}>
           {facts.slice(0, SHOWN_FACTS).map((fact) => (
             <li key={fact.id} className="memory-fact">
-              <span className="memory-fact-text">{fact.text}</span>
+              <span className="memory-fact-text">
+                {fact.text}
+                <span className="memory-fact-date">{factDates(fact, lang, t)}</span>
+              </span>
               {fact.source === "user" && <span className="memory-fact-flag">{t("memoryByHand")}</span>}
               <button
                 type="button"

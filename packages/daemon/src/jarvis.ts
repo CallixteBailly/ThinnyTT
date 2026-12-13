@@ -1,5 +1,6 @@
 import {
   isSessionVisibleInSlime,
+  normalizeRuleCategory,
   type AgentType,
   type JarvisActionResult,
   type JarvisMessage,
@@ -7,6 +8,7 @@ import {
   type JarvisSpeakPayload,
   type LanguageCode,
   type MissionStep,
+  type PendingProposal,
   type ResolvedLanguage,
   type ScheduleRecord,
   type ScheduleTiming,
@@ -25,14 +27,32 @@ import {
   extractionRequest,
   factExchange,
   foldFact,
-  parseFacts,
+  parseFactUpdate,
   type ChatTurn,
 } from "./assistant-memory";
+import {
+  CONFIRMATION_TTL_MS,
+  agreementAtStart,
+  describeTimingWords,
+  isBareAgreement,
+  isConfirmationExpired,
+} from "./assistant-confirmation";
+import { buildUsageReport, monthRange } from "./usage-report";
 import { computerBatchFromTool, computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
 import { getGitDiff } from "./git";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "./llm-keys";
 import { LLM_PROVIDERS } from "./llm-providers";
 import type { ThinnyOrchestrator } from "./orchestrator";
+import type { OutlookMessage } from "./outlook-connector";
+import { normalizeScheduleTiming, type ScheduleInput } from "./schedule";
+import {
+  SKILL_CHOICE_MAX_TOKENS,
+  SKILL_CHOICE_PROMPT,
+  SKILL_CHOICE_TIMEOUT_MS,
+  parseSkillChoice,
+  skillChoiceRequest,
+} from "./skill-choice";
+import type { SkillCandidate } from "./skill-base";
 import { ToolLoopGuard } from "./tool-loop-guard";
 import { SpokenReplies } from "./voice-echo";
 
@@ -41,6 +61,8 @@ export interface JarvisInput {
   language?: LanguageCode;
   source: "voice" | "text";
   autonomous?: boolean;
+  /** True when the reply is read on a channel outside the window: nothing of it is said aloud. */
+  quiet?: boolean;
 }
 
 export interface JarvisReply {
@@ -62,6 +84,8 @@ export interface JarvisSupervisorOptions {
   memory?: boolean;
   /** The clock the assistant reads the current time from, so its answers agree with the scheduler. */
   now?: () => number;
+  /** How long a choice of skills waits for the model before the words of the order decide alone. */
+  skillChoiceTimeoutMs?: number;
 }
 
 /** Where the assistant talks to its model, when one is configured. */
@@ -74,6 +98,39 @@ interface ChatRoute {
 
 /** Messages of the thread read to build the history of a request. */
 const HISTORY_LOOKBACK = 40;
+
+/**
+ * An action the assistant proposed and that waits for the agreement of the user: a task to
+ * create or to delete, a mission to start. It lives in memory, for two minutes, and runs once.
+ */
+type ProposedAction =
+  | { kind: "create"; input: ScheduleInput; timing: ScheduleTiming; what: string; title: string }
+  | { kind: "delete"; scheduleId: string; what: string; title: string }
+  | { kind: "mission"; goal: string; language: ResolvedLanguage; what: string; title: string };
+
+type PendingAction = ProposedAction & {
+  id: string;
+  /** The clock of the assistant when the action was proposed. */
+  proposedAt: number;
+  /** The last message of the user when it was proposed: a yes counts only if it came after. */
+  afterMessageId: string | null;
+};
+
+/** What a proposal tells the model: it asks, and the user alone agrees. */
+const PROPOSAL_NOTE =
+  "Nothing has changed yet. Tell the user what this would do and when, then ask if they want it. " +
+  "Call confirm_action with this id and accepted true only in a later turn, after the user agreed.";
+
+/** The reply of a turn, before it is kept in the thread. */
+interface ReplyDraft {
+  language: ResolvedLanguage;
+  source: "voice" | "text" | "autonomous";
+  replyText: string;
+  speechText: string;
+  actions: JarvisActionResult[];
+  missionId: string | null;
+  quiet?: boolean;
+}
 
 const SCHEDULE_AGENTS: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
 const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -379,11 +436,21 @@ export class JarvisSupervisor {
   private memoryPending = 0;
   private memoryStopped = false;
   private readonly now: () => number;
+  /** The action that waits for a yes, when there is one. */
+  private pending: PendingAction | null = null;
+  private readonly skillChoiceTimeoutMs: number;
+  /** Optional read-only Outlook inbox reader wired by ConnectorsService, in addition to Computer Use. */
+  public inboxReader:
+    | ((options: { limit?: number; unreadOnly?: boolean }) => Promise<
+        { ok: true; messages: OutlookMessage[] } | { ok: false; error: string }
+      >)
+    | null = null;
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
     this.memoryWired = options.memory === true;
     this.now = options.now ?? (() => Date.now());
+    this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
   }
 
   /** True when the memory is wired and switched on in the settings. */
@@ -538,8 +605,10 @@ export class JarvisSupervisor {
       return this.ignoreEcho(input.text, language);
     }
 
-    // Read before the message is stored, so the history holds what came before it.
+    // Read before the message is stored, so the history holds what came before it. What nothing
+    // said again for ninety days goes first: it is neither recalled nor sent to the model.
     const remember = this.memoryOn();
+    if (remember) this.orchestrator.db.forgetStaleFacts(new Date(this.now()));
     const history = remember
       ? buildConversationHistory(this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK), null)
       : [];
@@ -559,11 +628,31 @@ export class JarvisSupervisor {
       language === "en" ? `${settings.assistantName} thinking...` : `${settings.assistantName} reflechit...`,
     );
 
+    const finish = (draft: ReplyDraft) => this.finalizeReply({ ...draft, quiet: input.quiet });
     try {
+      // A bare "yes" or "no" answers what was proposed: settled on the spot, without the model.
+      const pending = this.livePending();
+      if (pending && isBareAgreement(input.text)) {
+        return finish(
+          this.settlePending(pending, agreementAtStart(input.text) === "yes", language, input.source),
+        );
+      }
+      // A no that says something else ("no, at 9 instead") drops the proposal; the sentence goes on.
+      if (pending && agreementAtStart(input.text) === "no") {
+        this.pending = null;
+        this.emitPendingProposal();
+      }
+
+      // Chat slash commands (/tasks, /status, /usage, /memory, /rules, /stop, /clear, /help)
+      const slashReply = await this.handleSlashCommand(input.text, language, input.source);
+      if (slashReply) {
+        return finish(slashReply);
+      }
+
       // Who are you: answered from the setting, whatever the provider, before any model is called.
       const nameAnswer = answerNameQuestion(input.text, language, settings.assistantName);
       if (nameAnswer) {
-        return this.finalizeReply({
+        return finish({
           language,
           source: input.source,
           replyText: nameAnswer,
@@ -588,29 +677,7 @@ export class JarvisSupervisor {
           )
           .trim();
         const { mission } = this.startAutonomousMission(goal || input.text.trim(), language);
-        const replyText =
-          language === "en"
-            ? `Autonomous mission started (${mission.steps.length} step${mission.steps.length > 1 ? "s" : ""}): ${mission.goal}`
-            : `Mission autonome lancee (${mission.steps.length} etape${mission.steps.length > 1 ? "s" : ""}) : ${mission.goal}`;
-        const speechText =
-          language === "en"
-            ? `Mission started with ${mission.steps.length} step${mission.steps.length > 1 ? "s" : ""}. I will report back when it finishes.`
-            : `Mission lancee en ${mission.steps.length} etape${mission.steps.length > 1 ? "s" : ""}. Je te tiens au courant des que c'est termine.`;
-
-        return this.finalizeReply({
-          language,
-          source: input.source,
-          replyText,
-          speechText,
-          actions: [
-            {
-              tool: "start_mission",
-              ok: true,
-              summary: `Mission ${mission.id} (${mission.steps.length} steps)`,
-            },
-          ],
-          missionId: mission.id,
-        });
+        return finish(this.missionStarted(mission, language, input.source));
       }
 
       // Use cloud LLM tool-calling if enabled and API key is available
@@ -620,7 +687,7 @@ export class JarvisSupervisor {
         if (remember && settings.jarvisProvider !== "local-cli") {
           this.rememberExchange(input.text, llmReply.replyText);
         }
-        return this.finalizeReply({
+        return finish({
           language,
           source: input.source,
           replyText: llmReply.replyText,
@@ -632,7 +699,7 @@ export class JarvisSupervisor {
 
       // Deterministic FR/EN command router (zero API keys required)
       const routed = await this.routeDeterministic(input.text, language);
-      return this.finalizeReply({
+      return finish({
         language,
         source: input.source,
         replyText: routed.replyText,
@@ -654,14 +721,7 @@ export class JarvisSupervisor {
    * `POST /api/jarvis/message` returns the identical `speakId` in its JSON body.
    * Native shells deduplicate spoken TTS playback on `speakId` across both channels.
    */
-  private finalizeReply(params: {
-    language: ResolvedLanguage;
-    source: "voice" | "text" | "autonomous";
-    replyText: string;
-    speechText: string;
-    actions: JarvisActionResult[];
-    missionId: string | null;
-  }): JarvisReply {
+  private finalizeReply(params: ReplyDraft): JarvisReply {
     const cleanSpeech = toSpeechText(params.speechText || params.replyText);
     const speakId = crypto.randomUUID();
     const jarvisMsg = this.orchestrator.db.addJarvisMessage({
@@ -677,7 +737,7 @@ export class JarvisSupervisor {
     this.orchestrator.emit({ type: "jarvis.message", payload: jarvisMsg });
 
     const settings = this.orchestrator.db.getSettings();
-    if (settings.ttsEnabled && settings.autoSpeakReplies) {
+    if (!params.quiet && settings.ttsEnabled && settings.autoSpeakReplies) {
       this.spoken.remember(cleanSpeech);
       const speakPayload: JarvisSpeakPayload = {
         speakId,
@@ -731,6 +791,371 @@ export class JarvisSupervisor {
       language,
       actions,
       missionId: null,
+    };
+  }
+
+  /** Keeps an action waiting for a yes. A new proposal replaces the one before it. */
+  private propose(action: ProposedAction): PendingAction {
+    this.pending = {
+      ...action,
+      id: crypto.randomUUID(),
+      proposedAt: this.now(),
+      afterMessageId: this.lastUserMessageId(),
+    };
+    this.emitPendingProposal();
+    return this.pending;
+  }
+
+  /** The action that waits, unless nobody answered it in time. */
+  private livePending(): PendingAction | null {
+    if (this.pending && isConfirmationExpired(this.pending.proposedAt, this.now())) {
+      this.pending = null;
+      this.emitPendingProposal();
+    }
+    return this.pending;
+  }
+
+  /** Public view of the currently live proposal for interactive chat cards. */
+  public getPendingProposal(): PendingProposal | null {
+    const p = this.livePending();
+    if (!p) return null;
+    if (p.kind === "create") {
+      return {
+        id: p.id,
+        kind: "create",
+        title: p.title,
+        what: p.what,
+        detail: typeof p.input.prompt === "string" ? p.input.prompt : p.what,
+        timing: p.timing,
+        agentType: p.input.agentType as AgentType | undefined,
+        proposedAt: p.proposedAt,
+        expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
+      };
+    }
+    if (p.kind === "delete") {
+      return {
+        id: p.id,
+        kind: "delete",
+        title: p.title,
+        what: p.what,
+        detail: p.what,
+        proposedAt: p.proposedAt,
+        expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
+      };
+    }
+    return {
+      id: p.id,
+      kind: "mission",
+      title: p.title,
+      what: p.what,
+      detail: p.goal,
+      proposedAt: p.proposedAt,
+      expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
+    };
+  }
+
+  private emitPendingProposal(): void {
+    this.orchestrator.emit({ type: "jarvis.proposal", payload: this.getPendingProposal() });
+  }
+
+  /** Settles a live proposal from an interactive button click in the UI. */
+  public settlePendingProposal(
+    id: string,
+    accepted: boolean,
+    preferredLanguage?: LanguageCode,
+  ): JarvisReply | null {
+    const pending = this.livePending();
+    if (!pending || pending.id !== id) return null;
+    const settings = this.orchestrator.db.getSettings();
+    const lang: ResolvedLanguage =
+      preferredLanguage === "en" || (preferredLanguage !== "fr" && settings.language === "en")
+        ? "en"
+        : "fr";
+    const draft = this.settlePending(pending, accepted, lang, "text");
+    return this.finalizeReply(draft);
+  }
+
+  /** Handles Nod-inspired instant chat slash commands without spending a model call. */
+  private async handleSlashCommand(
+    rawText: string,
+    language: ResolvedLanguage,
+    source: "voice" | "text",
+  ): Promise<ReplyDraft | null> {
+    const trimmed = rawText.trim();
+    if (!trimmed.startsWith("/")) return null;
+    const cmd = trimmed.split(/\s+/)[0]!.toLowerCase();
+    const fr = language !== "en";
+
+    if (cmd === "/clear") {
+      const removed = this.orchestrator.db.clearJarvisMessages();
+      const text = fr
+        ? `Conversation effacée (${removed} message(s)).`
+        : `Conversation cleared (${removed} message(s)).`;
+      return { language, source, replyText: text, speechText: text, actions: [], missionId: null };
+    }
+
+    if (cmd === "/tasks") {
+      const sessions = this.orchestrator.listSessions({ activeOnly: true });
+      const running = sessions.filter((s) => s.status === "running");
+      const waiting = sessions.filter((s) => s.status === "waiting_approval");
+      const schedules = this.orchestrator.schedules.list().filter((s) => s.enabled);
+      const lines: string[] = [];
+      if (running.length > 0) {
+        lines.push(fr ? "**En cours :**" : "**Running:**");
+        for (const s of running.slice(0, 6)) lines.push(`- ${s.title} (${s.agentType})`);
+      }
+      if (waiting.length > 0) {
+        lines.push(fr ? "**En attente d'accord :**" : "**Waiting for approval:**");
+        for (const s of waiting.slice(0, 6)) lines.push(`- ${s.title} (${s.agentType})`);
+      }
+      if (lines.length === 0) {
+        lines.push(fr ? "Aucune tâche en cours." : "No tasks running right now.");
+      }
+      lines.push(
+        fr
+          ? `${schedules.length} routine(s) planifiée(s) active(s).`
+          : `${schedules.length} active scheduled routine(s).`,
+      );
+      const replyText = lines.join("\n");
+      return {
+        language,
+        source,
+        replyText,
+        speechText: toSpeechText(replyText),
+        actions: [{ tool: "list_sessions", ok: true, summary: `${running.length} running, ${waiting.length} waiting` }],
+        missionId: null,
+      };
+    }
+
+    if (cmd === "/usage") {
+      const exec = await this.executeTool("get_usage_summary", {});
+      const report = exec.result as ReturnType<typeof buildUsageReport>;
+      const limitStr =
+        report.monthlyBudgetUsd !== null
+          ? `$${report.monthlyBudgetUsd.toFixed(2)}`
+          : fr
+            ? "aucune limite"
+            : "no limit";
+      const replyText = fr
+        ? `Dépenses de ${report.month} : $${report.spentUsd.toFixed(2)} (prévision : $${report.projectedMonthUsd.toFixed(2)}, limite : ${limitStr}). ${report.totalTurns} tour(s) enregistré(s).`
+        : `Spending for ${report.month}: $${report.spentUsd.toFixed(2)} (projected: $${report.projectedMonthUsd.toFixed(2)}, limit: ${limitStr}). ${report.totalTurns} recorded turn(s).`;
+      return {
+        language,
+        source,
+        replyText,
+        speechText: toSpeechText(replyText),
+        actions: [exec.action],
+        missionId: null,
+      };
+    }
+
+    if (cmd === "/memory") {
+      const facts = this.orchestrator.db.listAssistantFacts();
+      const skills = this.orchestrator.db.listLearnedSkills();
+      const lines = [
+        fr
+          ? `${facts.length} souvenir(s) actif(s) et ${skills.length} savoir-faire enregistré(s).`
+          : `${facts.length} active memory item(s) and ${skills.length} learned skill(s).`,
+        ...facts.slice(0, 5).map((f) => `- [${f.area ?? "about"}] ${f.text}`),
+      ];
+      const replyText = lines.join("\n");
+      return { language, source, replyText, speechText: toSpeechText(replyText), actions: [], missionId: null };
+    }
+
+    if (cmd === "/rules") {
+      const settings = this.orchestrator.db.getSettings();
+      const rules = this.orchestrator.db.listRules().filter((r) => r.enabled);
+      const lines: string[] = [];
+      if (settings.standingInstruction.trim()) {
+        lines.push(fr ? `Consignes : ${settings.standingInstruction.trim()}` : `Standing instructions: ${settings.standingInstruction.trim()}`);
+      }
+      if (rules.length === 0) {
+        lines.push(fr ? "Aucune règle de confiance active." : "No active trust rules.");
+      } else {
+        for (const r of rules) lines.push(`- [${r.category}] ${r.text}`);
+      }
+      const replyText = lines.join("\n");
+      return { language, source, replyText, speechText: toSpeechText(replyText), actions: [], missionId: null };
+    }
+
+    if (cmd === "/status") {
+      const sessions = this.orchestrator.listSessions({ activeOnly: true });
+      const running = sessions.filter((s) => s.status === "running").length;
+      const schedules = this.orchestrator.schedules.list().filter((s) => s.enabled).length;
+      const spend = this.orchestrator.currentMonthSpendUsd();
+      const facts = this.orchestrator.db.listAssistantFacts().length;
+      const rules = this.orchestrator.db.listRules().filter((r) => r.enabled).length;
+      const replyText = fr
+        ? `État : ${sessions.length} session(s) ouverte(s) (${running} en cours), ${schedules} routine(s) active(s), $${spend.toFixed(2)} dépensés ce mois, ${facts} souvenir(s), ${rules} règle(s).`
+        : `Status: ${sessions.length} open session(s) (${running} running), ${schedules} active schedule(s), $${spend.toFixed(2)} spent this month, ${facts} memory item(s), ${rules} rule(s).`;
+      return {
+        language,
+        source,
+        replyText,
+        speechText: toSpeechText(replyText),
+        actions: [{ tool: "list_sessions", ok: true, summary: `${sessions.length} open` }],
+        missionId: null,
+      };
+    }
+
+    if (cmd === "/stop") {
+      const runningSessions = this.orchestrator.listSessions({ activeOnly: true }).filter((s) => s.status === "running");
+      const activeMissions = this.listMissions().filter((m) => m.status === "running" || m.status === "planning");
+      for (const m of activeMissions) await this.stopMission(m.id);
+      for (const s of runningSessions) await this.orchestrator.cancelSession(s.id);
+      const count = runningSessions.length + activeMissions.length;
+      const replyText =
+        count === 0
+          ? fr
+            ? "Aucune tâche en cours à arrêter."
+            : "No running tasks to stop."
+          : fr
+            ? `${count} tâche(s) en cours arrêtée(s).`
+            : `Stopped ${count} running task(s).`;
+      return { language, source, replyText, speechText: replyText, actions: [], missionId: null };
+    }
+
+    if (cmd === "/help") {
+      const replyText = fr
+        ? "Commandes disponibles : /tasks, /status, /usage, /memory, /rules, /stop, /clear, /help."
+        : "Available commands: /tasks, /status, /usage, /memory, /rules, /stop, /clear, /help.";
+      return { language, source, replyText, speechText: replyText, actions: [], missionId: null };
+    }
+
+    return null;
+  }
+
+  /** The last message of the user in the thread, when there is one. */
+  private lastUserMessageId(): string | null {
+    const messages = this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK);
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]!;
+      if (message.role === "user") return message.id;
+    }
+    return null;
+  }
+
+  /**
+   * Whether the user agreed since the proposal: true when the last message of the user that came
+   * after it starts with a yes. A later message that says something else ends the agreement.
+   */
+  private userAgreedSince(afterMessageId: string | null): boolean {
+    let seen = afterMessageId === null;
+    let agreed = false;
+    for (const message of this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK)) {
+      if (!seen) {
+        if (message.id === afterMessageId) seen = true;
+        continue;
+      }
+      if (message.role === "user") agreed = agreementAtStart(message.text) === "yes";
+    }
+    return agreed;
+  }
+
+  /** Runs what the user agreed to. The proposal is spent before anything runs, so it runs once. */
+  private runPending(pending: PendingAction, toolName: string): {
+    ok: boolean;
+    result: unknown;
+    action: JarvisActionResult;
+  } {
+    if (pending.kind === "create") {
+      try {
+        const schedule = this.orchestrator.schedules.create(pending.input);
+        return {
+          ok: true,
+          result: { done: true, schedule: this.scheduleForModel(schedule) },
+          action: {
+            tool: toolName,
+            ok: true,
+            summary: `Scheduled task created: "${schedule.title}" (${describeScheduleTiming(schedule.timing)}, ${schedule.agentType})`,
+          },
+        };
+      } catch (error) {
+        return refused(toolName, error instanceof Error ? error.message : "The task could not be created");
+      }
+    }
+    if (pending.kind === "delete") {
+      const removed = this.orchestrator.schedules.delete(pending.scheduleId);
+      const summary = removed ? `Deleted "${pending.title}"` : `Could not delete "${pending.title}"`;
+      return {
+        ok: removed,
+        result: removed ? { done: true, deleted: pending.scheduleId } : { error: summary },
+        action: { tool: toolName, ok: removed, summary },
+      };
+    }
+    const { mission } = this.startAutonomousMission(pending.goal, pending.language);
+    return {
+      ok: true,
+      result: { done: true, mission: { id: mission.id, goal: mission.goal, steps: mission.steps.length } },
+      action: {
+        tool: toolName,
+        ok: true,
+        summary: `Mission started: ${mission.goal} (${mission.steps.length} steps)`,
+      },
+    };
+  }
+
+  /** The reply to a bare "yes" or "no" that answers a proposal. The proposal is spent. */
+  private settlePending(
+    pending: PendingAction,
+    agreed: boolean,
+    language: ResolvedLanguage,
+    source: "voice" | "text",
+  ): ReplyDraft {
+    this.pending = null;
+    this.emitPendingProposal();
+    const french = language !== "en";
+    if (!agreed) {
+      const text = french ? "D'accord, je n'en fais rien." : "All right, I am not doing it.";
+      return { language, source, replyText: text, speechText: text, actions: [], missionId: null };
+    }
+    if (pending.kind === "mission") {
+      return this.missionStarted(this.startAutonomousMission(pending.goal, language).mission, language, source);
+    }
+    const run = this.runPending(pending, pending.kind === "create" ? "create_schedule" : "delete_schedule");
+    if (!run.ok) {
+      const reason = String((run.result as { error: string }).error);
+      return {
+        language,
+        source,
+        replyText: french ? `Je n'ai pas pu faire cela : ${reason}` : `I could not do that: ${reason}`,
+        speechText: french ? "Je n'ai pas pu faire cela." : "I could not do that.",
+        actions: [run.action],
+        missionId: null,
+      };
+    }
+    const text =
+      pending.kind === "create"
+        ? french
+          ? `C'est fait : tâche « ${pending.title} » créée, ${describeTimingWords(pending.timing, "fr")}, avec ${String(pending.input.agentType)}.`
+          : `Done: task "${pending.title}" created, ${describeTimingWords(pending.timing, "en")}, with ${String(pending.input.agentType)}.`
+        : french
+          ? `C'est fait : tâche « ${pending.title} » supprimée.`
+          : `Done: task "${pending.title}" deleted.`;
+    return { language, source, replyText: text, speechText: toSpeechText(text), actions: [run.action], missionId: null };
+  }
+
+  /** The reply that says a mission started, with the steps it was planned with. */
+  private missionStarted(
+    mission: JarvisMission,
+    language: ResolvedLanguage,
+    source: "voice" | "text" | "autonomous",
+  ): ReplyDraft {
+    const count = mission.steps.length;
+    const steps = `${count} ${language === "en" ? "step" : "etape"}${count > 1 ? "s" : ""}`;
+    return {
+      language,
+      source,
+      replyText:
+        language === "en"
+          ? `Autonomous mission started (${steps}): ${mission.goal}`
+          : `Mission autonome lancee (${steps}) : ${mission.goal}`,
+      speechText:
+        language === "en"
+          ? `Mission started with ${steps}. I will report back when it finishes.`
+          : `Mission lancee en ${steps}. Je te tiens au courant des que c'est termine.`,
+      actions: [{ tool: "start_mission", ok: true, summary: `Mission ${mission.id} (${count} steps)` }],
+      missionId: mission.id,
     };
   }
 
@@ -835,7 +1260,8 @@ export class JarvisSupervisor {
               action: { tool: toolName, ok: false, summary: "Missing order text" },
             };
           }
-          const { session } = this.orchestrator.sendMessageToSession(target.id, prompt);
+          const skills = await this.orchestrator.skillsForOrder(target.pinnedSkills ?? [], prompt, true, []);
+          const { session } = this.orchestrator.sendMessageToSession(target.id, prompt, { skills });
           return {
             ok: true,
             result: session,
@@ -1053,26 +1479,42 @@ export class JarvisSupervisor {
         }
 
         case "create_schedule": {
+          // Checked in full, then proposed: what the user agrees to is what will run. Nothing is
+          // created here, only once the user said yes.
           const project = this.projectForSchedule(args.project);
           if (project.error) return refused(toolName, project.error);
-          const schedule = this.orchestrator.schedules.create({
-            title: args.title,
-            prompt: args.prompt,
-            agentType: scheduleAgentType(args.agentType, this.orchestrator.db.getSettings().defaultAgent),
-            timing: args.timing,
+          let timing: ScheduleTiming;
+          try {
+            timing = normalizeScheduleTiming(args.timing, new Date(this.now()));
+          } catch (error) {
+            return refused(toolName, error instanceof Error ? error.message : "The timing cannot be read");
+          }
+          const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
+          if (!prompt) return refused(toolName, "A prompt is required");
+          const agentType = scheduleAgentType(args.agentType, this.orchestrator.db.getSettings().defaultAgent);
+          const title = (typeof args.title === "string" && args.title.trim()) || prompt.slice(0, 60);
+          const input: ScheduleInput = {
+            title,
+            prompt,
+            agentType,
+            timing,
             projectId: project.id,
-            target: args.target === "new" ? "new" : undefined,
+            target: args.target === "new" ? "new" : "reuse",
+          };
+          const pending = this.propose({
+            kind: "create",
+            input,
+            timing,
+            title,
+            what: `create the scheduled task "${title}" (${describeScheduleTiming(timing)}, ${agentType})`,
           });
           return {
             ok: true,
-            result: {
-              schedule: this.scheduleForModel(schedule),
-              note: "Tell the user what was created and when it runs next. To undo it, call delete_schedule with this id.",
-            },
+            result: { waiting: true, id: pending.id, action: pending.what, note: PROPOSAL_NOTE },
             action: {
               tool: toolName,
               ok: true,
-              summary: `Scheduled task created: "${schedule.title}" (${describeScheduleTiming(schedule.timing)}, ${schedule.agentType})`,
+              summary: `Scheduled task proposed: "${title}" (${describeScheduleTiming(timing)}, ${agentType})`,
             },
           };
         }
@@ -1094,14 +1536,191 @@ export class JarvisSupervisor {
         case "delete_schedule": {
           const found = this.findSchedule(args.id);
           if (found.error || !found.schedule) return refused(toolName, found.error ?? "No task was given");
-          const removed = this.orchestrator.schedules.delete(found.schedule.id);
-          const summary = removed
-            ? `Deleted "${found.schedule.title}"`
-            : `Could not delete "${found.schedule.title}"`;
+          // Proposed, not done: the task goes only once the user said yes.
+          const title = found.schedule.title;
+          const pending = this.propose({
+            kind: "delete",
+            scheduleId: found.schedule.id,
+            title,
+            what: `delete the scheduled task "${title}"`,
+          });
           return {
-            ok: removed,
-            result: removed ? { deleted: found.schedule.id } : { error: summary },
-            action: { tool: toolName, ok: removed, summary },
+            ok: true,
+            result: { waiting: true, id: pending.id, action: pending.what, note: PROPOSAL_NOTE },
+            action: { tool: toolName, ok: true, summary: `Deletion proposed: "${title}"` },
+          };
+        }
+
+        case "confirm_action": {
+          const pending = this.livePending();
+          if (!pending || pending.id !== args.id) {
+            return refused(
+              toolName,
+              "Nothing is waiting for a confirmation: propose the action again, and wait for the user to agree.",
+            );
+          }
+          if (args.accepted !== true) {
+            this.pending = null;
+            this.emitPendingProposal();
+            return {
+              ok: true,
+              result: { cancelled: true },
+              action: { tool: toolName, ok: true, summary: `Dropped: ${pending.what}` },
+            };
+          }
+          // The agreement is read in the thread, in the words of the user: never in what the model says.
+          if (!this.userAgreedSince(pending.afterMessageId)) {
+            return refused(
+              toolName,
+              `The user has not agreed yet. Ask about "${pending.title}" and wait for their answer: ` +
+                "confirm_action runs only in a later turn, after their message started with a yes.",
+            );
+          }
+          // Spent before it runs, so it runs once.
+          this.pending = null;
+          this.emitPendingProposal();
+          return this.runPending(pending, toolName);
+        }
+
+        case "list_rules": {
+          const rules = this.orchestrator.db.listRules();
+          const standing = this.orchestrator.db.getSettings().standingInstruction;
+          return {
+            ok: true,
+            result: { standingInstruction: standing, rules },
+            action: { tool: toolName, ok: true, summary: `${rules.length} rule(s)` },
+          };
+        }
+
+        case "add_rule": {
+          const text = typeof args.text === "string" ? args.text.trim() : "";
+          if (!text) return refused(toolName, "Rule text is required");
+          const category = normalizeRuleCategory(args.category);
+          const created = this.orchestrator.db.addRule({ text, category }, new Date(this.now()));
+          if (!created) return refused(toolName, "Could not save rule");
+          this.orchestrator.emit({ type: "rules.updated", payload: this.orchestrator.db.listRules() });
+          return {
+            ok: true,
+            result: created,
+            action: { tool: toolName, ok: true, summary: `Rule added: ${created.text.slice(0, 60)}` },
+          };
+        }
+
+        case "delete_rule": {
+          const id = typeof args.id === "string" ? args.id.trim() : "";
+          const removed = id ? this.orchestrator.db.deleteRule(id) : false;
+          if (!removed) return refused(toolName, "Rule not found");
+          this.orchestrator.emit({ type: "rules.updated", payload: this.orchestrator.db.listRules() });
+          return {
+            ok: true,
+            result: { deleted: id },
+            action: { tool: toolName, ok: true, summary: `Rule removed` },
+          };
+        }
+
+        case "list_learned_skills": {
+          const skills = this.orchestrator.db.listLearnedSkills();
+          return {
+            ok: true,
+            result: skills.map((s) => ({
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              version: s.version,
+              stale: s.stale,
+            })),
+            action: { tool: toolName, ok: true, summary: `${skills.length} learned skill(s)` },
+          };
+        }
+
+        case "save_learned_skill": {
+          const name = typeof args.name === "string" ? args.name.trim() : "";
+          const body = typeof args.body === "string" ? args.body.trim() : "";
+          const description = typeof args.description === "string" ? args.description.trim() : "";
+          if (!name || !body) return refused(toolName, "Skill name and body are required");
+          const saved = this.orchestrator.db.upsertLearnedSkill({ name, description, body }, new Date(this.now()));
+          if (!saved) return refused(toolName, "Could not save learned skill");
+          this.orchestrator.emit({ type: "learned_skills.updated", payload: this.orchestrator.db.listLearnedSkills() });
+          return {
+            ok: true,
+            result: saved,
+            action: { tool: toolName, ok: true, summary: `Saved skill "${saved.name}" (v${saved.version})` },
+          };
+        }
+
+        case "get_usage_summary": {
+          const month = typeof args.month === "string" ? args.month : null;
+          const nowDate = new Date(this.now());
+          const range = monthRange(month, nowDate);
+          const settings = this.orchestrator.db.getSettings();
+          const scheduledIds = new Set(
+            this.orchestrator.schedules.list().map((s) => s.sessionId).filter((id): id is string => Boolean(id)),
+          );
+          const turns = this.orchestrator.db.listTurnUsageWithSessions(range.startIso, range.endIso).map((t) => ({
+            ...t,
+            isScheduled: scheduledIds.has(t.sessionId),
+          }));
+          const report = buildUsageReport({
+            month: range.month,
+            turns,
+            monthlyBudgetUsd: settings.monthlyBudgetUsd,
+            taskCheckInUsd: settings.taskCheckInUsd,
+            now: nowDate,
+          });
+          return {
+            ok: true,
+            result: report,
+            action: {
+              tool: toolName,
+              ok: true,
+              summary: `${report.month}: $${report.spentUsd.toFixed(2)} spent`,
+            },
+          };
+        }
+
+        case "set_spending_limit": {
+          const raw = args.monthlyBudgetUsd;
+          const nextLimit =
+            raw === null || raw === "" || raw === 0
+              ? null
+              : typeof raw === "number" && Number.isFinite(raw) && raw > 0
+                ? raw
+                : null;
+          const updated = this.orchestrator.updateSettings({ monthlyBudgetUsd: nextLimit });
+          return {
+            ok: true,
+            result: { monthlyBudgetUsd: updated.monthlyBudgetUsd },
+            action: {
+              tool: toolName,
+              ok: true,
+              summary:
+                updated.monthlyBudgetUsd !== null
+                  ? `Monthly limit set to $${updated.monthlyBudgetUsd.toFixed(2)}`
+                  : "Monthly limit removed",
+            },
+          };
+        }
+
+        case "read_inbox": {
+          if (!this.inboxReader) {
+            return refused(
+              toolName,
+              "Outlook connector is not connected. Computer Use remains available if you want to read the mailbox in the browser.",
+            );
+          }
+          const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? args.limit : 10;
+          const unreadOnly = args.unreadOnly === true;
+          const res = await this.inboxReader({ limit, unreadOnly });
+          if (!res.ok) {
+            return refused(
+              toolName,
+              `${res.error}. Computer Use remains available if you want to read Outlook in the browser.`,
+            );
+          }
+          return {
+            ok: true,
+            result: { count: res.messages.length, messages: res.messages },
+            action: { tool: toolName, ok: true, summary: `${res.messages.length} email(s)` },
           };
         }
 
@@ -1284,7 +1903,13 @@ export class JarvisSupervisor {
         this.orchestrator.db.upsertMission(mission);
         this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
 
-        const { turnPromise } = this.orchestrator.sendMessageToSession(sessionId, currentPrompt, { taskRecap: true });
+        const skills = await this.orchestrator.skillsForOrder(
+          this.orchestrator.db.getSession(sessionId)?.pinnedSkills ?? [],
+          currentPrompt,
+          true,
+          [],
+        );
+        const { turnPromise } = this.orchestrator.sendMessageToSession(sessionId, currentPrompt, { taskRecap: true, skills });
         const result = await turnPromise;
 
         if (result.ok) {
@@ -1996,8 +2621,9 @@ export class JarvisSupervisor {
     }
 
     // 8. Fallback: with no model to ask (no key given, or the router chosen on purpose), a text that
-    // looks like a concrete multi-word task runs as a single-step mission. A model that failed is
-    // not "no model to ask": nobody understood the sentence, so nothing is started on it.
+    // looks like a concrete multi-word task is proposed as a single-step mission, and starts only
+    // on a yes from the user. A model that failed is not "no model to ask": nobody understood the
+    // sentence, so nothing is proposed on it.
     const settings = this.orchestrator.db.getSettings();
     if (
       this.llmOutcome !== "error" &&
@@ -2005,18 +2631,22 @@ export class JarvisSupervisor {
       text.split(/\s+/).length >= 5 &&
       this.orchestrator.db.listProjects().length > 0
     ) {
-      const { mission } = this.startAutonomousMission(text, language);
+      this.propose({
+        kind: "mission",
+        goal: text,
+        language,
+        what: `start a mission for: ${text}`,
+        title: text,
+      });
+      const asked =
+        language === "en"
+          ? `I can start a mission to handle this: ${text}. Say "yes" to confirm.`
+          : `Je peux lancer une mission pour : ${text}. Dis « oui » pour confirmer.`;
       return {
-        replyText:
-          language === "en"
-            ? `I created an autonomous mission to handle this: ${mission.goal}`
-            : `J'ai lance une mission autonome pour traiter cela : ${mission.goal}`,
-        speechText:
-          language === "en"
-            ? "On it. I started an autonomous mission and will notify you when done."
-            : "Je m'en occupe. Mission autonome lancee, je te previens des que c'est termine.",
-        actions: [{ tool: "start_mission", ok: true, summary: `Mission ${mission.id}` }],
-        missionId: mission.id,
+        replyText: asked,
+        speechText: asked,
+        actions: [{ tool: "propose_mission", ok: true, summary: "Mission proposed, waiting for a yes" }],
+        missionId: null,
       };
     }
 
@@ -2386,7 +3016,8 @@ export class JarvisSupervisor {
       {
         name: "create_schedule",
         description:
-          "Create a scheduled task: an agent is given a prompt later, or again and again. " +
+          "Propose a scheduled task: an agent would be given a prompt later, or again and again. " +
+          "Nothing is created until the user agrees: describe the task, ask, then call confirm_action after a yes. " +
           'Kinds of timing: "once" with "at" (an ISO date and time in the future), "every" with "everyMinutes", ' +
           '"daily" with "time" (a local HH:mm), "weekly" with "weekdays" (1 is Monday, 7 is Sunday) and "time". ' +
           "The current date and time is on the Now: line of the system message: resolve a relative time from it. " +
@@ -2425,13 +3056,102 @@ export class JarvisSupervisor {
       },
       {
         name: "delete_schedule",
-        description: "Delete a scheduled task. Use it only when the user clearly asked for that task to go.",
+        description:
+          "Propose to delete a scheduled task: nothing is deleted until the user agrees. " +
+          "Use it only when the user clearly asked for that task to go, then ask, and call confirm_action after a yes.",
         input_schema: {
           type: "object",
           properties: {
             id: { type: "string", description: "Id of the task, or its title as written." },
           },
           required: ["id"],
+        },
+      },
+      {
+        name: "confirm_action",
+        description:
+          "Run the action that waits for the user's agreement (the Waiting line of the system message), or drop it. " +
+          "With accepted true it runs only in a later turn, after the user's message started with a yes.",
+        input_schema: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "The id given with the proposal." },
+            accepted: { type: "boolean", description: "true runs the action, false drops it." },
+          },
+          required: ["id", "accepted"],
+        },
+      },
+      {
+        name: "read_inbox",
+        description:
+          "Read recent emails from the connected Outlook inbox (sender, subject, date, short preview) via Microsoft Graph. " +
+          "Read-only, in addition to Computer Use: if Outlook is not connected, Computer Use remains available.",
+        input_schema: {
+          type: "object",
+          properties: {
+            limit: { type: "number", description: "Maximum number of messages to return (1 to 25, default 10)." },
+            unreadOnly: { type: "boolean", description: "When true, return only unread emails." },
+          },
+        },
+      },
+      {
+        name: "list_rules",
+        description: "List the user's trust/autonomy rules and standing instructions.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "add_rule",
+        description: "Save a persistent owner trust, autonomy, or preference rule.",
+        input_schema: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            category: { type: "string", enum: ["approval", "autonomy", "preference"] },
+          },
+          required: ["text"],
+        },
+      },
+      {
+        name: "delete_rule",
+        description: "Remove an existing trust rule by id.",
+        input_schema: {
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+        },
+      },
+      {
+        name: "list_learned_skills",
+        description: "List reusable learned procedures and their versions.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "save_learned_skill",
+        description: "Save or update a versioned reusable procedure learned from work.",
+        input_schema: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            description: { type: "string" },
+            body: { type: "string" },
+          },
+          required: ["name", "body"],
+        },
+      },
+      {
+        name: "get_usage_summary",
+        description: "Get this month's spending, end-of-month forecast, and monthly budget limit.",
+        input_schema: {
+          type: "object",
+          properties: { month: { type: "string", description: "Optional YYYY-MM month." } },
+        },
+      },
+      {
+        name: "set_spending_limit",
+        description: "Set or clear the monthly USD spending limit (null removes the limit).",
+        input_schema: {
+          type: "object",
+          properties: { monthlyBudgetUsd: { type: ["number", "null"] } },
         },
       },
       // Computer Use is offered to the model only while it is switched on in the settings.
@@ -2441,7 +3161,35 @@ export class JarvisSupervisor {
 
   /** The prompt of a request: its stable part first, so a provider that caches by prefix reuses it. */
   private buildSystemPrompt(language: ResolvedLanguage, facts: readonly string[]): string {
-    return `${buildStablePrompt(this.assistantName(), language, facts)}\n\n${buildDynamicPrompt(new Date(this.now()), language)}`;
+    const sections: string[] = [buildStablePrompt(this.assistantName(), language, facts)];
+    const settings = this.orchestrator.db.getSettings();
+    const activeRules = this.orchestrator.db.listRules().filter((r) => r.enabled);
+    if (settings.standingInstruction.trim() || activeRules.length > 0) {
+      const ruleLines: string[] = [];
+      if (settings.standingInstruction.trim()) {
+        ruleLines.push(settings.standingInstruction.trim());
+      }
+      for (const r of activeRules.slice(0, 20)) {
+        ruleLines.push(`- [${r.category}] ${r.text}`);
+      }
+      sections.push(`Owner rules (authoritative, always follow):\n${ruleLines.join("\n")}`);
+    }
+    const skills = this.orchestrator.db.listLearnedSkills();
+    if (skills.length > 0) {
+      const skillLines = skills
+        .slice(0, 12)
+        .map((s) => `- ${s.name} (v${s.version}): ${s.description || s.body.slice(0, 100)}`);
+      sections.push(`Learned procedures:\n${skillLines.join("\n")}`);
+    }
+    sections.push(buildDynamicPrompt(new Date(this.now()), language));
+    // What waits for a yes is named here, with its id: the model may run it, never decide of it.
+    const pending = this.livePending();
+    if (pending) {
+      sections.push(
+        `Waiting for a yes from the user: ${pending.what} (id: ${pending.id}). Do not run it before the user agrees.`,
+      );
+    }
+    return sections.join("\n\n");
   }
 
   /** A task as the model reads it: enough to name it, tell when it runs and act on it. */
@@ -2716,41 +3464,37 @@ export class JarvisSupervisor {
   }
 
   /**
-   * One request to the model of the assistant, without tools, for the facts of an exchange.
-   * It goes where the chat goes, with the same key. A failure of the model here is not the
-   * failure of the reply that precedes it: nothing of it reaches `llmOutcome`.
+   * One request to the model of the assistant, without tools: a system message and a user
+   * message. It goes where the chat goes, with the same key. Null when no model is configured,
+   * or when the request failed: a failure here is never the failure of the reply that precedes
+   * it, and nothing of it reaches `llmOutcome`.
    */
-  private async extractFacts(userText: string, replyText: string): Promise<void> {
+  private async askModel(system: string, user: string, maxTokens: number): Promise<string | null> {
     const route = this.chatRoute(this.orchestrator.db.getSettings());
-    if (!route) return;
-    // What is already known goes first, so the model answers the new only.
-    const exchange = extractionRequest(
-      factExchange(userText, replyText),
-      this.orchestrator.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS).map((fact) => fact.text),
-    );
-    let text = "";
-    if (route.style === "anthropic") {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": route.key,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: route.model || "claude-sonnet-4-20250514",
-          max_tokens: 700,
-          system: FACT_EXTRACTION_PROMPT,
-          messages: [{ role: "user", content: exchange }],
-        }),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { content?: Array<Record<string, unknown>> };
-      text = (Array.isArray(data.content) ? data.content : [])
-        .filter((block) => block.type === "text" && typeof block.text === "string")
-        .map((block) => String(block.text))
-        .join("\n");
-    } else {
+    if (!route) return null;
+    try {
+      if (route.style === "anthropic") {
+        const res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": route.key,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: route.model || "claude-sonnet-4-20250514",
+            max_tokens: maxTokens,
+            system,
+            messages: [{ role: "user", content: user }],
+          }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { content?: Array<Record<string, unknown>> };
+        return (Array.isArray(data.content) ? data.content : [])
+          .filter((block) => block.type === "text" && typeof block.text === "string")
+          .map((block) => String(block.text))
+          .join("\n");
+      }
       const res = await fetch(this.staticEndpointForProvider(route.providerId), {
         method: "POST",
         redirect: "error",
@@ -2761,17 +3505,53 @@ export class JarvisSupervisor {
         body: JSON.stringify({
           model: route.model,
           messages: [
-            { role: "system", content: FACT_EXTRACTION_PROMPT },
-            { role: "user", content: exchange },
+            { role: "system", content: system },
+            { role: "user", content: user },
           ],
-          max_tokens: 700,
+          max_tokens: maxTokens,
         }),
       });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
-      text = data.choices?.[0]?.message?.content ?? "";
+      return data.choices?.[0]?.message?.content ?? "";
+    } catch {
+      return null;
     }
-    const facts = parseFacts(text);
-    if (facts.length > 0) this.orchestrator.db.addAssistantFacts(facts, "auto");
+  }
+
+  /**
+   * Which candidates answer an order, as the model of the assistant sees them: their names, or
+   * null when it could not choose (no model, a failure, an answer that names none of them, or
+   * no answer in time). The order then keeps its candidates as its words ranked them.
+   */
+  public async chooseSkills(
+    order: string,
+    candidates: readonly SkillCandidate[],
+  ): Promise<string[] | null> {
+    const waiting = this.askModel(
+      SKILL_CHOICE_PROMPT,
+      skillChoiceRequest(order, candidates),
+      SKILL_CHOICE_MAX_TOKENS,
+    );
+    const answered = await Promise.race([
+      waiting,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), this.skillChoiceTimeoutMs).unref?.()),
+    ]);
+    return answered === null ? null : parseSkillChoice(answered, candidates);
+  }
+
+  /** The facts of an exchange, asked of the model after the reply it follows. */
+  private async extractFacts(userText: string, replyText: string): Promise<void> {
+    // What is already known goes first, so the model answers the new only.
+    const exchange = extractionRequest(
+      factExchange(userText, replyText),
+      this.orchestrator.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS).map((fact) => fact.text),
+    );
+    const text = await this.askModel(FACT_EXTRACTION_PROMPT, exchange, 700);
+    if (text === null) return;
+    const update = parseFactUpdate(text);
+    if (update.add.length > 0 || update.seen.length > 0 || update.forget.length > 0) {
+      this.orchestrator.db.applyFactUpdate(update, new Date(this.now()));
+    }
   }
 }

@@ -16,8 +16,15 @@ if (import.meta.main) {
     // The agents' side of Computer Use: a server that only talks to the daemon's local socket.
     await runComputerUseMcpServer(process.argv.slice(3));
   } else {
-    // The key of the assistant lives in the Keychain of the machine.
-    const handle = await createDaemonServer({ secrets: createSecretStore() });
+    // The keys of the assistant and its connectors live in the Keychain of the machine.
+    const handle = await createDaemonServer({
+      secrets: createSecretStore(),
+      connectorStores: {
+        telegram: createSecretStore(process.env, "thinnytt.telegram", "bot"),
+        outlookClient: createSecretStore(process.env, "thinnytt.outlook", "client"),
+        outlookTokens: createSecretStore(process.env, "thinnytt.outlook", "refresh"),
+      },
+    });
     console.log(
       `[thinny-daemon] listening on ${handle.baseUrl} (pid=${process.pid})`,
     );

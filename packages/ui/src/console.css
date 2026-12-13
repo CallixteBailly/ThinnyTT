@@ -3306,10 +3306,53 @@ details[open] > summary .disclosure-chevron {
   overflow-wrap: anywhere;
 }
 
+.memory-fact-date {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-11);
+  color: var(--console-text-faint);
+}
+
 .memory-fact-flag {
   flex: none;
   font-size: var(--fs-11);
   color: var(--console-text-faint);
+}
+
+.connector-device-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--console-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+}
+
+.connector-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--console-text);
+}
+
+.connector-guide {
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.connector-guide summary {
+  cursor: pointer;
+  color: var(--console-text);
+}
+
+.connector-guide ol {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
 }
 
 .skillbar {
