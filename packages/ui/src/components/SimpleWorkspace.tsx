@@ -1,0 +1,782 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  DEFAULT_ASSISTANT_NAME,
+  isSessionVisibleInSlime,
+  type ApprovalRequest,
+  type ComputerUseStepEvent,
+  type ExperienceMode,
+  type JarvisMessage,
+  type JarvisMission,
+  type PendingProposal,
+  type ProjectRecord,
+  type ResolvedLanguage,
+  type ScheduleRecord,
+  type SlimeMood,
+  type SlimeStatePayload,
+  type ThinnySettings,
+  type UsageReport,
+} from "@thinnytt/shared";
+import {
+  speakViaShellOrBrowser,
+  startVoiceCapture,
+  stopSpeakingViaShellOrBrowser,
+  type ResumeMissionOptions,
+  type UiSession,
+  type VoiceSessionController,
+} from "../api";
+import { AGENT_LABELS, statusLabel, formatRelativeTime } from "../projectUtils";
+import type { UiLang } from "../i18n";
+import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
+import { IconChevronLeft, IconClock, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
+import {
+  IconChart,
+  IconChat,
+  IconMemory,
+  IconSidebar,
+  IconSliders,
+  IconSpark,
+} from "./NodIcons";
+import { ChatMarkdown } from "./chat/ChatMarkdown";
+import { CopyButton } from "./chat/MessageActions";
+import { formatClock } from "./chat/transcript";
+import { LiveLine } from "./LiveLine";
+import { InlineApprovalCard, ProposalCard } from "./ProposalCard";
+import { TaskChip, TaskStack } from "./TaskStack";
+import { formatUsd } from "./UsagePanel";
+
+export type SimpleSection = "chat" | "tasks" | "usage" | "memory";
+
+export interface SimpleWorkspaceProps {
+  lang: UiLang;
+  settings: ThinnySettings;
+  slimeState: SlimeStatePayload;
+  projects: readonly ProjectRecord[];
+  sessions: readonly UiSession[];
+  approvals: readonly ApprovalRequest[];
+  missions: readonly JarvisMission[];
+  jarvisMessages: readonly JarvisMessage[];
+  schedules: readonly ScheduleRecord[];
+  computerUseSteps: readonly ComputerUseStepEvent[];
+  pendingProposal: PendingProposal | null;
+  usageReport: UsageReport | null;
+  sendingJarvis: boolean;
+  resumingMissions: Record<string, boolean>;
+  section: SimpleSection;
+  selectedSessionId: string | null;
+  banner?: React.ReactNode;
+  tasksContent: React.ReactNode;
+  usageContent: React.ReactNode;
+  memoryContent: React.ReactNode;
+  sessionContent: React.ReactNode;
+  onChangeSection: (section: SimpleSection) => void;
+  onChangeMode: (mode: ExperienceMode) => void;
+  onOpenSettings: () => void;
+  onToggleLanguage: (lang: UiLang) => void;
+  onSendJarvis: (text: string, source: "voice" | "text") => Promise<void>;
+  onDecideProposal: (id: string, accepted: boolean) => Promise<void>;
+  onResolveApproval: (id: string, decision: "allow" | "deny") => Promise<void>;
+  onOpenSession: (sessionId: string) => void;
+  onBackFromSession: () => void;
+  onCancelSession: (sessionId: string) => Promise<void>;
+  onRetrySession: (sessionId: string) => Promise<void>;
+  onStopMission: (missionId: string) => Promise<void>;
+  onResumeMission: (missionId: string, opts?: ResumeMissionOptions) => Promise<void>;
+}
+
+function slimeClass(mood: SlimeMood, listening: boolean): string {
+  if (mood === "error") return "slime-blob is-error";
+  if (mood === "needs_approval") return "slime-blob is-waiting";
+  if (mood === "working" || mood === "thinking" || mood === "speaking" || listening) {
+    return "slime-blob is-running";
+  }
+  return "slime-blob is-idle";
+}
+
+/**
+ * Simple & Ludique experience mode (inspired by Nod's calm, chat-first workspace):
+ * friendly collapsible sidebar, Slime companion, clickable starter cards, playful LiveLine,
+ * docked TaskStack bar, inline confirmation/approval cards, and slash autocomplete.
+ */
+export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
+  lang,
+  settings,
+  slimeState,
+  projects,
+  sessions,
+  approvals,
+  missions,
+  jarvisMessages,
+  schedules,
+  computerUseSteps,
+  pendingProposal,
+  usageReport,
+  sendingJarvis,
+  resumingMissions,
+  section,
+  selectedSessionId,
+  banner,
+  tasksContent,
+  usageContent,
+  memoryContent,
+  sessionContent,
+  onChangeSection,
+  onChangeMode,
+  onOpenSettings,
+  onToggleLanguage,
+  onSendJarvis,
+  onDecideProposal,
+  onResolveApproval,
+  onOpenSession,
+  onBackFromSession,
+  onCancelSession,
+  onRetrySession,
+  onStopMission,
+  onResumeMission,
+}) => {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [input, setInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const voiceRef = useRef<VoiceSessionController | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  const assistantName = settings.assistantName || DEFAULT_ASSISTANT_NAME;
+
+  const openSessions = useMemo(
+    () => sessions.filter(isSessionVisibleInSlime),
+    [sessions],
+  );
+  const runningSessions = useMemo(
+    () => openSessions.filter((s) => s.status === "running"),
+    [openSessions],
+  );
+  const pendingApprovals = useMemo(
+    () => approvals.filter((a) => a.status === "pending"),
+    [approvals],
+  );
+  const activeMissions = useMemo(
+    () => missions.filter((m) => m.status === "running" || m.status === "planning" || m.status === "waiting_human"),
+    [missions],
+  );
+  const starterCards = useMemo(
+    () => buildStarterCards(lang, projects[0]?.name ?? null),
+    [lang, projects],
+  );
+
+  const slashSuggestions = useMemo(() => {
+    const trimmed = input.trim();
+    if (!trimmed.startsWith("/")) return [];
+    const lower = trimmed.toLowerCase();
+    return chatSlashCommands(lang).filter((item) => item.command.startsWith(lower));
+  }, [input, lang]);
+
+  useEffect(() => {
+    return () => {
+      voiceRef.current?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (section === "chat" && !selectedSessionId) {
+      endRef.current?.scrollIntoView({ behavior: "auto" });
+    }
+  }, [jarvisMessages.length, pendingProposal?.id, section, selectedSessionId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        if (e.key === "1") {
+          e.preventDefault();
+          onBackFromSession();
+          onChangeSection("chat");
+        } else if (e.key === "2") {
+          e.preventDefault();
+          onBackFromSession();
+          onChangeSection("tasks");
+        } else if (e.key === "3") {
+          e.preventDefault();
+          onBackFromSession();
+          onChangeSection("usage");
+        } else if (e.key === "4") {
+          e.preventDefault();
+          onBackFromSession();
+          onChangeSection("memory");
+        } else if (e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          setSidebarCollapsed((v) => !v);
+        } else if (e.key === ",") {
+          e.preventDefault();
+          onOpenSettings();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBackFromSession, onChangeSection, onOpenSettings]);
+
+  const sendText = async (text: string, source: "voice" | "text" = "text") => {
+    const clean = text.trim();
+    if (!clean || sendingJarvis) return;
+    setInput("");
+    setVoiceError("");
+    await onSendJarvis(clean, source);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendText(input, "text");
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      voiceRef.current?.stop();
+      voiceRef.current = null;
+      setListening(false);
+      setVoiceError("");
+      return;
+    }
+    stopSpeakingViaShellOrBrowser();
+    setVoiceError("");
+    setListening(true);
+    voiceRef.current = startVoiceCapture({
+      language: settings.language,
+      onPartial: (partial) => setInput(partial),
+      onFinal: (finalText) => {
+        setListening(false);
+        voiceRef.current = null;
+        void sendText(finalText, "voice");
+      },
+      onError: (msg) => {
+        setVoiceError(msg);
+        setListening(false);
+        voiceRef.current = null;
+      },
+      onEnd: () => {
+        setListening(false);
+        voiceRef.current = null;
+      },
+    });
+  };
+
+  const tasksBadgeCount = runningSessions.length + pendingApprovals.length + activeMissions.length;
+  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0;
+  const showSessionPage = Boolean(selectedSessionId);
+
+  return (
+    <div className="nod-shell">
+      {banner}
+
+      <div className={`nod-layout${sidebarCollapsed ? " is-collapsed" : ""}`}>
+        {!sidebarCollapsed && (
+          <aside className="nod-sidebar" aria-label={assistantName}>
+            <div className="nod-sidebar-top">
+              <div className="nod-brand">
+                <div className={slimeClass(slimeState.mood, listening)} aria-hidden="true" />
+                <div className="nod-brand-copy">
+                  <b>{assistantName}</b>
+                  {(() => {
+                    const activeCount = schedules.filter((s) => s.enabled).length;
+                    const unit =
+                      lang === "fr"
+                        ? activeCount === 1
+                          ? "routine"
+                          : "routines"
+                        : activeCount === 1
+                          ? "schedule"
+                          : "schedules";
+                    return <span>{activeCount} {unit}</span>;
+                  })()}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mini-btn"
+                title={ntr(lang, "toggleSidebar")}
+                aria-label={ntr(lang, "toggleSidebar")}
+                onClick={() => setSidebarCollapsed(true)}
+              >
+                <IconSidebar size={14} />
+              </button>
+            </div>
+
+            <div className="seg nod-mode-switch" role="group" aria-label={ntr(lang, "modeSwitchLabel")}>
+              <button
+                type="button"
+                className="seg-btn is-on"
+                aria-pressed="true"
+                onClick={() => onChangeMode("simple")}
+              >
+                {ntr(lang, "modeSimple")}
+              </button>
+              <button
+                type="button"
+                className="seg-btn"
+                aria-pressed="false"
+                onClick={() => onChangeMode("expert")}
+              >
+                {ntr(lang, "modeExpert")}
+              </button>
+            </div>
+
+            <nav className="nod-nav">
+              <button
+                type="button"
+                className={`nod-nav-btn${section === "chat" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "chat" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("chat");
+                }}
+              >
+                <IconChat size={15} />
+                <span>{ntr(lang, "navChat")}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`nod-nav-btn${section === "tasks" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "tasks" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("tasks");
+                }}
+              >
+                <IconClock size={15} />
+                <span>{ntr(lang, "navTasks")}</span>
+                {tasksBadgeCount > 0 && <em className="nod-nav-count">{tasksBadgeCount}</em>}
+              </button>
+
+              <button
+                type="button"
+                className={`nod-nav-btn${section === "usage" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "usage" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("usage");
+                }}
+              >
+                <IconChart size={15} />
+                <span>{ntr(lang, "navUsage")}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`nod-nav-btn${section === "memory" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "memory" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("memory");
+                }}
+              >
+                <IconMemory size={15} />
+                <span>{ntr(lang, "navMemory")}</span>
+              </button>
+            </nav>
+
+            <div className="nod-sidebar-spacer" />
+
+            {usageReport && (
+              <button
+                type="button"
+                className="nod-budget-pill"
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("usage");
+                }}
+              >
+                <span>{ntr(lang, "usageThisMonth")}</span>
+                <b>
+                  {formatUsd(usageReport.spentUsd, lang)}
+                  {usageReport.monthlyBudgetUsd !== null
+                    ? ` / ${formatUsd(usageReport.monthlyBudgetUsd, lang)}`
+                    : ""}
+                </b>
+              </button>
+            )}
+
+            <div className="nod-sidebar-foot">
+              <button
+                type="button"
+                className="nod-nav-btn"
+                onClick={onOpenSettings}
+              >
+                <IconSettings size={15} />
+                <span>{ntr(lang, "navSettings")}</span>
+              </button>
+              <div className="nod-lang-row">
+                <button
+                  type="button"
+                  className={`mini-btn${lang === "fr" ? " is-on" : ""}`}
+                  onClick={() => onToggleLanguage("fr")}
+                >
+                  FR
+                </button>
+                <button
+                  type="button"
+                  className={`mini-btn${lang === "en" ? " is-on" : ""}`}
+                  onClick={() => onToggleLanguage("en")}
+                >
+                  EN
+                </button>
+              </div>
+            </div>
+          </aside>
+        )}
+
+        <main className="nod-main">
+          {sidebarCollapsed && (
+            <header className="nod-collapsed-bar">
+              <button
+                type="button"
+                className="mini-btn"
+                title={ntr(lang, "toggleSidebar")}
+                aria-label={ntr(lang, "toggleSidebar")}
+                onClick={() => setSidebarCollapsed(false)}
+              >
+                <IconSidebar size={14} />
+              </button>
+              <div className="nod-brand-inline">
+                <div className={slimeClass(slimeState.mood, listening)} aria-hidden="true" />
+                <b>{assistantName}</b>
+              </div>
+              <div className="nod-collapsed-spacer" />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onChangeMode("expert")}
+              >
+                <IconSliders size={13} />
+                <span>{ntr(lang, "modeExpert")}</span>
+              </button>
+            </header>
+          )}
+
+          {showSessionPage ? (
+            <div className="nod-session-wrap">
+              <div className="nod-session-back">
+                <button type="button" className="btn btn-sm" onClick={onBackFromSession}>
+                  <IconChevronLeft size={13} />
+                  <span>{ntr(lang, "backToChat")}</span>
+                </button>
+              </div>
+              <div className="nod-session-body">{sessionContent}</div>
+            </div>
+          ) : section === "chat" ? (
+            <div className="nod-chat-view">
+              <div className="nod-chat-scroll">
+                <div className="nod-chat-column">
+                  {jarvisMessages.length === 0 ? (
+                    <section className="nod-welcome">
+                      <div className={`nod-welcome-orb ${slimeClass(slimeState.mood, listening)}`} aria-hidden="true" />
+                      <h1>{ntr(lang, "welcomeTitle")}</h1>
+                      <p className="nod-welcome-hint">{ntr(lang, "welcomeHint")}</p>
+
+                      <div className="nod-starter-block">
+                        <span className="nod-starter-heading">
+                          <IconSpark size={13} />
+                          {ntr(lang, "quickIdeasHeading")}
+                        </span>
+                        <div className="nod-starter-grid">
+                          {starterCards.map((card) => (
+                            <button
+                              key={card.id}
+                              type="button"
+                              className="nod-starter-card"
+                              onClick={() => void sendText(card.prompt, "text")}
+                            >
+                              <span className="nod-chip">{card.tag}</span>
+                              <b>{card.title}</b>
+                              <span>{card.subtitle}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  ) : (
+                    <div className="nod-thread">
+                      {jarvisMessages.map((msg) => {
+                        const isUser = msg.role === "user";
+                        const sessionActions = msg.actions.filter((a) => Boolean(a.sessionId));
+                        return (
+                          <article
+                            key={msg.id}
+                            className={`nod-msg ${isUser ? "is-user" : "is-assistant"}`}
+                          >
+                            <div className="nod-msg-meta">
+                              <b>{isUser ? (lang === "fr" ? "Vous" : "You") : assistantName}</b>
+                              <time dateTime={msg.createdAt}>{formatClock(msg.createdAt)}</time>
+                            </div>
+                            <div className="nod-msg-body">
+                              {isUser ? (
+                                <p className="nod-msg-plain">{msg.text}</p>
+                              ) : (
+                                <ChatMarkdown text={msg.text} />
+                              )}
+                            </div>
+
+                            {sessionActions.length > 0 && (
+                              <div className="nod-msg-chips">
+                                {sessionActions.map((act, idx) => (
+                                  <TaskChip
+                                    key={`${msg.id}-act-${idx}`}
+                                    label={act.summary}
+                                    ok={act.ok}
+                                    onClick={() => onOpenSession(act.sessionId!)}
+                                  />
+                                ))}
+                              </div>
+                            )}
+
+                            {!isUser && (
+                              <div className="nod-msg-foot">
+                                <CopyButton text={msg.text} />
+                                {msg.speechText && (
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    onClick={() =>
+                                      speakViaShellOrBrowser(
+                                        msg.speechText ?? msg.text,
+                                        msg.language as ResolvedLanguage,
+                                      )
+                                    }
+                                  >
+                                    <IconSpeaker size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {pendingProposal && (
+                    <ProposalCard
+                      proposal={pendingProposal}
+                      lang={lang}
+                      onDecide={onDecideProposal}
+                    />
+                  )}
+
+                  {pendingApprovals.map((approval) => (
+                    <InlineApprovalCard
+                      key={approval.id}
+                      approval={approval}
+                      lang={lang}
+                      onResolve={onResolveApproval}
+                      onOpenSession={onOpenSession}
+                    />
+                  ))}
+
+                  {activeMissions.map((mission) => (
+                    <section key={mission.id} className="nod-action-card">
+                      <div className="nod-action-card-head">
+                        <i
+                          className={`dot ${mission.status === "waiting_human" ? "dot-waiting" : "dot-running"}`}
+                          aria-hidden="true"
+                        />
+                        <b>{mission.goal}</b>
+                      </div>
+                      <p className="nod-action-card-detail">{mission.summary}</p>
+                      <div className="nod-action-card-foot">
+                        {mission.status === "waiting_human" && (
+                          <button
+                            type="button"
+                            className="btn btn-go btn-sm"
+                            disabled={Boolean(resumingMissions[mission.id])}
+                            onClick={() => void onResumeMission(mission.id)}
+                          >
+                            {lang === "fr" ? "Réessayer l'étape" : "Retry step"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void onStopMission(mission.id)}
+                        >
+                          {ntr(lang, "taskStackStop")}
+                        </button>
+                      </div>
+                    </section>
+                  ))}
+
+                  <LiveLine
+                    active={liveActive}
+                    lang={lang}
+                    sending={sendingJarvis}
+                    runningSessions={runningSessions}
+                    activeMissions={activeMissions}
+                    computerUseSteps={computerUseSteps}
+                    onOpenSession={onOpenSession}
+                  />
+
+                  <div ref={endRef} />
+                </div>
+              </div>
+
+              <div className="nod-composer-dock">
+                <div className="nod-composer-inner">
+                  <TaskStack
+                    lang={lang}
+                    sessions={openSessions}
+                    approvals={approvals}
+                    missions={missions}
+                    onOpenSession={onOpenSession}
+                    onCancelSession={onCancelSession}
+                    onStopMission={onStopMission}
+                    onViewAllTasks={() => onChangeSection("tasks")}
+                  />
+
+                  {slashSuggestions.length > 0 && (
+                    <div className="nod-slash-menu" role="listbox">
+                      {slashSuggestions.map((item) => (
+                        <button
+                          key={item.command}
+                          type="button"
+                          className="nod-slash-item"
+                          onClick={() => void sendText(item.command, "text")}
+                        >
+                          <b>{item.command}</b>
+                          <span>{item.description}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {voiceError && <p className="field-hint t-error">{voiceError}</p>}
+
+                  <form className="nod-composer" onSubmit={handleSubmit}>
+                    <button
+                      type="button"
+                      className={`mic-btn${listening ? " is-live" : ""}`}
+                      aria-label={ntr(lang, "composerMic")}
+                      aria-pressed={listening}
+                      title={ntr(lang, "composerMic")}
+                      disabled={sendingJarvis}
+                      onClick={toggleVoice}
+                    >
+                      <IconMic size={16} />
+                    </button>
+
+                    <input
+                      type="text"
+                      className="nod-composer-input"
+                      value={input}
+                      placeholder={ntr(lang, "composerPlaceholder", { name: assistantName })}
+                      disabled={sendingJarvis}
+                      onChange={(e) => setInput(e.target.value)}
+                    />
+
+                    <button
+                      type="submit"
+                      className="btn btn-go btn-sm"
+                      disabled={sendingJarvis || !input.trim()}
+                    >
+                      <IconSend size={13} />
+                      <span>{ntr(lang, "composerSend")}</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          ) : section === "tasks" ? (
+            <div className="nod-section-scroll">
+              <header className="nod-section-header">
+                <h1>{ntr(lang, "navTasks")}</h1>
+                <p>
+                  {runningSessions.length > 0
+                    ? runningSessions.length === 1
+                      ? ntr(lang, "taskStackRunningOne")
+                      : ntr(lang, "taskStackRunningMany", { n: runningSessions.length })
+                    : ntr(lang, "taskStackIdle")}
+                </p>
+              </header>
+
+              <section className="nod-tasks-active">
+                <h2>{ntr(lang, "simpleTasksRunningSection")}</h2>
+                {openSessions.length === 0 ? (
+                  <p className="field-hint">{ntr(lang, "simpleTasksEmpty")}</p>
+                ) : (
+                  <ul className="nod-card-list">
+                    {openSessions.slice(0, 8).map((session) => (
+                      <li key={session.id} className="nod-item-card">
+                        <div className="nod-item-main">
+                          <div className="nod-item-head">
+                            <i
+                              className={`dot dot-${session.status === "waiting_approval" ? "waiting" : session.status}`}
+                              aria-hidden="true"
+                            />
+                            <b>{session.title || session.projectName}</b>
+                            <span className="nod-chip">{AGENT_LABELS[session.agentType]}</span>
+                          </div>
+                          {session.lastSummary && (
+                            <p className="nod-item-text">{session.lastSummary}</p>
+                          )}
+                          <div className="nod-item-meta">
+                            <span>{statusLabel(lang, session.status)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang)}</span>
+                          </div>
+                        </div>
+                        <div className="nod-item-actions">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => onOpenSession(session.id)}
+                          >
+                            {ntr(lang, "taskStackOpen")}
+                          </button>
+                          {session.status === "error" && (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => void onRetrySession(session.id)}
+                            >
+                              {lang === "fr" ? "Réessayer" : "Retry"}
+                            </button>
+                          )}
+                          {session.status === "running" && (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => void onCancelSession(session.id)}
+                            >
+                              {ntr(lang, "taskStackStop")}
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className="nod-tasks-schedules">
+                <h2>{ntr(lang, "simpleTasksScheduledSection")}</h2>
+                {tasksContent}
+              </section>
+            </div>
+          ) : section === "usage" ? (
+            <div className="nod-section-scroll">
+              <header className="nod-section-header">
+                <h1>{ntr(lang, "usageTitle")}</h1>
+                <p>{ntr(lang, "usageSubtitle")}</p>
+              </header>
+              {usageContent}
+            </div>
+          ) : (
+            <div className="nod-section-scroll">
+              <header className="nod-section-header">
+                <h1>{ntr(lang, "memoryTitle")}</h1>
+                <p>{ntr(lang, "memorySubtitle")}</p>
+              </header>
+              {memoryContent}
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

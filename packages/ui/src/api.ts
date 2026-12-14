@@ -37,6 +37,7 @@ import type {
   SkillSourceInfo,
   ThinnySettings,
   UsageReport,
+  VaultEntry,
 } from "@thinnytt/shared";
 import { resolveUiLang, tr, type TKey } from "./i18n";
 
@@ -311,6 +312,7 @@ export interface CreateScheduleInput {
   cwd?: string | null;
   timing: ScheduleTiming;
   target?: ScheduleTarget;
+  onlyWhenChanged?: boolean;
 }
 
 export interface JarvisReplyResponse {
@@ -349,6 +351,87 @@ export interface OutlookStatusPayload {
   devicePrompt: OutlookDevicePromptPayload | null;
   lastError: string | null;
 }
+
+/** A service that opens with a key: its state, and where its key comes from. */
+export interface KeyServiceStatusPayload {
+  name: string;
+  configured: boolean;
+  connected: boolean;
+  lastError: string | null;
+  keySaved: boolean;
+  keyFromEnv: boolean;
+  envVar?: string;
+  viewer?: { name: string; email: string } | null;
+  botName?: string | null;
+  baseUrl?: string | null;
+  urlSaved?: boolean;
+  urlFromEnv?: boolean;
+  savedUrl?: string;
+  accounts?: ComposioAccountPayload[];
+}
+
+export interface ComposioAccountPayload {
+  id: string;
+  toolkit: string;
+  status: string;
+  createdAt: string | null;
+}
+
+export interface WhatsAppStatusPayload extends KeyServiceStatusPayload {
+  phoneNumberId: string;
+  recipient: string;
+  recaps: boolean;
+  phoneNumberIdFromEnv: boolean;
+}
+
+export interface IsolatedBrowserStatusPayload {
+  available: boolean;
+  runner: "chrome" | "docker";
+  binaryPath: string | null;
+  running: boolean;
+  currentUrl: string | null;
+  lastError: string | null;
+  enabled: boolean;
+}
+
+export type NudgeRunPayload =
+  | { kind: "announced"; checked: number }
+  | { kind: "quiet"; checked: number }
+  | { kind: "skipped"; reason: string };
+
+/** Everything the settings of the outside services show, in one answer of the daemon. */
+export interface ServicesStatusPayload {
+  linear: KeyServiceStatusPayload;
+  notion: KeyServiceStatusPayload;
+  n8n: KeyServiceStatusPayload;
+  composio: KeyServiceStatusPayload;
+  whatsapp: WhatsAppStatusPayload;
+  browser: IsolatedBrowserStatusPayload;
+  nudges: { enabled: boolean; lastRun: NudgeRunPayload | null };
+  tools: string[];
+}
+
+export interface VaultFillingPayload {
+  entryId: string;
+  field: "secret" | "username";
+  until: string;
+}
+
+export interface VaultFillReportPayload {
+  ok: boolean;
+  entryId: string;
+  field: "secret" | "username";
+  at: string;
+  error?: string;
+}
+
+export interface VaultStatePayload {
+  entries: VaultEntry[];
+  filling: VaultFillingPayload | null;
+  lastFill: VaultFillReportPayload | null;
+}
+
+export type ServiceKeyName = "linear" | "notion" | "n8n" | "composio" | "whatsapp";
 
 export const api = {
   async getState(): Promise<UiDaemonSnapshot> {
@@ -875,6 +958,108 @@ export const api = {
 
   async disconnectOutlook(): Promise<{ connected: boolean }> {
     return requestJson<{ connected: boolean }>("/api/connectors/outlook", { method: "DELETE" });
+  },
+
+  /** The outside services in one answer: Linear, Notion, n8n, Composio, WhatsApp, the isolated browser, the preparation. */
+  async getServicesStatus(): Promise<ServicesStatusPayload> {
+    return requestJson<ServicesStatusPayload>("/api/connectors/services");
+  },
+
+  /** A key goes to the Keychain of the Mac, through the daemon. It is sent and never returned. */
+  async saveServiceKey(name: ServiceKeyName, value: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>(`/api/connectors/${name}/${name === "composio" ? "key" : "token"}`, {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    });
+  },
+
+  async clearServiceKey(name: ServiceKeyName): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>(`/api/connectors/${name}/${name === "composio" ? "key" : "token"}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** The n8n instance of the owner: n8n Cloud only from here. */
+  async saveN8nUrl(url: string): Promise<KeyServiceStatusPayload> {
+    return requestJson<KeyServiceStatusPayload>("/api/connectors/n8n/url", {
+      method: "PUT",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  async clearN8nUrl(): Promise<KeyServiceStatusPayload> {
+    return requestJson<KeyServiceStatusPayload>("/api/connectors/n8n/url", { method: "DELETE" });
+  },
+
+  /** Asks Composio for a sign-in link: the owner opens it in their own browser. */
+  async connectComposioToolkit(toolkit: string): Promise<{ connectedAccountId: string; redirectUrl: string }> {
+    return requestJson<{ connectedAccountId: string; redirectUrl: string }>("/api/connectors/composio/connections", {
+      method: "POST",
+      body: JSON.stringify({ toolkit }),
+    });
+  },
+
+  async disconnectComposio(connectedAccountId: string): Promise<KeyServiceStatusPayload> {
+    return requestJson<KeyServiceStatusPayload>(
+      `/api/connectors/composio/connections/${encodeURIComponent(connectedAccountId)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  /** Reads the emails the owner sent and proposes their writing style; saved only when asked. */
+  async learnOutlookWritingStyle(apply: boolean): Promise<{ style: string; sampled: number }> {
+    return requestJson<{ style: string; sampled: number }>("/api/connectors/outlook/style", {
+      method: "POST",
+      body: JSON.stringify({ apply }),
+    });
+  },
+
+  async getVault(): Promise<VaultStatePayload> {
+    return requestJson<VaultStatePayload>("/api/connectors/vault");
+  },
+
+  async createVaultEntry(input: {
+    title: string;
+    url?: string;
+    username?: string;
+    secret: string;
+  }): Promise<{ entry: VaultEntry }> {
+    return requestJson<{ entry: VaultEntry }>("/api/connectors/vault", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async updateVaultEntry(
+    id: string,
+    input: { title?: string; url?: string; username?: string; secret?: string }
+  ): Promise<{ entry: VaultEntry }> {
+    return requestJson<{ entry: VaultEntry }>(`/api/connectors/vault/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async deleteVaultEntry(id: string): Promise<{ deleted: boolean }> {
+    return requestJson<{ deleted: boolean }>(`/api/connectors/vault/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Starts a fill on the desktop: the owner clicks the field, then the value is typed. */
+  async fillVaultEntry(id: string, field: "secret" | "username"): Promise<{ filling: VaultFillingPayload }> {
+    return requestJson<{ filling: VaultFillingPayload }>(`/api/connectors/vault/${encodeURIComponent(id)}/fill`, {
+      method: "POST",
+      body: JSON.stringify({ field }),
+    });
+  },
+
+  async cancelVaultFill(): Promise<{ cancelled: boolean }> {
+    return requestJson<{ cancelled: boolean }>("/api/connectors/vault/fill/cancel", { method: "POST" });
+  },
+
+  async closeIsolatedBrowser(): Promise<IsolatedBrowserStatusPayload> {
+    return requestJson<IsolatedBrowserStatusPayload>("/api/connectors/browser", { method: "DELETE" });
   },
 
   async getPendingProposal(): Promise<PendingProposal | null> {

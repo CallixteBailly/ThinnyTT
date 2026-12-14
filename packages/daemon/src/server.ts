@@ -952,7 +952,7 @@ async function handleApiRequest(
     const body = await parseJsonBody(req);
     const accepted = body.accepted === true;
     const language = body.language as LanguageCode | undefined;
-    const reply = jarvis.settlePendingProposal(id, accepted, language);
+    const reply = await jarvis.settlePendingProposal(id, accepted, language);
     if (!reply) {
       return jsonResponse(req, { error: "Proposal expired or not found" }, 404);
     }
@@ -1136,6 +1136,7 @@ async function handleApiRequest(
         rules: orchestrator.db.listRules(),
         learnedSkills: orchestrator.db.listLearnedSkills(),
         standingInstruction: settings.standingInstruction,
+        writingStyle: settings.writingStyle,
         importPrompt: buildMemoryImportPrompt(lang),
       };
       return jsonResponse(req, memory);

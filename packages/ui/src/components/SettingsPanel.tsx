@@ -26,6 +26,7 @@ import { AssistantMemorySection } from "./AssistantMemorySection";
 import { ConnectorsSection } from "./ConnectorsSection";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 import { IconClose } from "./Icons";
+import { IntegrationsSection } from "./IntegrationsSection";
 
 export interface SettingsPanelProps {
   settings: ThinnySettings;
@@ -40,6 +41,8 @@ export interface SettingsPanelProps {
   onSearchSkills?: (query: string) => Promise<BaseSkill[]>;
   onClose: () => void;
   onSave: (patch: Partial<ThinnySettings>) => Promise<void>;
+  /** Saves at once what the outside services change, without closing the panel. */
+  onUpdateSettings?: (patch: Partial<ThinnySettings>) => Promise<unknown>;
 }
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ code: LanguageCode; labelKey: TKey }> = [
@@ -68,6 +71,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onSearchSkills,
   onClose,
   onSave,
+  onUpdateSettings,
 }) => {
   const [language, setLanguage] = useState<LanguageCode>(settings.language);
   const [voiceMode, setVoiceMode] = useState<VoiceMode>(settings.voiceMode);
@@ -864,6 +868,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             }}
             onRefreshOutlook={readOutlook}
           />
+
+          {onUpdateSettings && (
+            <IntegrationsSection settings={settings} onUpdateSettings={onUpdateSettings} />
+          )}
 
           <section className="panel-section">
             <h3>{t("microphone")}</h3>

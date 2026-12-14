@@ -23,6 +23,11 @@ if (import.meta.main) {
         telegram: createSecretStore(process.env, "thinnytt.telegram", "bot"),
         outlookClient: createSecretStore(process.env, "thinnytt.outlook", "client"),
         outlookTokens: createSecretStore(process.env, "thinnytt.outlook", "refresh"),
+        linear: createSecretStore(process.env, "thinnytt.linear", "key"),
+        notion: createSecretStore(process.env, "thinnytt.notion", "key"),
+        n8n: createSecretStore(process.env, "thinnytt.n8n", "key"),
+        composio: createSecretStore(process.env, "thinnytt.composio", "key"),
+        whatsapp: createSecretStore(process.env, "thinnytt.whatsapp", "token"),
       },
     });
     console.log(

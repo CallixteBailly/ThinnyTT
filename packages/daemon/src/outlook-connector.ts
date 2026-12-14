@@ -13,6 +13,10 @@ export const OUTLOOK_CLIENT_ID_VAR = "THINNY_OUTLOOK_CLIENT_ID";
 const DEVICE_CODE_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode";
 const TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const INBOX_URL = "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages";
+/** The folder of what the owner sent: the writing style is learned from there, and nothing else. */
+const SENT_URL = "https://graph.microsoft.com/v1.0/me/mailFolders/sentitems/messages";
+/** What is kept of one sent email: enough to hear the voice, not the details. */
+const SENT_BODY_MAX_CHARS = 1500;
 const DEFAULT_VERIFY_URI = "https://microsoft.com/devicelogin";
 const OUTLOOK_SCOPE = "https://graph.microsoft.com/Mail.Read offline_access";
 const REFRESH_MARGIN_MS = 60_000;
@@ -33,6 +37,15 @@ export interface OutlookDevicePrompt {
   verificationUri: string;
   message: string;
   expiresAt: string;
+}
+
+/** One email the owner sent, as a sample of how they write. */
+export interface OutlookSentMessage {
+  id: string;
+  subject: string;
+  sentAt: string;
+  /** What the owner wrote: the quoted replies under it and the signature are cut. */
+  body: string;
 }
 
 export interface OutlookStatus {
@@ -103,6 +116,63 @@ export function parseInboxMessages(value: unknown): OutlookMessage[] {
       receivedAt,
       preview: rawPreview.slice(0, PREVIEW_MAX_CHARS),
       unread: row.isRead === false,
+    });
+  }
+  return messages;
+}
+
+/** The line a reply or a signature starts with: what follows is not the owner's own text. */
+const NOT_OWN_LINE =
+  /^(?:>|\s*-+\s*(?:message\s+d['"]?origine|original\s+message|forwarded\s+message|message\s+transf(?:é|e)r(?:é|e)?)|\s*-+\s*$|\s*(?:de|from|envoy(?:é|e)\s|sent|à|to|cc|objet|subject|date|le)\s*:|\s*sent\s+from\s+my|\s*envoy(?:é|e)\s+depuis\s+mon|\s*get\s+outlook\s+for)/i;
+
+/** HTML to text, roughly: what a sample needs to hear a voice. */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+/**
+ * What the owner wrote in an email, without what came before their reply and without their
+ * signature: the first line that opens a quoted block or a signature ends the sample.
+ */
+export function ownText(body: string): string {
+  const lines = body.replace(/\r\n?/g, "\n").split("\n");
+  const kept: string[] = [];
+  for (const line of lines) {
+    if (NOT_OWN_LINE.test(line)) break;
+    kept.push(line);
+  }
+  return kept.join("\n").replace(/[ \t]+\n/g, "\n").trim();
+}
+
+/** Extracts the emails the owner sent from Microsoft Graph's `value` array, as samples of writing. */
+export function parseSentMessages(value: unknown): OutlookSentMessage[] {
+  if (!Array.isArray(value)) return [];
+  const messages: OutlookSentMessage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== "string" || !row.id.trim()) continue;
+    const body = row.body && typeof row.body === "object" ? (row.body as Record<string, unknown>) : {};
+    const raw = typeof body.content === "string" ? body.content : "";
+    const text = body.contentType === "html" ? htmlToText(raw) : raw;
+    const own = ownText(text);
+    if (own.length < 40) continue;
+    messages.push({
+      id: row.id.trim(),
+      subject: typeof row.subject === "string" ? row.subject.trim() : "",
+      sentAt: typeof row.sentDateTime === "string" ? row.sentDateTime : "",
+      body: own.slice(0, SENT_BODY_MAX_CHARS),
     });
   }
   return messages;
@@ -224,6 +294,40 @@ export class OutlookConnector {
     const data = (await res.json()) as { value?: unknown };
     this.lastError = null;
     return parseInboxMessages(data.value);
+  }
+
+  /**
+   * Reads what the owner sent lately, as samples of how they write. Same right as the inbox
+   * (`Mail.Read`), same token; nothing is written to the mailbox.
+   */
+  async readSentItems(options: { limit?: number } = {}): Promise<OutlookSentMessage[]> {
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 25)));
+    const token = await this.ensureAccessToken();
+    const url =
+      `${SENT_URL}?$top=${limit}` +
+      "&$select=id,subject,sentDateTime,body" +
+      "&$orderby=sentDateTime%20desc";
+    const res = await this.fetcher(url, {
+      method: "GET",
+      redirect: "error",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        Prefer: 'outlook.body-content-type="text"',
+      },
+    });
+    if (res.status === 401) {
+      this.accessToken = null;
+      this.lastError = "Outlook token refused (401)";
+      throw new Error(this.lastError);
+    }
+    if (!res.ok) {
+      this.lastError = `Microsoft Graph answered ${res.status}`;
+      throw new Error(this.lastError);
+    }
+    const data = (await res.json()) as { value?: unknown };
+    this.lastError = null;
+    return parseSentMessages(data.value);
   }
 
   /** Forgets stored tokens and stops any pending sign-in. */

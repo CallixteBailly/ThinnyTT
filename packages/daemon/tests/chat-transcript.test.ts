@@ -93,6 +93,17 @@ class ScriptedChatAdapter implements AgentAdapter {
   }
 }
 
+/** The other agents are scripted too: a real one is asked its version at every start of the orchestrator. */
+function scriptedAdapters(
+  primary: AgentType,
+  adapter: ScriptedChatAdapter,
+): Partial<Record<AgentType, AgentAdapter>> {
+  const others = (["claude", "zcode", "hermes", "acp"] as AgentType[])
+    .filter((agentType) => agentType !== primary)
+    .map((agentType) => [agentType, new ScriptedChatAdapter(agentType)] as const);
+  return Object.fromEntries([[primary, adapter], ...others]);
+}
+
 let orchestrator: ThinnyOrchestrator | null = null;
 const tempDirs: string[] = [];
 
@@ -117,7 +128,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("writes reasoning, answer segments and tool cards in the order the agent produced them", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
 
     const messageEvents: SessionMessage[] = [];
@@ -228,7 +239,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("measures how long a reasoning block and a tool call lasted", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
 
     const created = await orchestrator.createSession({
@@ -269,7 +280,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("keeps a long tool output whole and points the card at it", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
     const created = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "claude", prompt: "Run the tests" });
 
@@ -295,7 +306,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("records the usage a turn reports and invents none otherwise", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
 
     const measured = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "claude", prompt: "Look around" });
@@ -315,7 +326,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("stores a late answer for agents that do not stream, as an error block when it is the failure", async () => {
     const adapter = new ScriptedChatAdapter("zcode");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { zcode: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("zcode", adapter) });
     await orchestrator.init();
 
     const ok = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "zcode", prompt: "Say hi" });
@@ -346,7 +357,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
   test("marks a tool that never returned as failed when the turn is cancelled", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
 
     const created = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "claude", prompt: "Long job" });
@@ -390,7 +401,7 @@ describe("Tool metadata helpers", () => {
   test("resolves transcript file links only inside the session directory", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
     const projectDir = mkdtempSync(join(tmpdir(), "thinny-reveal-"));
     tempDirs.push(projectDir);
@@ -733,7 +744,7 @@ describe("Session objective", () => {
   test("set during a turn, keeps opening rounds until the marker and then marks the objective reached", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
     const goalEvents: unknown[] = [];
     const watched: ThinnyOrchestrator = orchestrator;
@@ -779,7 +790,7 @@ describe("Session objective", () => {
   test("opens the first round at once on a free session, blocks at the limit and resumes only with a higher one", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
 
     const created = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "claude" });
@@ -809,7 +820,7 @@ describe("Session objective", () => {
   test("does not continue after a failed turn, pauses on demand and when the turn is stopped", async () => {
     const adapter = new ScriptedChatAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: scriptedAdapters("claude", adapter) });
     await orchestrator.init();
     const created = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "claude" });
 

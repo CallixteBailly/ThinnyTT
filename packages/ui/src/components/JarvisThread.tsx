@@ -5,6 +5,7 @@ import type {
   JarvisMessage,
   JarvisMission,
   LanguageCode,
+  PendingProposal,
   ResolvedLanguage,
   SlimeMood,
   SlimeStatePayload,
@@ -12,9 +13,10 @@ import type {
   VoiceMode,
 } from "@thinnytt/shared";
 import { speakViaShellOrBrowser, type ResumeMissionOptions } from "../api";
-import { AGENT_LABELS, useT, type TKey } from "../i18n";
+import { AGENT_LABELS, resolveUiLang, useT, type TKey } from "../i18n";
 import { IconAlert, IconCheck, IconSpeaker } from "./Icons";
 import { ApprovalCard } from "./ApprovalCard";
+import { ProposalCard } from "./ProposalCard";
 import { ChatMarkdown } from "./chat/ChatMarkdown";
 import { CopyButton } from "./chat/MessageActions";
 import { formatClock } from "./chat/transcript";
@@ -35,6 +37,8 @@ export interface JarvisThreadProps {
   onUpdateSettings: (patch: Partial<ThinnySettings>) => Promise<void>;
   onOpenSettings: () => void;
   onSelectSession: (sessionId: string) => void;
+  pendingProposal?: PendingProposal | null;
+  onDecideProposal?: (proposalId: string, accepted: boolean) => void | Promise<void>;
 }
 
 const MISSION_STATUS_KEYS: Record<JarvisMission["status"], TKey> = {
@@ -104,6 +108,13 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   set_schedule_enabled: "jarvisToolSchedule",
   delete_schedule: "jarvisToolScheduleDelete",
   read_inbox: "jarvisToolInbox",
+  list_rules: "jarvisToolRules",
+  add_rule: "jarvisToolRules",
+  delete_rule: "jarvisToolRules",
+  list_learned_skills: "jarvisToolLearnedSkills",
+  save_learned_skill: "jarvisToolLearnedSkills",
+  get_usage_summary: "jarvisToolUsage",
+  set_spending_limit: "jarvisToolBudget",
   ignored_echo: "jarvisToolEcho",
   computer_status: "jarvisToolComputerStatus",
   computer_batch: "jarvisToolComputerBatch",
@@ -119,6 +130,32 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   computer_type: "jarvisToolComputerType",
   computer_key: "jarvisToolComputerKey",
   computer_scroll: "jarvisToolComputerScroll",
+  linear_list_teams: "jarvisToolLinear",
+  linear_list_issues: "jarvisToolLinearList",
+  linear_create_issue: "jarvisToolLinearCreate",
+  linear_update_issue: "jarvisToolLinearUpdate",
+  linear_comment_issue: "jarvisToolLinearComment",
+  notion_search: "jarvisToolNotionSearch",
+  notion_read_page: "jarvisToolNotionRead",
+  notion_create_page: "jarvisToolNotionCreate",
+  notion_append: "jarvisToolNotionAppend",
+  n8n_list_workflows: "jarvisToolN8nList",
+  n8n_list_executions: "jarvisToolN8nExecutions",
+  n8n_set_active: "jarvisToolN8nToggle",
+  n8n_run_webhook: "jarvisToolN8nWebhook",
+  composio_gmail_list: "jarvisToolGmailList",
+  composio_gmail_read: "jarvisToolGmailRead",
+  composio_send_email: "jarvisToolGmailSend",
+  composio_calendar_events: "jarvisToolCalendar",
+  composio_drive_search: "jarvisToolDrive",
+  vault_list: "jarvisToolVaultList",
+  vault_fill: "jarvisToolVaultFill",
+  browser_open: "jarvisToolBrowserOpen",
+  browser_read: "jarvisToolBrowserRead",
+  browser_click: "jarvisToolBrowserClick",
+  browser_type: "jarvisToolBrowserType",
+  browser_screenshot: "jarvisToolBrowserScreenshot",
+  browser_close: "jarvisToolBrowserClose",
 };
 
 function slimeBlobClass(mood: SlimeMood): string {
@@ -231,9 +268,12 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
   onUpdateSettings,
   onOpenSettings,
   onSelectSession,
+  pendingProposal = null,
+  onDecideProposal,
 }) => {
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const t = useT();
+  const uiLang = resolveUiLang(settings.language);
 
   const pendingApprovals = approvals.filter((a) => a.status === "pending");
   const activeMissions = missions.filter(
@@ -295,6 +335,18 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
           </button>
         </div>
       </header>
+
+      {pendingProposal && onDecideProposal && (
+        <section className="panel-section">
+          <ProposalCard
+            proposal={pendingProposal}
+            lang={uiLang}
+            onDecide={async (id, accepted) => {
+              await onDecideProposal(id, accepted);
+            }}
+          />
+        </section>
+      )}
 
       {pendingApprovals.length > 0 && (
         <section className="panel-section" aria-label={t("pendingApprovals")}>

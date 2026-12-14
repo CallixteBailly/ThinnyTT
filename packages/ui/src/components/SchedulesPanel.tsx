@@ -1,7 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentType, ProjectRecord, ScheduleRecord, ScheduleRun, ScheduleTarget, ScheduleTiming } from "@thinnytt/shared";
+import type {
+  AgentType,
+  ProjectRecord,
+  ScheduleIdea,
+  ScheduleRecord,
+  ScheduleRun,
+  ScheduleTarget,
+  ScheduleTiming,
+} from "@thinnytt/shared";
 import { api, type CreateScheduleInput, type UiSession } from "../api";
 import { AGENT_LABELS, labelColon, useLang, useT } from "../i18n";
+import { ntr } from "../nodStrings";
 import { formatRelativeTime } from "../projectUtils";
 import {
   describeNextRun,
@@ -14,6 +23,16 @@ import {
 } from "../scheduleLabels";
 import { timingFromForm } from "../scheduleForm";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
+
+export interface SchedulePrefill {
+  title?: string;
+  prompt: string;
+  agentType?: AgentType;
+  projectId?: string | null;
+  cwd?: string | null;
+  timing?: ScheduleTiming;
+  target?: ScheduleTarget;
+}
 
 export interface SchedulesPanelProps {
   schedules: ScheduleRecord[];
@@ -28,6 +47,11 @@ export interface SchedulesPanelProps {
   onOpenSession?: (sessionId: string, launchedAt?: string) => void;
   /** The project picked in the rail, when there is one: the creation form opens on it. */
   railProjectId?: string | null;
+  /** Suggested schedule ideas (curated, project-aware, conversation-mined). */
+  ideas?: ScheduleIdea[];
+  /** Optional prefill (for example from "Schedule this task" on a session). */
+  prefill?: SchedulePrefill | null;
+  onClearPrefill?: () => void;
 }
 
 type RhythmKind = ScheduleTiming["kind"];
@@ -92,12 +116,21 @@ interface ScheduleRowProps {
   where: { text: string; missing: boolean };
   onChange: () => void | Promise<void>;
   onError: (message: string) => void;
+  onEdit?: (schedule: ScheduleRecord) => void;
   /** The session of the last run, when it is still listed. */
   lastSession?: UiSession;
   onOpenSession?: (sessionId: string, launchedAt?: string) => void;
 }
 
-const ScheduleRow: React.FC<ScheduleRowProps> = ({ schedule, where, onChange, onError, lastSession, onOpenSession }) => {
+const ScheduleRow: React.FC<ScheduleRowProps> = ({
+  schedule,
+  where,
+  onChange,
+  onError,
+  onEdit,
+  lastSession,
+  onOpenSession,
+}) => {
   const t = useT();
   const lang = useLang();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -148,6 +181,12 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({ schedule, where, onChange, on
           ) : (
             where.text
           )}
+          {schedule.onlyWhenChanged && (
+            <>
+              {" · "}
+              {ntr(lang, "scheduleOnlyWhenChangedBadge")}
+            </>
+          )}
         </p>
         {schedule.lastRunAt && (
           <p className="sched-meta">
@@ -186,6 +225,11 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({ schedule, where, onChange, on
         <button type="button" className="mini-btn" disabled={busy} onClick={() => void act(() => api.runSchedule(schedule.id))}>
           {t("scheduleRunNow")}
         </button>
+        {onEdit && (
+          <button type="button" className="mini-btn" disabled={busy} onClick={() => onEdit(schedule)}>
+            {ntr(lang, "scheduleEdit")}
+          </button>
+        )}
         <button
           type="button"
           className="mini-btn"
@@ -222,6 +266,13 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({ schedule, where, onChange, on
   );
 };
 
+function isoToDatetimeLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** Scheduled tasks: the orders sent on their own at a set time, and the form to create one. */
 export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   schedules,
@@ -232,10 +283,14 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   sessions,
   onOpenSession,
   railProjectId,
+  ideas = [],
+  prefill = null,
+  onClearPrefill,
 }) => {
   const t = useT();
   const lang = useLang();
-  const [formOpen, setFormOpen] = useState(schedules.length === 0);
+  const [formOpen, setFormOpen] = useState(schedules.length === 0 || Boolean(prefill));
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [agentType, setAgentType] = useState<AgentType>(defaultAgent);
@@ -247,9 +302,97 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   const [onceAt, setOnceAt] = useState("");
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [target, setTarget] = useState<ScheduleTarget>("reuse");
+  const [onlyWhenChanged, setOnlyWhenChanged] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [activatingIdeaId, setActivatingIdeaId] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
+
+  const loadTimingIntoForm = (timing: ScheduleTiming) => {
+    setRhythm(timing.kind);
+    if (timing.kind === "every") {
+      setEveryMinutes(String(timing.everyMinutes));
+    } else if (timing.kind === "daily") {
+      setTime(timing.time);
+    } else if (timing.kind === "weekly") {
+      setTime(timing.time);
+      setWeekdays(timing.weekdays.length > 0 ? timing.weekdays : [1, 2, 3, 4, 5]);
+    } else if (timing.kind === "once") {
+      setOnceAt(isoToDatetimeLocal(timing.at));
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setPrompt("");
+    setAgentType(defaultAgent);
+    setProjectChoice(initialProjectChoice(projects, railProjectId));
+    setCwd("");
+    setRhythm("daily");
+    setEveryMinutes("60");
+    setTime("09:00");
+    setOnceAt("");
+    setWeekdays([1, 2, 3, 4, 5]);
+    setTarget("reuse");
+    setOnlyWhenChanged(false);
+    setInvalid(false);
+  };
+
+  const startEditing = (schedule: ScheduleRecord) => {
+    setEditingId(schedule.id);
+    setName(schedule.title);
+    setPrompt(schedule.prompt);
+    setAgentType(schedule.agentType);
+    if (schedule.projectId && projects.some((p) => p.id === schedule.projectId)) {
+      setProjectChoice(schedule.projectId);
+      setCwd("");
+    } else if (schedule.cwd) {
+      setProjectChoice(CUSTOM_FOLDER);
+      setCwd(schedule.cwd);
+    } else {
+      setProjectChoice(NO_PROJECT);
+      setCwd("");
+    }
+    loadTimingIntoForm(schedule.timing);
+    setTarget(schedule.target);
+    setOnlyWhenChanged(Boolean(schedule.onlyWhenChanged));
+    setInvalid(false);
+    setFormOpen(true);
+  };
+
+  const applyPrefill = (draft: SchedulePrefill) => {
+    setEditingId(null);
+    setName(draft.title ?? "");
+    setPrompt(draft.prompt);
+    setAgentType(draft.agentType ?? defaultAgent);
+    if (draft.projectId && projects.some((p) => p.id === draft.projectId)) {
+      setProjectChoice(draft.projectId);
+      setCwd("");
+    } else if (draft.cwd) {
+      setProjectChoice(CUSTOM_FOLDER);
+      setCwd(draft.cwd);
+    } else {
+      setProjectChoice(NO_PROJECT);
+      setCwd("");
+    }
+    if (draft.timing) {
+      loadTimingIntoForm(draft.timing);
+    } else {
+      setRhythm("daily");
+      setTime("09:00");
+    }
+    setTarget(draft.target ?? "reuse");
+    setInvalid(false);
+    setFormOpen(true);
+  };
+
+  useEffect(() => {
+    if (!prefill) return;
+    applyPrefill(prefill);
+    onClearPrefill?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill]);
 
   // The form renders under the task list: when it opens, bring its top into view, without animation.
   useEffect(() => {
@@ -316,16 +459,49 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
         cwd: projectChoice === CUSTOM_FOLDER ? cwd.trim() : null,
         timing,
         target,
+        onlyWhenChanged,
       };
-      await api.createSchedule(input);
-      setPrompt("");
-      setName("");
+      if (editingId) {
+        await api.updateSchedule(editingId, input);
+        resetForm();
+        setFormOpen(false);
+      } else {
+        await api.createSchedule(input);
+        setPrompt("");
+        setName("");
+        setOnlyWhenChanged(false);
+      }
       await onChanged();
     } catch (error) {
       onError(error instanceof Error ? error.message : t("scheduleCreateFailed"));
     } finally {
       setSaving(false);
     }
+  };
+
+  const activateIdea = async (idea: ScheduleIdea) => {
+    setActivatingIdeaId(idea.id);
+    try {
+      await api.createSchedule({
+        title: idea.title,
+        prompt: idea.prompt,
+        agentType: idea.agentType,
+        projectId: idea.projectId ?? null,
+        timing: idea.timing,
+        target: "reuse",
+      });
+      await onChanged();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : t("scheduleCreateFailed"));
+    } finally {
+      setActivatingIdeaId(null);
+    }
+  };
+
+  const sourceLabel = (source: ScheduleIdea["source"]): string => {
+    if (source === "conversation") return ntr(lang, "scheduleIdeasSourceConversation");
+    if (source === "project") return ntr(lang, "scheduleIdeasSourceProject");
+    return ntr(lang, "scheduleIdeasSourceCurated");
   };
 
   return (
@@ -336,7 +512,15 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
           type="button"
           className="btn btn-sm"
           aria-expanded={formOpen}
-          onClick={() => setFormOpen((open) => !open)}
+          onClick={() => {
+            if (formOpen) {
+              resetForm();
+              setFormOpen(false);
+            } else {
+              setEditingId(null);
+              setFormOpen(true);
+            }
+          }}
         >
           {formOpen ? t("cancel") : t("scheduleNew")}
         </button>
@@ -353,6 +537,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
               where={whereOf(schedule)}
               onChange={onChanged}
               onError={onError}
+              onEdit={startEditing}
               lastSession={sessions?.find((item) => item.id === schedule.lastSessionId)}
               onOpenSession={onOpenSession}
             />
@@ -360,14 +545,66 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
         )}
       </div>
 
+      {ideas.length > 0 && (
+        <section className="nod-ideas" aria-label={ntr(lang, "scheduleIdeasTitle")}>
+          <div className="nod-ideas-head">
+            <h3>{ntr(lang, "scheduleIdeasTitle")}</h3>
+            <p className="field-hint">{ntr(lang, "scheduleIdeasHint")}</p>
+          </div>
+          <div className="nod-ideas-grid">
+            {ideas.map((idea) => (
+              <article key={idea.id} className="nod-idea-card">
+                <div className="nod-idea-meta">
+                  <span className="nod-chip">{sourceLabel(idea.source)}</span>
+                  <span className="nod-idea-runs">
+                    {ntr(lang, "scheduleIdeasPerMonth", { n: idea.estimatedMonthlyRuns })}
+                    {idea.estimatedMonthlyCostUsd !== null
+                      ? ` · ~$${idea.estimatedMonthlyCostUsd.toFixed(2)}`
+                      : ""}
+                  </span>
+                </div>
+                <strong className="nod-idea-title">{idea.title}</strong>
+                <p className="nod-idea-desc">{idea.description}</p>
+                <div className="nod-idea-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      applyPrefill({
+                        title: idea.title,
+                        prompt: idea.prompt,
+                        agentType: idea.agentType,
+                        projectId: idea.projectId ?? null,
+                        timing: idea.timing,
+                        target: "reuse",
+                      })
+                    }
+                  >
+                    {ntr(lang, "scheduleIdeasConfigure")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-go"
+                    disabled={activatingIdeaId === idea.id}
+                    onClick={() => void activateIdea(idea)}
+                  >
+                    {ntr(lang, "scheduleIdeasActivate")}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       {formOpen && (
         <form
           ref={formRef}
           className="sched-form"
           onSubmit={(event) => void submit(event)}
-          aria-label={t("scheduleNew")}
+          aria-label={editingId ? ntr(lang, "scheduleEdit") : t("scheduleNew")}
         >
-          <h3>{t("scheduleNew")}</h3>
+          <h3>{editingId ? ntr(lang, "scheduleEdit") : t("scheduleNew")}</h3>
           <div className="form-row">
             <label htmlFor="sched-name">{t("scheduleNameLabel")}</label>
             <input
@@ -523,6 +760,19 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
             </div>
           </div>
 
+          <div className="form-row">
+            <label className="sched-check-row" htmlFor="sched-only-changed">
+              <input
+                id="sched-only-changed"
+                type="checkbox"
+                checked={onlyWhenChanged}
+                onChange={(event) => setOnlyWhenChanged(event.target.checked)}
+              />
+              <span>{ntr(lang, "scheduleOnlyWhenChanged")}</span>
+            </label>
+            <p className="field-hint">{ntr(lang, "scheduleOnlyWhenChangedHint")}</p>
+          </div>
+
           {invalid && (
             <p className="notice notice-err" role="alert">
               {t("scheduleInvalid")}
@@ -530,8 +780,20 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
           )}
 
           <div className="sched-form-actions">
+            {editingId && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  resetForm();
+                  setFormOpen(false);
+                }}
+              >
+                {t("cancel")}
+              </button>
+            )}
             <button type="submit" className="btn btn-go" disabled={saving}>
-              {saving ? t("saving") : t("scheduleCreate")}
+              {saving ? t("saving") : editingId ? ntr(lang, "scheduleEditSave") : t("scheduleCreate")}
             </button>
           </div>
         </form>

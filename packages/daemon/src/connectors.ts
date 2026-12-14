@@ -1,17 +1,66 @@
 /**
- * What reaches the assistant from outside the app, and what leaves it: the Telegram channel and
- * the Outlook connector. Each has its own module for its requests; this service keeps their
- * state in the daemon (the secrets in the Keychain, the allowed conversations in the settings),
- * answers their routes, and sends the recap of a scheduled task that has finished.
+ * What reaches the assistant from outside the app, and what leaves it: the Telegram channel, the
+ * Outlook connector, the other outside services (Linear, Notion, n8n, Composio, WhatsApp), the
+ * credential vault and the isolated browser. Each has its own module for its requests; this
+ * service keeps their state in the daemon (the secrets in the Keychain, the rest in the
+ * settings), answers their routes, lends their tools to the assistant, looks at the mailbox
+ * from time to time, and sends the recap of a scheduled task that has finished.
  */
-import { splitTaskOutput, type ScheduleRecord, type ServerEvent, type SessionRecord } from "@thinnytt/shared";
+import {
+  normalizeDigitsSetting,
+  normalizeN8nBaseUrlSetting,
+  splitTaskOutput,
+  type ScheduleRecord,
+  type ServerEvent,
+  type SessionRecord,
+  type ResolvedLanguage,
+  type ThinnySettings,
+} from "@thinnytt/shared";
 import { foldSpoken } from "./assistant-confirmation";
 import { foldFact } from "./assistant-memory";
+import { connectorErrorMessage } from "./connector-error";
+import { COMPOSIO_API_KEY_VAR, COMPOSIO_TOOLKITS, ComposioConnector } from "./composio-connector";
+import { DaemonIntegrationTools } from "./integrations";
+import { IsolatedBrowserService } from "./isolated-browser";
 import type { JarvisSupervisor } from "./jarvis";
 import type { ThinnyOrchestrator } from "./orchestrator";
+import { LINEAR_API_KEY_VAR, LinearConnector } from "./linear-connector";
+import { N8N_API_KEY_VAR, N8N_BASE_URL_VAR, N8nConnector, validateN8nBaseUrl } from "./n8n-connector";
+import { NOTION_TOKEN_VAR, NotionConnector } from "./notion-connector";
+import {
+  DRAFT_SYSTEM_PROMPT,
+  NudgeService,
+  NUDGE_MAX_MAILS,
+  NUDGE_SYSTEM_PROMPT,
+  PREPARE_DRAFT_MAX,
+  draftRequest,
+  heuristicVerdicts,
+  nudgeRequest,
+  parseDrafts,
+  parseNudgeVerdicts,
+  prepareMessage,
+  type NudgeItem,
+  type NudgeMail,
+  type PreparedDraft,
+} from "./nudges";
 import { OUTLOOK_CLIENT_ID_VAR, OutlookConnector, isClientId, type OutlookMessage } from "./outlook-connector";
-import { MemorySecretStore, type SecretStore } from "./secrets";
+import { isValidSecretValue, MemorySecretStore, type SecretStore } from "./secrets";
 import { isBotToken, TelegramChannel, type Fetcher, type TelegramChat } from "./telegram";
+import { VaultService } from "./vault";
+import {
+  WHATSAPP_PHONE_NUMBER_ID_VAR,
+  WHATSAPP_TOKEN_VAR,
+  WhatsAppSender,
+  isPhoneNumberId,
+  normalizePhone,
+} from "./whatsapp";
+import {
+  WRITING_STYLE_SAMPLE_MAX,
+  WRITING_STYLE_SYSTEM_PROMPT,
+  parseWritingStyle,
+  styleSamples,
+  writingStyleRequest,
+} from "./writing-style";
 
 export { OUTLOOK_CLIENT_ID_VAR };
 
@@ -19,6 +68,8 @@ export { OUTLOOK_CLIENT_ID_VAR };
 export const TELEGRAM_TOKEN_VAR = "THINNY_TELEGRAM_BOT_TOKEN";
 /** Conversations that wrote without being allowed, kept for the settings, at most. */
 const UNKNOWN_KEEP = 20;
+/** How often what is configured is read again, for the tools the model is offered. */
+const REFRESH_TOOLS_MS = 5 * 60_000;
 
 export interface ConnectorStores {
   /** The token of the Telegram bot. */
@@ -27,6 +78,16 @@ export interface ConnectorStores {
   outlookClient: SecretStore;
   /** What Outlook gave when signing in, renewed as needed. */
   outlookTokens: SecretStore;
+  /** The personal API key of Linear. */
+  linear: SecretStore;
+  /** The internal integration token of Notion. */
+  notion: SecretStore;
+  /** The API key of the n8n instance. */
+  n8n: SecretStore;
+  /** The API key of Composio. */
+  composio: SecretStore;
+  /** The token of the WhatsApp Business application. */
+  whatsapp: SecretStore;
 }
 
 export interface ConnectorsOptions {
@@ -79,12 +140,25 @@ export async function rerunReply(
 export class ConnectorsService {
   readonly telegram: TelegramChannel;
   readonly outlook: OutlookConnector;
+  readonly linear: LinearConnector;
+  readonly notion: NotionConnector;
+  readonly n8n: N8nConnector;
+  readonly composio: ComposioConnector;
+  readonly whatsapp: WhatsAppSender;
+  readonly vault: VaultService;
+  /** The tools the outside services lend to the assistant, as the supervisor takes them. */
+  readonly tools: DaemonIntegrationTools;
+  /** What looks at the mailbox from time to time and says what needs the owner. */
+  readonly nudges: NudgeService;
+  private readonly browsers = new Map<"chrome" | "docker", IsolatedBrowserService>();
   private readonly env: Record<string, string | undefined>;
   private readonly unknown = new Map<number, { id: number; name: string; at: string }>();
   /** The sessions where a scheduled task has a turn running, with the title of that task. */
   private readonly awaited = new Map<string, string>();
   private readonly unsubscribe: () => void;
+  private readonly refreshTimer: ReturnType<typeof setInterval> | null;
   private lastError: string | null = null;
+  private lastBrowserError: string | null = null;
 
   constructor(private readonly options: ConnectorsOptions) {
     this.env = options.env ?? process.env;
@@ -114,6 +188,67 @@ export class ConnectorsService {
       },
       { fetch: options.fetch, pollDelayMs: options.idleMs },
     );
+    const { stores } = options;
+    // Each service reads its key at each request: a variable of the launch wins, as for Telegram.
+    this.linear = new LinearConnector(
+      { apiKey: async () => this.serviceKey(LINEAR_API_KEY_VAR, stores.linear) },
+      { fetch: options.fetch },
+    );
+    this.notion = new NotionConnector(
+      { token: async () => this.serviceKey(NOTION_TOKEN_VAR, stores.notion) },
+      { fetch: options.fetch },
+    );
+    this.n8n = new N8nConnector(
+      {
+        apiKey: async () => this.serviceKey(N8N_API_KEY_VAR, stores.n8n),
+        // The settings hold n8n Cloud only; a variable of the launch (any public host) is read by the connector itself.
+        baseUrl: async () => options.orchestrator.db.getSettings().n8nBaseUrl || null,
+      },
+      { fetch: options.fetch, env: this.env },
+    );
+    this.composio = new ComposioConnector(
+      { apiKey: async () => this.serviceKey(COMPOSIO_API_KEY_VAR, stores.composio) },
+      { fetch: options.fetch },
+    );
+    this.whatsapp = new WhatsAppSender(
+      {
+        token: async () => this.serviceKey(WHATSAPP_TOKEN_VAR, stores.whatsapp),
+        phoneNumberId: async () => options.orchestrator.db.getSettings().whatsappPhoneNumberId || null,
+      },
+      { fetch: options.fetch },
+    );
+    this.vault = new VaultService(options.orchestrator.db, {
+      computerUse: options.orchestrator.computerUse,
+      // An isolated daemon keeps its vault in memory too: a test never writes the Keychain of the machine.
+      openStore:
+        options.stores.telegram instanceof MemorySecretStore
+          ? () => new MemorySecretStore()
+          : undefined,
+    });
+    this.tools = new DaemonIntegrationTools({
+      linear: this.linear,
+      notion: this.notion,
+      n8n: this.n8n,
+      composio: this.composio,
+      vault: this.vault,
+      browser: (runner) => this.browserFor(runner),
+      settings: () => options.orchestrator.db.getSettings(),
+    });
+    options.jarvis.integrations = this.tools;
+    options.jarvis.preparer = (language) => this.prepareDay(language);
+    this.nudges = new NudgeService({
+      settings: () => options.orchestrator.db.getSettings(),
+      readInbox: async (inboxOptions) => {
+        try {
+          return await this.outlook.readInbox(inboxOptions);
+        } catch (error) {
+          throw new Error(connectorErrorMessage(error));
+        }
+      },
+      askModel: (system, user, maxTokens) => options.jarvis.askModelText(system, user, maxTokens),
+      announce: (text) => options.jarvis.announce(text, { language: this.uiLanguage() }),
+      language: () => this.uiLanguage(),
+    });
     this.unsubscribe = options.orchestrator.onEvent((event) => this.onEvent(event));
     // Only the turn a scheduled task starts ends on the channel: a conversation typed in the
     // session of that task stays on the screen.
@@ -121,15 +256,24 @@ export class ConnectorsService {
       this.awaited.set(session.id, schedule.title);
     };
     options.jarvis.inboxReader = (opts) => this.readOutlookInbox(opts);
+    void this.tools.refresh();
+    this.refreshTimer = setInterval(() => void this.tools.refresh(), REFRESH_TOOLS_MS);
+    this.refreshTimer.unref?.();
   }
 
   start(): void {
     this.telegram.start();
+    this.nudges.start();
   }
 
   async stop(): Promise<void> {
+    this.nudges.stop();
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
     await this.telegram.stop();
     await this.outlook.stop();
+    for (const browser of this.browsers.values()) {
+      await browser.close();
+    }
     this.unsubscribe();
   }
 
@@ -148,6 +292,124 @@ export class ConnectorsService {
     readBody: () => Promise<Record<string, unknown>>,
     searchParams?: URLSearchParams,
   ): Promise<ApiReply | null> {
+    const vaultReply = await this.vault.handleApi(method, pathname, readBody);
+    if (vaultReply) return vaultReply;
+    if (pathname === "/api/connectors/services" && method === "GET") {
+      return { status: 200, body: await this.servicesStatus() };
+    }
+    if (pathname === "/api/connectors/linear" && method === "GET") {
+      return { status: 200, body: await this.keyStatus("linear", LINEAR_API_KEY_VAR, await this.linear.status(), this.options.stores.linear) };
+    }
+    if (pathname === "/api/connectors/linear/token") {
+      return this.keyRoute(method, readBody, this.options.stores.linear, "Linear");
+    }
+    if (pathname === "/api/connectors/notion" && method === "GET") {
+      return { status: 200, body: await this.keyStatus("notion", NOTION_TOKEN_VAR, await this.notion.status(), this.options.stores.notion) };
+    }
+    if (pathname === "/api/connectors/notion/token") {
+      return this.keyRoute(method, readBody, this.options.stores.notion, "Notion");
+    }
+    if (pathname === "/api/connectors/n8n" && method === "GET") {
+      return { status: 200, body: await this.n8nStatus() };
+    }
+    if (pathname === "/api/connectors/n8n/token") {
+      return this.keyRoute(method, readBody, this.options.stores.n8n, "n8n");
+    }
+    if (pathname === "/api/connectors/n8n/url" && (method === "PUT" || method === "DELETE")) {
+      if (method === "DELETE") {
+        this.options.orchestrator.db.updateSettings({ n8nBaseUrl: "" });
+        await this.tools.refresh();
+        return { status: 200, body: await this.n8nStatus() };
+      }
+      const raw = String((await readBody()).url ?? "");
+      // Only n8n Cloud comes from the settings: another host goes through the environment of the daemon.
+      let canonical: string;
+      try {
+        canonical = validateN8nBaseUrl(raw);
+      } catch (error) {
+        return { status: 400, body: { error: connectorErrorMessage(error) } };
+      }
+      this.options.orchestrator.db.updateSettings({ n8nBaseUrl: normalizeN8nBaseUrlSetting(canonical) });
+      await this.tools.refresh();
+      return { status: 200, body: await this.n8nStatus() };
+    }
+    if (pathname === "/api/connectors/composio" && method === "GET") {
+      return { status: 200, body: await this.keyStatus("composio", COMPOSIO_API_KEY_VAR, await this.composio.status(), this.options.stores.composio) };
+    }
+    if (pathname === "/api/connectors/composio/key") {
+      return this.keyRoute(method, readBody, this.options.stores.composio, "Composio");
+    }
+    if (pathname === "/api/connectors/composio/connections" && method === "POST") {
+      const toolkit = String((await readBody()).toolkit ?? "").toLowerCase();
+      if (!(COMPOSIO_TOOLKITS as readonly string[]).includes(toolkit)) {
+        return { status: 400, body: { error: "Service refused" } };
+      }
+      try {
+        // The owner signs in to their own account in their own browser: nothing comes back to this machine.
+        return { status: 200, body: await this.composio.initiateConnection({ toolkit }) };
+      } catch (error) {
+        return { status: /not configured|no .*key/i.test(connectorErrorMessage(error)) ? 409 : 502, body: { error: connectorErrorMessage(error) } };
+      }
+    }
+    // A connected account is named by a short token of letters, digits, "_" and "-": nothing else enters the path.
+    const connection = pathname.match(/^\/api\/connectors\/composio\/connections\/([A-Za-z0-9_-]{4,200})$/);
+    if (connection && connection[1]) {
+      const connectedAccountId = connection[1];
+      if (method === "GET") {
+        try {
+          return { status: 200, body: await this.composio.connectionStatus(connectedAccountId) };
+        } catch (error) {
+          return { status: 502, body: { error: connectorErrorMessage(error) } };
+        }
+      }
+      if (method === "DELETE") {
+        try {
+          await this.composio.disconnect(connectedAccountId);
+        } catch (error) {
+          return { status: 502, body: { error: connectorErrorMessage(error) } };
+        }
+        await this.tools.refresh();
+        return { status: 200, body: await this.composio.status() };
+      }
+    }
+    if (pathname === "/api/connectors/whatsapp" && method === "GET") {
+      return { status: 200, body: await this.whatsappStatus() };
+    }
+    if (pathname === "/api/connectors/whatsapp/token") {
+      return this.keyRoute(method, readBody, this.options.stores.whatsapp, "WhatsApp");
+    }
+    if (pathname === "/api/connectors/whatsapp/number" && (method === "PUT" || method === "DELETE")) {
+      const body = method === "PUT" ? await readBody() : {};
+      const patch: Partial<ThinnySettings> = {};
+      if (typeof body.phoneNumberId === "string") {
+        const digits = normalizeDigitsSetting(body.phoneNumberId, 30);
+        if (digits && !isPhoneNumberId(digits)) return { status: 400, body: { error: "Phone number ID refused" } };
+        patch.whatsappPhoneNumberId = digits;
+      }
+      if (typeof body.recipient === "string") {
+        const digits = normalizeDigitsSetting(body.recipient, 15);
+        if (digits && !normalizePhone("+" + digits)) return { status: 400, body: { error: "Recipient refused" } };
+        patch.whatsappRecipient = digits;
+      }
+      if (typeof body.recaps === "boolean") patch.whatsappRecaps = body.recaps;
+      this.options.orchestrator.db.updateSettings(patch);
+      return { status: 200, body: await this.whatsappStatus() };
+    }
+    if (pathname === "/api/connectors/outlook/style" && method === "POST") {
+      const apply = (await readBody()).apply === true;
+      try {
+        return { status: 200, body: await this.learnWritingStyle(apply) };
+      } catch (error) {
+        return { status: 502, body: { error: connectorErrorMessage(error) } };
+      }
+    }
+    if (pathname === "/api/connectors/browser" && method === "GET") {
+      return { status: 200, body: this.browserStatus() };
+    }
+    if (pathname === "/api/connectors/browser" && method === "DELETE") {
+      await this.browserFor(this.options.orchestrator.db.getSettings().isolatedBrowserRunner).close();
+      return { status: 200, body: this.browserStatus() };
+    }
     if (pathname === "/api/connectors/telegram" && method === "GET") {
       return { status: 200, body: await this.telegramStatus() };
     }
@@ -230,17 +492,217 @@ export class ConnectorsService {
     return null;
   }
 
-  /** The recap of a task that just finished, on Telegram, to each allowed conversation. How many were sent. */
+  /**
+   * The recap of a task that just finished: on Telegram, to each allowed conversation, and on
+   * WhatsApp, to the one number of the owner. How many were sent.
+   */
   async sendRecap(sessionId: string, title: string): Promise<number> {
-    if (!this.options.orchestrator.db.getSettings().telegramRecaps) return 0;
+    const settings = this.options.orchestrator.db.getSettings();
+    if (!settings.telegramRecaps && !settings.whatsappRecaps) return 0;
     const session = this.options.orchestrator.db.getSession(sessionId);
     if (!session) return 0;
     const text = this.recapText(title, session);
     let sent = 0;
-    for (const chatId of this.allowedChats()) {
-      if (await this.telegram.send(chatId, text)) sent += 1;
+    if (settings.telegramRecaps) {
+      for (const chatId of this.allowedChats()) {
+        if (await this.telegram.send(chatId, text)) sent += 1;
+      }
+    }
+    if (settings.whatsappRecaps && settings.whatsappRecipient) {
+      if (await this.whatsapp.send(settings.whatsappRecipient, text)) sent += 1;
     }
     return sent;
+  }
+
+  private async serviceKey(envVar: string, store: SecretStore): Promise<string | null> {
+    // A variable of the launch wins: a key entered in the settings then stays unused.
+    return this.env[envVar]?.trim() || (await store.get());
+  }
+
+  /** Saves or removes, in the Keychain, the key of a service. A key is one line, checked before it is kept. */
+  private async keyRoute(
+    method: string,
+    readBody: () => Promise<Record<string, unknown>>,
+    store: SecretStore,
+    label: string,
+  ): Promise<ApiReply> {
+    if (method !== "PUT" && method !== "DELETE") return { status: 405, body: { error: "Method not allowed" } };
+    if (method === "PUT") {
+      const value = String((await readBody()).value ?? "").trim();
+      if (!isValidSecretValue(value)) return { status: 400, body: { error: `${label} key refused`, saved: false } };
+      try {
+        await store.set(value);
+      } catch {
+        return { status: 500, body: { error: "Keychain unavailable", saved: false } };
+      }
+      await this.tools.refresh();
+      return { status: 200, body: { saved: true } };
+    }
+    await store.delete();
+    await this.tools.refresh();
+    return { status: 200, body: { saved: false } };
+  }
+
+  /** What the settings show of a service that opens with a key: its state, and where its key comes from. */
+  private async keyStatus(
+    name: string,
+    envVar: string,
+    status: unknown,
+    store: SecretStore,
+  ): Promise<Record<string, unknown>> {
+    const keyFromEnv = Boolean(this.env[envVar]?.trim());
+    const keySaved = keyFromEnv || (await store.saved());
+    const base = status && typeof status === "object" ? (status as Record<string, unknown>) : {};
+    return { ...base, name, keySaved, keyFromEnv, envVar };
+  }
+
+  private async n8nStatus(): Promise<Record<string, unknown>> {
+    const status = await this.keyStatus("n8n", N8N_API_KEY_VAR, await this.n8n.status(), this.options.stores.n8n);
+    const settings = this.options.orchestrator.db.getSettings();
+    return {
+      ...status,
+      urlSaved: settings.n8nBaseUrl !== "",
+      urlFromEnv: Boolean(this.env[N8N_BASE_URL_VAR]?.trim()),
+      savedUrl: settings.n8nBaseUrl,
+    };
+  }
+
+  private async whatsappStatus(): Promise<Record<string, unknown>> {
+    const status = await this.keyStatus("whatsapp", WHATSAPP_TOKEN_VAR, await this.whatsapp.status(), this.options.stores.whatsapp);
+    const settings = this.options.orchestrator.db.getSettings();
+    return {
+      ...status,
+      phoneNumberId: settings.whatsappPhoneNumberId,
+      recipient: settings.whatsappRecipient,
+      recaps: settings.whatsappRecaps,
+      phoneNumberIdFromEnv: Boolean(this.env[WHATSAPP_PHONE_NUMBER_ID_VAR]?.trim()),
+    };
+  }
+
+  /** The isolated browser of a runner, made the first time it is asked for. Nothing starts until a page opens. */
+  private browserFor(runner: "chrome" | "docker"): IsolatedBrowserService {
+    const existing = this.browsers.get(runner);
+    if (existing) return existing;
+    const created = new IsolatedBrowserService({ runner });
+    created.onEvent = (event) => {
+      if (event.type === "error") this.lastBrowserError = event.message ?? "The isolated browser failed";
+      if (event.type === "opened") this.lastBrowserError = null;
+    };
+    this.browsers.set(runner, created);
+    return created;
+  }
+
+  private browserStatus(): Record<string, unknown> {
+    const settings = this.options.orchestrator.db.getSettings();
+    return {
+      ...this.browserFor(settings.isolatedBrowserRunner).status(),
+      enabled: settings.isolatedBrowserEnabled,
+      runner: settings.isolatedBrowserRunner,
+      lastError: this.lastBrowserError,
+    };
+  }
+
+  /** Everything the settings of the outside services show, in one answer. */
+  private async servicesStatus(): Promise<Record<string, unknown>> {
+    const [linear, notion, composio, whatsapp] = await Promise.all([
+      this.linear.status(),
+      this.notion.status(),
+      this.composio.status(),
+      this.whatsapp.status(),
+    ]);
+    const [linearKey, notionKey, composioKey, n8n, whatsappFull] = await Promise.all([
+      this.keyStatus("linear", LINEAR_API_KEY_VAR, linear, this.options.stores.linear),
+      this.keyStatus("notion", NOTION_TOKEN_VAR, notion, this.options.stores.notion),
+      this.keyStatus("composio", COMPOSIO_API_KEY_VAR, composio, this.options.stores.composio),
+      this.n8nStatus(),
+      this.keyStatus("whatsapp", WHATSAPP_TOKEN_VAR, whatsapp, this.options.stores.whatsapp),
+    ]);
+    const settings = this.options.orchestrator.db.getSettings();
+    return {
+      linear: linearKey,
+      notion: notionKey,
+      n8n,
+      composio: composioKey,
+      whatsapp: {
+        ...whatsappFull,
+        phoneNumberId: settings.whatsappPhoneNumberId,
+        recipient: settings.whatsappRecipient,
+        recaps: settings.whatsappRecaps,
+      },
+      browser: this.browserStatus(),
+      nudges: { enabled: settings.automaticPreparation, lastRun: this.nudges.lastRun() },
+      tools: this.tools.schemas().map((tool) => tool.name),
+    };
+  }
+
+  /**
+   * The writing style of the owner, read from the emails they sent: the samples go to the model
+   * of the assistant, the portrait comes back cleaned, and goes into the settings when asked.
+   */
+  private async learnWritingStyle(apply: boolean): Promise<{ style: string; sampled: number }> {
+    const sent = await this.outlook.readSentItems({ limit: WRITING_STYLE_SAMPLE_MAX });
+    const samples = styleSamples(sent);
+    if (samples.length === 0) throw new Error("No sent email to learn from");
+    const answer = await this.options.jarvis.askModelText(WRITING_STYLE_SYSTEM_PROMPT, writingStyleRequest(samples), 500);
+    if (answer === null) throw new Error("The assistant has no model to read these samples");
+    const style = parseWritingStyle(answer);
+    if (!style) throw new Error("Nothing could be learned from these samples");
+    if (apply) this.options.orchestrator.db.updateSettings({ writingStyle: style });
+    return { style, sampled: samples.length };
+  }
+
+  /**
+   * Prepares the day of the owner, when they ask for it: the unread mail is sorted, a draft is
+   * written under each message that asks for an answer, and nothing is sent.
+   */
+  private async prepareDay(language: ResolvedLanguage): Promise<{ replyText: string; speechText: string } | null> {
+    const lang: "fr" | "en" = language === "fr" ? "fr" : "en";
+    let mails: NudgeMail[];
+    try {
+      mails = await this.outlook.readInbox({ limit: NUDGE_MAX_MAILS, unreadOnly: true });
+    } catch (error) {
+      const why = connectorErrorMessage(error);
+      return lang === "fr"
+        ? { replyText: `Je n'ai pas pu lire ta boite : ${why}`, speechText: "Je n'ai pas pu lire ta boite." }
+        : { replyText: `I could not read your inbox: ${why}`, speechText: "I could not read your inbox." };
+    }
+    if (mails.length === 0) {
+      return lang === "fr"
+        ? { replyText: "Rien a preparer : ta boite de reception n'a rien de non lu.", speechText: "Rien a preparer." }
+        : { replyText: "Nothing to prepare: your inbox has nothing unread.", speechText: "Nothing to prepare." };
+    }
+    const { jarvis } = this.options;
+    const asked = await jarvis.askModelText(NUDGE_SYSTEM_PROMPT, nudgeRequest(mails), 900);
+    const items: NudgeItem[] = asked === null ? heuristicVerdicts(mails) : parseNudgeVerdicts(asked, mails);
+    const toAnswer = mails
+      .filter((mail) => items.some((item) => item.id === mail.id && item.verdict === "action"))
+      .slice(0, PREPARE_DRAFT_MAX);
+    let drafts: PreparedDraft[] = [];
+    if (toAnswer.length > 0) {
+      const drafted = await jarvis.askModelText(
+        DRAFT_SYSTEM_PROMPT,
+        draftRequest(toAnswer, lang, this.options.orchestrator.db.getSettings().writingStyle),
+        1400,
+      );
+      if (drafted !== null) drafts = parseDrafts(drafted, toAnswer);
+    }
+    const replyText = prepareMessage(items, drafts, mails, lang);
+    const speechText =
+      drafts.length > 0
+        ? lang === "fr"
+          ? `J'ai trie ta boite et ecrit ${drafts.length} brouillon${drafts.length > 1 ? "s" : ""}. Je n'envoie rien sans ton accord.`
+          : `I sorted your inbox and wrote ${drafts.length} draft${drafts.length > 1 ? "s" : ""}. I send nothing without your agreement.`
+        : lang === "fr"
+          ? "J'ai trie ta boite. Rien ne demande une reponse."
+          : "I sorted your inbox. Nothing asks for an answer.";
+    return { replyText, speechText };
+  }
+
+  /** The language the assistant speaks when it starts by itself: its own when it has one, that of the Mac otherwise. */
+  private uiLanguage(): "fr" | "en" {
+    const setting = this.options.orchestrator.db.getSettings().language;
+    if (setting === "fr" || setting === "en") return setting;
+    return new Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("fr") ? "fr" : "en";
   }
 
   private async telegramToken(): Promise<string | null> {
@@ -315,6 +777,7 @@ export class ConnectorsService {
     const title = this.awaited.get(session.id);
     if (title === undefined) return;
     this.awaited.delete(session.id);
+    if (this.options.orchestrator.isScheduledOutputUnchanged(session.id)) return;
     void this.sendRecap(session.id, title);
   }
 
@@ -334,5 +797,14 @@ export class ConnectorsService {
 
 /** Memory only: what a test or an isolated daemon gives, so no key of the machine is read. */
 export function memoryConnectorStores(): ConnectorStores {
-  return { telegram: new MemorySecretStore(), outlookClient: new MemorySecretStore(), outlookTokens: new MemorySecretStore() };
+  return {
+    telegram: new MemorySecretStore(),
+    outlookClient: new MemorySecretStore(),
+    outlookTokens: new MemorySecretStore(),
+    linear: new MemorySecretStore(),
+    notion: new MemorySecretStore(),
+    n8n: new MemorySecretStore(),
+    composio: new MemorySecretStore(),
+    whatsapp: new MemorySecretStore(),
+  };
 }

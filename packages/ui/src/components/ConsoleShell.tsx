@@ -5,6 +5,7 @@ import {
   type ApprovalRequest,
   type ComputerUseStepEvent,
   type DashboardTheme,
+  type ExperienceMode,
   type LanguageCode,
   type SearchResult,
   type ScheduleRecord,
@@ -23,6 +24,7 @@ import {
   type ProjectGroup,
 } from "../projectUtils";
 import { useT, type UiLang } from "../i18n";
+import { ntr } from "../nodStrings";
 import { headSubtitle, type HeadView } from "../headSubtitle";
 import { splitSnippet } from "../searchHighlight";
 import { ConsoleRail } from "./ConsoleRail";
@@ -128,6 +130,17 @@ export interface ConsoleShellProps {
   onSelectSchedules?: () => void;
   /** True while the scheduled tasks are the active centre view. */
   schedulesActive?: boolean;
+  /** Opens Usage & Budget in the centre. */
+  onSelectUsage?: () => void;
+  usageActive?: boolean;
+  /** Opens Memory & Rules in the centre. */
+  onSelectMemory?: () => void;
+  memoryActive?: boolean;
+  /** Turns an open session into a recurring scheduled task. */
+  onScheduleSession?: (session: UiSession) => void;
+  /** Active workspace mode (Simple & Ludique vs Expert). */
+  experienceMode?: ExperienceMode;
+  onExperienceMode?: (mode: ExperienceMode) => void;
   /** Comes back to the dashboard of the sessions from the logo of the rail. */
   onShowDashboard?: () => void;
 }
@@ -224,6 +237,13 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onGoalAction,
   onSelectSchedules,
   schedulesActive = false,
+  onSelectUsage,
+  usageActive = false,
+  onSelectMemory,
+  memoryActive = false,
+  onScheduleSession,
+  experienceMode = "expert",
+  onExperienceMode,
   onShowDashboard,
 }) => {
   const t = useT();
@@ -330,6 +350,10 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
           jarvisActive={jarvisActive}
           onSelectSchedules={onSelectSchedules}
           schedulesActive={schedulesActive}
+          onSelectUsage={onSelectUsage}
+          usageActive={usageActive}
+          onSelectMemory={onSelectMemory}
+          memoryActive={memoryActive}
           onShowDashboard={onShowDashboard}
           dashboardActive={!pageOpen && !centreContent}
         />
@@ -522,6 +546,26 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               </div>
 
               <div className="head-actions">
+                {onExperienceMode && (
+                  <div className="nod-mode-switch" role="group" aria-label={ntr(lang, "modeSwitchLabel")}>
+                    <button
+                      type="button"
+                      className={`nod-mode-btn${experienceMode === "simple" ? " is-on" : ""}`}
+                      aria-pressed={experienceMode === "simple"}
+                      onClick={() => onExperienceMode("simple")}
+                    >
+                      {ntr(lang, "modeSimple")}
+                    </button>
+                    <button
+                      type="button"
+                      className={`nod-mode-btn${experienceMode === "expert" ? " is-on" : ""}`}
+                      aria-pressed={experienceMode === "expert"}
+                      onClick={() => onExperienceMode("expert")}
+                    >
+                      {ntr(lang, "modeExpert")}
+                    </button>
+                  </div>
+                )}
                 {!centreContent && (
                   <div className="seg" role="group" aria-label={t("dashboardTheme")}>
                     {(["simple", "advanced"] as const).map((theme) => (
@@ -616,6 +660,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               goalBusy={goalBusy}
               onLoadSpill={onLoadSpill}
               onGoalAction={onGoalAction}
+              onScheduleSession={onScheduleSession}
             />
           ) : centreContent ? (
             centreContent

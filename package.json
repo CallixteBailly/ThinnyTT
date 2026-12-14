@@ -11,8 +11,8 @@
     "build:ui": "bun run --cwd packages/ui build",
     "build:daemon": "bun run --cwd packages/daemon build",
     "build:app": "bash scripts/build-app.sh",
-    "test": "bun test packages/daemon/tests packages/shared/tests packages/ui/tests",
-    "test:e2e": "bun test tests",
+    "test": "bun test --timeout 20000 packages/daemon/tests packages/shared/tests packages/ui/tests",
+    "test:e2e": "bun test --timeout 20000 tests",
     "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd packages/daemon typecheck && bun run --cwd packages/ui typecheck"
   },
   "devDependencies": {

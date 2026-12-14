@@ -60,6 +60,7 @@ import { chosenSkills } from "./skill-choice";
 import { SKILL_NOTE_PREFIX, SkillBase, buildSkillsBrief, type SkillCandidate } from "./skill-base";
 import { closesWithReport, withClosingNote } from "./task-recap";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
+import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
 const PROGRESS_THROTTLE_MS = 500;
 const PROGRESS_MAX_CHARS = 200;
@@ -169,6 +170,10 @@ export class ThinnyOrchestrator {
   private computerUseMcp: McpServerSpec | null = null;
   /** Sessions that belong to a scheduled task: every turn there reaches the web through Computer Use only. */
   private readonly scheduledSessions = new Set<string>();
+  /** Maps an active scheduled turn's session id back to its owning schedule id for change detection. */
+  private readonly scheduledRunScheduleId = new Map<string, string>();
+  /** Sessions whose most recent scheduled turn matched the previous output hash (quiet suppression). */
+  private readonly unchangedScheduledSessions = new Set<string>();
   /** When the running turn of a session started, to measure its duration when it ends. */
   private readonly turnStartedAt = new Map<string, number>();
 
@@ -1142,6 +1147,7 @@ export class ThinnyOrchestrator {
 
         const current = this.db.getSession(sessionId);
         if (current && current.status !== "archived") {
+          this.recordScheduledTurnOutcome(sessionId, result.ok && !result.cancelled ? finalOutput : null);
           const nextStatus = result.cancelled ? "idle" : result.ok ? "completed" : "error";
           const updated = this.db.updateSession(sessionId, {
             nativeSessionId: result.nativeSessionId ?? current.nativeSessionId,
@@ -1870,6 +1876,15 @@ export class ThinnyOrchestrator {
    */
   private async deliverSchedule(schedule: ScheduleRecord): Promise<ScheduleDelivery> {
     const settings = this.db.getSettings();
+    const policy = evaluateOwnerPolicy({
+      toolName: "create_schedule",
+      args: { title: schedule.title, prompt: schedule.prompt, project: schedule.projectId },
+      rules: this.db.listRules(),
+      standingInstruction: settings.standingInstruction,
+    });
+    if (policy.decision === "deny") {
+      return { skipped: policy.reason };
+    }
     if (isMonthlyBudgetReached(this.currentMonthSpendUsd(), settings.monthlyBudgetUsd)) {
       return { skipped: "Monthly spending limit reached." };
     }
@@ -1923,11 +1938,46 @@ export class ThinnyOrchestrator {
    */
   private startScheduledOrder(session: SessionRecord, schedule: ScheduleRecord): void {
     this.scheduledSessions.add(session.id);
+    this.scheduledRunScheduleId.set(session.id, schedule.id);
+    this.unchangedScheduledSessions.delete(session.id);
     this.onScheduledTurn?.(session, schedule);
     this.addSessionNote(session.id, `Scheduled task started: ${truncateSummary(schedule.title, SCHEDULE_TITLE_MAX_CHARS)}`);
     if (this.adapters[session.agentType].acceptsDeniedTools && !this.computerUseFor(session.agentType)) {
       this.addSessionNote(session.id, SCHEDULED_BROWSER_NOTE);
     }
+  }
+
+  /**
+   * Compares a completed scheduled run's output against the schedule's stored fingerprint.
+   * When `onlyWhenChanged` is enabled and the normalized hash matches, marks the turn as
+   * unchanged so external recaps stay quiet; otherwise persists the new fingerprint.
+   */
+  private recordScheduledTurnOutcome(sessionId: string, finalOutput: string | null): void {
+    const scheduleId = this.scheduledRunScheduleId.get(sessionId);
+    if (!scheduleId) return;
+    this.scheduledRunScheduleId.delete(sessionId);
+    if (!finalOutput || !finalOutput.trim()) return;
+    const schedule = this.db.getSchedule(scheduleId);
+    if (!schedule) return;
+    const hash = computeOutputFingerprint(finalOutput);
+    if (schedule.onlyWhenChanged && schedule.lastOutputHash && schedule.lastOutputHash === hash) {
+      this.unchangedScheduledSessions.add(sessionId);
+      this.addSessionNote(
+        sessionId,
+        "Scheduled task output unchanged since last run; notification suppressed.",
+      );
+      return;
+    }
+    if (schedule.lastOutputHash !== hash) {
+      const updated: ScheduleRecord = { ...schedule, lastOutputHash: hash };
+      this.db.upsertSchedule(updated);
+      this.emit({ type: "schedule.updated", payload: this.schedules.presented(updated) });
+    }
+  }
+
+  /** Returns true if the session's last completed scheduled turn matched its prior fingerprint. */
+  public isScheduledOutputUnchanged(sessionId: string): boolean {
+    return this.unchangedScheduledSessions.has(sessionId);
   }
 
   /** Runs a slash command typed in the composer. Null when the text is not one of them. */

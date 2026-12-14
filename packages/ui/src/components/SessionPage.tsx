@@ -11,6 +11,7 @@ import {
 import type { SessionCommandDescriptor, UiSession } from "../api";
 import { AGENT_LABELS } from "../projectUtils";
 import { STATUS_LABELS, useLang, useT } from "../i18n";
+import { ntr } from "../nodStrings";
 import { IconArrowDown, IconChevronLeft } from "./Icons";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatActionsContext, type ChatActions } from "./chat/ChatActions";
@@ -87,6 +88,8 @@ export interface SessionPageProps {
   onLoadSpill?: (sessionId: string, spillId: string) => Promise<string>;
   /** Changes the objective of the session. */
   onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
+  /** Turns this session into a recurring scheduled task. */
+  onScheduleSession?: (session: UiSession) => void;
 }
 
 const EMPTY_USAGE: SessionUsageSummary = {
@@ -173,6 +176,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   onRevealPath,
   onLoadSpill,
   onGoalAction,
+  onScheduleSession,
 }) => {
   const t = useT();
   const lang = useLang();
@@ -394,6 +398,15 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           </p>
         </div>
         <div className="session-actions">
+          {onScheduleSession && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onScheduleSession(session)}
+            >
+              {ntr(lang, "scheduleThisTask")}
+            </button>
+          )}
           {!showComposer && isRunning && (
             <button
               type="button"

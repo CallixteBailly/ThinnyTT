@@ -25,10 +25,13 @@ import {
   normalizeAssistantName,
   normalizeClockTime,
   normalizeDashboardTheme,
+  normalizeDigitsSetting,
   normalizeExperienceMode,
   normalizeMemoryArea,
   normalizeMemoryStage,
+  normalizeN8nBaseUrlSetting,
   normalizeRuleCategory,
+  sanitizeWritingStyle,
   type ProjectRecord,
   type ResolvedLanguage,
   type RuleCategory,
@@ -47,6 +50,7 @@ import {
   type ThinnySettings,
   type ToolStatus,
   type TurnUsage,
+  type VaultEntry,
 } from "@thinnytt/shared";
 
 export interface SessionListFilters {
@@ -169,6 +173,8 @@ interface ScheduleRow {
   timing_json: string;
   target: string;
   enabled: number;
+  only_when_changed?: number | null;
+  last_output_hash?: string | null;
   session_id: string | null;
   last_run_at: string | null;
   next_run_at: string | null;
@@ -197,6 +203,8 @@ interface AssistantFactRow {
   expires_at?: string | null;
   archive_reason?: string | null;
   mention_count?: number | null;
+  source_message_id?: string | null;
+  source_excerpt?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -423,6 +431,8 @@ function mapScheduleRow(row: ScheduleRow): ScheduleRecord {
     timing,
     target: row.target === "new" ? "new" : "reuse",
     enabled: row.enabled === 1,
+    ...(row.only_when_changed === 1 ? { onlyWhenChanged: true } : {}),
+    ...(row.last_output_hash ? { lastOutputHash: row.last_output_hash } : {}),
     sessionId: row.session_id,
     lastRunAt: row.last_run_at,
     nextRunAt: row.next_run_at,
@@ -457,8 +467,50 @@ function mapAssistantFactRow(row: AssistantFactRow): AssistantFact {
     expiresAt: row.expires_at ?? null,
     archiveReason: row.archive_reason ?? null,
     mentionCount: typeof row.mention_count === "number" && row.mention_count > 0 ? row.mention_count : 1,
+    sourceMessageId: row.source_message_id ?? null,
+    sourceExcerpt: row.source_excerpt ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+interface VaultEntryRow {
+  id: string;
+  title: string;
+  url: string;
+  username: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+}
+
+/**
+ * The site of a vault entry as it is kept: scheme and host (and port when it is not the default
+ * one) of an http or https address. Anything else, or an address that does not parse, gives an
+ * empty string: an entry without a site can then be filled nowhere but by its owner.
+ */
+export function vaultOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (parsed.username || parsed.password) return "";
+    return parsed.origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function mapVaultEntryRow(row: VaultEntryRow): VaultEntry {
+  return {
+    id: row.id,
+    title: row.title,
+    url: row.url,
+    username: row.username,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastUsedAt: row.last_used_at,
   };
 }
 
@@ -784,6 +836,8 @@ export class ThinnyDatabase {
         timing_json TEXT NOT NULL,
         target TEXT NOT NULL DEFAULT 'reuse',
         enabled INTEGER NOT NULL DEFAULT 1,
+        only_when_changed INTEGER NOT NULL DEFAULT 0,
+        last_output_hash TEXT,
         session_id TEXT,
         last_run_at TEXT,
         next_run_at TEXT,
@@ -820,6 +874,8 @@ export class ThinnyDatabase {
         expires_at TEXT,
         archive_reason TEXT,
         mention_count INTEGER NOT NULL DEFAULT 1,
+        source_message_id TEXT,
+        source_excerpt TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -844,6 +900,16 @@ export class ThinnyDatabase {
         source_session_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS vault_entries (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        url TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT
       );
 
       CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
@@ -900,6 +966,10 @@ export class ThinnyDatabase {
       "ALTER TABLE assistant_facts ADD COLUMN expires_at TEXT",
       "ALTER TABLE assistant_facts ADD COLUMN archive_reason TEXT",
       "ALTER TABLE assistant_facts ADD COLUMN mention_count INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE assistant_facts ADD COLUMN source_message_id TEXT",
+      "ALTER TABLE assistant_facts ADD COLUMN source_excerpt TEXT",
+      "ALTER TABLE schedules ADD COLUMN only_when_changed INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE schedules ADD COLUMN last_output_hash TEXT",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -1899,17 +1969,22 @@ export class ThinnyDatabase {
     texts: readonly string[],
     source: "auto" | "user",
     now: Date = new Date(),
+    provenance?: { messageId?: string | null; excerpt?: string | null },
   ): { added: number; touched: number } {
     const at = now.toISOString();
     const defaultStage: MemoryStage = source === "user" ? "stated" : "observed";
+    const sourceMessageId = provenance?.messageId?.trim() || null;
+    const sourceExcerpt = provenance?.excerpt?.trim()
+      ? provenance.excerpt.trim().replace(/\s+/g, " ").slice(0, 180)
+      : null;
     const find = this.db.query<{ id: string; stage: string | null }, [string]>(
       "SELECT id, stage FROM assistant_facts WHERE folded = ?",
     );
     const touch = this.db.query(
-      "UPDATE assistant_facts SET updated_at = ?, mention_count = COALESCE(mention_count, 1) + 1, stage = ? WHERE id = ?",
+      "UPDATE assistant_facts SET updated_at = ?, mention_count = COALESCE(mention_count, 1) + 1, stage = ?, source_message_id = COALESCE(?, source_message_id), source_excerpt = COALESCE(?, source_excerpt) WHERE id = ?",
     );
     const insert = this.db.query(
-      "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, created_at, updated_at) VALUES (?, ?, ?, ?, 'about', ?, NULL, NULL, 1, ?, ?)",
+      "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, 'about', ?, NULL, NULL, 1, ?, ?, ?, ?)",
     );
     let added = 0;
     let touched = 0;
@@ -1925,10 +2000,10 @@ export class ThinnyDatabase {
             : existing.stage === "tentative" || existing.stage === "archived"
               ? "observed"
               : (existing.stage ?? defaultStage);
-        touch.run(at, nextStage, existing.id);
+        touch.run(at, nextStage, sourceMessageId, sourceExcerpt, existing.id);
         touched += 1;
       } else {
-        insert.run(crypto.randomUUID(), clean, folded, source, defaultStage, at, at);
+        insert.run(crypto.randomUUID(), clean, folded, source, defaultStage, sourceMessageId, sourceExcerpt, at, at);
         added += 1;
       }
     }
@@ -1936,7 +2011,7 @@ export class ThinnyDatabase {
     return { added, touched };
   }
 
-  /** Adds or updates a single categorized memory with optional stage and expiry date. */
+  /** Adds or updates a single categorized memory with optional stage, expiry date, and provenance. */
   public addAssistantFactItem(
     input: {
       text: string;
@@ -1944,6 +2019,8 @@ export class ThinnyDatabase {
       area?: MemoryArea;
       stage?: MemoryStage;
       expiresAt?: string | null;
+      sourceMessageId?: string | null;
+      sourceExcerpt?: string | null;
     },
     now: Date = new Date(),
   ): AssistantFact | null {
@@ -1955,6 +2032,10 @@ export class ThinnyDatabase {
     const area = normalizeMemoryArea(input.area);
     const stage = normalizeMemoryStage(input.stage, source === "user" ? "stated" : "observed");
     const expiresAt = input.expiresAt && Number.isFinite(Date.parse(input.expiresAt)) ? input.expiresAt : null;
+    const sourceMessageId = input.sourceMessageId?.trim() || null;
+    const sourceExcerpt = input.sourceExcerpt?.trim()
+      ? input.sourceExcerpt.trim().replace(/\s+/g, " ").slice(0, 180)
+      : null;
 
     const existing = this.db
       .query<{ id: string }, [string]>("SELECT id FROM assistant_facts WHERE folded = ?")
@@ -1962,17 +2043,17 @@ export class ThinnyDatabase {
     if (existing) {
       this.db
         .query(
-          "UPDATE assistant_facts SET text = ?, area = ?, stage = ?, expires_at = ?, archive_reason = NULL, mention_count = COALESCE(mention_count, 1) + 1, updated_at = ? WHERE id = ?",
+          "UPDATE assistant_facts SET text = ?, area = ?, stage = ?, expires_at = ?, archive_reason = NULL, mention_count = COALESCE(mention_count, 1) + 1, source_message_id = COALESCE(?, source_message_id), source_excerpt = COALESCE(?, source_excerpt), updated_at = ? WHERE id = ?",
         )
-        .run(clean, area, stage, expiresAt, at, existing.id);
+        .run(clean, area, stage, expiresAt, sourceMessageId, sourceExcerpt, at, existing.id);
       return this.getAssistantFact(existing.id);
     }
     const id = crypto.randomUUID();
     this.db
       .query(
-        "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)",
+        "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, ?)",
       )
-      .run(id, clean, folded, source, area, stage, expiresAt, at, at);
+      .run(id, clean, folded, source, area, stage, expiresAt, sourceMessageId, sourceExcerpt, at, at);
     this.forgetOldestReadFacts();
     return this.getAssistantFact(id);
   }
@@ -2184,6 +2265,7 @@ export class ThinnyDatabase {
   public applyFactUpdate(
     update: FactUpdate,
     now: Date = new Date(),
+    provenance?: { messageId?: string | null; excerpt?: string | null },
   ): { added: number; touched: number; forgotten: number } {
     const at = now.toISOString();
     const known = new Map(
@@ -2203,7 +2285,7 @@ export class ThinnyDatabase {
       touch.run(at, fact.id);
       touched += 1;
     }
-    const { added } = this.addAssistantFacts(update.add, "auto", now);
+    const { added } = this.addAssistantFacts(update.add, "auto", now, provenance);
     return { added, touched, forgotten };
   }
 
@@ -2300,6 +2382,14 @@ export class ThinnyDatabase {
     merged.quietHoursEnd = normalizeClockTime(merged.quietHoursEnd, DEFAULT_SETTINGS.quietHoursEnd);
     merged.standingInstruction =
       typeof merged.standingInstruction === "string" ? merged.standingInstruction.slice(0, 4000) : "";
+    merged.writingStyle = sanitizeWritingStyle(merged.writingStyle);
+    merged.whatsappRecaps = merged.whatsappRecaps === true;
+    merged.whatsappPhoneNumberId = normalizeDigitsSetting(merged.whatsappPhoneNumberId, 30);
+    merged.whatsappRecipient = normalizeDigitsSetting(merged.whatsappRecipient, 15);
+    merged.n8nBaseUrl = normalizeN8nBaseUrlSetting(merged.n8nBaseUrl);
+    merged.isolatedBrowserEnabled = merged.isolatedBrowserEnabled === true;
+    merged.isolatedBrowserRunner = merged.isolatedBrowserRunner === "docker" ? "docker" : "chrome";
+    merged.automaticPreparation = merged.automaticPreparation === true;
     this.db
       .query(
         `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)
@@ -2307,6 +2397,54 @@ export class ThinnyDatabase {
       )
       .run(JSON.stringify(merged));
     return merged;
+  }
+
+  // Vault
+  // The database keeps what an entry is about; what it opens stays in the Keychain of the machine.
+
+  public listVaultEntries(): VaultEntry[] {
+    return this.db
+      .query<VaultEntryRow, []>("SELECT * FROM vault_entries ORDER BY title COLLATE NOCASE ASC")
+      .all()
+      .map(mapVaultEntryRow);
+  }
+
+  public getVaultEntry(id: string): VaultEntry | null {
+    const row = this.db.query<VaultEntryRow, [string]>("SELECT * FROM vault_entries WHERE id = ?").get(id);
+    return row ? mapVaultEntryRow(row) : null;
+  }
+
+  /** Creates an entry, or changes the title, the site and the username of an existing one. */
+  public upsertVaultEntry(
+    input: { id?: string; title: string; url?: string; username?: string },
+    now: Date = new Date(),
+  ): VaultEntry | null {
+    const title = input.title.trim().slice(0, 120);
+    if (!title) return null;
+    const url = vaultOrigin(input.url ?? "");
+    const username = (input.username ?? "").trim().slice(0, 120);
+    const at = now.toISOString();
+    if (input.id) {
+      if (!this.getVaultEntry(input.id)) return null;
+      this.db
+        .query("UPDATE vault_entries SET title = ?, url = ?, username = ?, updated_at = ? WHERE id = ?")
+        .run(title, url, username, at, input.id);
+      return this.getVaultEntry(input.id);
+    }
+    const id = crypto.randomUUID();
+    this.db
+      .query("INSERT INTO vault_entries (id, title, url, username, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, title, url, username, at, at);
+    return this.getVaultEntry(id);
+  }
+
+  public deleteVaultEntry(id: string): boolean {
+    return this.db.query("DELETE FROM vault_entries WHERE id = ?").run(id).changes > 0;
+  }
+
+  /** Notes that an entry was used: the review of the owner says when it last was. */
+  public touchVaultEntry(id: string, now: Date = new Date()): void {
+    this.db.query("UPDATE vault_entries SET last_used_at = ? WHERE id = ?").run(now.toISOString(), id);
   }
 
   // Schedules
@@ -2323,7 +2461,9 @@ export class ThinnyDatabase {
   /** Inserts a schedule, or replaces every field of the one with the same id. */
   public upsertSchedule(schedule: ScheduleRecord): void {
     this.db
-      .query("INSERT INTO schedules (id, title, prompt, agent_type, project_id, cwd, timing_json, target, enabled, session_id, last_run_at, next_run_at, run_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
+      .query(
+        "INSERT INTO schedules (id, title, prompt, agent_type, project_id, cwd, timing_json, target, enabled, only_when_changed, last_output_hash, session_id, last_run_at, next_run_at, run_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+      )
       .run(
         schedule.id,
         schedule.title,
@@ -2334,6 +2474,8 @@ export class ThinnyDatabase {
         JSON.stringify(schedule.timing),
         schedule.target,
         schedule.enabled ? 1 : 0,
+        schedule.onlyWhenChanged ? 1 : 0,
+        schedule.lastOutputHash ?? null,
         schedule.sessionId,
         schedule.lastRunAt,
         schedule.nextRunAt,
@@ -2342,7 +2484,9 @@ export class ThinnyDatabase {
         schedule.updatedAt,
       );
     this.db
-      .query("UPDATE schedules SET title = ?, prompt = ?, agent_type = ?, project_id = ?, cwd = ?, timing_json = ?, target = ?, enabled = ?, session_id = ?, last_run_at = ?, next_run_at = ?, run_count = ?, updated_at = ? WHERE id = ?")
+      .query(
+        "UPDATE schedules SET title = ?, prompt = ?, agent_type = ?, project_id = ?, cwd = ?, timing_json = ?, target = ?, enabled = ?, only_when_changed = ?, last_output_hash = ?, session_id = ?, last_run_at = ?, next_run_at = ?, run_count = ?, updated_at = ? WHERE id = ?",
+      )
       .run(
         schedule.title,
         schedule.prompt,
@@ -2352,6 +2496,8 @@ export class ThinnyDatabase {
         JSON.stringify(schedule.timing),
         schedule.target,
         schedule.enabled ? 1 : 0,
+        schedule.onlyWhenChanged ? 1 : 0,
+        schedule.lastOutputHash ?? null,
         schedule.sessionId,
         schedule.lastRunAt,
         schedule.nextRunAt,

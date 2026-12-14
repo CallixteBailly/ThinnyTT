@@ -202,6 +202,7 @@ export class ScheduleRunner {
       timing,
       target: input.target === "new" ? "new" : "reuse",
       enabled: true,
+      ...(input.onlyWhenChanged === true ? { onlyWhenChanged: true } : {}),
       sessionId: null,
       lastRunAt: null,
       nextRunAt: nextRunAt(timing, now, now)?.toISOString() ?? null,
@@ -236,6 +237,8 @@ export class ScheduleRunner {
       throw new ScheduleValidationError("This schedule already ran; give it a new time to run again");
     }
     const target = patch.target === undefined ? existing.target : patch.target === "new" ? "new" : "reuse";
+    const onlyWhenChanged =
+      patch.onlyWhenChanged === undefined ? Boolean(existing.onlyWhenChanged) : patch.onlyWhenChanged === true;
     const updated: ScheduleRecord = {
       ...existing,
       title: patch.title === undefined ? existing.title : optionalText(patch.title) ?? prompt.slice(0, 60),
@@ -245,6 +248,13 @@ export class ScheduleRunner {
       cwd,
       timing,
       target,
+      ...(onlyWhenChanged ? { onlyWhenChanged: true } : { onlyWhenChanged: false }),
+      // Reset the comparison baseline when the prompt changes so the next run always notifies.
+      ...(patch.prompt !== undefined && prompt !== existing.prompt
+        ? { lastOutputHash: null }
+        : existing.lastOutputHash
+          ? { lastOutputHash: existing.lastOutputHash }
+          : {}),
       // A schedule that creates a session each time has no session of its own.
       sessionId: target === "new" ? null : existing.sessionId,
       enabled,
@@ -354,8 +364,10 @@ export class ScheduleRunner {
       : once
         ? null
         : nextRunAt(schedule.timing, now, previous)?.toISOString() ?? null;
+    const latest = this.host.db.getSchedule(schedule.id);
     const updated: ScheduleRecord = {
       ...schedule,
+      lastOutputHash: latest?.lastOutputHash ?? schedule.lastOutputHash ?? null,
       sessionId: schedule.target === "reuse" && sessionId ? sessionId : schedule.sessionId,
       lastRunAt: now.toISOString(),
       nextRunAt: next,

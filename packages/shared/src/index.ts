@@ -212,8 +212,24 @@ export interface AssistantFact {
   expiresAt?: string | null;
   archiveReason?: string | null;
   mentionCount?: number;
+  /** Origin chat message id when the fact was learned from a conversation. */
+  sourceMessageId?: string | null;
+  /** Short excerpt of the user's message where this fact originated. */
+  sourceExcerpt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One entry of the credential vault, as the app and the assistant see it: the secret stays in the Keychain. */
+export interface VaultEntry {
+  id: string;
+  title: string;
+  /** The site the entry is for: scheme and host only. A fill goes only to a page of that origin. */
+  url: string;
+  username: string;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt: string | null;
 }
 
 /** Category of an owner trust or autonomy rule. */
@@ -254,12 +270,14 @@ export interface LearnedSkill {
 /** A live action proposed by the assistant waiting for an interactive confirm/decline. */
 export interface PendingProposal {
   id: string;
-  kind: "create" | "delete" | "mission";
+  kind: "create" | "delete" | "mission" | "tool";
   title: string;
   what: string;
   detail: string;
   timing?: ScheduleTiming;
   agentType?: AgentType;
+  /** Owner rule that triggered server-side confirmation, when applicable. */
+  ruleText?: string | null;
   proposedAt: number;
   expiresAt: number;
 }
@@ -337,6 +355,8 @@ export interface AssistantMemoryPayload {
   learnedSkills?: LearnedSkill[];
   /** Owner standing instructions injected with every assistant request. */
   standingInstruction?: string;
+  /** Sanitized personal writing style description (tone/structure only, no personal data). */
+  writingStyle?: string;
 }
 
 export type SessionGoalPhase = "active" | "paused" | "blocked" | "complete";
@@ -420,6 +440,10 @@ export interface ScheduleRecord {
   timing: ScheduleTiming;
   target: ScheduleTarget;
   enabled: boolean;
+  /** When true, suppress external/noisy recap notifications if the run's output is unchanged. */
+  onlyWhenChanged?: boolean;
+  /** Normalized content hash of the last completed run's output for change detection. */
+  lastOutputHash?: string | null;
   /** The reused session, once the first run created it. */
   sessionId: string | null;
   /** The session of the last run, once there was one. Computed, never stored. */
@@ -563,10 +587,26 @@ export interface ThinnySettings {
   quietHoursEnd: string;
   /** Persistent owner standing instructions injected alongside trust rules. */
   standingInstruction: string;
+  /** Sanitized personal writing style (tone, length, greetings; no emails/URLs/numbers). */
+  writingStyle: string;
   /** When true, the recap of a finished scheduled task goes to the allowed Telegram conversations. */
   telegramRecaps: boolean;
   /** Identifiers of the Telegram conversations allowed to talk to the assistant and receive recaps. */
   telegramChats: number[];
+  /** When true, the recap of a finished scheduled task also goes to the owner's own WhatsApp number. */
+  whatsappRecaps: boolean;
+  /** Identifier Meta gives to the WhatsApp Business number that sends (digits only). Empty when not set. */
+  whatsappPhoneNumberId: string;
+  /** The owner's own number with its country code (digits only): the only recipient allowed. */
+  whatsappRecipient: string;
+  /** Canonical origin of the n8n instance. Only n8n Cloud from the settings; another public host only through the environment. */
+  n8nBaseUrl: string;
+  /** When true, the assistant gets an isolated browser (a throwaway profile) in addition to Computer Use. */
+  isolatedBrowserEnabled: boolean;
+  /** What runs the isolated browser: a Chromium of the machine, or a container. */
+  isolatedBrowserRunner: "chrome" | "docker";
+  /** When true, the assistant looks at the mailbox by itself and says what needs the owner. */
+  automaticPreparation: boolean;
   agentBinaries: {
     claude: string;
     zcode: string;
@@ -1073,6 +1113,50 @@ export function normalizeClockTime(value: unknown, fallback: string): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+/**
+ * Sanitizes a personal writing style description (Nod's "drafts that sound like you"):
+ * keeps only tone, length, greeting and formatting habits by stripping emails, URLs,
+ * phone/account numbers, and quoted reply blocks.
+ */
+export function sanitizeWritingStyle(value: unknown): string {
+  if (typeof value !== "string") return "";
+  let text = value.replace(/\r\n?/g, "\n");
+  // Drop quoted reply tails or forwarded blocks
+  text = text
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .join(" ");
+  // Strip URLs, emails, and long numeric identifiers (phones, accounts, card-like digits)
+  text = text
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "")
+    .replace(/(?:\+?\d[\d\s().-]{5,}\d)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.slice(0, 600);
+}
+
+/** A number as the settings keep it: digits only, at most `max` of them, or empty. */
+export function normalizeDigitsSetting(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\D+/g, "").slice(0, max);
+}
+
+/**
+ * The address of an n8n instance as the settings keep it: n8n Cloud only (`name.app.n8n.cloud` or
+ * `name.n8n.run`), as an `https` origin without a path. Anything else, a local network address, another
+ * host or another scheme, is refused here: another host goes through the environment of the daemon.
+ */
+export function normalizeN8nBaseUrlSetting(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  const match = trimmed.match(
+    /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:app\.n8n\.cloud|n8n\.run)\/?$/i,
+  );
+  if (!match) return "";
+  return `https://${trimmed.slice(8).replace(/\/+$/, "")}`.toLowerCase();
+}
+
 export const DEFAULT_SETTINGS: ThinnySettings = {
   language: "fr",
   voiceMode: "local",
@@ -1109,8 +1193,16 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   quietHoursStart: "22:00",
   quietHoursEnd: "08:00",
   standingInstruction: "",
+  writingStyle: "",
   telegramRecaps: false,
   telegramChats: [],
+  whatsappRecaps: false,
+  whatsappPhoneNumberId: "",
+  whatsappRecipient: "",
+  n8nBaseUrl: "",
+  isolatedBrowserEnabled: false,
+  isolatedBrowserRunner: "chrome",
+  automaticPreparation: false,
   agentBinaries: {
     claude: "claude",
     zcode: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",

@@ -5,12 +5,21 @@ import {
   type AgentAvailability,
   type AgentType,
   type ApprovalRequest,
+  type AssistantFact,
+  type AssistantRule,
   type BaseSkill,
   type ComputerUseStepEvent,
   type DaemonSnapshot,
+  type ExperienceMode,
   type JarvisMessage,
   type JarvisMission,
+  type LearnedSkill,
+  type MemoryArea,
+  type MemoryStage,
+  type PendingProposal,
   type ProjectRecord,
+  type RuleCategory,
+  type ScheduleIdea,
   type ScheduleRecord,
   type SearchResult,
   type ServerEvent,
@@ -21,6 +30,7 @@ import {
   type SkillSourceInfo,
   type SlimeStatePayload,
   type ThinnySettings,
+  type UsageReport,
 } from "@thinnytt/shared";
 import {
   api,
@@ -37,17 +47,38 @@ import {
 } from "./api";
 import { buildProjectGroups } from "./projectUtils";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
+import { ntr } from "./nodStrings";
 import type { HeadView } from "./headSubtitle";
 import { webSpeaksJarvisReplies } from "./voice-speak";
 import { ConsoleShell } from "./components/ConsoleShell";
 import { JarvisThread } from "./components/JarvisThread";
+import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
 import { ProjectTable } from "./components/ProjectTable";
 import { NewSessionPanel } from "./components/NewSessionPanel";
-import { SchedulesPanel } from "./components/SchedulesPanel";
+import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
-import type { GoalAction } from "./components/SessionPage";
+import { SessionPage, type GoalAction } from "./components/SessionPage";
+import { SimpleWorkspace, type SimpleSection } from "./components/SimpleWorkspace";
+import { UsagePanel } from "./components/UsagePanel";
 import { looksLikeCommand } from "./components/chat/commands";
 import { describeCommand } from "./components/chat/FollowUpComposer";
+
+function currentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
 function upsertById<T extends { id: string }>(list: T[], item: T, prepend = false): T[] {
   const index = list.findIndex((existing) => existing.id === item.id);
@@ -90,7 +121,7 @@ const INITIAL_SLIME_STATE: SlimeStatePayload = buildSlimeState({
   approvals: [],
 });
 
-type CentreView = "jarvis" | "session" | "project" | "schedules";
+type CentreView = "jarvis" | "session" | "project" | "schedules" | "usage" | "memory";
 
 export const App: React.FC = () => {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -98,6 +129,17 @@ export const App: React.FC = () => {
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [missions, setMissions] = useState<JarvisMission[]>([]);
   const [jarvisMessages, setJarvisMessages] = useState<JarvisMessage[]>([]);
+  const [pendingProposal, setPendingProposal] = useState<PendingProposal | null>(null);
+  const [assistantFacts, setAssistantFacts] = useState<AssistantFact[]>([]);
+  const [rules, setRules] = useState<AssistantRule[]>([]);
+  const [learnedSkills, setLearnedSkills] = useState<LearnedSkill[]>([]);
+  const [importPrompt, setImportPrompt] = useState<string>("");
+  const [usageMonth, setUsageMonth] = useState<string>(() => currentMonthKey());
+  const [usageReport, setUsageReport] = useState<UsageReport | null>(null);
+  const [usageLoading, setUsageLoading] = useState<boolean>(false);
+  const [scheduleIdeas, setScheduleIdeas] = useState<ScheduleIdea[]>([]);
+  const [schedulePrefill, setSchedulePrefill] = useState<SchedulePrefill | null>(null);
+  const [simpleSection, setSimpleSection] = useState<SimpleSection>("chat");
   const [settings, setSettings] = useState<ThinnySettings>(DEFAULT_SETTINGS);
   const [slimeState, setSlimeState] = useState<SlimeStatePayload>(INITIAL_SLIME_STATE);
   const [agents, setAgents] = useState<AgentAvailability[]>([]);
@@ -179,6 +221,15 @@ export const App: React.FC = () => {
     if (Array.isArray(snapshot.schedules)) {
       setSchedules(snapshot.schedules);
     }
+    if ("pendingProposal" in snapshot) {
+      setPendingProposal(snapshot.pendingProposal ?? null);
+    }
+    if (Array.isArray(snapshot.rules)) {
+      setRules(snapshot.rules);
+    }
+    if (Array.isArray(snapshot.learnedSkills)) {
+      setLearnedSkills(snapshot.learnedSkills);
+    }
     setErrorBanner(null);
   }, []);
 
@@ -197,11 +248,40 @@ export const App: React.FC = () => {
 
   const refreshSchedules = useCallback(async () => {
     try {
-      setSchedules(await api.listSchedules());
+      const [list, ideas] = await Promise.all([
+        api.listSchedules(),
+        api.listScheduleIdeas(resolveUiLang(settingsRef.current.language)).catch(() => []),
+      ]);
+      setSchedules(list);
+      setScheduleIdeas(ideas);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("daemonUnavailable"));
     }
   }, [trNow]);
+
+  const refreshUsage = useCallback(async (month: string) => {
+    setUsageLoading(true);
+    try {
+      const report = await api.getUsageReport(month);
+      setUsageReport(report);
+    } catch {
+      // Usage report is auxiliary; keep existing state on transient errors
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
+  const refreshMemory = useCallback(async () => {
+    try {
+      const data = await api.getFullAssistantMemory(true);
+      setAssistantFacts(data.facts ?? []);
+      if (Array.isArray(data.rules)) setRules(data.rules);
+      if (Array.isArray(data.learnedSkills)) setLearnedSkills(data.learnedSkills);
+      if (typeof data.importPrompt === "string") setImportPrompt(data.importPrompt);
+    } catch {
+      // Keep existing state on transient errors
+    }
+  }, []);
 
   const fetchSessionDetail = useCallback(async (sessionId: string) => {
     try {
@@ -296,6 +376,15 @@ export const App: React.FC = () => {
           case "jarvis.mission_updated":
             setMissions((prev) => upsertById(prev, event.payload, true));
             break;
+          case "jarvis.proposal":
+            setPendingProposal(event.payload);
+            break;
+          case "rules.updated":
+            setRules(event.payload);
+            break;
+          case "learned_skills.updated":
+            setLearnedSkills(event.payload);
+            break;
           case "jarvis.speak": {
             // In the native shell the shell itself speaks this event (once); the page only
             // speaks in a plain browser, where it is the only listener.
@@ -358,10 +447,38 @@ export const App: React.FC = () => {
   }, [searchQuery]);
 
   useEffect(() => {
+    void refreshUsage(usageMonth);
+  }, [usageMonth, refreshUsage]);
+
+  useEffect(() => {
+    if (selectedView === "memory" || simpleSection === "memory") {
+      void refreshMemory();
+    }
+  }, [selectedView, simpleSection, refreshMemory]);
+
+  useEffect(() => {
+    if (selectedView === "schedules" || simpleSection === "tasks") {
+      void api.listScheduleIdeas(uiLang).then(
+        (ideas) => setScheduleIdeas(ideas),
+        () => undefined
+      );
+    }
+  }, [selectedView, simpleSection, uiLang, schedules.length]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setNewSessionOpen(false);
         setSettingsOpen(false);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        const nextMode: ExperienceMode =
+          (settingsRef.current.experienceMode ?? "simple") === "simple" ? "expert" : "simple";
+        setSettings((prev) => ({ ...prev, experienceMode: nextMode }));
+        void api.updateSettings({ experienceMode: nextMode }).then(
+          (res) => setSettings(res.settings),
+          () => undefined
+        );
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -672,18 +789,146 @@ export const App: React.FC = () => {
         language: settings.language,
         source,
       });
-      // The reply is spoken by the `jarvis.speak` event (shell or browser), never from here as
-      // well: speaking twice made the shell cut its rendering and start the reply again.
-      if (reply.message) {
+      if (text.trim().toLowerCase() === "/clear") {
+        await fetchState();
+      } else if (reply.message) {
         setJarvisMessages((prev) => upsertById(prev, reply.message!));
       } else {
         await fetchState();
       }
+      void refreshUsage(usageMonth);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("jarvisRequestFailed", { name: settings.assistantName }));
     } finally {
       setSendingJarvis(false);
     }
+  };
+
+  const handleDecideProposal = async (proposalId: string, accepted: boolean) => {
+    try {
+      const res = await api.decidePendingProposal(proposalId, accepted, settingsRef.current.language);
+      setPendingProposal(res.proposal ?? null);
+      if (res.reply?.message) {
+        setJarvisMessages((prev) => upsertById(prev, res.reply.message!));
+      } else {
+        await fetchState();
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : trNow("jarvisRequestFailed", { name: settings.assistantName }));
+    }
+  };
+
+  const handleChangeExperienceMode = (mode: ExperienceMode) => {
+    setSettings((prev) => ({ ...prev, experienceMode: mode }));
+    void handleUpdateSettings({ experienceMode: mode });
+  };
+
+  const handleScheduleSession = (session: UiSession) => {
+    const msgs = messagesBySession[session.id] ?? [];
+    const firstUserMsg = msgs.find((m) => m.role === "user" && m.content.trim().length > 0);
+    const prompt = firstUserMsg?.content.trim() || session.title?.trim() || session.lastSummary?.trim() || "";
+    setSchedulePrefill({
+      title: session.title?.trim() || undefined,
+      prompt,
+      agentType: session.agentType,
+      projectId: session.projectId ?? null,
+      cwd: session.projectId ? null : session.cwd || null,
+      timing: { kind: "daily", time: "09:00" },
+      target: "reuse",
+    });
+    if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+      setSelectedSessionId(null);
+      setSimpleSection("tasks");
+    } else {
+      showCentreView("schedules");
+    }
+  };
+
+  const handleSaveUsageLimits = async (limits: {
+    monthlyBudgetUsd: number | null;
+    taskCheckInUsd: number | null;
+  }) => {
+    const res = await api.updateUsageLimits(limits);
+    setSettings(res.settings);
+    await refreshUsage(usageMonth);
+  };
+
+  const handleExportUsageCsv = async (month: string) => {
+    try {
+      const csv = await api.exportUsageCsv(month);
+      downloadTextFile(`thinnytt-usage-${month}.csv`, csv, "text/csv;charset=utf-8");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : trNow("daemonUnavailable"));
+    }
+  };
+
+  const handleAddMemoryFact = async (input: { text: string; area: MemoryArea; expiresAt?: string | null }) => {
+    const res = await api.addAssistantFactItem(input);
+    setAssistantFacts((prev) => [res.fact, ...prev.filter((f) => f.id !== res.fact.id)]);
+  };
+
+  const handleUpdateMemoryFact = async (
+    id: string,
+    patch: { text?: string; area?: MemoryArea; stage?: MemoryStage; expiresAt?: string | null }
+  ) => {
+    const res = await api.updateAssistantFact(id, patch);
+    setAssistantFacts((prev) => prev.map((f) => (f.id === id ? res.fact : f)));
+  };
+
+  const handleDeleteMemoryFact = async (id: string) => {
+    await api.deleteAssistantFact(id);
+    setAssistantFacts((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleImportMemoryFacts = async (rawText: string) => {
+    const res = await api.importAssistantFacts(rawText);
+    setAssistantFacts(res.facts);
+    return { added: res.added, skipped: res.skipped };
+  };
+
+  const handleExportMemoryMarkdown = async () => {
+    try {
+      const md = await api.exportAssistantMemoryMarkdown(uiLang);
+      downloadTextFile("thinnytt-memory.md", md, "text/markdown;charset=utf-8");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : trNow("daemonUnavailable"));
+    }
+  };
+
+  const handleAddRule = async (input: { text: string; category: RuleCategory }) => {
+    const res = await api.addRule(input.text, input.category);
+    setRules(res.rules);
+  };
+
+  const handleToggleRule = async (id: string, enabled: boolean) => {
+    const res = await api.updateRule(id, { enabled });
+    setRules(res.rules);
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    const res = await api.deleteRule(id);
+    setRules(res.rules);
+  };
+
+  const handleSaveLearnedSkill = async (input: {
+    id?: string;
+    name: string;
+    description: string;
+    body: string;
+    note?: string;
+  }) => {
+    const res = await api.saveLearnedSkill(input);
+    setLearnedSkills(res.skills);
+  };
+
+  const handleRollbackLearnedSkill = async (id: string, version: number) => {
+    const res = await api.rollbackLearnedSkill(id, version);
+    setLearnedSkills(res.skills);
+  };
+
+  const handleDeleteLearnedSkill = async (id: string) => {
+    const res = await api.deleteLearnedSkill(id);
+    setLearnedSkills(res.skills);
   };
 
   const handleStopMission = async (missionId: string) => {
@@ -734,8 +979,65 @@ export const App: React.FC = () => {
         : null
       : null;
 
-  // What a view of the rail shows in the centre: the Jarvis thread, the project table, or the
-  // scheduled tasks. Without such a view the centre is the dashboard, or the page of the open session.
+  const schedulesPanelNode = (
+    <SchedulesPanel
+      schedules={schedules}
+      projects={projects}
+      defaultAgent={settings.defaultAgent}
+      onChanged={refreshSchedules}
+      onError={setErrorBanner}
+      sessions={sessions}
+      onOpenSession={handleOpenSessionRun}
+      railProjectId={activeProjectGroup?.project?.id ?? null}
+      ideas={scheduleIdeas}
+      prefill={schedulePrefill}
+      onClearPrefill={() => setSchedulePrefill(null)}
+    />
+  );
+
+  const usagePanelNode = (
+    <UsagePanel
+      lang={uiLang}
+      report={usageReport}
+      loading={usageLoading}
+      month={usageMonth}
+      onChangeMonth={setUsageMonth}
+      onSaveLimits={handleSaveUsageLimits}
+      onExportCsv={handleExportUsageCsv}
+      onOpenSession={handleSelectSession}
+    />
+  );
+
+  const memoryPanelNode = (
+    <MemoryRulesPanel
+      lang={uiLang}
+      facts={assistantFacts}
+      rules={rules}
+      learnedSkills={learnedSkills}
+      settings={settings}
+      importPrompt={importPrompt}
+      onAddFact={handleAddMemoryFact}
+      onUpdateFact={handleUpdateMemoryFact}
+      onDeleteFact={handleDeleteMemoryFact}
+      onImportFacts={handleImportMemoryFacts}
+      onExportMarkdown={handleExportMemoryMarkdown}
+      onUpdateSettings={handleUpdateSettings}
+      onAddRule={handleAddRule}
+      onToggleRule={handleToggleRule}
+      onDeleteRule={handleDeleteRule}
+      onSaveLearnedSkill={handleSaveLearnedSkill}
+      onRollbackLearnedSkill={handleRollbackLearnedSkill}
+      onDeleteLearnedSkill={handleDeleteLearnedSkill}
+      onJumpToChat={() => {
+        setSelectedSessionId(null);
+        setSelectedView("jarvis");
+        setSimpleSection("chat");
+      }}
+    />
+  );
+
+  // What a view of the rail shows in the centre: the Jarvis thread, the project table,
+  // scheduled tasks, usage & budget, or memory & rules.
   const centreContent =
     selectedView === "project" && activeProjectGroup ? (
       <ProjectTable
@@ -766,20 +1068,15 @@ export const App: React.FC = () => {
         onUpdateSettings={handleUpdateSettings}
         onOpenSettings={() => setSettingsOpen(true)}
         onSelectSession={handleSelectSession}
+        pendingProposal={pendingProposal}
+        onDecideProposal={handleDecideProposal}
       />
     ) : selectedView === "schedules" ? (
-      <SchedulesPanel
-        schedules={schedules}
-        projects={projects}
-        defaultAgent={settings.defaultAgent}
-        onChanged={refreshSchedules}
-        onError={setErrorBanner}
-        sessions={sessions}
-        // A row of the history opens the report of its own run.
-        onOpenSession={handleOpenSessionRun}
-        // The creation form of a task opens on the project picked in the rail.
-        railProjectId={activeProjectGroup?.project?.id ?? null}
-      />
+      schedulesPanelNode
+    ) : selectedView === "usage" ? (
+      usagePanelNode
+    ) : selectedView === "memory" ? (
+      memoryPanelNode
     ) : null;
 
   const centreTitle =
@@ -789,10 +1086,14 @@ export const App: React.FC = () => {
         ? t("jarvisCommandCenter", { name: settings.assistantName })
         : selectedView === "schedules"
           ? t("schedules")
-          : undefined;
+          : selectedView === "usage"
+            ? ntr(uiLang, "usageTitle")
+            : selectedView === "memory"
+              ? ntr(uiLang, "memoryTitle")
+              : undefined;
 
   // What each centre view counts, for the subtitle of the header: the project its sessions,
-  // the schedules their tasks, the Jarvis thread nothing.
+  // the schedules their tasks, other rail views nothing.
   const centreHeadView: HeadView | undefined =
     selectedView === "project" && activeProjectGroup
       ? {
@@ -801,7 +1102,7 @@ export const App: React.FC = () => {
           total: activeProjectGroup.allSessions.length,
           running: activeProjectGroup.runningCount,
         }
-      : selectedView === "jarvis"
+      : selectedView === "jarvis" || selectedView === "usage" || selectedView === "memory"
         ? { kind: "none" }
         : selectedView === "schedules"
           ? {
@@ -822,124 +1123,219 @@ export const App: React.FC = () => {
         ) ?? null)
       : null;
 
+  const bannerNode =
+    (errorBanner || wsStatus === "disconnected") && (
+      <div className="conn-banner" role="alert">
+        <span>{errorBanner ?? t("disconnectedBanner")}</span>
+        <div className="conn-banner-actions">
+          {errorBanner && wsStatus !== "disconnected" && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setErrorBanner(null)}
+            >
+              {t("dismiss")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setErrorBanner(null);
+              void fetchState();
+            }}
+          >
+            {t("retry")}
+          </button>
+        </div>
+      </div>
+    );
+
+  const sessionSkillsProp =
+    skillBase.length > 0
+      ? {
+          base: skillBase,
+          auto: settings.skillAutoSelect,
+          onMatch: handleMatchSkills,
+          onSearch: handleSearchSkills,
+          onPin: selectedSession
+            ? (name: string) => applyPinnedSkills(selectedSession.id, { pin: [name] })
+            : async () => undefined,
+          onUnpin: selectedSession
+            ? (name: string) => applyPinnedSkills(selectedSession.id, { unpin: [name] })
+            : async () => undefined,
+        }
+      : undefined;
+
+  const experienceMode: ExperienceMode = settings.experienceMode ?? "simple";
+
+  const simpleSessionContent = selectedSession ? (
+    <SessionPage
+      session={selectedSession}
+      schedule={selectedSchedule}
+      reportAt={selectedRunAt}
+      onBack={handleBackFromSession}
+      messages={messagesBySession[selectedSession.id] ?? []}
+      approvals={approvals}
+      diff={diffBySession[selectedSession.id] ?? ""}
+      streamingText={streamBySession[selectedSession.id] ?? ""}
+      streamingThinking={thinkingBySession[selectedSession.id] ?? ""}
+      retrying={Boolean(retryingSessions[selectedSession.id])}
+      sending={Boolean(sendingBySession[selectedSession.id])}
+      onSendSessionMessage={handleSendSessionMessage}
+      onRevealPath={handleRevealSessionPath}
+      onCancelSession={handleCancelSession}
+      onRetrySession={handleRetrySession}
+      onCloseSession={handleCloseSession}
+      onReopenSession={handleReopenSession}
+      onArchiveSession={handleArchiveSession}
+      onResolveApproval={handleResolveApproval}
+      goal={goalBySession[selectedSession.id] ?? null}
+      usage={usageBySession[selectedSession.id]}
+      gitBranch={branchBySession[selectedSession.id] ?? null}
+      commands={commands}
+      skills={sessionSkillsProp}
+      commandReply={commandReply && commandReply.sessionId === selectedSessionId ? commandReply.text : null}
+      goalBusy={goalBusy}
+      onLoadSpill={handleLoadSpill}
+      onGoalAction={handleGoalAction}
+      onScheduleSession={handleScheduleSession}
+    />
+  ) : null;
+
   return (
     <LangProvider lang={uiLang}>
-      <ConsoleShell
-        projectGroups={projectGroups}
-        sessions={sessions}
-        selectedProjectKey={selectedProjectKey}
-        selectedSessionId={selectedSessionId}
-        onBackFromSession={handleBackFromSession}
-        onShowDashboard={handleShowDashboard}
-        selectedSchedule={selectedSchedule}
-        selectedRunAt={selectedRunAt}
-        streamBySession={streamBySession}
-        thinkingBySession={thinkingBySession}
-        slimeState={slimeState}
-        messagesBySession={messagesBySession}
-        approvals={approvals}
-        diffBySession={diffBySession}
-        gitBranchBySession={branchBySession}
-        retryingSessions={retryingSessions}
-        sendingJarvis={sendingJarvis}
-        lang={uiLang}
-        dashboardTheme={settings.dashboardTheme ?? "simple"}
-        onDashboardTheme={(dashboardTheme) => void handleUpdateSettings({ dashboardTheme })}
-        syncing={syncing}
-        lastJarvisReply={lastJarvisReply}
-        voiceLanguage={settings.language}
-        assistantName={settings.assistantName}
-        centreContent={centreContent}
-        centreTitle={centreTitle}
-        centreHeadView={centreHeadView}
-        computerUseSteps={computerUseSteps}
-        onClearComputerUseSteps={async () => {
-          setComputerUseSteps([]);
-          try {
-            await api.clearComputerUseSteps();
-          } catch {
-            // Keep cleared locally
+      {experienceMode === "simple" ? (
+        <SimpleWorkspace
+          lang={uiLang}
+          settings={settings}
+          slimeState={slimeState}
+          projects={projects}
+          sessions={sessions}
+          approvals={approvals}
+          missions={missions}
+          jarvisMessages={jarvisMessages}
+          schedules={schedules}
+          computerUseSteps={computerUseSteps}
+          pendingProposal={pendingProposal}
+          usageReport={usageReport}
+          sendingJarvis={sendingJarvis}
+          resumingMissions={resumingMissions}
+          section={simpleSection}
+          selectedSessionId={selectedSessionId}
+          banner={bannerNode}
+          tasksContent={schedulesPanelNode}
+          usageContent={usagePanelNode}
+          memoryContent={memoryPanelNode}
+          sessionContent={simpleSessionContent}
+          onChangeSection={(nextSection) => {
+            setSelectedSessionId(null);
+            setSelectedRunAt(null);
+            setSimpleSection(nextSection);
+          }}
+          onChangeMode={handleChangeExperienceMode}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
+          onSendJarvis={handleSendJarvisMessage}
+          onDecideProposal={handleDecideProposal}
+          onResolveApproval={handleResolveApproval}
+          onOpenSession={(sessionId) => {
+            setSelectedSessionId(sessionId);
+            setSelectedRunAt(null);
+            void fetchSessionDetail(sessionId);
+          }}
+          onBackFromSession={() => {
+            setSelectedSessionId(null);
+            setSelectedRunAt(null);
+          }}
+          onCancelSession={handleCancelSession}
+          onRetrySession={(id) => handleRetrySession(id)}
+          onStopMission={handleStopMission}
+          onResumeMission={handleResumeMission}
+        />
+      ) : (
+        <ConsoleShell
+          projectGroups={projectGroups}
+          sessions={sessions}
+          selectedProjectKey={selectedProjectKey}
+          selectedSessionId={selectedSessionId}
+          onBackFromSession={handleBackFromSession}
+          onShowDashboard={handleShowDashboard}
+          selectedSchedule={selectedSchedule}
+          selectedRunAt={selectedRunAt}
+          streamBySession={streamBySession}
+          thinkingBySession={thinkingBySession}
+          slimeState={slimeState}
+          messagesBySession={messagesBySession}
+          approvals={approvals}
+          diffBySession={diffBySession}
+          gitBranchBySession={branchBySession}
+          retryingSessions={retryingSessions}
+          sendingJarvis={sendingJarvis}
+          lang={uiLang}
+          dashboardTheme={settings.dashboardTheme ?? "simple"}
+          onDashboardTheme={(dashboardTheme) => void handleUpdateSettings({ dashboardTheme })}
+          experienceMode={experienceMode}
+          onExperienceMode={handleChangeExperienceMode}
+          syncing={syncing}
+          lastJarvisReply={lastJarvisReply}
+          voiceLanguage={settings.language}
+          assistantName={settings.assistantName}
+          centreContent={centreContent}
+          centreTitle={centreTitle}
+          centreHeadView={centreHeadView}
+          computerUseSteps={computerUseSteps}
+          onClearComputerUseSteps={async () => {
+            setComputerUseSteps([]);
+            try {
+              await api.clearComputerUseSteps();
+            } catch {
+              // Keep cleared locally
+            }
+          }}
+          banner={bannerNode}
+          onSelectProject={handleSelectProject}
+          onSelectSession={handleSelectSession}
+          onRetrySession={(id) => handleRetrySession(id)}
+          onCloseSession={(id) => handleCloseSession(id)}
+          onArchiveSession={(id) => handleArchiveSession(id)}
+          onReopenSession={(id) => handleReopenSession(id)}
+          onCancelSession={handleCancelSession}
+          onResolveApproval={handleResolveApproval}
+          onOpenNewSession={(projectId, initialCwd) =>
+            handleOpenNewSession(projectId, initialCwd)
           }
-        }}
-        banner={
-          (errorBanner || wsStatus === "disconnected") && (
-            <div className="conn-banner" role="alert">
-              <span>{errorBanner ?? t("disconnectedBanner")}</span>
-              <div className="conn-banner-actions">
-                {errorBanner && wsStatus !== "disconnected" && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setErrorBanner(null)}
-                  >
-                    {t("dismiss")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setErrorBanner(null);
-                    void fetchState();
-                  }}
-                >
-                  {t("retry")}
-                </button>
-              </div>
-            </div>
-          )
-        }
-        onSelectProject={handleSelectProject}
-        onSelectSession={handleSelectSession}
-        onRetrySession={(id) => handleRetrySession(id)}
-        onCloseSession={(id) => handleCloseSession(id)}
-        onArchiveSession={(id) => handleArchiveSession(id)}
-        onReopenSession={(id) => handleReopenSession(id)}
-        onCancelSession={handleCancelSession}
-        onResolveApproval={handleResolveApproval}
-        onOpenNewSession={(projectId, initialCwd) =>
-          handleOpenNewSession(projectId, initialCwd)
-        }
-        onOpenSettings={() => setSettingsOpen(true)}
-        onSelectJarvis={() => showCentreView("jarvis")}
-        jarvisActive={selectedView === "jarvis"}
-        onSelectSchedules={() => showCentreView("schedules")}
-        schedulesActive={selectedView === "schedules"}
-        searchQuery={searchQuery}
-        searchResults={searchResults}
-        onSearchChange={setSearchQuery}
-        selectedGoal={selectedSession ? goalBySession[selectedSession.id] ?? null : null}
-        selectedUsage={selectedSession ? usageBySession[selectedSession.id] : undefined}
-        commands={commands}
-        skills={
-          skillBase.length > 0
-            ? {
-                base: skillBase,
-                auto: settings.skillAutoSelect,
-                onMatch: handleMatchSkills,
-                onSearch: handleSearchSkills,
-                onPin: selectedSession
-                  ? (name: string) => applyPinnedSkills(selectedSession.id, { pin: [name] })
-                  : async () => undefined,
-                onUnpin: selectedSession
-                  ? (name: string) => applyPinnedSkills(selectedSession.id, { unpin: [name] })
-                  : async () => undefined,
-              }
-            : undefined
-        }
-        commandReply={commandReply && commandReply.sessionId === selectedSessionId ? commandReply.text : null}
-        goalBusy={goalBusy}
-        onLoadSpill={handleLoadSpill}
-        onGoalAction={handleGoalAction}
-        onSubmitJarvis={handleSendJarvisMessage}
-        onDiscoverSessions={() => {
-          void handleDiscoverSessions();
-        }}
-        onSendSessionMessage={handleSendSessionMessage}
-        onRevealSessionPath={handleRevealSessionPath}
-        sendingBySession={sendingBySession}
-        onCreateProject={handleCreateProject}
-      />
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSelectJarvis={() => showCentreView("jarvis")}
+          jarvisActive={selectedView === "jarvis"}
+          onSelectSchedules={() => showCentreView("schedules")}
+          schedulesActive={selectedView === "schedules"}
+          onSelectUsage={() => showCentreView("usage")}
+          usageActive={selectedView === "usage"}
+          onSelectMemory={() => showCentreView("memory")}
+          memoryActive={selectedView === "memory"}
+          onScheduleSession={handleScheduleSession}
+          searchQuery={searchQuery}
+          searchResults={searchResults}
+          onSearchChange={setSearchQuery}
+          selectedGoal={selectedSession ? goalBySession[selectedSession.id] ?? null : null}
+          selectedUsage={selectedSession ? usageBySession[selectedSession.id] : undefined}
+          commands={commands}
+          skills={sessionSkillsProp}
+          commandReply={commandReply && commandReply.sessionId === selectedSessionId ? commandReply.text : null}
+          goalBusy={goalBusy}
+          onLoadSpill={handleLoadSpill}
+          onGoalAction={handleGoalAction}
+          onSubmitJarvis={handleSendJarvisMessage}
+          onDiscoverSessions={() => {
+            void handleDiscoverSessions();
+          }}
+          onSendSessionMessage={handleSendSessionMessage}
+          onRevealSessionPath={handleRevealSessionPath}
+          sendingBySession={sendingBySession}
+          onCreateProject={handleCreateProject}
+        />
+      )}
 
       {newSessionOpen && (
         <NewSessionPanel
@@ -963,6 +1359,7 @@ export const App: React.FC = () => {
           onSearchSkills={handleSearchSkills}
           onClose={() => setSettingsOpen(false)}
           onSave={handleUpdateSettings}
+          onUpdateSettings={handleUpdateSettings}
         />
       )}
     </LangProvider>

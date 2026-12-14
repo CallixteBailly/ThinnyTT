@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import { HermesAdapter } from "../src/adapters/hermes";
 import { ZCodeAdapter } from "../src/adapters/zcode";
+import { readBinaryVersion, resolveBinaryPath } from "../src/adapters/types";
 
 const tempDirs: string[] = [];
 
@@ -142,5 +143,30 @@ describe("External agent read-only discovery", () => {
     expect(discovered[0]!.nativeSessionId).toBe("hermes-1");
     expect(discovered[0]!.title).toBe("Deploy worker");
     expect(discovered[0]!.status).toBe("completed");
+  });
+});
+
+describe("Binary lookup and version probe", () => {
+  test("gives up on time, and stops for good a program that ignores TERM", async () => {
+    const root = createTempDir();
+    // Hermes was seen surviving the TERM sent when its version ran late: no caller may wait for that.
+    const started = performance.now();
+    const version = await readBinaryVersion(
+      "/bin/sh",
+      ["-c", 'trap "" TERM; cd "$1"; sleep 1; touch still-alive', "sh", root],
+      200,
+    );
+    expect(version).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1500);
+    // Had the program survived, it would have written that file a second after it began.
+    await Bun.sleep(1600);
+    expect(existsSync(join(root, "still-alive"))).toBe(false);
+  });
+
+  test("returns the first line of a program that answers, and null for one that fails", async () => {
+    expect(await readBinaryVersion("/bin/echo", ["2.1.202 (Claude Code)"])).toBe("2.1.202 (Claude Code)");
+    expect(await readBinaryVersion("/bin/sh", ["-c", "exit 3"])).toBeNull();
+    expect(await resolveBinaryPath("ls")).toBe("/bin/ls");
+    expect(await resolveBinaryPath("definitely-not-a-binary-on-this-machine")).toBeNull();
   });
 });

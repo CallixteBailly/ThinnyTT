@@ -6,7 +6,9 @@ import {
   type ProjectGroup,
 } from "../projectUtils";
 import { useT, type UiLang } from "../i18n";
+import { ntr } from "../nodStrings";
 import { IconClock, IconPlus, IconSettings } from "./Icons";
+import { IconChart, IconMemory } from "./NodIcons";
 
 export interface ConsoleRailProps {
   projectGroups: ProjectGroup[];
@@ -25,6 +27,12 @@ export interface ConsoleRailProps {
   onSelectSchedules?: () => void;
   /** True while the scheduled tasks are the active centre view. */
   schedulesActive?: boolean;
+  /** Opens the Usage & Budget view. */
+  onSelectUsage?: () => void;
+  usageActive?: boolean;
+  /** Opens the Memory, Rules & Learned Skills view. */
+  onSelectMemory?: () => void;
+  memoryActive?: boolean;
   /** Comes back to the dashboard of the sessions, the default view of the centre. */
   onShowDashboard?: () => void;
   /** True while the dashboard is the view of the centre. */
@@ -50,6 +58,10 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
   jarvisActive = false,
   onSelectSchedules,
   schedulesActive = false,
+  onSelectUsage,
+  usageActive = false,
+  onSelectMemory,
+  memoryActive = false,
   onShowDashboard,
   dashboardActive = false,
 }) => {
@@ -95,6 +107,32 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
           aria-pressed={schedulesActive}
         >
           <IconClock size={16} />
+        </button>
+      )}
+
+      {onSelectUsage && (
+        <button
+          type="button"
+          className={`rail-btn ${usageActive ? "is-on" : ""}`}
+          onClick={onSelectUsage}
+          title={ntr(lang, "navUsage")}
+          aria-label={ntr(lang, "navUsage")}
+          aria-pressed={usageActive}
+        >
+          <IconChart size={16} />
+        </button>
+      )}
+
+      {onSelectMemory && (
+        <button
+          type="button"
+          className={`rail-btn ${memoryActive ? "is-on" : ""}`}
+          onClick={onSelectMemory}
+          title={ntr(lang, "navMemory")}
+          aria-label={ntr(lang, "navMemory")}
+          aria-pressed={memoryActive}
+        >
+          <IconMemory size={16} />
         </button>
       )}
 

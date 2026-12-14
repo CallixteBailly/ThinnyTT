@@ -38,6 +38,8 @@ import {
   isConfirmationExpired,
 } from "./assistant-confirmation";
 import { buildUsageReport, monthRange } from "./usage-report";
+import { evaluateOwnerPolicy } from "./policy-guard";
+import type { IntegrationTools } from "./integrations";
 import { computerBatchFromTool, computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
 import { getGitDiff } from "./git";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "./llm-keys";
@@ -106,7 +108,15 @@ const HISTORY_LOOKBACK = 40;
 type ProposedAction =
   | { kind: "create"; input: ScheduleInput; timing: ScheduleTiming; what: string; title: string }
   | { kind: "delete"; scheduleId: string; what: string; title: string }
-  | { kind: "mission"; goal: string; language: ResolvedLanguage; what: string; title: string };
+  | { kind: "mission"; goal: string; language: ResolvedLanguage; what: string; title: string }
+  | {
+      kind: "tool";
+      toolName: string;
+      args: Record<string, unknown>;
+      ruleText: string;
+      what: string;
+      title: string;
+    };
 
 type PendingAction = ProposedAction & {
   id: string;
@@ -139,6 +149,10 @@ const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function refused(toolName: string, error: string) {
   return { ok: false, result: { error }, action: { tool: toolName, ok: false, summary: error } };
 }
+
+/** The order that asks for a day to be prepared, alone in the message ("prépare", "prepare my day"). */
+const PREPARE_REQUEST =
+  /^(?:prepar\w*|pr[ée]par\w*)(?:\s+(?:ma\s+journ[ée]e|la\s+journ[ée]e|my\s+day|moi|mes\s+r[ée]ponses|my\s+replies))?[!.]?$/i;
 
 /** The agent the model named, else the one of the settings: a name that runs no task is never kept. */
 function scheduleAgentType(value: unknown, fallback: AgentType): AgentType {
@@ -439,6 +453,17 @@ export class JarvisSupervisor {
   /** The action that waits for a yes, when there is one. */
   private pending: PendingAction | null = null;
   private readonly skillChoiceTimeoutMs: number;
+  /**
+   * The tools of the outside services (Linear, Notion, n8n, Composio, the vault, the isolated
+   * browser), wired by ConnectorsService. Only a configured service lends its tools to the model.
+   */
+  public integrations: IntegrationTools | null = null;
+  /**
+   * Prepares a day for the owner, when they ask for it: the mailbox is sorted and a draft is
+   * written under each message that asks for an answer. Wired by ConnectorsService.
+   */
+  public preparer: ((language: ResolvedLanguage) => Promise<{ replyText: string; speechText: string } | null>) | null =
+    null;
   /** Optional read-only Outlook inbox reader wired by ConnectorsService, in addition to Computer Use. */
   public inboxReader:
     | ((options: { limit?: number; unreadOnly?: boolean }) => Promise<
@@ -634,7 +659,7 @@ export class JarvisSupervisor {
       const pending = this.livePending();
       if (pending && isBareAgreement(input.text)) {
         return finish(
-          this.settlePending(pending, agreementAtStart(input.text) === "yes", language, input.source),
+          await this.settlePending(pending, agreementAtStart(input.text) === "yes", language, input.source),
         );
       }
       // A no that says something else ("no, at 9 instead") drops the proposal; the sentence goes on.
@@ -644,6 +669,34 @@ export class JarvisSupervisor {
       }
 
       // Chat slash commands (/tasks, /status, /usage, /memory, /rules, /stop, /clear, /help)
+      if (input.text.trim().toLowerCase() === "/clear") {
+        const removed = this.orchestrator.db.clearJarvisMessages();
+        const text =
+          language !== "en"
+            ? `Conversation effacée (${removed} message(s)).`
+            : `Conversation cleared (${removed} message(s)).`;
+        const nowIso = new Date().toISOString();
+        const ephemeralId = `jarvis-clear-${Date.now()}`;
+        return {
+          speakId: ephemeralId,
+          replyText: text,
+          speechText: text,
+          language,
+          actions: [],
+          missionId: null,
+          message: {
+            id: ephemeralId,
+            role: "jarvis",
+            text,
+            speechText: text,
+            language,
+            source: input.source,
+            actions: [],
+            missionId: null,
+            createdAt: nowIso,
+          },
+        };
+      }
       const slashReply = await this.handleSlashCommand(input.text, language, input.source);
       if (slashReply) {
         return finish(slashReply);
@@ -685,7 +738,10 @@ export class JarvisSupervisor {
       if (llmReply) {
         // An agent run as the supervisor through its CLI is not an API to ask again.
         if (remember && settings.jarvisProvider !== "local-cli") {
-          this.rememberExchange(input.text, llmReply.replyText);
+          this.rememberExchange(input.text, llmReply.replyText, {
+            messageId: userMsg.id,
+            excerpt: input.text,
+          });
         }
         return finish({
           language,
@@ -843,6 +899,18 @@ export class JarvisSupervisor {
         expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
       };
     }
+    if (p.kind === "tool") {
+      return {
+        id: p.id,
+        kind: "tool",
+        title: p.title,
+        what: p.what,
+        detail: p.ruleText,
+        ruleText: p.ruleText,
+        proposedAt: p.proposedAt,
+        expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
+      };
+    }
     return {
       id: p.id,
       kind: "mission",
@@ -859,11 +927,11 @@ export class JarvisSupervisor {
   }
 
   /** Settles a live proposal from an interactive button click in the UI. */
-  public settlePendingProposal(
+  public async settlePendingProposal(
     id: string,
     accepted: boolean,
     preferredLanguage?: LanguageCode,
-  ): JarvisReply | null {
+  ): Promise<JarvisReply | null> {
     const pending = this.livePending();
     if (!pending || pending.id !== id) return null;
     const settings = this.orchestrator.db.getSettings();
@@ -871,7 +939,7 @@ export class JarvisSupervisor {
       preferredLanguage === "en" || (preferredLanguage !== "fr" && settings.language === "en")
         ? "en"
         : "fr";
-    const draft = this.settlePending(pending, accepted, lang, "text");
+    const draft = await this.settlePending(pending, accepted, lang, "text");
     return this.finalizeReply(draft);
   }
 
@@ -1053,11 +1121,14 @@ export class JarvisSupervisor {
   }
 
   /** Runs what the user agreed to. The proposal is spent before anything runs, so it runs once. */
-  private runPending(pending: PendingAction, toolName: string): {
+  private async runPending(pending: PendingAction, toolName: string): Promise<{
     ok: boolean;
     result: unknown;
     action: JarvisActionResult;
-  } {
+  }> {
+    if (pending.kind === "tool") {
+      return this.executeTool(pending.toolName, pending.args, { skipConfirmPolicy: true });
+    }
     if (pending.kind === "create") {
       try {
         const schedule = this.orchestrator.schedules.create(pending.input);
@@ -1096,12 +1167,12 @@ export class JarvisSupervisor {
   }
 
   /** The reply to a bare "yes" or "no" that answers a proposal. The proposal is spent. */
-  private settlePending(
+  private async settlePending(
     pending: PendingAction,
     agreed: boolean,
     language: ResolvedLanguage,
     source: "voice" | "text",
-  ): ReplyDraft {
+  ): Promise<ReplyDraft> {
     this.pending = null;
     this.emitPendingProposal();
     const french = language !== "en";
@@ -1112,7 +1183,10 @@ export class JarvisSupervisor {
     if (pending.kind === "mission") {
       return this.missionStarted(this.startAutonomousMission(pending.goal, language).mission, language, source);
     }
-    const run = this.runPending(pending, pending.kind === "create" ? "create_schedule" : "delete_schedule");
+    const run = await this.runPending(
+      pending,
+      pending.kind === "tool" ? pending.toolName : pending.kind === "create" ? "create_schedule" : "delete_schedule",
+    );
     if (!run.ok) {
       const reason = String((run.result as { error: string }).error);
       return {
@@ -1125,13 +1199,17 @@ export class JarvisSupervisor {
       };
     }
     const text =
-      pending.kind === "create"
+      pending.kind === "tool"
         ? french
-          ? `C'est fait : tâche « ${pending.title} » créée, ${describeTimingWords(pending.timing, "fr")}, avec ${String(pending.input.agentType)}.`
-          : `Done: task "${pending.title}" created, ${describeTimingWords(pending.timing, "en")}, with ${String(pending.input.agentType)}.`
-        : french
-          ? `C'est fait : tâche « ${pending.title} » supprimée.`
-          : `Done: task "${pending.title}" deleted.`;
+          ? `C'est fait : ${run.action.summary}.`
+          : `Done: ${run.action.summary}.`
+        : pending.kind === "create"
+          ? french
+            ? `C'est fait : tâche « ${pending.title} » créée, ${describeTimingWords(pending.timing, "fr")}, avec ${String(pending.input.agentType)}.`
+            : `Done: task "${pending.title}" created, ${describeTimingWords(pending.timing, "en")}, with ${String(pending.input.agentType)}.`
+          : french
+            ? `C'est fait : tâche « ${pending.title} » supprimée.`
+            : `Done: task "${pending.title}" deleted.`;
     return { language, source, replyText: text, speechText: toSpeechText(text), actions: [run.action], missionId: null };
   }
 
@@ -1159,19 +1237,86 @@ export class JarvisSupervisor {
     };
   }
 
+  /** What a tool none of the registries of the assistant knows: the outside services get the last word. */
+  private async unknownTool(
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<{ ok: boolean; result: unknown; action: JarvisActionResult }> {
+    const lent = this.integrations ? await this.integrations.perform(toolName, args) : null;
+    return lent ?? refused(toolName, "Unknown tool");
+  }
+
   // Tool Registry
 
   public async executeTool(
     toolName: string,
     args: Record<string, unknown>,
+    options?: { skipConfirmPolicy?: boolean },
   ): Promise<{ ok: boolean; result: unknown; action: JarvisActionResult }> {
     // A model that repeats an action is stopped before it acts again.
-    const verdict = this.loopGuard.check(toolName, args);
-    if (verdict.blocked) {
+    // An explicitly confirmed replay bypasses the duplicate-call loop guard.
+    if (!options?.skipConfirmPolicy) {
+      const verdict = this.loopGuard.check(toolName, args);
+      if (verdict.blocked) {
+        return {
+          ok: false,
+          result: { error: verdict.reason },
+          action: { tool: toolName, ok: false, summary: verdict.reason },
+        };
+      }
+    }
+    // Policy lives in the server, not only the prompt: owner rules are enforced deterministically.
+    const policy = evaluateOwnerPolicy({
+      toolName,
+      args,
+      rules: this.orchestrator.db.listRules(),
+      standingInstruction: this.orchestrator.db.getSettings().standingInstruction,
+    });
+    if (policy.decision === "deny") {
+      return refused(toolName, policy.reason);
+    }
+    if (
+      policy.decision === "confirm" &&
+      !options?.skipConfirmPolicy &&
+      toolName !== "create_schedule" &&
+      toolName !== "delete_schedule"
+    ) {
+      const targetHint =
+        typeof args.title === "string" && args.title.trim()
+          ? args.title.trim()
+          : typeof args.session === "string" && args.session.trim()
+            ? args.session.trim()
+            : typeof args.project === "string" && args.project.trim()
+              ? args.project.trim()
+              : typeof args.prompt === "string" && args.prompt.trim()
+                ? args.prompt.trim().slice(0, 80)
+                : typeof args.url === "string" && args.url.trim()
+                  ? args.url.trim()
+                  : typeof args.app === "string" && args.app.trim()
+                    ? args.app.trim()
+                    : toolName;
+      const pending = this.propose({
+        kind: "tool",
+        toolName,
+        args,
+        ruleText: policy.rule.text,
+        title: `${toolName}: ${targetHint}`,
+        what: `run ${toolName} (${targetHint})`,
+      });
       return {
-        ok: false,
-        result: { error: verdict.reason },
-        action: { tool: toolName, ok: false, summary: verdict.reason },
+        ok: true,
+        result: {
+          waiting: true,
+          id: pending.id,
+          action: pending.what,
+          rule: policy.rule.text,
+          note: PROPOSAL_NOTE,
+        },
+        action: {
+          tool: toolName,
+          ok: true,
+          summary: `Confirmation required by rule: "${policy.rule.text}"`,
+        },
       };
     }
     try {
@@ -1500,6 +1645,7 @@ export class JarvisSupervisor {
             timing,
             projectId: project.id,
             target: args.target === "new" ? "new" : "reuse",
+            onlyWhenChanged: args.onlyWhenChanged === true,
           };
           const pending = this.propose({
             kind: "create",
@@ -1579,7 +1725,7 @@ export class JarvisSupervisor {
           // Spent before it runs, so it runs once.
           this.pending = null;
           this.emitPendingProposal();
-          return this.runPending(pending, toolName);
+          return await this.runPending(pending, toolName);
         }
 
         case "list_rules": {
@@ -1725,11 +1871,7 @@ export class JarvisSupervisor {
         }
 
         default:
-          return {
-            ok: false,
-            result: { error: `Unknown tool: ${toolName}` },
-            action: { tool: toolName, ok: false, summary: `Unknown tool: ${toolName}` },
-          };
+          return this.unknownTool(toolName, args);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -2009,12 +2151,59 @@ export class JarvisSupervisor {
 
   // Deterministic FR/EN Intent Parser
 
+  /**
+   * When server-side owner policy holds a mutating tool for explicit user confirmation,
+   * `executeTool` returns `{ ok: true, result: { waiting: true, action, rule } }`.
+   * Deterministic branches must surface that confirmation prompt instead of reporting success.
+   */
+  private waitingConfirmationReply(
+    exec: { ok: boolean; result: unknown; action: JarvisActionResult },
+    language: ResolvedLanguage,
+  ): { replyText: string; speechText: string; actions: JarvisActionResult[] } | null {
+    const res =
+      exec.result && typeof exec.result === "object"
+        ? (exec.result as Record<string, unknown>)
+        : null;
+    if (!exec.ok || res?.waiting !== true) return null;
+    const actionDesc =
+      typeof res.action === "string" && res.action.trim()
+        ? res.action.trim()
+        : exec.action.summary;
+    const ruleText =
+      typeof res.rule === "string" && res.rule.trim() ? res.rule.trim() : null;
+    const replyText =
+      language === "en"
+        ? `Confirmation required before I ${actionDesc}${ruleText ? ` (rule: "${ruleText}")` : ""}. Say "yes" or click Confirm.`
+        : `Accord requis avant d'exécuter « ${actionDesc} »${ruleText ? ` (règle : « ${ruleText} »)` : ""}. Dis « oui » ou clique sur Confirmer.`;
+    const speechText =
+      language === "en"
+        ? "Confirmation required by your rules. Say yes to confirm."
+        : "Confirmation requise selon tes règles. Dis oui pour confirmer.";
+    return {
+      replyText,
+      speechText,
+      actions: [exec.action],
+    };
+  }
+
   private async routeDeterministic(
     rawText: string,
     language: ResolvedLanguage,
   ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[]; missionId?: string | null }> {
     const text = rawText.trim();
     const lower = text.toLowerCase();
+
+    // The day to prepare: a short order of its own, nothing else in the message.
+    if (PREPARE_REQUEST.test(text) && this.preparer) {
+      const prepared = await this.preparer(language);
+      if (prepared) {
+        return {
+          replyText: prepared.replyText,
+          speechText: prepared.speechText,
+          actions: [{ tool: "read_inbox", ok: true, summary: "Preparation" }],
+        };
+      }
+    }
 
     // 1. Approve / Deny pending approvals
     if (/^(valide|approuve|accepte|oui\s+valide|approve|allow|accept)\b/i.test(text)) {
@@ -2078,6 +2267,8 @@ export class JarvisSupervisor {
     if (archiveMatch) {
       const targetName = archiveMatch[1]!.trim();
       const exec = await this.executeTool("archive_session", { session: targetName });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       if (exec.ok) {
         return {
           replyText:
@@ -2088,6 +2279,19 @@ export class JarvisSupervisor {
             language === "en"
               ? `Session archived.`
               : `La session est archivee.`,
+          actions: [exec.action],
+        };
+      }
+      if (exec.action.summary.startsWith("Blocked by owner rule:")) {
+        return {
+          replyText:
+            language === "en"
+              ? `Action blocked: ${exec.action.summary}.`
+              : `Action bloquée : ${exec.action.summary}.`,
+          speechText:
+            language === "en"
+              ? "This action is blocked by your rules."
+              : "Cette action est bloquée par tes règles.",
           actions: [exec.action],
         };
       }
@@ -2111,6 +2315,8 @@ export class JarvisSupervisor {
     if (closeMatch) {
       const targetName = closeMatch[1]!.trim();
       const exec = await this.executeTool("close_session", { session: targetName });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       if (exec.ok) {
         return {
           replyText:
@@ -2119,6 +2325,19 @@ export class JarvisSupervisor {
               : `Session fermee et retiree du Slime : ${exec.action.summary}.`,
           speechText:
             language === "en" ? "Session closed." : "Session fermee.",
+          actions: [exec.action],
+        };
+      }
+      if (exec.action.summary.startsWith("Blocked by owner rule:")) {
+        return {
+          replyText:
+            language === "en"
+              ? `Action blocked: ${exec.action.summary}.`
+              : `Action bloquée : ${exec.action.summary}.`,
+          speechText:
+            language === "en"
+              ? "This action is blocked by your rules."
+              : "Cette action est bloquée par tes règles.",
           actions: [exec.action],
         };
       }
@@ -2146,6 +2365,8 @@ export class JarvisSupervisor {
         session: targetRef,
         prompt: order,
       });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       if (exec.ok) {
         return {
           replyText:
@@ -2194,6 +2415,8 @@ export class JarvisSupervisor {
         project: projectCandidate,
         prompt: taskPrompt || undefined,
       });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
 
       if (exec.ok) {
         const created = exec.result as SessionRecord;
@@ -2283,6 +2506,8 @@ export class JarvisSupervisor {
           project: matchedProject.name,
           prompt: taskPrompt,
         });
+        const waiting = this.waitingConfirmationReply(exec, language);
+        if (waiting) return waiting;
         if (exec.ok) {
           const created = exec.result as SessionRecord;
           return {
@@ -2297,6 +2522,17 @@ export class JarvisSupervisor {
             actions: [exec.action],
           };
         }
+        return {
+          replyText:
+            language === "en"
+              ? `Failed to start session: ${exec.action.summary}`
+              : `Echec du lancement de session : ${exec.action.summary}`,
+          speechText:
+            language === "en"
+              ? "Could not launch the session."
+              : "Impossible de lancer la session.",
+          actions: [exec.action],
+        };
       }
     }
 
@@ -2418,6 +2654,8 @@ export class JarvisSupervisor {
         url: targetUrl,
         app: targetBrowser,
       });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -2443,6 +2681,8 @@ export class JarvisSupervisor {
         url: searchUrl,
         app: "Google Chrome",
       });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -2464,6 +2704,8 @@ export class JarvisSupervisor {
     if (openAppMatch) {
       const appName = openAppMatch[1]!.trim();
       const exec = await this.executeTool("computer_open_app", { app: appName });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       if (exec.ok) {
         return {
           replyText:
@@ -2548,6 +2790,8 @@ export class JarvisSupervisor {
       const x = Number(clickMatch[1]);
       const y = Number(clickMatch[2]);
       const exec = await this.executeTool("computer_click", { x, y });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -2567,6 +2811,8 @@ export class JarvisSupervisor {
     if (clickElemMatch) {
       const query = clickElemMatch[1]!.trim();
       const exec = await this.executeTool("computer_click_element", { query });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -2586,6 +2832,8 @@ export class JarvisSupervisor {
     if (typeMatch) {
       const payloadText = typeMatch[1]!.trim();
       const exec = await this.executeTool("computer_type", { text: payloadText });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -2605,6 +2853,8 @@ export class JarvisSupervisor {
     if (keyMatch) {
       const combo = keyMatch[1]!.trim();
       const exec = await this.executeTool("computer_key", { combo });
+      const waiting = this.waitingConfirmationReply(exec, language);
+      if (waiting) return waiting;
       return {
         replyText: exec.ok
           ? language === "en"
@@ -3038,6 +3288,10 @@ export class JarvisSupervisor {
               enum: ["reuse", "new"],
               description: "reuse: every run continues one session. new: every run opens its own session.",
             },
+            onlyWhenChanged: {
+              type: "boolean",
+              description: "When true, suppress notifications if the run's output has not changed since last time.",
+            },
           },
           required: ["prompt", "timing"],
         },
@@ -3156,6 +3410,8 @@ export class JarvisSupervisor {
       },
       // Computer Use is offered to the model only while it is switched on in the settings.
       ...(this.orchestrator.db.getSettings().computerUseEnabled ? computerUseToolSchemas() : []),
+      // The outside services lend their tools only while they are configured.
+      ...(this.integrations ? this.integrations.schemas() : []),
     ];
   }
 
@@ -3173,6 +3429,11 @@ export class JarvisSupervisor {
         ruleLines.push(`- [${r.category}] ${r.text}`);
       }
       sections.push(`Owner rules (authoritative, always follow):\n${ruleLines.join("\n")}`);
+    }
+    if (settings.writingStyle.trim()) {
+      sections.push(
+        `Owner writing style (match this voice, tone and structure when drafting replies or messages):\n${settings.writingStyle.trim()}`,
+      );
     }
     const skills = this.orchestrator.db.listLearnedSkills();
     if (skills.length > 0) {
@@ -3451,16 +3712,47 @@ export class JarvisSupervisor {
    * waits a moment and runs after the previous one, so it never holds a reply; one that fails
    * writes nothing. Past a few jobs waiting, an exchange is left unread.
    */
-  private rememberExchange(userText: string, replyText: string): void {
+  private rememberExchange(
+    userText: string,
+    replyText: string,
+    provenance?: { messageId?: string | null; excerpt?: string | null },
+  ): void {
     if (this.memoryPending >= MEMORY_MAX_PENDING) return;
     this.memoryPending += 1;
     this.memoryChain = this.memoryChain
       .then(() => this.delay(FACT_EXTRACTION_DELAY_MS))
-      .then(() => (this.memoryStopped ? undefined : this.extractFacts(userText, replyText)))
+      .then(() => (this.memoryStopped ? undefined : this.extractFacts(userText, replyText, provenance)))
       .catch(() => undefined)
       .then(() => {
         this.memoryPending -= 1;
       });
+  }
+
+  /**
+   * One request to the model of the assistant for a job of the daemon that is not a reply (the
+   * writing style read from sent mail, the triage of a mailbox): the same route as the chat,
+   * without tools. Null when no model is configured or when the request failed.
+   */
+  public askModelText(system: string, user: string, maxTokens: number): Promise<string | null> {
+    return this.askModel(system, user, maxTokens);
+  }
+
+  /**
+   * Says something on its own, in the thread of the assistant, as a mission that ends does. Silent
+   * unless told otherwise: what the assistant starts by itself never interrupts the owner.
+   */
+  public announce(text: string, options: { speechText?: string; quiet?: boolean; language?: ResolvedLanguage } = {}): void {
+    const preferred = this.orchestrator.db.getSettings().language;
+    const language = options.language ?? detectLanguage(text, preferred === "auto" ? undefined : preferred);
+    this.finalizeReply({
+      language,
+      source: "autonomous",
+      replyText: text,
+      speechText: options.speechText ?? text,
+      actions: [],
+      missionId: null,
+      quiet: options.quiet ?? true,
+    });
   }
 
   /**
@@ -3541,7 +3833,11 @@ export class JarvisSupervisor {
   }
 
   /** The facts of an exchange, asked of the model after the reply it follows. */
-  private async extractFacts(userText: string, replyText: string): Promise<void> {
+  private async extractFacts(
+    userText: string,
+    replyText: string,
+    provenance?: { messageId?: string | null; excerpt?: string | null },
+  ): Promise<void> {
     // What is already known goes first, so the model answers the new only.
     const exchange = extractionRequest(
       factExchange(userText, replyText),
@@ -3551,7 +3847,7 @@ export class JarvisSupervisor {
     if (text === null) return;
     const update = parseFactUpdate(text);
     if (update.add.length > 0 || update.seen.length > 0 || update.forget.length > 0) {
-      this.orchestrator.db.applyFactUpdate(update, new Date(this.now()));
+      this.orchestrator.db.applyFactUpdate(update, new Date(this.now()), provenance);
     }
   }
 }

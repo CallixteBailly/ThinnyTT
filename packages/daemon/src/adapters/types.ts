@@ -129,6 +129,45 @@ export interface AgentAdapter {
   archiveNative?(nativeSessionId: string): Promise<boolean>;
 }
 
+/** How long a program has to answer a lookup or a version probe. */
+const PROBE_LIMIT_MS = 4000;
+/** How long a program that paid no attention to TERM is given before it is killed for good. */
+const PROBE_GRACE_MS = 500;
+
+/** Waits for a program and gives up on time, whether or not it has gone: Hermes was seen surviving the TERM
+ *  sent when its version probe ran late, which held every caller forever. */
+async function settleWithin<T>(
+  proc: { kill(signal?: number | NodeJS.Signals): void },
+  wait: Promise<T>,
+  timeoutMs: number,
+): Promise<T | null> {
+  // The wait may still fail after it was left: nothing may report that as unhandled.
+  void wait.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onTime = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      try {
+        proc.kill();
+      } catch {
+        // Ignore already exited
+      }
+      const grace = setTimeout(() => {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // Ignore already exited
+        }
+      }, PROBE_GRACE_MS);
+      resolve(null);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([wait, onTime]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function resolveBinaryPath(command: string): Promise<string | null> {
   const trimmed = command.trim();
   if (!trimmed) return null;
@@ -142,10 +181,13 @@ export async function resolveBinaryPath(command: string): Promise<string | null>
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [stdout, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      proc.exited,
-    ]);
+    const answer = await settleWithin(
+      proc,
+      Promise.all([new Response(proc.stdout).text(), proc.exited]),
+      PROBE_LIMIT_MS,
+    );
+    if (!answer) return null;
+    const [stdout, exitCode] = answer;
     if (exitCode !== 0) return null;
     const found = stdout.trim().split("\n")[0]?.trim() ?? "";
     return found.length > 0 ? found : null;
@@ -157,27 +199,20 @@ export async function resolveBinaryPath(command: string): Promise<string | null>
 export async function readBinaryVersion(
   binaryPath: string,
   args: string[] = ["--version"],
-  timeoutMs = 4000,
+  timeoutMs = PROBE_LIMIT_MS,
 ): Promise<string | null> {
   try {
     const proc = Bun.spawn([binaryPath, ...args], {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const timer = setTimeout(() => {
-      try {
-        proc.kill();
-      } catch {
-        // Ignore already exited
-      }
-    }, timeoutMs);
-
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(timer);
+    const answer = await settleWithin(
+      proc,
+      Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]),
+      timeoutMs,
+    );
+    if (!answer) return null;
+    const [stdout, stderr, exitCode] = answer;
     if (exitCode !== 0) return null;
     const line = (stdout || stderr).trim().split("\n")[0]?.trim() ?? "";
     return line.length > 0 ? line.slice(0, 120) : null;
