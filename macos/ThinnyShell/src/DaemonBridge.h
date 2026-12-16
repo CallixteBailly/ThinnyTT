@@ -32,6 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
                                           ThinnySettingsState * _Nullable settings,
                                           NSError * _Nullable error))completion;
 
+/// Asks for the state of the Slime alone, as the snapshot carries it, and hands it to the delegate.
+- (void)fetchSlimeState;
+
 - (void)sendJarvisMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
@@ -40,12 +43,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)resolveApproval:(NSString *)approvalId
                decision:(NSString *)decision
              completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion;
-
-- (void)closeSession:(NSString *)sessionId
-          completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion;
-
-- (void)archiveSession:(NSString *)sessionId
-            completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion;
 
 - (void)triggerDiscovery:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion;
 

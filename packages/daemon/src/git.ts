@@ -143,6 +143,85 @@ function sanitizeWorktreeName(name: string): string {
   return cleaned.length > 0 ? cleaned : `session-${Date.now()}`;
 }
 
+/** What git says about a folder, for the journal of a code project. */
+export interface GitJournal {
+  branch: string | null;
+  modified: number;
+  added: number;
+  deleted: number;
+  /** Commits of the branch that are not on the branch it follows. 0 when it follows none. */
+  ahead: number;
+  commits: Array<{ hash: string; subject: string; author: string; at: string }>;
+}
+
+/** Commits the journal lists, at the most. */
+export const GIT_JOURNAL_COMMITS = 15;
+
+/** The counts of `git status --porcelain=v1 -b`, and the branch with how far it is ahead. */
+export function parseGitStatusJournal(stdout: string): Pick<GitJournal, "branch" | "modified" | "added" | "deleted" | "ahead"> {
+  const counts = { branch: null as string | null, modified: 0, added: 0, deleted: 0, ahead: 0 };
+  for (const line of stdout.split("\n")) {
+    const row = line.trimEnd();
+    if (row.startsWith("## ")) {
+      const head = row.slice(3);
+      const name = head.split("...")[0]?.trim() ?? "";
+      // A branch without a commit yet is announced as such: the name is what follows.
+      counts.branch = name.replace(/^No commits yet on /, "").trim() || null;
+      const ahead = head.match(/\[.*\bahead (\d+)/);
+      if (ahead?.[1]) counts.ahead = Number(ahead[1]);
+      continue;
+    }
+    // Two status columns, a space, then the path: the index, then the working tree.
+    if (row.length < 4) continue;
+    const index = row[0] ?? " ";
+    const tree = row[1] ?? " ";
+    if (index === "A" || index === "?") counts.added += 1;
+    else if (index === "D" || tree === "D") counts.deleted += 1;
+    else counts.modified += 1;
+  }
+  return counts;
+}
+
+/** The commits of `git log --format=%H%x1f%an%x1f%at%x1f%s`, the latest first, as git printed them. */
+export function parseGitLog(stdout: string): GitJournal["commits"] {
+  const commits: GitJournal["commits"] = [];
+  for (const line of stdout.split("\n")) {
+    const [hash, author, at, subject] = line.split("\u001f");
+    if (!hash || !subject) continue;
+    const ms = Number(at) * 1000;
+    commits.push({
+      hash,
+      subject: subject.trim(),
+      author: (author ?? "").trim(),
+      at: new Date(Number.isFinite(ms) && ms > 0 ? ms : 0).toISOString(),
+    });
+  }
+  return commits;
+}
+
+/** How far back the journal reads the commits of a project. */
+const GIT_JOURNAL_DAYS = 60;
+
+/**
+ * What git says about a folder: the branch and its uncommitted work, and its last commits.
+ * Null when the folder is not there or is not a repository.
+ */
+export async function readGitJournal(cwd: string, now: Date = new Date()): Promise<GitJournal | null> {
+  const status = await runGit(cwd, ["status", "--porcelain=v1", "-b"]);
+  if (!status.ok) return null;
+  const since = new Date(now.getTime() - GIT_JOURNAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const log = await runGit(cwd, [
+    "log",
+    `-${GIT_JOURNAL_COMMITS}`,
+    `--since=${since}`,
+    "--format=%H%x1f%an%x1f%at%x1f%s",
+  ]);
+  return {
+    ...parseGitStatusJournal(status.stdout),
+    commits: log.ok ? parseGitLog(log.stdout) : [],
+  };
+}
+
 export async function createGitWorktree(
   repoPath: string,
   branchName: string,

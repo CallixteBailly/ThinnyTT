@@ -53,6 +53,14 @@ describe("Skill selection", () => {
     expect(requestTokens("Bonjour, comment vas-tu ?")).toEqual([]);
   });
 
+  test("the everyday work told in French finds the words its skills are written with", () => {
+    const tokens = requestTokens("Rédige un courrier de relance poli pour un client");
+    for (const word of ["draft", "email", "follow", "reminder", "client", "customer"]) expect(tokens).toContain(word);
+    expect(requestTokens("prépare la facture et le devis du client")).toEqual(
+      expect.arrayContaining(["invoice", "quote", "estimate", "client"]),
+    );
+  });
+
   test("the skill holding the vocabulary of the order comes first", () => {
     const names = selectSkills(index, "Fais une revue de sécurité de ce module").map((skill) => skill.name);
     expect(names[0]).toBe("security-review");
@@ -108,7 +116,18 @@ describe("Bundled skill base", () => {
     expect(resolveSkillBaseDir({})).toBe(repoSkills);
     expect(base.available).toBe(true);
     const sources = base.sources();
-    expect(sources.map((source) => source.id)).toEqual(["archify", "ecc", "open-design", "openviking", "rea", "weknora"]);
+    expect(sources.map((source) => source.id)).toEqual([
+      "archify",
+      "ecc",
+      "expo",
+      "open-design",
+      "openviking",
+      "prisma",
+      "rea",
+      "skills-cli",
+      "vercel",
+      "weknora",
+    ]);
     expect(sources.find((source) => source.id === "ecc")).toMatchObject({ name: "ECC", license: "MIT", count: 293, requirement: null });
     expect(sources.find((source) => source.id === "open-design")).toMatchObject({
       license: "Apache-2.0",
@@ -153,9 +172,13 @@ describe("Bundled skill base", () => {
     expect(base.sources().map((source) => [source.id, source.ready])).toEqual([
       ["archify", false],
       ["ecc", true],
+      ["expo", true],
       ["open-design", true],
       ["openviking", false],
+      ["prisma", true],
       ["rea", false],
+      ["skills-cli", true],
+      ["vercel", true],
       ["weknora", false],
     ]);
     const bin = mkdtempSync(join(tmpdir(), "thinny-skill-path-"));
@@ -165,9 +188,13 @@ describe("Bundled skill base", () => {
       expect(tooled.sources().map((source) => [source.id, source.ready])).toEqual([
         ["archify", true],
         ["ecc", true],
+        ["expo", true],
         ["open-design", true],
         ["openviking", false],
+        ["prisma", true],
         ["rea", true],
+        ["skills-cli", true],
+        ["vercel", true],
         ["weknora", true],
       ]);
     } finally {
@@ -293,7 +320,8 @@ describe("Bundled skill base", () => {
     ["Trouve les vulnérabilités de l'API Django", ["django-security", "security-review", "security-scan"]],
     ["rédige un plan pour la nouvelle fonctionnalité", []],
     ["Corrige les erreurs du build Gradle", []],
-    ["rédige le README", []],
+    // Writing the README calls the documentation skill since "rédige" is read as "draft".
+    ["rédige le README", ["doc"]],
     ["Quel est le statut des sessions ?", []],
     ["Bonjour", []],
     ["Résume ce document", []],
@@ -301,6 +329,11 @@ describe("Bundled skill base", () => {
     // A train is not a training.
     ["réserve un billet de train pour demain", []],
     ["book a train ticket to Lyon", []],
+    // Asking for a skill, in French as in English, calls the one that knows how to look for one.
+    ["Trouve une compétence pour les animations React", ["find-skills"]],
+    ["trouve-moi une compétence pour gérer les dates", ["find-skills"]],
+    ["Installer une compétence pour Prisma", ["find-skills"]],
+    ["find a skill for react animations", ["find-skills"]],
   ];
 
   test("real orders call the expected skill, and idle talk calls none", () => {

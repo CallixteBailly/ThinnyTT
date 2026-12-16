@@ -3,9 +3,12 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
+import { normalizeProjectSkills } from "./project-scope";
 import { plainSnippet, plainText } from "./search-snippet";
 import {
+  AGENT_TIERS,
   DEFAULT_SETTINGS,
+  type AgentTier,
   type AgentType,
   type ApprovalRequest,
   type ApprovalStatus,
@@ -22,17 +25,22 @@ import {
   type MessageRole,
   type MissionStatus,
   type MissionStep,
+  type RemoteDevice,
   normalizeAssistantName,
   normalizeClockTime,
   normalizeDashboardTheme,
   normalizeDigitsSetting,
+  normalizeAutoCompactPercent,
+  normalizeTurnIdleTimeoutMinutes,
   normalizeExperienceMode,
   normalizeMemoryArea,
   normalizeMemoryStage,
   normalizeN8nBaseUrlSetting,
+  normalizePortSetting,
   normalizeRuleCategory,
   sanitizeWritingStyle,
   type ProjectRecord,
+  type ProjectSkillScope,
   type ResolvedLanguage,
   type RuleCategory,
   type ScheduleRecord,
@@ -47,6 +55,8 @@ import {
   type SessionOrigin,
   type SessionRecord,
   type SessionStatus,
+  type SpecialistAgent,
+  type SpecialistState,
   type ThinnySettings,
   type ToolStatus,
   type TurnUsage,
@@ -72,6 +82,10 @@ export interface UpsertDiscoveredSessionInput {
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+  /** The session is a subagent of another one: it lives and ends inside its parent. */
+  child?: boolean;
+  /** The reading saw whether a turn of the session is running: its status is then the whole truth of its work. */
+  workObserved?: boolean;
 }
 
 interface ProjectRow {
@@ -80,6 +94,7 @@ interface ProjectRow {
   path: string;
   default_agent: string;
   git_branch: string | null;
+  skills_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -107,6 +122,7 @@ interface SessionRow {
   closed_at: string | null;
   archived_at: string | null;
   pinned_skills: string | null;
+  specialist_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -196,6 +212,8 @@ interface ScheduleRunRow {
 
 interface AssistantFactRow {
   id: string;
+  /** The project this fact is about; null for a fact about the user. */
+  project_id?: string | null;
   text: string;
   source: string;
   area?: string | null;
@@ -300,6 +318,7 @@ function mapProjectRow(row: ProjectRow): ProjectRecord {
     path: row.path,
     defaultAgent: row.default_agent as AgentType,
     gitBranch: row.git_branch,
+    skills: normalizeProjectSkills(row.skills_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -340,6 +359,7 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     closedAt: row.closed_at,
     archivedAt: row.archived_at,
     pinnedSkills: readPinnedSkills(row.pinned_skills),
+    specialistId: row.specialist_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -385,6 +405,55 @@ function mapMessageRow(row: MessageRow): SessionMessage {
     ...(typeof row.spill_bytes === "number" ? { spillBytes: row.spill_bytes } : {}),
     createdAt: row.created_at,
   };
+}
+
+/** The id of every message read from the log of an agent starts with this: the rest is ThinnyTT's own. */
+const IMPORTED_MESSAGE_PREFIX = "imp_";
+
+/** What an entry of a transcript says, apart from the session it was said in: two entries with the same words are twins. */
+function importedEntryKey(message: Omit<SessionMessage, "id" | "sessionId">): string {
+  return JSON.stringify([
+    message.role,
+    message.kind ?? null,
+    message.content,
+    message.toolName ?? null,
+    message.toolInput ?? null,
+    message.toolStatus ?? null,
+    message.toolOutput ?? null,
+    message.toolCallId ?? null,
+    message.filePaths ?? null,
+    message.durationMs ?? null,
+    message.createdAt,
+  ]);
+}
+
+/**
+ * The entries of a reading with the id each keeps from one reading to the next, so that the page
+ * of the session does not draw again what it already shows. The id follows what the entry says:
+ * an entry the agent changed, as a tool call that got its answer, is another row.
+ */
+function importedRows(
+  sessionId: string,
+  messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
+): Array<{ id: string; entry: Omit<SessionMessage, "id" | "sessionId"> }> {
+  const twins = new Map<string, number>();
+  return messages.map((entry) => {
+    const key = importedEntryKey(entry);
+    const twin = twins.get(key) ?? 0;
+    twins.set(key, twin + 1);
+    const id = new Bun.CryptoHasher("sha256")
+      .update(`${sessionId}\n${key}\n${twin}`)
+      .digest("hex")
+      .slice(0, 32);
+    return { id: IMPORTED_MESSAGE_PREFIX + id, entry };
+  });
+}
+
+/** Whether everything said in the session was read from the log of its agent: nothing there is ThinnyTT's own. */
+export function holdsOnlyImportedMessages(messages: readonly SessionMessage[]): boolean {
+  return (
+    messages.length > 0 && messages.every((message) => message.id.startsWith(IMPORTED_MESSAGE_PREFIX))
+  );
 }
 
 function mapGoalRow(row: SessionGoalRow): SessionGoal {
@@ -455,11 +524,21 @@ function mapScheduleRunRow(row: ScheduleRunRow): ScheduleRun {
   };
 }
 
+/**
+ * The key a fact is kept under, that makes it one row: its folded text, preceded by its project
+ * when it is about one. The same sentence about the user and about a project is two facts.
+ */
+function factKey(projectId: string | null | undefined, text: string): string {
+  const folded = foldFact(text);
+  return projectId ? `p:${projectId}:${folded}` : folded;
+}
+
 function mapAssistantFactRow(row: AssistantFactRow): AssistantFact {
   const source: "auto" | "user" = row.source === "user" ? "user" : "auto";
   const defaultStage: MemoryStage = source === "user" ? "stated" : "observed";
   return {
     id: row.id,
+    projectId: row.project_id ?? null,
     text: row.text,
     source,
     area: normalizeMemoryArea(row.area),
@@ -653,6 +732,90 @@ function shouldMarkDiscoveredClosed(status: SessionStatus, updatedAt: string): b
   return Date.now() - ts > DISCOVERED_ACTIVE_WINDOW_MS;
 }
 
+/**
+ * Whether a session read again from its agent, still open, is closed by that reading. A subagent
+ * ends inside its parent, whatever its state. A session found finished is closed as it is when
+ * discovered finished. A failure or a session at rest is closed once its last change left the
+ * active window, as it is when discovered that old.
+ */
+function closesOnReread(
+  status: SessionStatus,
+  previousStatus: SessionStatus,
+  updatedAt: string,
+  child: boolean,
+): boolean {
+  if (status === "running" || status === "waiting_approval") return false;
+  if (child) return true;
+  if (status === "completed" || status === "archived") return status !== previousStatus;
+  return shouldMarkDiscoveredClosed(status, updatedAt);
+}
+
+interface SpecialistRow {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string;
+  mission: string;
+  instructions: string;
+  triggers_json: string;
+  skills_json: string;
+  runtime: string | null;
+  model: string;
+  tier: string;
+  runs: number;
+  failures: number;
+  cost_usd: number;
+  last_run_at: string | null;
+  created_from: string;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A column of names stored as a JSON array; anything else reads as none. */
+const readNameList = readPinnedSkills;
+
+function mapSpecialistRow(row: SpecialistRow): SpecialistAgent {
+  const tier = row.tier as AgentTier;
+  return {
+    id: row.id,
+    name: row.name,
+    domain: row.domain,
+    mission: row.mission,
+    instructions: row.instructions,
+    triggers: readNameList(row.triggers_json),
+    skills: readNameList(row.skills_json),
+    runtime: row.runtime as AgentType | null,
+    model: row.model,
+    tier: AGENT_TIERS.includes(tier) ? tier : "balanced",
+    state: row.retired_at ? "retired" : "standby",
+    runs: row.runs,
+    failures: row.failures,
+    costUsd: row.cost_usd,
+    lastRunAt: row.last_run_at,
+    createdFrom: row.created_from,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** A specialist as its creation writes it: what it is, before any order. What is left out is empty. */
+export interface NewSpecialistInput {
+  slug: string;
+  name: string;
+  domain: string;
+  mission?: string;
+  instructions?: string;
+  triggers?: readonly string[];
+  skills?: readonly string[];
+  runtime: AgentType | null;
+  model?: string;
+  tier: AgentTier;
+  /** The order that caused it to be written. */
+  createdFrom?: string;
+  createdAt?: string;
+}
+
 export class ThinnyDatabase {
   private readonly db: Database;
   public readonly dbPath: string;
@@ -667,6 +830,7 @@ export class ThinnyDatabase {
     this.db.exec("PRAGMA synchronous = NORMAL;");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.initSchema();
+    this.initProjectColumns();
   }
 
   private initSchema(): void {
@@ -677,6 +841,7 @@ export class ThinnyDatabase {
         path TEXT NOT NULL UNIQUE,
         default_agent TEXT NOT NULL,
         git_branch TEXT,
+        skills_json TEXT NOT NULL DEFAULT '{"sources":[],"skills":[]}',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -704,6 +869,7 @@ export class ThinnyDatabase {
         closed_at TEXT,
         archived_at TEXT,
         pinned_skills TEXT,
+        specialist_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -866,6 +1032,7 @@ export class ThinnyDatabase {
 
       CREATE TABLE IF NOT EXISTS assistant_facts (
         id TEXT PRIMARY KEY,
+        project_id TEXT,
         text TEXT NOT NULL,
         folded TEXT NOT NULL UNIQUE,
         source TEXT NOT NULL,
@@ -912,6 +1079,40 @@ export class ThinnyDatabase {
         last_used_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS specialists (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        mission TEXT NOT NULL DEFAULT '',
+        instructions TEXT NOT NULL DEFAULT '',
+        triggers_json TEXT NOT NULL DEFAULT '[]',
+        skills_json TEXT NOT NULL DEFAULT '[]',
+        runtime TEXT,
+        model TEXT NOT NULL DEFAULT '',
+        tier TEXT NOT NULL DEFAULT 'balanced',
+        runs INTEGER NOT NULL DEFAULT 0,
+        failures INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        last_run_at TEXT,
+        created_from TEXT NOT NULL DEFAULT '',
+        retired_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_specialists_retired
+        ON specialists (retired_at, last_run_at DESC);
+
+      CREATE TABLE IF NOT EXISTS remote_devices (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT,
+        revoked_at TEXT
+      );
+
       CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
         content,
         content='messages',
@@ -942,6 +1143,22 @@ export class ThinnyDatabase {
       // Index already built.
     }
 
+    // First opening after the fix: a session of an agent that finished after it was discovered
+    // stayed open for good. It is closed as it would have been. Later openings fail on the flag.
+    try {
+      this.db.query("INSERT INTO schema_flags (flag) VALUES ('discovered_finished_closed')").run();
+      this.db
+        .query(
+          `UPDATE sessions
+           SET closed_at = updated_at
+           WHERE origin = 'discovered' AND closed_at IS NULL
+             AND (status = 'completed' OR status = 'archived')`,
+        )
+        .run();
+    } catch {
+      // Already done.
+    }
+
     // Safe additive migrations for existing databases
     const sessionMigrations = [
       "ALTER TABLE sessions ADD COLUMN progress_text TEXT",
@@ -970,6 +1187,7 @@ export class ThinnyDatabase {
       "ALTER TABLE assistant_facts ADD COLUMN source_excerpt TEXT",
       "ALTER TABLE schedules ADD COLUMN only_when_changed INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE schedules ADD COLUMN last_output_hash TEXT",
+      "ALTER TABLE sessions ADD COLUMN specialist_id TEXT",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -982,6 +1200,29 @@ export class ThinnyDatabase {
 
   public close(): void {
     this.db.close();
+  }
+
+  /**
+   * Columns added for the projects: what a project works with in the skill base, and the project
+   * a fact is about. Each statement is tried on its own, since it fails on a base that already
+   * holds the column; the index comes last, once its column is there whoever added it.
+   */
+  private initProjectColumns(): void {
+    try {
+      this.db
+        .query("ALTER TABLE projects ADD COLUMN skills_json TEXT NOT NULL DEFAULT '{\"sources\":[],\"skills\":[]}'")
+        .run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.query("ALTER TABLE assistant_facts ADD COLUMN project_id TEXT").run();
+    } catch {
+      // Column already exists
+    }
+    this.db
+      .query("CREATE INDEX IF NOT EXISTS idx_assistant_facts_project ON assistant_facts (project_id, updated_at DESC)")
+      .run();
   }
 
   // Projects
@@ -1089,8 +1330,18 @@ export class ThinnyDatabase {
   }
 
   public deleteProject(id: string): boolean {
+    // What was kept about the project goes with it: its facts are about nothing else.
+    this.db.query("DELETE FROM assistant_facts WHERE project_id = ?").run(id);
     const result = this.db.query("DELETE FROM projects WHERE id = ?").run(id);
     return result.changes > 0;
+  }
+
+  /** Sets what a project works with in the skill base. Nothing chosen: the whole base. */
+  public setProjectSkills(id: string, skills: ProjectSkillScope): ProjectRecord | null {
+    const result = this.db
+      .query("UPDATE projects SET skills_json = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(normalizeProjectSkills(skills)), new Date().toISOString(), id);
+    return result.changes > 0 ? this.getProject(id) : null;
   }
 
   // Sessions
@@ -1117,7 +1368,8 @@ export class ThinnyDatabase {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const sql = `SELECT * FROM sessions ${whereClause} ORDER BY updated_at DESC`;
+    // Sessions touched in the same millisecond are told apart by their row: the last one written comes first.
+    const sql = `SELECT * FROM sessions ${whereClause} ORDER BY updated_at DESC, rowid DESC`;
     const rows = this.db.query<SessionRow, (string | number)[]>(sql).all(...params);
     return rows.map(mapSessionRow);
   }
@@ -1215,20 +1467,47 @@ export class ThinnyDatabase {
         lastSummary: input.lastSummary,
         progressText: null,
         lastActivityAt: input.updatedAt,
-        closedAt: shouldMarkDiscoveredClosed(input.status, input.updatedAt) ? input.updatedAt : null,
+        closedAt:
+          closesOnReread(input.status, input.status, input.updatedAt, input.child === true) ||
+          shouldMarkDiscoveredClosed(input.status, input.updatedAt)
+            ? input.updatedAt
+            : null,
         archivedAt: input.archivedAt,
         createdAt: input.createdAt,
         updatedAt: input.updatedAt,
       });
     }
 
-    // Preserve user close/archive choices and running state of actively driven sessions
+    // Preserve user archive choices. A state of work is kept against a reading that cannot see
+    // one: only the reading of an agent that saw whether a turn runs may end it.
+    const keepsItsWork =
+      existing.status === "waiting_approval" ||
+      (existing.status === "running" && input.workObserved !== true);
+    // A failure ThinnyTT raised on a session it runs itself stays until the owner acts on it
+    // (Retry, a new order): the reading of an agent that sees no state of work would wipe it
+    // half a minute later, and the Retry action with it. A session found finished, archived, or
+    // at work in its own agent moves on.
+    const keepsFailure =
+      existing.origin !== "discovered" && existing.status === "error" && input.status === "idle";
     const nextStatus =
-      existing.status === "running" || existing.status === "waiting_approval" || existing.status === "archived"
-        ? existing.status
-        : input.status;
+      existing.status === "archived" || keepsItsWork || keepsFailure ? existing.status : input.status;
+    // The date of the status moves when the status changes, and only then.
+    const nextStatusSince =
+      nextStatus !== existing.status ? new Date().toISOString() : (existing.statusSince ?? null);
     const nextArchivedAt = existing.archivedAt ?? input.archivedAt;
     const nextUpdatedAt = input.updatedAt > existing.updatedAt ? input.updatedAt : existing.updatedAt;
+    // A session of an agent found at work is open again, whoever closed it: a session at work is
+    // what its owner asked to see. Otherwise a session of an agent that the owner left open is
+    // closed when the reading finds it finished, when it is a subagent, or when it left the active
+    // window. A session ThinnyTT started itself waits for the owner.
+    const atWork = input.workObserved === true && nextStatus === "running";
+    const nextClosedAt = atWork
+      ? null
+      : existing.closedAt ??
+        (existing.origin === "discovered" &&
+        closesOnReread(nextStatus, existing.status, nextUpdatedAt, input.child === true)
+          ? new Date().toISOString()
+          : null);
     const nextLastActivityAt =
       !existing.lastActivityAt || nextUpdatedAt > existing.lastActivityAt
         ? nextUpdatedAt
@@ -1243,8 +1522,10 @@ export class ThinnyDatabase {
              project_name = CASE WHEN project_id IS NULL OR project_name = '' THEN ? ELSE project_name END,
              title = ?,
              status = ?,
+             status_since = ?,
              last_summary = ?,
              last_activity_at = ?,
+             closed_at = ?,
              archived_at = ?,
              updated_at = ?
          WHERE id = ?`,
@@ -1254,8 +1535,10 @@ export class ThinnyDatabase {
         input.projectName,
         nextTitle,
         nextStatus,
+        nextStatusSince,
         nextSummary,
         nextLastActivityAt,
+        nextClosedAt,
         nextArchivedAt,
         nextUpdatedAt,
         existing.id,
@@ -1437,6 +1720,39 @@ export class ThinnyDatabase {
     return rows.map(mapMessageRow);
   }
 
+  /** The last answer the agent wrote in a session, apart from its reasoning and its tool calls. Null when there is none. */
+  public lastAssistantAnswer(sessionId: string): string | null {
+    const row = this.db
+      .query<{ content: string }, [string]>(
+        "SELECT content FROM messages WHERE session_id = ? AND role = 'assistant' AND (kind IS NULL OR kind = 'text') ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return row?.content ?? null;
+  }
+
+  /** The last order the owner sent to a session. Null when it holds none. */
+  public lastUserOrder(sessionId: string): string | null {
+    const row = this.db
+      .query<{ content: string }, [string]>(
+        "SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+      )
+      .get(sessionId);
+    return row?.content ?? null;
+  }
+
+  /** The sessions a list of messages belong to, by message id. A message the base does not hold is left out. */
+  public sessionIdsOfMessages(messageIds: readonly string[]): Map<string, string> {
+    const owners = new Map<string, string>();
+    if (messageIds.length === 0) return owners;
+    const rows = this.db
+      .query<{ id: string; session_id: string }, [string]>(
+        "SELECT id, session_id FROM messages WHERE id IN (SELECT value FROM json_each(?))",
+      )
+      .all(JSON.stringify(messageIds));
+    for (const row of rows) owners.set(row.id, row.session_id);
+    return owners;
+  }
+
   public addMessage(input: {
     id?: string;
     sessionId: string;
@@ -1574,24 +1890,72 @@ export class ThinnyDatabase {
       return this.listMessages(sessionId);
     }
     const tx = this.db.transaction(() => {
-      for (const msg of messages) {
+      for (const row of importedRows(sessionId, messages)) {
         this.addMessage({
+          id: row.id,
           sessionId,
-          role: msg.role,
-          content: msg.content,
-          kind: msg.kind,
-          toolName: msg.toolName ?? null,
-          toolInput: msg.toolInput ?? null,
-          toolStatus: msg.toolStatus ?? null,
-          toolOutput: msg.toolOutput ?? null,
-          toolCallId: msg.toolCallId ?? null,
-          filePaths: msg.filePaths ?? null,
-          durationMs: msg.durationMs ?? null,
-          createdAt: msg.createdAt,
+          role: row.entry.role,
+          content: row.entry.content,
+          kind: row.entry.kind,
+          toolName: row.entry.toolName ?? null,
+          toolInput: row.entry.toolInput ?? null,
+          toolStatus: row.entry.toolStatus ?? null,
+          toolOutput: row.entry.toolOutput ?? null,
+          toolCallId: row.entry.toolCallId ?? null,
+          filePaths: row.entry.filePaths ?? null,
+          durationMs: row.entry.durationMs ?? null,
+          createdAt: row.entry.createdAt,
         });
       }
     });
     tx();
+    return this.listMessages(sessionId);
+  }
+
+  /**
+   * Brings the transcript read from the log of an agent to a newer reading of it: an entry the
+   * agent wrote or changed since is written, one it no longer answers is dropped, the others keep
+   * their rows. A session that holds a word of ThinnyTT's is left as it is: from then on that
+   * transcript is ThinnyTT's. Nothing is written when the reading says what is already there.
+   */
+  public refreshImportedMessages(
+    sessionId: string,
+    messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
+  ): SessionMessage[] {
+    const stored = this.listMessages(sessionId);
+    if (stored.length === 0 || messages.length === 0 || !holdsOnlyImportedMessages(stored)) {
+      return stored;
+    }
+    const rows = importedRows(sessionId, messages);
+    const keptIds = new Set(stored.map((message) => message.id));
+    const nextIds = new Set(rows.map((row) => row.id));
+    if (keptIds.size === nextIds.size && rows.every((row) => keptIds.has(row.id))) {
+      return stored;
+    }
+    this.db.transaction(() => {
+      const drop = this.db.query("DELETE FROM messages WHERE id = ?");
+      for (const id of keptIds) {
+        if (!nextIds.has(id)) drop.run(id);
+      }
+      for (const row of rows) {
+        if (keptIds.has(row.id)) continue;
+        this.addMessage({
+          id: row.id,
+          sessionId,
+          role: row.entry.role,
+          content: row.entry.content,
+          kind: row.entry.kind,
+          toolName: row.entry.toolName ?? null,
+          toolInput: row.entry.toolInput ?? null,
+          toolStatus: row.entry.toolStatus ?? null,
+          toolOutput: row.entry.toolOutput ?? null,
+          toolCallId: row.entry.toolCallId ?? null,
+          filePaths: row.entry.filePaths ?? null,
+          durationMs: row.entry.durationMs ?? null,
+          createdAt: row.entry.createdAt,
+        });
+      }
+    })();
     return this.listMessages(sessionId);
   }
 
@@ -1928,28 +2292,34 @@ export class ThinnyDatabase {
 
   // Memory of the assistant
 
-  /** The facts the assistant keeps about the user, the latest first. Excludes archived and expired by default. */
+  /**
+   * The facts kept about the user, the latest first, or those kept about one project when its id
+   * is given. Excludes archived and expired by default.
+   */
   public listAssistantFacts(
     limit = MAX_STORED_FACTS,
-    options?: { includeArchived?: boolean; now?: Date },
+    options?: { includeArchived?: boolean; now?: Date; projectId?: string | null },
   ): AssistantFact[] {
+    // `IS` is the only comparison that holds for a null project: it keeps the user's facts apart.
+    const project = options?.projectId ?? null;
     if (options?.includeArchived) {
       return this.db
-        .query<AssistantFactRow, [number]>(
-          "SELECT * FROM assistant_facts ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+        .query<AssistantFactRow, [string | null, number]>(
+          "SELECT * FROM assistant_facts WHERE project_id IS ? ORDER BY updated_at DESC, created_at DESC LIMIT ?",
         )
-        .all(limit)
+        .all(project, limit)
         .map(mapAssistantFactRow);
     }
     const nowIso = (options?.now ?? new Date()).toISOString();
     return this.db
-      .query<AssistantFactRow, [string, number]>(
+      .query<AssistantFactRow, [string | null, string, number]>(
         `SELECT * FROM assistant_facts
-          WHERE COALESCE(stage, 'observed') != 'archived'
+          WHERE project_id IS ?
+            AND COALESCE(stage, 'observed') != 'archived'
             AND (expires_at IS NULL OR expires_at > ?)
           ORDER BY updated_at DESC, created_at DESC LIMIT ?`,
       )
-      .all(nowIso, limit)
+      .all(project, nowIso, limit)
       .map(mapAssistantFactRow);
   }
 
@@ -1961,15 +2331,17 @@ export class ThinnyDatabase {
   }
 
   /**
-   * Keeps facts about the user. A fact already kept, whatever its capitals or its accents, is
-   * not written twice: it becomes recent. Beyond the agreed size the oldest facts read from
-   * conversations go; one written by hand is never dropped.
+   * Keeps facts about the user, or about one project when its id is given. A fact already kept
+   * there, whatever its capitals or its accents, is not written twice: it becomes recent. Beyond
+   * the agreed size for that scope the oldest facts read from conversations go; one written by
+   * hand is never dropped.
    */
   public addAssistantFacts(
     texts: readonly string[],
     source: "auto" | "user",
     now: Date = new Date(),
     provenance?: { messageId?: string | null; excerpt?: string | null },
+    projectId?: string | null,
   ): { added: number; touched: number } {
     const at = now.toISOString();
     const defaultStage: MemoryStage = source === "user" ? "stated" : "observed";
@@ -1984,13 +2356,13 @@ export class ThinnyDatabase {
       "UPDATE assistant_facts SET updated_at = ?, mention_count = COALESCE(mention_count, 1) + 1, stage = ?, source_message_id = COALESCE(?, source_message_id), source_excerpt = COALESCE(?, source_excerpt) WHERE id = ?",
     );
     const insert = this.db.query(
-      "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, 'about', ?, NULL, NULL, 1, ?, ?, ?, ?)",
+      "INSERT INTO assistant_facts (id, project_id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'about', ?, NULL, NULL, 1, ?, ?, ?, ?)",
     );
     let added = 0;
     let touched = 0;
     for (const text of texts) {
       const clean = text.trim();
-      const folded = foldFact(clean);
+      const folded = factKey(projectId, clean);
       if (!folded) continue;
       const existing = find.get(folded);
       if (existing) {
@@ -2003,11 +2375,11 @@ export class ThinnyDatabase {
         touch.run(at, nextStage, sourceMessageId, sourceExcerpt, existing.id);
         touched += 1;
       } else {
-        insert.run(crypto.randomUUID(), clean, folded, source, defaultStage, sourceMessageId, sourceExcerpt, at, at);
+        insert.run(crypto.randomUUID(), projectId ?? null, clean, folded, source, defaultStage, sourceMessageId, sourceExcerpt, at, at);
         added += 1;
       }
     }
-    if (added > 0) this.forgetOldestReadFacts();
+    if (added > 0) this.forgetOldestReadFacts(projectId ?? null);
     return { added, touched };
   }
 
@@ -2015,6 +2387,8 @@ export class ThinnyDatabase {
   public addAssistantFactItem(
     input: {
       text: string;
+      /** The project the fact is about; left out for a fact about the user. */
+      projectId?: string | null;
       source?: "auto" | "user";
       area?: MemoryArea;
       stage?: MemoryStage;
@@ -2025,8 +2399,9 @@ export class ThinnyDatabase {
     now: Date = new Date(),
   ): AssistantFact | null {
     const clean = input.text.trim();
-    const folded = foldFact(clean);
+    const folded = factKey(input.projectId, clean);
     if (!folded) return null;
+    const projectId = input.projectId ?? null;
     const at = now.toISOString();
     const source: "auto" | "user" = input.source ?? "user";
     const area = normalizeMemoryArea(input.area);
@@ -2051,11 +2426,24 @@ export class ThinnyDatabase {
     const id = crypto.randomUUID();
     this.db
       .query(
-        "INSERT INTO assistant_facts (id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, ?)",
+        "INSERT INTO assistant_facts (id, project_id, text, folded, source, area, stage, expires_at, archive_reason, mention_count, source_message_id, source_excerpt, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, ?)",
       )
-      .run(id, clean, folded, source, area, stage, expiresAt, sourceMessageId, sourceExcerpt, at, at);
-    this.forgetOldestReadFacts();
+      .run(id, projectId, clean, folded, source, area, stage, expiresAt, sourceMessageId, sourceExcerpt, at, at);
+    this.forgetOldestReadFacts(projectId);
     return this.getAssistantFact(id);
+  }
+
+  /**
+   * The note already kept under this text, in this scope, that is not archived; null when there is
+   * none. An import leaves such a note as it is.
+   */
+  public findActiveAssistantFact(text: string, projectId: string | null = null): AssistantFact | null {
+    const folded = factKey(projectId, text.trim());
+    if (!folded) return null;
+    const row = this.db
+      .query<{ id: string }, [string]>("SELECT id FROM assistant_facts WHERE folded = ? AND stage != 'archived'")
+      .get(folded);
+    return row ? this.getAssistantFact(row.id) : null;
   }
 
   /** Updates a saved memory's text, area, stage (including archive/restore), or expiry date. */
@@ -2074,8 +2462,9 @@ export class ThinnyDatabase {
     if (!existing) return null;
     const at = now.toISOString();
     const nextText = typeof patch.text === "string" && patch.text.trim() ? patch.text.trim() : existing.text;
-    const nextFolded = foldFact(nextText);
-    if (!nextFolded) return null;
+    if (!foldFact(nextText)) return null;
+    // The key keeps the scope of the fact: it is edited where it stands, about the user or a project.
+    const nextFolded = factKey(existing.projectId ?? null, nextText);
     const duplicate = this.db
       .query<{ id: string }, [string, string]>("SELECT id FROM assistant_facts WHERE folded = ? AND id != ?")
       .get(nextFolded, id);
@@ -2245,15 +2634,18 @@ export class ThinnyDatabase {
     return this.db.query("DELETE FROM learned_skills WHERE id = ?").run(id).changes > 0;
   }
 
-  private forgetOldestReadFacts(): void {
-    const total = this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM assistant_facts").get()?.n ?? 0;
+  private forgetOldestReadFacts(projectId: string | null = null): void {
+    // A scope is the user, or one project: each keeps its own size.
+    const total = this.db
+      .query<{ n: number }, [string | null]>("SELECT COUNT(*) AS n FROM assistant_facts WHERE project_id IS ?")
+      .get(projectId)?.n ?? 0;
     const excess = total - MAX_STORED_FACTS;
     if (excess <= 0) return;
     this.db
       .query(
-        "DELETE FROM assistant_facts WHERE id IN (SELECT id FROM assistant_facts WHERE source = 'auto' ORDER BY updated_at ASC, created_at ASC LIMIT ?)",
+        "DELETE FROM assistant_facts WHERE id IN (SELECT id FROM assistant_facts WHERE project_id IS ? AND source = 'auto' ORDER BY updated_at ASC, created_at ASC LIMIT ?)",
       )
-      .run(excess);
+      .run(projectId, excess);
   }
 
   /**
@@ -2261,15 +2653,18 @@ export class ThinnyDatabase {
    * says again are dated again, then the new ones are kept. Both lists name known facts, as a
    * title matches whatever its capitals and its accents. Only facts read from conversations are
    * concerned: on what the model says, one written by hand is neither forgotten nor dated again.
+   * The facts are those of the user, or of one project when its id is given.
    */
   public applyFactUpdate(
     update: FactUpdate,
     now: Date = new Date(),
     provenance?: { messageId?: string | null; excerpt?: string | null },
+    projectId?: string | null,
   ): { added: number; touched: number; forgotten: number } {
     const at = now.toISOString();
     const known = new Map(
-      this.listAssistantFacts().map((fact) => [foldFact(fact.text), fact] as const),
+      this.listAssistantFacts(MAX_STORED_FACTS, { projectId })
+        .map((fact) => [foldFact(fact.text), fact] as const),
     );
     const touch = this.db.query("UPDATE assistant_facts SET updated_at = ? WHERE id = ?");
     let forgotten = 0;
@@ -2285,7 +2680,7 @@ export class ThinnyDatabase {
       touch.run(at, fact.id);
       touched += 1;
     }
-    const { added } = this.addAssistantFacts(update.add, "auto", now, provenance);
+    const { added } = this.addAssistantFacts(update.add, "auto", now, provenance, projectId);
     return { added, touched, forgotten };
   }
 
@@ -2304,9 +2699,14 @@ export class ThinnyDatabase {
     return this.db.query("DELETE FROM assistant_facts WHERE id = ?").run(id).changes > 0;
   }
 
-  /** Forgets every fact, and returns how many went. */
+  /** Forgets every fact kept about the user, and returns how many went. The memory of a project stays. */
   public clearAssistantFacts(): number {
-    return this.db.query("DELETE FROM assistant_facts").run().changes;
+    return this.db.query("DELETE FROM assistant_facts WHERE project_id IS NULL").run().changes;
+  }
+
+  /** Forgets every fact kept about one project, and returns how many went. */
+  public clearProjectFacts(projectId: string): number {
+    return this.db.query("DELETE FROM assistant_facts WHERE project_id = ?").run(projectId).changes;
   }
 
   // Settings
@@ -2378,6 +2778,10 @@ export class ThinnyDatabase {
         ? Math.round(merged.taskCheckInUsd * 100) / 100
         : null;
     merged.quietHoursEnabled = merged.quietHoursEnabled === true;
+    // On unless the owner switched it off.
+    merged.projectMemory = merged.projectMemory !== false;
+    merged.autoCompactPercent = normalizeAutoCompactPercent(merged.autoCompactPercent);
+    merged.turnIdleTimeoutMinutes = normalizeTurnIdleTimeoutMinutes(merged.turnIdleTimeoutMinutes);
     merged.quietHoursStart = normalizeClockTime(merged.quietHoursStart, DEFAULT_SETTINGS.quietHoursStart);
     merged.quietHoursEnd = normalizeClockTime(merged.quietHoursEnd, DEFAULT_SETTINGS.quietHoursEnd);
     merged.standingInstruction =
@@ -2390,6 +2794,10 @@ export class ThinnyDatabase {
     merged.isolatedBrowserEnabled = merged.isolatedBrowserEnabled === true;
     merged.isolatedBrowserRunner = merged.isolatedBrowserRunner === "docker" ? "docker" : "chrome";
     merged.automaticPreparation = merged.automaticPreparation === true;
+    merged.specialistAgents = merged.specialistAgents === true;
+    merged.specialistModelChoice = merged.specialistModelChoice === true;
+    merged.remoteAccessEnabled = merged.remoteAccessEnabled === true;
+    merged.remoteAccessPort = normalizePortSetting(merged.remoteAccessPort, DEFAULT_SETTINGS.remoteAccessPort);
     this.db
       .query(
         `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)
@@ -2588,4 +2996,190 @@ export class ThinnyDatabase {
       .sort((a, b) => (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""))
       .slice(0, limit);
   }
+
+  // Specialists
+  // A specialist is a record: what it is lives here, and the orchestrator invokes it by briefing an order with it.
+
+  /** The specialists, the most recently invoked first; the forgotten ones only when asked for. */
+  public listSpecialists(includeRetired = false): SpecialistAgent[] {
+    const rows = this.db
+      .query<SpecialistRow, []>("SELECT * FROM specialists ORDER BY last_run_at DESC, created_at DESC")
+      .all();
+    const working = this.listWorkingSpecialistIds();
+    return rows
+      .filter((row) => includeRetired || row.retired_at === null)
+      .map((row) => {
+        const specialist = mapSpecialistRow(row);
+        const state: SpecialistState =
+          specialist.state === "standby" && working.includes(specialist.id) ? "working" : specialist.state;
+        return state === specialist.state ? specialist : { ...specialist, state };
+      });
+  }
+
+  public getSpecialist(id: string): SpecialistAgent | null {
+    const row = this.db.query<SpecialistRow, [string]>("SELECT * FROM specialists WHERE id = ?").get(id);
+    return row ? mapSpecialistRow(row) : null;
+  }
+
+  /** The specialist, forgotten or not, whose slug is this one. */
+  public findSpecialistBySlug(slug: string): SpecialistAgent | null {
+    const row = this.db.query<SpecialistRow, [string]>("SELECT * FROM specialists WHERE slug = ?").get(slug);
+    return row ? mapSpecialistRow(row) : null;
+  }
+
+  public createSpecialist(input: NewSpecialistInput): SpecialistAgent {
+    const at = input.createdAt ?? new Date().toISOString();
+    const id = crypto.randomUUID();
+    this.db
+      .query(
+        `INSERT INTO specialists (
+          id, slug, name, domain, mission, instructions, triggers_json, skills_json, runtime, model, tier,
+          created_from, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.slug,
+        input.name,
+        input.domain,
+        input.mission ?? "",
+        input.instructions ?? "",
+        JSON.stringify(input.triggers ?? []),
+        JSON.stringify(input.skills ?? []),
+        input.runtime,
+        input.model ?? "",
+        input.tier,
+        input.createdFrom ?? "",
+        at,
+        at,
+      );
+    return this.getSpecialist(id)!;
+  }
+
+  /** Changes what the owner changes by hand in the list: its name, its tier, its model, or whether it is forgotten. */
+  public updateSpecialist(
+    id: string,
+    patch: { name?: string; model?: string; tier?: AgentTier; retiredAt?: string | null },
+  ): SpecialistAgent | null {
+    const row = this.db.query<SpecialistRow, [string]>("SELECT * FROM specialists WHERE id = ?").get(id);
+    if (!row) return null;
+    // Forgetting dates the row; waking it clears the date. Untouched, the row keeps what it has.
+    const retiredAt =
+      patch.retiredAt === undefined ? row.retired_at : patch.retiredAt === null ? null : patch.retiredAt;
+    const tier = patch.tier !== undefined && AGENT_TIERS.includes(patch.tier) ? patch.tier : row.tier;
+    this.db
+      .query("UPDATE specialists SET name = ?, model = ?, tier = ?, retired_at = ?, updated_at = ? WHERE id = ?")
+      .run(
+        patch.name?.trim() ? patch.name.trim().slice(0, 80) : row.name,
+        typeof patch.model === "string" ? patch.model.trim().slice(0, 80) : row.model,
+        tier,
+        retiredAt,
+        new Date().toISOString(),
+        id,
+      );
+    return this.getSpecialist(id);
+  }
+
+  /** Notes that the specialist was invoked: one more order and the date. A forgotten specialist wakes. */
+  public recordSpecialistRun(id: string, at: string): void {
+    this.db
+      .query("UPDATE specialists SET runs = runs + 1, last_run_at = ?, retired_at = NULL, updated_at = ? WHERE id = ?")
+      .run(at, at, id);
+  }
+
+  /** Notes how the turn of an order ended: one more failure when it failed, and its cost when it reported one. */
+  public recordSpecialistOutcome(id: string, ok: boolean, costUsd: number, at: string): void {
+    this.db
+      .query("UPDATE specialists SET failures = failures + ?, cost_usd = cost_usd + ?, updated_at = ? WHERE id = ?")
+      .run(ok ? 0 : 1, Number.isFinite(costUsd) && costUsd > 0 ? costUsd : 0, at, id);
+  }
+
+  /** The specialist a session is handed to. Later orders there are briefed with it. */
+  public setSessionSpecialistId(sessionId: string, specialistId: string | null): SessionRecord | null {
+    this.db.query("UPDATE sessions SET specialist_id = ? WHERE id = ?").run(specialistId, sessionId);
+    return this.getSession(sessionId);
+  }
+
+  /** The specialists with a session working on an order. */
+  public listWorkingSpecialistIds(): string[] {
+    return this.db
+      .query<{ specialist_id: string }, []>(
+        "SELECT DISTINCT specialist_id FROM sessions WHERE specialist_id IS NOT NULL AND status IN ('running', 'waiting_approval')",
+      )
+      .all()
+      .map((row) => row.specialist_id);
+  }
+
+  /**
+   * Forgets the specialists invoked least recently until no more than `keep` remain. One never
+   * invoked counts by its creation, so the specialist just written is not the first forgotten.
+   */
+  public retireSpecialistsBeyond(keep: number, at: string): number {
+    const rows = this.db
+      .query<{ id: string }, []>(
+        "SELECT id FROM specialists WHERE retired_at IS NULL ORDER BY coalesce(last_run_at, created_at) ASC, created_at ASC",
+      )
+      .all();
+    let retired = 0;
+    for (const row of rows.slice(0, Math.max(0, rows.length - keep))) {
+      this.db.query("UPDATE specialists SET retired_at = ?, updated_at = ? WHERE id = ?").run(at, at, row.id);
+      retired += 1;
+    }
+    return retired;
+  }
+
+  /** Links a phone. Its token is kept hashed: the daemon compares hashes and never reads it back. */
+  public createRemoteDevice(input: { name: string; tokenHash: string; createdAt: string }): RemoteDevice {
+    const id = crypto.randomUUID();
+    this.db
+      .query("INSERT INTO remote_devices (id, name, token_hash, created_at, last_seen_at, revoked_at) VALUES (?, ?, ?, ?, NULL, NULL)")
+      .run(id, input.name, input.tokenHash, input.createdAt);
+    return { id, name: input.name, createdAt: input.createdAt, lastSeenAt: null, revokedAt: null };
+  }
+
+  /** The phone that holds the token hashed this way, revoked or not: the caller tells the two apart. */
+  public findRemoteDeviceByTokenHash(tokenHash: string): RemoteDevice | null {
+    const row = this.db
+      .query<RemoteDeviceRow, [string]>("SELECT id, name, created_at, last_seen_at, revoked_at FROM remote_devices WHERE token_hash = ?")
+      .get(tokenHash);
+    return row ? mapRemoteDevice(row) : null;
+  }
+
+  /** The linked phones: those still accepted first, the latest linked first. */
+  public listRemoteDevices(): RemoteDevice[] {
+    return this.db
+      .query<RemoteDeviceRow, []>(
+        "SELECT id, name, created_at, last_seen_at, revoked_at FROM remote_devices ORDER BY revoked_at IS NOT NULL, created_at DESC",
+      )
+      .all()
+      .map(mapRemoteDevice);
+  }
+
+  public touchRemoteDevice(id: string, at: string): void {
+    this.db.query("UPDATE remote_devices SET last_seen_at = ? WHERE id = ?").run(at, id);
+  }
+
+  /** Revokes a phone. Answers true when it was still accepted: a phone revoked twice changes nothing. */
+  public revokeRemoteDevice(id: string, at: string): boolean {
+    const result = this.db.query("UPDATE remote_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(at, id);
+    return result.changes > 0;
+  }
+}
+
+interface RemoteDeviceRow {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+function mapRemoteDevice(row: RemoteDeviceRow): RemoteDevice {
+  return {
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    revokedAt: row.revoked_at,
+  };
 }

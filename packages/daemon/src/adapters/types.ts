@@ -28,6 +28,104 @@ export function agentEnvironment(
   return env;
 }
 
+/** The gauge of the context of a session, as an agent reports it: what is used, and the window. */
+export interface ContextGauge {
+  used: number;
+  size: number;
+}
+
+/** What happened to the context of a session when it was compacted. */
+export interface CompactionReport {
+  /** Tokens of context before the compaction, when the agent said. */
+  before: number | null;
+  /** Tokens of context after it. Null when the agent said not, or when it failed. */
+  after: number | null;
+  /** Null when the context was compacted; else why it was not. */
+  error: string | null;
+}
+
+/** The variable that makes Claude Code compact its context at a given share of its window. */
+export const CLAUDE_COMPACT_PCT_VAR = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE";
+
+/** The variables that tell an agent at which share of its window to compact its context. None when the rule of the agent stands. */
+export function compactEnv(percent: number | null | undefined): Record<string, string> {
+  if (percent === null || percent === undefined || !(percent >= 1) || !(percent <= 99)) return {};
+  return { [CLAUDE_COMPACT_PCT_VAR]: String(Math.round(percent)) };
+}
+
+/**
+ * Whether the context of a session must be compacted now that its turn ended. A compaction has
+ * a floor of its own: one that landed back above the line is not started again until the context
+ * grew past half a line over where it landed.
+ */
+export function compactionDue(input: {
+  used: number;
+  size: number;
+  percent: number | null | undefined;
+  /** Where the last compaction of the session landed, and under which line. */
+  last?: { after: number; threshold: number } | null;
+}): boolean {
+  const percent = input.percent;
+  if (percent === null || percent === undefined || !(percent >= 1) || !(percent <= 99)) return false;
+  if (!(input.size > 0) || !(input.used > 0)) return false;
+  const threshold = Math.floor((input.size * percent) / 100);
+  if (input.last && input.last.threshold === threshold && input.used < input.last.after + threshold / 2) {
+    return false;
+  }
+  return input.used >= threshold;
+}
+
+/** The count of tokens an agent gave, or null when it gave none. */
+function tokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+}
+
+/** What a compaction of the context says in the transcript of a session. */
+export function compactionNote(report: CompactionReport): string {
+  const count = (tokens: number) => `${tokens.toLocaleString("en-US")} tokens`;
+  const before = report.before !== null ? count(report.before) : null;
+  if (report.error) {
+    return `Context not compacted${before ? ` (${before})` : ""}: ${report.error}`;
+  }
+  if (report.before !== null && report.after !== null && report.after < report.before) {
+    return `Context compacted: ${before} before, ${count(report.after)} after.`;
+  }
+  if (report.after !== null) {
+    return `Context compacted, left at ${count(report.after)}: nothing more to fold.`;
+  }
+  return `Context compacted${before ? ` (${before} before)` : ""}.`;
+}
+
+/**
+ * What the bridge of ZCode answers about a compaction, as a report. The bridge says whether the
+ * agent finished, failed, or was still at it five minutes later; it never says why a context stayed
+ * as large, and that is no error.
+ */
+export function bridgeCompactionReport(reply: Record<string, unknown>): CompactionReport {
+  const before = tokenCount(reply.__preUsed);
+  const after = tokenCount(reply.__postUsed);
+  if (reply.__lockTimeout === true) {
+    return { before, after, error: "the agent was still at it after 5 minutes" };
+  }
+  if (reply.__compactFailed === true) {
+    return { before, after, error: "the agent reported a failed compaction" };
+  }
+  if (before === null || after === null) {
+    return { before, after, error: "the agent said nothing about the context" };
+  }
+  return { before, after, error: null };
+}
+
+/** What Claude Code writes when it compacted the context of a session, as a report. Null when the record is not one. */
+export function claudeCompactionReport(record: Record<string, unknown>): CompactionReport | null {
+  if (record.type !== "system" || record.subtype !== "compact_boundary") return null;
+  const meta = (record.compactMetadata ?? record) as Record<string, unknown>;
+  const preTokens = tokenCount(meta.preTokens);
+  const postTokens = tokenCount(meta.postTokens ?? meta.post_tokens);
+  if (preTokens === null && postTokens === null) return null;
+  return { before: preTokens, after: postTokens, error: null };
+}
+
 export interface DiscoveredSession {
   agentType: AgentType;
   nativeSessionId: string;
@@ -38,6 +136,19 @@ export interface DiscoveredSession {
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+  /** The session is a subagent of another one: it lives and ends inside its parent. */
+  child?: boolean;
+  /** The reading saw whether a turn of the session is running, not only the outcome of the last one that ended. */
+  observesWork?: boolean;
+}
+
+export interface DiscoveryRequest {
+  /**
+   * Ids of sessions ThinnyTT already holds and shows open or failed. An agent that reads only the
+   * recent sessions answers about these too, so one that stopped being recent is not left as it
+   * was last seen.
+   */
+  refreshIds?: readonly string[];
 }
 
 export interface TurnApprovalRequest {
@@ -72,7 +183,31 @@ export interface TurnCallbacks {
   onNativeSessionId?: (nativeSessionId: string) => void;
   /** Model usage of a turn, when the agent reports one. Sent once per turn at most. */
   onUsage?: (usage: TurnUsage) => void;
+  /** The gauge of the context of the session, when an agent reports it during a turn. */
+  onContextUsage?: (gauge: ContextGauge) => void;
+  /** The context of the session was compacted: by the agent on its own, or by the daemon once the turn ended. */
+  onCompacted?: (report: CompactionReport) => void;
   onApprovalRequest?: (req: TurnApprovalRequest) => Promise<"allow" | "deny">;
+}
+
+/**
+ * The same callbacks, each saying first that the agent is alive. The orchestrator sees nothing of
+ * an agent during a turn but these calls: they are what tells a tool that hangs from an order
+ * that takes its time.
+ */
+export function withTurnActivity(callbacks: TurnCallbacks, alive: () => void): TurnCallbacks {
+  const watched: Record<string, unknown> = {};
+  for (const [name, callback] of Object.entries(callbacks)) {
+    if (typeof callback !== "function") {
+      watched[name] = callback;
+      continue;
+    }
+    watched[name] = (...args: unknown[]) => {
+      alive();
+      return callback(...args);
+    };
+  }
+  return watched as TurnCallbacks;
 }
 
 /** An MCP server started for a turn. The daemon gives Computer Use to an agent this way. */
@@ -93,6 +228,8 @@ export interface StartTurnOptions {
   mcpServers?: readonly McpServerSpec[];
   /** Tools the turn must not offer to the agent. Only an adapter that can deny them applies them. */
   deniedTools?: readonly string[];
+  /** Share of its context window at which the agent compacts the context on its own. Null or absent: its own rule. */
+  autoCompactPercent?: number | null;
   callbacks: TurnCallbacks;
   signal?: AbortSignal;
 }
@@ -113,7 +250,7 @@ export interface TurnHandle {
 export interface AgentAdapter {
   readonly agentType: AgentType;
   detect(): Promise<AgentAvailability>;
-  discoverSessions(): Promise<DiscoveredSession[]>;
+  discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]>;
   loadDiscoveredMessages?(
     nativeSessionId: string,
     cwd: string,

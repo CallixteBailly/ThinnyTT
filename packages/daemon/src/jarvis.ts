@@ -55,6 +55,13 @@ import {
   skillChoiceRequest,
 } from "./skill-choice";
 import type { SkillCandidate } from "./skill-base";
+import {
+  parseSpecialistDesign,
+  SPECIALIST_DESIGN_MAX_TOKENS,
+  SPECIALIST_DESIGN_PROMPT,
+  specialistDesignRequest,
+  type SpecialistDesign,
+} from "./specialist-design";
 import { ToolLoopGuard } from "./tool-loop-guard";
 import { SpokenReplies } from "./voice-echo";
 
@@ -571,7 +578,8 @@ export class JarvisSupervisor {
     if (failedIndex >= 0) {
       const targetStep = resumedMission.steps[failedIndex]!;
       if (targetStep.sessionId) {
-        this.orchestrator.retrySession(targetStep.sessionId);
+        // Back at rest only: the loop below sends this step its own order.
+        this.orchestrator.resetFailedSession(targetStep.sessionId);
       }
       if (opts?.skipFailedStep) {
         targetStep.status = "completed";
@@ -1405,8 +1413,7 @@ export class JarvisSupervisor {
               action: { tool: toolName, ok: false, summary: "Missing order text" },
             };
           }
-          const skills = await this.orchestrator.skillsForOrder(target.pinnedSkills ?? [], prompt, true, []);
-          const { session } = this.orchestrator.sendMessageToSession(target.id, prompt, { skills });
+          const { session } = await this.orchestrator.dispatchOrder(target.id, prompt);
           return {
             ok: true,
             result: session,
@@ -2012,8 +2019,8 @@ export class JarvisSupervisor {
 
       let sessionId = step.sessionId;
       if (sessionId && this.orchestrator.db.getSession(sessionId)) {
-        // Ensure a previously errored session is cleared before continuing
-        this.orchestrator.retrySession(sessionId);
+        // A session that failed before goes back at rest; the step sends it its order below.
+        this.orchestrator.resetFailedSession(sessionId);
       } else {
         const project = this.orchestrator.db.getProjectByPath(plan.projectPath);
         const created = await this.orchestrator.createSession({
@@ -2045,13 +2052,9 @@ export class JarvisSupervisor {
         this.orchestrator.db.upsertMission(mission);
         this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
 
-        const skills = await this.orchestrator.skillsForOrder(
-          this.orchestrator.db.getSession(sessionId)?.pinnedSkills ?? [],
-          currentPrompt,
-          true,
-          [],
-        );
-        const { turnPromise } = this.orchestrator.sendMessageToSession(sessionId, currentPrompt, { taskRecap: true, skills });
+        const { turnPromise } = await this.orchestrator.dispatchOrder(sessionId, currentPrompt, {
+          taskRecap: true,
+        });
         const result = await turnPromise;
 
         if (result.ok) {
@@ -3787,6 +3790,19 @@ export class JarvisSupervisor {
           .map((block) => String(block.text))
           .join("\n");
       }
+      // Z.ai reasons before it answers, within the budget of tokens. For a short structured
+      // answer (the skills of an order, the profile of a specialist), the reasoning eats the
+      // budget and the answer comes cut: it is switched off there, and there alone.
+      const withoutThinking = route.providerId === "zai" || route.providerId === "zai-coding-plan";
+      const payload: Record<string, unknown> = {
+        model: route.model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: maxTokens,
+      };
+      if (withoutThinking) payload.thinking = { type: "disabled" };
       const res = await fetch(this.staticEndpointForProvider(route.providerId), {
         method: "POST",
         redirect: "error",
@@ -3794,14 +3810,7 @@ export class JarvisSupervisor {
           "content-type": "application/json",
           authorization: `Bearer ${route.key}`,
         },
-        body: JSON.stringify({
-          model: route.model,
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-          max_tokens: maxTokens,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
@@ -3830,6 +3839,23 @@ export class JarvisSupervisor {
       new Promise<null>((resolve) => setTimeout(() => resolve(null), this.skillChoiceTimeoutMs).unref?.()),
     ]);
     return answered === null ? null : parseSkillChoice(answered, candidates);
+  }
+
+  /**
+   * The profile of the specialist a line of work needs, as the model of the assistant writes it
+   * from the first order and the skills preselected for it; null when no model is configured, when
+   * the request failed, or when the answer says nothing usable.
+   */
+  public async designSpecialist(
+    order: string,
+    candidates: readonly SkillCandidate[],
+  ): Promise<SpecialistDesign | null> {
+    const text = await this.askModel(
+      SPECIALIST_DESIGN_PROMPT,
+      specialistDesignRequest(order, candidates),
+      SPECIALIST_DESIGN_MAX_TOKENS,
+    );
+    return text === null ? null : parseSpecialistDesign(text, candidates);
   }
 
   /** The facts of an exchange, asked of the model after the reply it follows. */

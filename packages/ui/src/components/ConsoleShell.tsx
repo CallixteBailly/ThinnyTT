@@ -78,7 +78,10 @@ export interface ConsoleShellProps {
     decision: "allow" | "deny"
   ) => void | Promise<void>;
   onOpenNewSession: (projectId?: string, initialCwd?: string) => void;
-  onOpenSettings: () => void;
+  /** Opens the settings in the centre. */
+  onSelectSettings?: () => void;
+  /** True while the settings are the active centre view (lights the rail entry). */
+  settingsActive?: boolean;
   onSubmitJarvis: (text: string, source: "voice" | "text") => void | Promise<void>;
   onDiscoverSessions: () => void | Promise<void>;
   /** Opens the Jarvis conversation thread from the rail. */
@@ -208,7 +211,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onCancelSession,
   onResolveApproval,
   onOpenNewSession,
-  onOpenSettings,
+  onSelectSettings,
+  settingsActive = false,
   onSubmitJarvis,
   onDiscoverSessions,
   onSendSessionMessage,
@@ -339,7 +343,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
           lang={lang}
           assistantName={assistantName}
           onSelectProject={onSelectProject}
-          onOpenSettings={onOpenSettings}
+          onSelectSettings={onSelectSettings}
+          settingsActive={settingsActive}
           onOpenNewSession={() =>
             onOpenNewSession(
               selectedGroup?.project?.id,

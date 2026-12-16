@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { BaseSkill, SkillMcpServer, SkillRequirement, SkillSourceInfo } from "@thinnytt/shared";
+import type { BaseSkill, ProjectSkillScope, SkillMcpServer, SkillRequirement, SkillSourceInfo } from "@thinnytt/shared";
 import {
   buildSkillIndex,
   expandRequest,
@@ -12,6 +12,7 @@ import {
   type SkillIndex,
 } from "./skill-match";
 import { readSkillHeader } from "./skills";
+import { scopeIsOpen } from "./project-scope";
 
 /** The first bundled source; the skills folder is looked for through it when it is not given. */
 export const BUNDLED_BASE_ID = "ecc";
@@ -259,6 +260,8 @@ export class SkillBase {
   private snapshot: SkillBaseSnapshot | null = null;
   private index: SkillIndex | null = null;
   private byName = new Map<string, BaseSkill>();
+  /** An index per closed scope of a project, built the first time an order comes with it. */
+  private scopeIndexes = new Map<string, SkillIndex>();
 
   /** `path` gives the PATH the skills' tools are looked up in; the daemon's by default. */
   constructor(
@@ -282,6 +285,7 @@ export class SkillBase {
   /** Reads the folder again, for a base replaced while the daemon runs. */
   refresh(): SkillBaseSnapshot {
     this.snapshot = null;
+    this.scopeIndexes.clear();
     return this.load();
   }
 
@@ -312,17 +316,27 @@ export class SkillBase {
   /**
    * The skills an order calls for, best first, at most twelve. Only the sources whose tools are
    * on the PATH, or that need none, are called on the words of the order; a skill the order names
-   * in full goes whatever its source, and is marked as named.
+   * in full goes whatever its source, and is marked as named. With the scope of a project, the
+   * words of the order call on that scope alone; a skill named in full still goes, wherever it is.
    */
-  candidates(order: string): SkillCandidate[] {
+  candidates(order: string, scope?: ProjectSkillScope): SkillCandidate[] {
     this.load();
-    const ranked = selectSkills(this.index!, order, { limit: AUTO_CANDIDATES });
     const path = this.path();
     const callable = new Set(
       this.snapshot!.sources
         .filter((source) => sourceReady(source.requirement, path))
         .map((source) => source.id),
     );
+    const whole = selectSkills(this.index!, order, { limit: AUTO_CANDIDATES });
+    if (!scope || scopeIsOpen(scope)) return this.pick(whole, callable);
+    const called = whole.filter((entry) => entry.named);
+    const inside = selectSkills(this.indexFor(scope), order, { limit: AUTO_CANDIDATES });
+    const held = new Set(called.map((entry) => entry.name));
+    return this.pick([...called, ...inside.filter((entry) => !held.has(entry.name))], callable);
+  }
+
+  /** The candidates of a ranking a session may be briefed with: found in the base, and callable unless named. */
+  private pick(ranked: readonly SelectedSkill[], callable: ReadonlySet<string>): SkillCandidate[] {
     const picked: SkillCandidate[] = [];
     for (const entry of ranked) {
       if (!entry.named && !callable.has(entry.source ?? "")) continue;
@@ -332,10 +346,28 @@ export class SkillBase {
     return picked;
   }
 
+  /**
+   * The index of the skills a closed scope holds, its sources and its single skills: rarity is
+   * read among them. Kept per scope, as the index of the whole base is.
+   */
+  private indexFor(scope: ProjectSkillScope): SkillIndex {
+    const key = `${scope.sources.join("\u0001")}\u0002${scope.skills.join("\u0001")}`;
+    let index = this.scopeIndexes.get(key);
+    if (!index) {
+      index = buildSkillIndex(
+        this.load().skills.filter(
+          (skill) => scope.sources.includes(skill.source) || scope.skills.includes(skill.name),
+        ),
+      );
+      this.scopeIndexes.set(key, index);
+    }
+    return index;
+  }
+
   /** The first skills that answer an order, in the order its words ranked them. */
-  select(order: string, limit?: number): BaseSkill[] {
+  select(order: string, limit?: number, scope?: ProjectSkillScope): BaseSkill[] {
     const picked: BaseSkill[] = [];
-    for (const entry of this.candidates(order)) {
+    for (const entry of this.candidates(order, scope)) {
       if (picked.length >= (limit ?? MAX_SELECTED)) break;
       const skill = this.byName.get(entry.name);
       if (skill) picked.push(skill);

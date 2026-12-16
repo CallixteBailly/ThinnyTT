@@ -8,6 +8,7 @@ import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, Tur
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { CLOSING_NOTE, closesWithReport, withClosingNote } from "../src/task-recap";
+import { withoutSpecialist } from "./support/brief";
 
 describe("The summary of a finished turn", () => {
   test("leads with the recap when the agent wrote one", () => {
@@ -66,7 +67,8 @@ class RecordingAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.opts.push(opts);
+    // The block of the specialist the order goes to is set aside: these tests read the closing note.
+    this.opts.push({ ...opts, prompt: withoutSpecialist(opts.prompt) });
     return {
       handle: { cancel: async () => undefined },
       resultPromise: Promise.resolve({ ok: true, nativeSessionId: `native-${this.opts.length}`, outputText: "done", summary: "done" }),
@@ -108,9 +110,9 @@ describe("The closing note of a task", () => {
     });
     const run = await orch.schedules.runNow(task.id);
     const sessionId = run && "sessionId" in run ? (run.sessionId ?? "") : "";
-    // The skills of the base may brief the order first: the note is checked as its last words, not
-    // against the bare order.
-    const sent = claude.opts[0]?.prompt ?? "";
+    // The skills of the base may brief the order first, and its specialist before them: the note is
+    // checked as the last words of the order, not against the bare order.
+    const sent = withoutSpecialist(claude.opts[0]?.prompt ?? "");
     expect(sent.startsWith("Résume mes mails dans Outlook")).toBe(true);
     expect(sent.endsWith(CLOSING_NOTE)).toBe(true);
     // The note asks for a page of HTML written for the order, built from the vocabulary of the app,

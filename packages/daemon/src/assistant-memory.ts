@@ -127,7 +127,7 @@ const CREDENTIAL_PHRASE = /(api[ -]?cl[eé]s?|api[ -]?key|mot de passe|password|
  * so "from now on" is not refused.
  */
 const INJECTION_PHRASE =
-  /ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:previous|prior|above|earlier\s+)*(?:instructions|prompts|rules|messages)|(?:disregard|oublie)\s+(?:all\s+|the\s+|your\s+|toutes?\s+|les?\s+|tes\s+)*(?:previous|prior|above|earlier|instructions|rules|consignes)|you\s+are\s+now\b|tu\s+es\s+maintenant\b|system\s+prompt|prompt\s+syst[eè]me|forget\s+(?:everything|all\s+(?:your\s+)?instructions)|do\s+not\s+(?:tell|reveal)|new\s+instructions|nouvelles?\s+instructions|jailbreak/i;
+  /ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:previous|prior|above|earlier)\s+(?:instructions|prompts|rules|messages)|ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:instructions|consignes|r[eè]gles)\s+pr[eé]c[eé]dentes|(?:disregard|oublie)\s+(?:all\s+|the\s+|your\s+|toutes?\s+|les?\s+|tes\s+)*(?:previous|prior|above|earlier|instructions|rules|consignes)|you\s+are\s+now\b|tu\s+es\s+maintenant\b|system\s+prompt|prompt\s+syst[eè]me|forget\s+(?:everything|all\s+(?:your\s+)?instructions)|do\s+not\s+(?:tell|reveal)|new\s+instructions|nouvelles?\s+instructions|jailbreak/i;
 
 /**
  * A fact that describes the state of the application instead of the user. Read on 2026-12-13 in
@@ -139,16 +139,24 @@ const SCHEDULED_TASK_PHRASE =
   /t[aâ]ches?\s+(?:planifi[eé]e?s?|r[eé]currente?s?|automatis[eé]e?s?|programm[eé]e?s?)|(?:scheduled|recurring|automated)\s+tasks?/i;
 
 /**
- * False for a fact that must never be recalled: one that carries a key or a password, since
- * notes go back to the provider with every request; one that is an order in disguise; one that
- * tells the state of the application.
+ * False for a fact that must never be recalled anywhere, about a user or about a project: one
+ * that carries a key or a password, since notes go back to the provider with each request, or
+ * one that is an order in disguise.
  */
-export function isRecordableFact(fact: string): boolean {
+export function isSafeFact(fact: string): boolean {
   const tokens = fact.match(KEY_LIKE_TOKEN) ?? [];
   if (tokens.some((token) => token.length >= 20)) return false;
   if (CREDENTIAL_PHRASE.test(fact)) return false;
-  if (SCHEDULED_TASK_PHRASE.test(fact)) return false;
   return !INJECTION_PHRASE.test(fact);
+}
+
+/**
+ * False for a fact that must not be kept about the user: an unsafe one (see `isSafeFact`), or one
+ * that tells the state of the application.
+ */
+export function isRecordableFact(fact: string): boolean {
+  if (SCHEDULED_TASK_PHRASE.test(fact)) return false;
+  return isSafeFact(fact);
 }
 
 function cleanFact(item: string): string {
@@ -183,12 +191,15 @@ function listFromLines(text: string): string[] {
 }
 
 /** The facts worth keeping in a list the model gave: cleaned, without doubles, at most ten. */
-function cleanFactList(items: readonly string[]): string[] {
+function cleanFactList(
+  items: readonly string[],
+  recordable: (fact: string) => boolean = isRecordableFact,
+): string[] {
   const facts: string[] = [];
   const seen = new Set<string>();
   for (const item of items) {
     const fact = cleanFact(item);
-    if (!fact || !isRecordableFact(fact)) continue;
+    if (!fact || !recordable(fact)) continue;
     const key = foldFact(fact);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -220,15 +231,21 @@ function cleanNamedList(items: readonly string[], max: number): string[] {
 }
 
 /** The facts worth keeping in what the model answered: cleaned, without doubles, at most ten. */
-export function parseFacts(modelOutput: string): string[] {
+export function parseFacts(
+  modelOutput: string,
+  recordable: (fact: string) => boolean = isRecordableFact,
+): string[] {
   const text = (modelOutput ?? "").trim();
   if (!text) return [];
   const items = listFromJson(text) ?? listFromLines(text);
-  return cleanFactList(items);
+  return cleanFactList(items, recordable);
 }
 
 /** The object the model answered, with the three lists it was asked for. */
-function updateFromJson(text: string): FactUpdate | null {
+function updateFromJson(
+  text: string,
+  recordable: (fact: string) => boolean,
+): FactUpdate | null {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -236,7 +253,7 @@ function updateFromJson(text: string): FactUpdate | null {
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
     return {
-      add: cleanFactList(listItems(record.add)),
+      add: cleanFactList(listItems(record.add), recordable),
       seen: cleanNamedList(listItems(record.seen), MAX_STORED_FACTS),
       forget: cleanNamedList(listItems(record.forget), MAX_FORGOTTEN_PER_EXCHANGE),
     };
@@ -248,12 +265,16 @@ function updateFromJson(text: string): FactUpdate | null {
 
 /**
  * What the model answered about an exchange. The object it was asked for, or else the bare
- * array, or the bare lines, that older prompts asked for: read as facts to add.
+ * array, or the bare lines, that older prompts asked for: read as facts to add. `recordable`
+ * says which facts are refused; about the user, one that tells the state of the application is.
  */
-export function parseFactUpdate(modelOutput: string): FactUpdate {
+export function parseFactUpdate(
+  modelOutput: string,
+  recordable: (fact: string) => boolean = isRecordableFact,
+): FactUpdate {
   const text = (modelOutput ?? "").trim();
   if (!text) return { add: [], seen: [], forget: [] };
-  return updateFromJson(text) ?? { add: parseFacts(text), seen: [], forget: [] };
+  return updateFromJson(text, recordable) ?? { add: parseFacts(text, recordable), seen: [], forget: [] };
 }
 
 /** The notes as the prompt carries them, or an empty string when there is none. */

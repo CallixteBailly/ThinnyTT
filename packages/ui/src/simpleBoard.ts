@@ -26,6 +26,15 @@ export function stateStartMs(session: UiSession): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
+/**
+ * Whether the page of the session has to read its transcript again while it is open: the session
+ * works in its own agent (ZCode, Claude Code), which sends nothing to ThinnyTT, so what it writes
+ * is only in the log of that agent.
+ */
+export function worksOutside(session: UiSession): boolean {
+  return session.origin === "discovered" && session.status === "running";
+}
+
 /** How long a session has been in its state, in one short figure; a dash when no date lets it be counted. */
 export function elapsedText(session: UiSession, now: number, lang: UiLang, t: Translate): string {
   const start = stateStartMs(session);

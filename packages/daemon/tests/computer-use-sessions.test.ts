@@ -25,6 +25,7 @@ import { getDefaultDbPath, ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator, workspacePathOf } from "../src/orchestrator";
 import { createDaemonServer } from "../src/server";
 import { CLOSING_NOTE, withClosingNote } from "../src/task-recap";
+import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 
 const MCP_SERVER = {
   name: "thinnytt",
@@ -553,7 +554,8 @@ class RecordingAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.opts.push(opts);
+    // The block of the specialist the order goes to is set aside: these tests read the memo of Computer Use.
+    this.opts.push({ ...opts, prompt: withoutSpecialist(opts.prompt) });
     return {
       handle: { cancel: async () => undefined },
       resultPromise: Promise.resolve({
@@ -609,7 +611,9 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     // A new session is told once that its agent has the tools.
     const second = await orch.createSession({ cwd: project, prompt: "third" });
     await second.turnPromise;
-    const notes = db.listMessages(second.session.id).filter((message) => message.role === "system").map((message) => message.content);
+    const notes = withoutSpecialistNotes(db.listMessages(second.session.id))
+      .filter((message) => message.role === "system")
+      .map((message) => message.content);
     expect(notes).toEqual([COMPUTER_USE_NOTE]);
 
     orch.updateSettings({ computerUseEnabled: false });

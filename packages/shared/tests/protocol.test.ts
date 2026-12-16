@@ -4,10 +4,16 @@ import {
   buildSlimeState,
   computeSlimeMood,
   DEFAULT_ASSISTANT_NAME,
+  isMissionActive,
   isSessionVisibleInSlime,
   normalizeAssistantName,
+  routineRunOutcome,
   type ApprovalRequest,
+  type JarvisMission,
+  type ScheduleRun,
   type SessionRecord,
+  type SlimeRoutineItem,
+  type SlimeRoutineOutcome,
 } from "../src/index";
 
 function makeSession(overrides: Partial<SessionRecord> = {}): SessionRecord {
@@ -125,6 +131,88 @@ describe("shared slime protocol helpers", () => {
     expect(
       buildSlimeState({ voiceState: "standby", sessions: [], approvals: [], subtitle: "hello Jarvis" }).status
     ).toBeNull();
+  });
+
+  test("carries the routines and the missions at work when the daemon gives them, and neither otherwise", () => {
+    const bare = buildSlimeState({ voiceState: "idle", sessions: [], approvals: [] });
+    expect("routines" in bare).toBe(false);
+    expect("activeMissions" in bare).toBe(false);
+
+    const routine: SlimeRoutineItem = {
+      id: "sch-1",
+      title: "Outlook",
+      enabled: true,
+      timing: { kind: "daily", time: "08:30" },
+      nextRunAt: "2026-12-15T07:30:00.000Z",
+      lastRunAt: null,
+      runCount: 0,
+      lastRun: null,
+    };
+    const mission = (status: JarvisMission["status"]): JarvisMission => ({
+      id: `mis-${status}`,
+      goal: "Trie mes messages",
+      language: "fr",
+      status,
+      steps: [],
+      summary: "",
+      createdAt: "2026-12-14T07:00:00.000Z",
+      updatedAt: "2026-12-14T07:00:00.000Z",
+    });
+    const statuses: JarvisMission["status"][] = ["running", "completed", "waiting_human", "failed", "planning", "stopped"];
+    const state = buildSlimeState({
+      voiceState: "idle",
+      sessions: [],
+      approvals: [],
+      routines: [routine],
+      missions: statuses.map(mission),
+    });
+    expect(state.routines).toEqual([routine]);
+    expect(state.activeMissions?.map((item) => item.status)).toEqual(["running", "waiting_human", "planning"]);
+    for (const status of statuses) {
+      expect(isMissionActive(mission(status))).toBe(status === "running" || status === "waiting_human" || status === "planning");
+    }
+  });
+
+  test("says of each session at work whether the daemon launched it, and when it entered its state", () => {
+    const state = buildSlimeState({
+      voiceState: "idle",
+      sessions: [
+        makeSession({ id: "mine", status: "error", origin: "managed", statusSince: "2026-12-14T15:00:00.000Z" }),
+        makeSession({ id: "found", status: "running", origin: "discovered" }),
+      ],
+      approvals: [],
+    });
+    const byId = Object.fromEntries(state.activeSessions.map((item) => [item.id, item]));
+    expect(byId.mine).toMatchObject({ origin: "managed", statusSince: "2026-12-14T15:00:00.000Z" });
+    expect(byId.found).toMatchObject({ origin: "discovered", statusSince: null });
+  });
+
+  test("reads the end of a run from the session of that run, since a run is noted as delivered before its order is done", () => {
+    const delivered: ScheduleRun = {
+      id: "run-1",
+      scheduleId: "sch-1",
+      scheduledFor: "2026-12-14T07:26:00.000Z",
+      sessionId: "s-1",
+      status: "completed",
+      error: null,
+      createdAt: "2026-12-14T07:26:00.000Z",
+    };
+    const cases: Array<[SessionRecord["status"], SlimeRoutineOutcome]> = [
+      ["running", "running"],
+      ["waiting_approval", "waiting"],
+      ["error", "failed"],
+      ["completed", "done"],
+      ["idle", "done"],
+    ];
+    for (const [status, outcome] of cases) {
+      expect(routineRunOutcome(delivered, { status })).toBe(outcome);
+    }
+    // A session gone or never known: the run was delivered, and nothing more can be said of it.
+    expect(routineRunOutcome(delivered, null)).toBe("done");
+    const undelivered = { ...delivered, sessionId: null };
+    expect(routineRunOutcome({ ...undelivered, status: "skipped", error: "Monthly spending limit reached." }, null)).toBe("skipped");
+    expect(routineRunOutcome({ ...undelivered, status: "skipped", reason: "missed" }, null)).toBe("missed");
+    expect(routineRunOutcome({ ...undelivered, status: "failed", error: "The folder of the task no longer exists." }, null)).toBe("failed");
   });
 });
 

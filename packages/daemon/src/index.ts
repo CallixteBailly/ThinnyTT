@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { RemoteAccessPayload } from "@thinnytt/shared";
 import { createDaemonServer } from "./server";
 import { runComputerUseMcpServer } from "./computer-use-mcp";
 import { createSecretStore } from "./secrets";
@@ -15,6 +19,33 @@ if (import.meta.main) {
   if (process.argv[2] === "computer-use-mcp") {
     // The agents' side of Computer Use: a server that only talks to the daemon's local socket.
     await runComputerUseMcpServer(process.argv.slice(3));
+  } else if (process.argv[2] === "pairing-code") {
+    // On a machine without a console of its own (a server, a container): asks the daemon that
+    // runs for six digits, and says where a phone should open. The token of the daemon is read
+    // from its file and shown to no one.
+    const stateFile = join(homedir(), ".thinnytt", "daemon.json");
+    const state = JSON.parse(readFileSync(stateFile, "utf8")) as { port?: number; token?: string };
+    if (!state.port || !state.token) {
+      console.error("[thinny-daemon] the daemon left no address in ~/.thinnytt/daemon.json: is it running?");
+      process.exit(1);
+    }
+    const response = await fetch(`http://127.0.0.1:${state.port}/api/remote`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${state.token}` },
+    });
+    const body = (await response.json().catch(() => ({}))) as { remote?: RemoteAccessPayload; error?: string };
+    if (!response.ok || !body.remote?.pairing) {
+      console.error(`[thinny-daemon] no code came: ${body.error ?? `HTTP ${response.status}`}`);
+      process.exit(1);
+    }
+    console.log(`Code for the phone: ${body.remote.pairing.code}  (two minutes, one use)`);
+    if (body.remote.addresses.length === 0) {
+      console.log("No address was found for this machine: give the phone its address on the network,");
+      console.log(`with the port ${body.remote.port}.`);
+    } else {
+      for (const address of body.remote.addresses) console.log(`To open on the phone: ${address}`);
+    }
+    console.log("Behind a container or a reverse proxy: the address is that of the machine, with the port opened.");
   } else {
     // The keys of the assistant and its connectors live in the Keychain of the machine.
     const handle = await createDaemonServer({

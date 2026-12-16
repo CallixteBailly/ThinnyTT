@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentAvailability, AgentType, ServerEvent } from "@thinnytt/shared";
-import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
+import type { AgentAdapter, StartTurnOptions, TurnCallbacks, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { JarvisSupervisor } from "../src/jarvis";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -119,12 +122,17 @@ describe("Session error isolation, retrySession, and mission resume", () => {
     expect(noopRetry!.turnPromise).toBeNull();
     expect(claudeMock.calls.length).toBe(callsBeforeNoop);
 
-    // Retry errored session without prompt -> moves back to idle
-    const resetOnly = orchestrator.retrySession(created.session.id);
-    expect(resetOnly).not.toBeNull();
-    expect(resetOnly!.session.status).toBe("idle");
-    expect(resetOnly!.turnPromise).toBeNull();
-    expect(updatedStatuses).toContain("idle");
+    // Retry without a prompt runs the last order of the session again: that is what the action says
+    shouldFail = false;
+    const callsBeforeRetry = claudeMock.calls.length;
+    const again = orchestrator.retrySession(created.session.id);
+    expect(again).not.toBeNull();
+    expect(again!.turnPromise).not.toBeNull();
+    await again!.turnPromise!;
+    expect(claudeMock.calls.length).toBe(callsBeforeRetry + 1);
+    expect(claudeMock.calls.at(-1)?.prompt).toContain("Run broken build");
+    expect(db.getSession(created.session.id)?.status).toBe("completed");
+    expect(updatedStatuses).toContain("completed");
 
     // Force error again, then retry WITH prompt -> immediately runs new turn and completes
     shouldFail = true;
@@ -257,57 +265,118 @@ describe("Session error isolation, retrySession, and mission resume", () => {
     expect(db.getSession(failedSessionId)?.status).toBe("idle");
   });
 
-  test("a hung turn ends in a clear retryable error when the safety timeout fires, never stuck in running", async () => {
-    // The adapter never resolves on its own: it only settles when cancelled (like a hung CLI)
-    const cancelResolvers: Array<(r: TurnResult) => void> = [];
-    const claudeMock = new ScriptedAdapter("claude", async () => {
-      return await new Promise<TurnResult>((resolve) => {
-        cancelResolvers.push(resolve);
-      });
+});
+
+/** An agent that says nothing unless the test speaks for it, and whose turn ends when the test says. */
+function silentAgent(): {
+  adapter: AgentAdapter;
+  callbacks: () => TurnCallbacks | undefined;
+  settle: (result: TurnResult) => void;
+} {
+  let callbacks: TurnCallbacks | undefined;
+  let settle: ((result: TurnResult) => void) | null = null;
+  const adapter = new ScriptedAdapter("claude", (opts) => {
+    callbacks = opts.callbacks;
+    return new Promise<TurnResult>((resolve) => {
+      settle = resolve;
     });
+  });
+  return {
+    adapter,
+    callbacks: () => callbacks,
+    settle: (result) => settle?.(result),
+  };
+}
 
-    const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({
-      db,
-      autoDiscoverOnInit: false,
-      adapters: {
-        claude: claudeMock,
-        zcode: new ScriptedAdapter("zcode", async () => ({ ok: true, nativeSessionId: null, outputText: "", summary: "ok" })),
-        hermes: new ScriptedAdapter("hermes", async () => ({ ok: true, nativeSessionId: null, outputText: "", summary: "ok" })),
-      },
+/** An orchestrator whose silence that ends a turn lasts 120 ms, in place of the minutes of the setting. It answers a folder of its own for the session. */
+async function orchestratorOnSilence(agent: AgentAdapter): Promise<string> {
+  const db = new ThinnyDatabase(":memory:");
+  orchestrator = new ThinnyOrchestrator({
+    db,
+    autoDiscoverOnInit: false,
+    turnIdleTimeoutMs: 120,
+    adapters: {
+      claude: agent,
+      zcode: new ScriptedAdapter("zcode", async () => ({ ok: true, nativeSessionId: null, outputText: "", summary: "ok" })),
+      hermes: new ScriptedAdapter("hermes", async () => ({ ok: true, nativeSessionId: null, outputText: "", summary: "ok" })),
+    },
+  });
+  await orchestrator.init();
+  // Never the folder of the repository: a session created in a real folder registers it as a
+  // project, and a project just registered has its architecture report written in its folder.
+  return mkdtempSync(join(tmpdir(), "thinny-silence-"));
+}
+
+function dbOf(): ThinnyDatabase {
+  return orchestrator!.db;
+}
+
+describe("The silence that ends a turn", () => {
+  test("a turn whose agent keeps writing is never cut; one whose agent falls silent ends in a clear retryable error", async () => {
+    const agent = silentAgent();
+    const folder = await orchestratorOnSilence(agent.adapter);
+    const orch = orchestrator!;
+
+    const { session, turnPromise } = await orch.createSession({
+      cwd: folder,
+      agentType: "claude",
+      title: "Long turn",
+      prompt: "an order that takes its time",
     });
-    await orchestrator.init();
+    expect(session.status).toBe("running");
 
-    const previous = process.env.THINNY_TURN_TIMEOUT_MS;
-    process.env.THINNY_TURN_TIMEOUT_MS = "150";
-    try {
-      const { session, turnPromise } = await orchestrator.createSession({
-        cwd: process.cwd(),
-        agentType: "claude",
-        title: "Hung turn",
-        prompt: "never answers",
-      });
-      expect(session.status).toBe("running");
-
-      // Give the timeout time to fire
-      await Bun.sleep(400);
-      // The cancel resolves the underlying turn as "cancelled": it must not overwrite the error
-      for (const resolve of cancelResolvers) {
-        resolve({ ok: false, nativeSessionId: null, outputText: "", summary: "Cancelled", cancelled: true });
-      }
-      await turnPromise;
-
-      const after = db.getSession(session.id)!;
-      expect(after.status).toBe("error");
-      expect(after.lastSummary).toContain("timed out");
-      expect(after.lastSummary).toContain("Retry");
-      expect(after.progressText).toBeNull();
-    } finally {
-      if (previous === undefined) {
-        delete process.env.THINNY_TURN_TIMEOUT_MS;
-      } else {
-        process.env.THINNY_TURN_TIMEOUT_MS = previous;
-      }
+    // The agent writes every 50 ms for four times the silence: a long order goes on.
+    for (let round = 0; round < 10; round += 1) {
+      await Bun.sleep(50);
+      agent.callbacks()?.onDelta?.("still at work");
     }
+    expect(dbOf().getSession(session.id)?.status).toBe("running");
+
+    // Then it says nothing: the turn is cancelled and the session ends in a retryable error.
+    await Bun.sleep(400);
+    const after = dbOf().getSession(session.id)!;
+    expect(after.status).toBe("error");
+    expect(after.lastSummary).toContain("wrote nothing");
+    expect(after.lastSummary).toContain("Retry");
+    expect(after.progressText).toBeNull();
+
+    // The cancelled turn resolves afterwards: it must not overwrite the error.
+    agent.settle({ ok: false, nativeSessionId: null, outputText: "", summary: "Cancelled", cancelled: true });
+    await turnPromise;
+    expect(dbOf().getSession(session.id)?.status).toBe("error");
+  });
+
+  test("an agent that waits for the approval of its owner is not a silent one: its turn stays", async () => {
+    const agent = silentAgent();
+    const folder = await orchestratorOnSilence(agent.adapter);
+    const orch = orchestrator!;
+
+    const { session } = await orch.createSession({
+      cwd: folder,
+      agentType: "claude",
+      title: "Asking turn",
+      prompt: "ask before acting",
+    });
+    const decision = agent.callbacks()?.onApprovalRequest?.({ toolName: "Bash", description: "erase a folder", payload: {} });
+    await Bun.sleep(400);
+    expect(dbOf().getSession(session.id)?.status).toBe("waiting_approval");
+
+    const approval = dbOf().listApprovals("pending")[0]!;
+    orch.resolveApproval(approval.id, "deny");
+    expect(await decision).toBe("deny");
+    agent.settle({ ok: true, nativeSessionId: null, outputText: "Stopped", summary: "Stopped" });
+    await Bun.sleep(20);
+    expect(dbOf().getSession(session.id)?.status).toBe("completed");
+  });
+
+  test("the silence is a setting in whole minutes: 15 by default, 0 to never end a turn, an odd value gives the default", () => {
+    const db = new ThinnyDatabase(":memory:");
+    expect(db.getSettings().turnIdleTimeoutMinutes).toBe(15);
+    db.updateSettings({ turnIdleTimeoutMinutes: 0 });
+    expect(db.getSettings().turnIdleTimeoutMinutes).toBe(0);
+    db.updateSettings({ turnIdleTimeoutMinutes: 45 });
+    expect(db.getSettings().turnIdleTimeoutMinutes).toBe(45);
+    db.updateSettings({ turnIdleTimeoutMinutes: "soon" as never });
+    expect(db.getSettings().turnIdleTimeoutMinutes).toBe(15);
   });
 });

@@ -336,6 +336,42 @@ describe("The session page", () => {
     expect(html).toContain("Interrompre");
   });
 
+  test("the waiting line of an agent at work counts how long it has written nothing", () => {
+    const now = Date.now();
+    const waiting = (lang: "fr" | "en", messages: Parameters<typeof SessionPage>[0]["messages"]) =>
+      render(
+        lang,
+        createElement(SessionPage, {
+          ...props({
+            session: { ...session, status: "running" as const, recapAt: null },
+            // The agent wrote its last entry twelve seconds ago.
+            messages,
+            streamingText: "",
+          }),
+        })
+      );
+    const messages = [
+      message("u1", "user", "Résume mes mails dans Outlook", new Date(now - 40_000).toISOString()),
+      message("a1", "assistant", "Je regarde la boite.", new Date(now - 12_000).toISOString()),
+    ];
+    const html = waiting("fr", messages);
+    expect(html).toContain("En attente de la sortie de l&#x27;agent…");
+    expect(html).toMatch(/class="msg-working-quiet" aria-hidden="true">aucune sortie depuis 1[23] s<\/span>/);
+    expect(waiting("en", messages)).toMatch(/class="msg-working-quiet" aria-hidden="true">no output for 1[23] s<\/span>/);
+    // The count changes every second: it stays out of the status region, or a screen reader would read it again and again.
+    expect(html).toMatch(/<span role="status">En attente de la sortie de l&#x27;agent…<\/span>/);
+    // A session that has written nothing yet shows the line without a count.
+    expect(waiting("fr", [])).toContain("En attente de la sortie de l&#x27;agent…");
+    expect(waiting("fr", [])).not.toContain("msg-working-quiet");
+    // A session at rest has no waiting line.
+    const idle = render(
+      "fr",
+      createElement(SessionPage, { ...props({ session: { ...session, status: "completed" as const }, messages, streamingText: "" }) })
+    );
+    expect(idle).not.toContain("En attente de la sortie");
+    expect(idle).not.toContain("msg-working-quiet");
+  });
+
   test("the head dates the session with its day when that day is not today", () => {
     // The hour alone would read as a session of today.
     const older = { ...session, createdAt: "2020-01-02T19:44:00.000Z" };

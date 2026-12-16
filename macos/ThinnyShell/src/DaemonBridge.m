@@ -15,6 +15,8 @@ static const NSInteger kThinnyDefaultPort = 47321;
 @property (nonatomic, assign) BOOL isStopping;
 @property (nonatomic, assign) NSTimeInterval reconnectDelay;
 @property (nonatomic, assign) NSInteger pollAttempts;
+// YES while a refresh of the slime state is owed, between now and the end of a burst of events.
+@property (nonatomic, assign) BOOL slimeRefreshPending;
 @end
 
 @implementation DaemonBridge
@@ -516,6 +518,27 @@ didOpenWithProtocol:(nullable NSString *)protocol {
             if (approval && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveApprovalCreated:)]) {
                 [self.delegate daemonBridge:self didReceiveApprovalCreated:approval];
             }
+        } else if ([type isEqualToString:@"schedule.updated"] ||
+                   [type isEqualToString:@"schedule.deleted"] ||
+                   [type isEqualToString:@"jarvis.mission_updated"] ||
+                   [type isEqualToString:@"approval.resolved"]) {
+            // The event of the Slime does not follow the tasks, the missions or a permission that
+            // was answered elsewhere: the state is asked for again.
+            [self scheduleSlimeStateRefresh];
+        }
+    });
+}
+
+// A burst of changes costs one request.
+- (void)scheduleSlimeStateRefresh {
+    if (self.slimeRefreshPending) {
+        return;
+    }
+    self.slimeRefreshPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self.slimeRefreshPending = NO;
+        if (self.isConnected) {
+            [self fetchSlimeState];
         }
     });
 }
@@ -639,6 +662,20 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     }];
 }
 
+// The state of the Slime alone, with its tasks and their last run: what the quick view shows.
+- (void)fetchSlimeState {
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/slime-state" method:@"GET" body:nil];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (error || ![json[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
+            return;
+        }
+        ThinnySlimeState *state = [ThinnySlimeState fromDictionary:json[@"slimeState"]];
+        if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+            [self.delegate daemonBridge:self didReceiveSlimeState:state];
+        }
+    }];
+}
+
 - (void)sendJarvisMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
@@ -661,30 +698,6 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     NSURLRequest *req = [self authorizedRequestForPath:path
                                                 method:@"POST"
                                                   body:@{ @"decision": decision ?: @"deny" }];
-    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
-        if (completion) {
-            completion(error == nil, error);
-        }
-    }];
-}
-
-- (void)closeSession:(NSString *)sessionId
-          completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
-    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
-    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/close", encodedId];
-    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
-    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
-        if (completion) {
-            completion(error == nil, error);
-        }
-    }];
-}
-
-- (void)archiveSession:(NSString *)sessionId
-            completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
-    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
-    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/archive", encodedId];
-    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
     [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
         if (completion) {
             completion(error == nil, error);

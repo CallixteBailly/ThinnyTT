@@ -32,6 +32,8 @@ export interface ComposerSkills {
   base: readonly BaseSkill[];
   pinned: readonly string[];
   auto: boolean;
+  /** The single skills of the project of the session: they go with every order, and are set in the settings. */
+  fromProject?: readonly string[];
   onMatch: (order: string) => Promise<BaseSkill[]>;
   onSearch: (query: string) => Promise<BaseSkill[]>;
   onPin: (name: string) => void | Promise<void>;
@@ -152,6 +154,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
         <SkillBar
           draft={value}
           pinned={skills.pinned}
+          fromProject={skills.fromProject}
           base={skills.base}
           auto={skills.auto}
           onMatch={skills.onMatch}

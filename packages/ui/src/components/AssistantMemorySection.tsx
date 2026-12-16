@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import type { AssistantFact, AssistantMemoryPayload } from "@thinnytt/shared";
 import { useLang, useT } from "../i18n";
 import { formatDay } from "./chat/transcript";
+import { SettingBlock, SettingItem, SettingList, SettingNote, SettingRow, SwitchRow } from "./settings/primitives";
 
 export interface AssistantMemorySectionProps {
   /** What the daemon keeps; null until it answered. */
   memory: AssistantMemoryPayload | null;
-  /** The switch, as the form of the settings holds it: it is saved with the other settings. */
+  /** The switch of the memory: it is saved with the other settings, at once. */
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
   onAdd: (text: string) => Promise<void>;
@@ -33,7 +34,7 @@ type ForgetCommand = "conversation" | "all";
 
 /**
  * The memory of the assistant in the settings: its switch, a fact kept by hand, what is kept
- * with a way to forget it, and the conversation it recalls. Every command is in view at rest.
+ * with a way to forget it, and the conversation it recalls. Every command is in view at rest, on its row.
  */
 export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
   memory,
@@ -102,103 +103,95 @@ export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
   };
 
   return (
-    <section className="panel-section" aria-labelledby="set-memory-title">
-      <h3 id="set-memory-title">{t("memorySection")}</h3>
-      <label className="check">
-        <input
-          id="set-memory"
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => onToggle(event.target.checked)}
-        />
-        <span>{t("memoryEnabled")}</span>
-      </label>
-      <p className="field-hint">{t("memoryHint")}</p>
-
-      <div className="memory-add">
-        <div className="form-row">
-          <label htmlFor="set-memory-fact">{t("memoryAddLabel")}</label>
-          <input
-            id="set-memory-fact"
-            className="field"
-            type="text"
-            maxLength={200}
-            value={draft}
-            placeholder={t("memoryAddPlaceholder")}
-            onChange={(event) => setDraft(event.target.value)}
-            // Enter keeps the fact alone: the form of the settings must not be sent.
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && draft.trim()) {
-                event.preventDefault();
-                void handleKeep();
-              }
-            }}
-          />
-        </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={busy || draft.trim().length === 0}
-          onClick={() => void handleKeep()}
-        >
-          {t("memoryKeep")}
-        </button>
-      </div>
-
+    <section className="set-group" aria-labelledby="set-memory-title">
+      <h3 id="set-memory-title" className="set-group-title">
+        {t("memorySection")}
+      </h3>
       {memory && (
-        <p className="field-hint">
+        <p className="set-group-hint">
           {t("memorySummary", { facts: facts.length, messages: conversationMessages })}
         </p>
       )}
-
-      {facts.length === 0 ? (
-        <p className="field-hint">{t("memoryEmpty")}</p>
-      ) : (
-        <ul className="memory-facts" aria-label={t("memoryFacts")}>
-          {facts.slice(0, SHOWN_FACTS).map((fact) => (
-            <li key={fact.id} className="memory-fact">
-              <span className="memory-fact-text">
-                {fact.text}
-                <span className="memory-fact-date">{factDates(fact, lang, t)}</span>
-              </span>
-              {fact.source === "user" && <span className="memory-fact-flag">{t("memoryByHand")}</span>}
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={busy}
-                onClick={() => void run(() => onForget(fact.id), t("memoryForgotten"))}
+      <div className="set-rows">
+        <SwitchRow
+          id="set-memory"
+          label={t("memoryEnabled")}
+          description={t("memoryHint")}
+          checked={enabled}
+          onChange={onToggle}
+        />
+        <SettingRow label={t("memoryAddLabel")} htmlFor="set-memory-fact" wide>
+          <div className="set-control">
+            <input
+              id="set-memory-fact"
+              className="field"
+              type="text"
+              maxLength={200}
+              value={draft}
+              placeholder={t("memoryAddPlaceholder")}
+              onChange={(event) => setDraft(event.target.value)}
+              // Enter keeps the fact alone: no form is sent.
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && draft.trim()) {
+                  event.preventDefault();
+                  void handleKeep();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || draft.trim().length === 0}
+              onClick={() => void handleKeep()}
+            >
+              {t("memoryKeep")}
+            </button>
+          </div>
+        </SettingRow>
+        {facts.length === 0 ? (
+          <SettingRow label={t("memoryEmpty")} />
+        ) : (
+          <SettingList label={t("memoryFacts")}>
+            {facts.slice(0, SHOWN_FACTS).map((fact) => (
+              <SettingItem
+                key={fact.id}
+                label={fact.text}
+                description={`${factDates(fact, lang, t)}${fact.source === "user" ? ` · ${t("memoryByHand")}` : ""}`}
               >
-                {t("memoryForgetOne")}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="cua-actions">
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={busy || conversationMessages === 0}
-          onClick={() => void handleForget("conversation")}
-        >
-          {confirming === "conversation" ? t("memoryConfirm") : t("memoryForgetConversation")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger"
-          disabled={busy || facts.length === 0}
-          onClick={() => void handleForget("all")}
-        >
-          {confirming === "all" ? t("memoryConfirm") : t("memoryForgetAll")}
-        </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => void run(() => onForget(fact.id), t("memoryForgotten"))}
+                >
+                  {t("memoryForgetOne")}
+                </button>
+              </SettingItem>
+            ))}
+          </SettingList>
+        )}
       </div>
-
-      {message && (
-        <p className="field-hint" role="status">
-          {message}
-        </p>
-      )}
+      <SettingBlock>
+        <div className="cua-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy || conversationMessages === 0}
+            onClick={() => void handleForget("conversation")}
+          >
+            {confirming === "conversation" ? t("memoryConfirm") : t("memoryForgetConversation")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            disabled={busy || facts.length === 0}
+            onClick={() => void handleForget("all")}
+          >
+            {confirming === "all" ? t("memoryConfirm") : t("memoryForgetAll")}
+          </button>
+        </div>
+        <SettingNote live>{message}</SettingNote>
+      </SettingBlock>
     </section>
   );
 };

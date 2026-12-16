@@ -1,5 +1,14 @@
 import { existsSync } from "node:fs";
-import type { AgentType, ScheduleRecord, ScheduleRun, ScheduleTiming, ServerEvent } from "@thinnytt/shared";
+import {
+  routineRunOutcome,
+  splitTaskOutput,
+  type AgentType,
+  type ScheduleRecord,
+  type ScheduleRun,
+  type ScheduleTiming,
+  type ServerEvent,
+  type SlimeRoutineItem,
+} from "@thinnytt/shared";
 import type { ThinnyDatabase } from "./db";
 
 /** How often the daemon looks for a schedule whose time has come. */
@@ -274,6 +283,50 @@ export class ScheduleRunner {
 
   runs(id: string): ScheduleRun[] {
     return this.host.db.listScheduleRuns(id);
+  }
+
+  /**
+   * The tasks as the Slime reads them: each with how its last run ended and, when the agent wrote
+   * one, the recap of that run. The recap lives in the last answer of the session of the run.
+   */
+  slimeRoutines(): SlimeRoutineItem[] {
+    return this.host.db.listSchedules().map((schedule) => {
+      let lastRun: SlimeRoutineItem["lastRun"] = null;
+      const run = this.host.db.listScheduleRuns(schedule.id, 1)[0];
+      if (run) {
+        const session = run.sessionId ? this.host.db.getSession(run.sessionId) : null;
+        const outcome = routineRunOutcome(run, session);
+        // The session says whether its last answer closed with a report; that answer holds the recap.
+        const hasReport = outcome === "done" && Boolean(session?.recapAt);
+        let recap: string | null = null;
+        let headline: string | null = null;
+        if (hasReport && run.sessionId) {
+          const answer = this.host.db.lastAssistantAnswer(run.sessionId);
+          if (answer) ({ recap, headline } = splitTaskOutput(answer));
+        }
+        lastRun = {
+          id: run.id,
+          launchedAt: run.createdAt,
+          outcome,
+          error: run.error,
+          sessionId: run.sessionId,
+          hasReport,
+          recap,
+          headline,
+          summary: recap === null ? (session?.lastSummary ?? null) : null,
+        };
+      }
+      return {
+        id: schedule.id,
+        title: schedule.title,
+        enabled: schedule.enabled,
+        timing: schedule.timing,
+        nextRunAt: schedule.nextRunAt,
+        lastRunAt: schedule.lastRunAt,
+        runCount: schedule.runCount,
+        lastRun,
+      };
+    });
   }
 
   /** Runs a schedule now, without moving its planned occurrence. */

@@ -89,6 +89,21 @@ const PHRASES: ReadonlyArray<readonly [string, string]> = [
   ["knowledge base", "knowledgebase"],
   ["base de connaissances", "knowledgebase"],
   ["base de connaissance", "knowledgebase"],
+  // Looking for a skill, said the French way: the expression alone stands for the skill that knows
+  // how to search skills.sh. A lone "trouve" or "installe" is left as it comes.
+  ["trouve une competence", "find skill"],
+  ["trouver une competence", "find skill"],
+  ["trouve moi une competence", "find skill"],
+  ["trouve des competences", "find skill"],
+  ["cherche une competence", "find skill"],
+  ["chercher une competence", "find skill"],
+  ["recherche une competence", "find skill"],
+  ["trouve un skill", "find skill"],
+  ["cherche un skill", "find skill"],
+  ["installe une competence", "install skill"],
+  ["installer une competence", "install skill"],
+  ["installe la competence", "install skill"],
+  ["installe un skill", "install skill"],
 ];
 
 /** A word of the request replaced by the words the catalogue uses. Keys are written without accents. */
@@ -230,6 +245,53 @@ const LEXICON: Readonly<Record<string, string>> = {
   conte: "story",
   histoire: "story",
   flux: "flow",
+  // The everyday work of a company, told in French: the specialists cover more than code, and an
+  // order of mail, of a client or of an invoice must find its skills as its English twin does.
+  courriel: "email mail",
+  courriels: "email mail",
+  courrier: "email mail letter",
+  courriers: "email mail letter",
+  mail: "email mail",
+  mails: "email mail",
+  mel: "email mail",
+  relance: "follow reminder",
+  relances: "follow reminder",
+  relancer: "follow reminder",
+  rappel: "reminder",
+  rappeler: "reminder",
+  reponse: "reply response answer",
+  repondre: "reply response answer",
+  redige: "write draft",
+  rediger: "write draft",
+  redaction: "write draft writing",
+  ecris: "write writing",
+  ecrire: "write writing",
+  ecrit: "write writing",
+  brouillon: "draft",
+  client: "client customer",
+  clients: "client customer",
+  clientele: "customer client",
+  prospect: "prospect lead",
+  prospects: "prospect lead",
+  prospecter: "prospect lead outreach",
+  fournisseur: "vendor supplier",
+  factures: "invoice billing",
+  devis: "quote estimate",
+  reunion: "meeting",
+  reunions: "meeting",
+  rendu: "report",
+  resumes: "summary summarize",
+  resumer: "summary summarize",
+  diapositives: "slides presentation",
+  veille: "research monitoring",
+  planifier: "plan planning schedule",
+  planification: "plan planning schedule",
+  calendrier: "calendar schedule",
+  lettre: "letter",
+  appeler: "call",
+  appel: "call",
+  appels: "call",
+  reclamation: "complaint claim",
 };
 
 /** Words that carry no subject. */
@@ -347,6 +409,24 @@ export function requestTokens(request: string): string[] {
     }
   }
   return tokens;
+}
+
+/**
+ * The groups of words of the catalogue a word belongs to when several of them stand for one and
+ * the same word of the requests: "summary" and "summarize" are both "résumé". A trigger met
+ * through two of them is one word of the order met twice.
+ */
+export const ALTERNATIVE_GROUPS: ReadonlyMap<string, readonly string[]> = alternativeGroups();
+
+function alternativeGroups(): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const value of Object.values(LEXICON)) {
+    const words = requestTokens(value);
+    if (words.length < 2) continue;
+    const group = words.join(" ");
+    for (const word of words) groups.set(word, [...(groups.get(word) ?? []), group]);
+  }
+  return groups;
 }
 
 /**

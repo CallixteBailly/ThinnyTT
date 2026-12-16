@@ -8,6 +8,7 @@ import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import { SKILL_NOTE_PREFIX, SkillBase } from "../src/skill-base";
+import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
@@ -37,7 +38,8 @@ class HeldAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.prompts.push(opts.prompt);
+    // The block of the specialist the order goes to is set aside: these tests read the skills.
+    this.prompts.push(withoutSpecialist(opts.prompt));
     this.callbacks = opts.callbacks;
     let resolveResult: ((result: TurnResult) => void) | null = null;
     const resultPromise = new Promise<TurnResult>((resolve) => {
@@ -153,7 +155,7 @@ async function start(skillBaseDir: string, path = "") {
 }
 
 const entries = (db: ThinnyDatabase, sessionId: string) =>
-  db.listMessages(sessionId).map((message) => `${message.role}:${message.content}`);
+  withoutSpecialistNotes(db.listMessages(sessionId)).map((message) => `${message.role}:${message.content}`);
 
 describe("Skills of the base briefed with the orders", () => {
   test("the order is sent with the skills it calls for, and the transcript says which", async () => {

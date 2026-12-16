@@ -36,11 +36,18 @@ BOOL ThinnySafeBool(id _Nullable value, BOOL fallback) {
     return fallback;
 }
 
+// A string that is present and not empty, or nil: for the fields the daemon leaves out when empty.
+static NSString * _Nullable ThinnyNullableString(id _Nullable value) {
+    if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {
+        return [(NSString *)value copy];
+    }
+    return nil;
+}
+
 #pragma mark - Interface language (FR / EN)
 
 static NSString *gThinnyLang = @"fr";
 
-ThinnyTextKey const ThinnyTextReady = @"ready";
 ThinnyTextKey const ThinnyTextIdle = @"idle";
 ThinnyTextKey const ThinnyTextListening = @"listening";
 ThinnyTextKey const ThinnyTextSpeaking = @"speaking";
@@ -56,16 +63,10 @@ ThinnyTextKey const ThinnyTextStop = @"stop";
 ThinnyTextKey const ThinnyTextInterrupt = @"interrupt";
 ThinnyTextKey const ThinnyTextAskJarvis = @"askJarvis";
 ThinnyTextKey const ThinnyTextSend = @"send";
-ThinnyTextKey const ThinnyTextRunning = @"running";
-ThinnyTextKey const ThinnyTextWaitingApproval = @"waitingApproval";
-ThinnyTextKey const ThinnyTextCompleted = @"completed";
-ThinnyTextKey const ThinnyTextArchived = @"archived";
 ThinnyTextKey const ThinnyTextAgent = @"agent";
 ThinnyTextKey const ThinnyTextAllow = @"allow";
 ThinnyTextKey const ThinnyTextDeny = @"deny";
 ThinnyTextKey const ThinnyTextOpen = @"open";
-ThinnyTextKey const ThinnyTextArchive = @"archive";
-ThinnyTextKey const ThinnyTextNoSessions = @"noSessions";
 ThinnyTextKey const ThinnyTextTalkToJarvis = @"talkToJarvis";
 ThinnyTextKey const ThinnyTextOpenWindow = @"openWindow";
 ThinnyTextKey const ThinnyTextSwitchFrench = @"switchFrench";
@@ -77,7 +78,6 @@ ThinnyTextKey const ThinnyTextAlwaysOnMic = @"alwaysOnMic";
 ThinnyTextKey const ThinnyTextQuit = @"quit";
 ThinnyTextKey const ThinnyTextConnecting = @"connecting";
 ThinnyTextKey const ThinnyTextApprovalCount = @"approvalCount";
-ThinnyTextKey const ThinnyTextOpenSessions = @"openSessions";
 ThinnyTextKey const ThinnyTextListeningWith = @"listeningWith";
 ThinnyTextKey const ThinnyTextJarvisError = @"jarvisError";
 ThinnyTextKey const ThinnyTextApprovalNeededFor = @"approvalNeededFor";
@@ -109,6 +109,61 @@ ThinnyTextKey const ThinnyTextWakeTestHeardInstead = @"wakeTestHeardInstead";
 ThinnyTextKey const ThinnyTextWakeTestOff = @"wakeTestOff";
 ThinnyTextKey const ThinnyTextWakeTestNotArmed = @"wakeTestNotArmed";
 ThinnyTextKey const ThinnyTextWakeTestFailed = @"wakeTestFailed";
+ThinnyTextKey const ThinnyTextQuickConversations = @"quickConversations";
+ThinnyTextKey const ThinnyTextQuickRoutines = @"quickRoutines";
+ThinnyTextKey const ThinnyTextQuickNoRoutines = @"quickNoRoutines";
+ThinnyTextKey const ThinnyTextQuickPaused = @"quickPaused";
+ThinnyTextKey const ThinnyTextQuickFinished = @"quickFinished";
+ThinnyTextKey const ThinnyTextQuickNow = @"quickNow";
+ThinnyTextKey const ThinnyTextQuickOverdue = @"quickOverdue";
+ThinnyTextKey const ThinnyTextQuickNextToday = @"quickNextToday";
+ThinnyTextKey const ThinnyTextQuickNextTomorrow = @"quickNextTomorrow";
+ThinnyTextKey const ThinnyTextQuickNextOn = @"quickNextOn";
+ThinnyTextKey const ThinnyTextQuickNeverRun = @"quickNeverRun";
+ThinnyTextKey const ThinnyTextQuickWordDone = @"quickWordDone";
+ThinnyTextKey const ThinnyTextQuickWordFailed = @"quickWordFailed";
+ThinnyTextKey const ThinnyTextQuickWordSkipped = @"quickWordSkipped";
+ThinnyTextKey const ThinnyTextQuickWordMissed = @"quickWordMissed";
+ThinnyTextKey const ThinnyTextQuickWordRunning = @"quickWordRunning";
+ThinnyTextKey const ThinnyTextQuickWordApproval = @"quickWordApproval";
+ThinnyTextKey const ThinnyTextQuickSince = @"quickSince";
+ThinnyTextKey const ThinnyTextQuickMissedDuring = @"quickMissedDuring";
+ThinnyTextKey const ThinnyTextQuickMissionPlanning = @"quickMissionPlanning";
+ThinnyTextKey const ThinnyTextQuickMissionRunning = @"quickMissionRunning";
+ThinnyTextKey const ThinnyTextQuickMissionWaiting = @"quickMissionWaiting";
+ThinnyTextKey const ThinnyTextQuickReport = @"quickReport";
+ThinnyTextKey const ThinnyTextQuickStatusRunning = @"quickStatusRunning";
+ThinnyTextKey const ThinnyTextQuickStatusApprovalsOne = @"quickStatusApprovalsOne";
+ThinnyTextKey const ThinnyTextQuickStatusApprovalsMany = @"quickStatusApprovalsMany";
+ThinnyTextKey const ThinnyTextQuickStatusFailed = @"quickStatusFailed";
+ThinnyTextKey const ThinnyTextQuickStatusMissionsOne = @"quickStatusMissionsOne";
+ThinnyTextKey const ThinnyTextQuickStatusMissionsMany = @"quickStatusMissionsMany";
+ThinnyTextKey const ThinnyTextQuickStatusIdle = @"quickStatusIdle";
+ThinnyTextKey const ThinnyTextQuickStandbyHint = @"quickStandbyHint";
+ThinnyTextKey const ThinnyTextQuickThinkingAbout = @"quickThinkingAbout";
+ThinnyTextKey const ThinnyTextQuickHeard = @"quickHeard";
+ThinnyTextKey const ThinnyTextQuickEveryMinute = @"quickEveryMinute";
+ThinnyTextKey const ThinnyTextQuickEveryMinutes = @"quickEveryMinutes";
+ThinnyTextKey const ThinnyTextQuickEveryHour = @"quickEveryHour";
+ThinnyTextKey const ThinnyTextQuickEveryHours = @"quickEveryHours";
+ThinnyTextKey const ThinnyTextQuickEveryDay = @"quickEveryDay";
+ThinnyTextKey const ThinnyTextQuickEveryDays = @"quickEveryDays";
+ThinnyTextKey const ThinnyTextQuickDailyAt = @"quickDailyAt";
+ThinnyTextKey const ThinnyTextQuickWeeklyAt = @"quickWeeklyAt";
+ThinnyTextKey const ThinnyTextQuickOnceAt = @"quickOnceAt";
+ThinnyTextKey const ThinnyTextQuickAnd = @"quickAnd";
+ThinnyTextKey const ThinnyTextQuickJustNow = @"quickJustNow";
+ThinnyTextKey const ThinnyTextQuickAgoMinutes = @"quickAgoMinutes";
+ThinnyTextKey const ThinnyTextQuickTodayAt = @"quickTodayAt";
+ThinnyTextKey const ThinnyTextQuickYesterdayAt = @"quickYesterdayAt";
+ThinnyTextKey const ThinnyTextQuickDayUnit = @"quickDayUnit";
+ThinnyTextKey const ThinnyTextQuickReasonBudget = @"quickReasonBudget";
+ThinnyTextKey const ThinnyTextQuickReasonQuiet = @"quickReasonQuiet";
+ThinnyTextKey const ThinnyTextQuickReasonFolder = @"quickReasonFolder";
+ThinnyTextKey const ThinnyTextQuickReasonArchived = @"quickReasonArchived";
+ThinnyTextKey const ThinnyTextQuickReasonBusy = @"quickReasonBusy";
+ThinnyTextKey const ThinnyTextQuickCloseHint = @"quickCloseHint";
+ThinnyTextKey const ThinnyTextSlimeHint = @"slimeHint";
 
 // Same key in both tables. "%@" is the substitution slot used by ThinnyTF; "{name}" is the
 // assistant name given by the settings, put in by ThinnyT.
@@ -118,7 +173,6 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
     dispatch_once(&once, ^{
         tables = @{
             @"fr": @{
-                @"ready": @"Pr\u00eat. Appuyez sur Option+Espace ou tapez un ordre pour {name}.",
                 @"idle": @"Au repos",
                 @"listening": @"\u00c0 l'\u00e9coute",
                 @"speaking": @"Parle",
@@ -132,18 +186,12 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"speak": @"Parler",
                 @"stop": @"Arr\u00eater",
                 @"interrupt": @"Interrompre",
-                @"askJarvis": @"Demandez \u00e0 {name} ou donnez un ordre\u2026",
+                @"askJarvis": @"Écris un ordre…",
                 @"send": @"Envoyer",
-                @"running": @"En cours",
-                @"waitingApproval": @"En attente",
-                @"completed": @"Termin\u00e9",
-                @"archived": @"Archiv\u00e9",
                 @"agent": @"Agent",
                 @"allow": @"Autoriser",
                 @"deny": @"Refuser",
                 @"open": @"Ouvrir",
-                @"archive": @"Archiver",
-                @"noSessions": @"Aucune session active ou non ferm\u00e9e.",
                 @"talkToJarvis": @"Parler \u00e0 {name} (Option+Espace)",
                 @"openWindow": @"Ouvrir la fen\u00eatre compl\u00e8te",
                 @"switchFrench": @"Passer l'interface en fran\u00e7ais",
@@ -155,7 +203,6 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"quit": @"Quitter ThinnyTT",
                 @"connecting": @"Connexion\u2026",
                 @"approvalCount": @"Validations en attente (%@)",
-                @"openSessions": @"Sessions ouvertes (%@)",
                 @"listeningWith": @"Écoute",
                 @"jarvisError": @"Erreur de {name} : %@",
                 @"approvalNeededFor": @"Validation requise : %@ - %@",
@@ -187,9 +234,63 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"wakeTestOff": @"Test du mot de r\u00e9veil : active d'abord le micro toujours actif et le mot de r\u00e9veil.",
                 @"wakeTestNotArmed": @"Test du mot de r\u00e9veil : la veille n'a pas d\u00e9marr\u00e9 (micro ou reconnaissance vocale refus\u00e9e).",
                 @"wakeTestFailed": @"Test du mot de r\u00e9veil : impossible (%@).",
+                @"quickConversations": @"Conversations en cours",
+                @"quickRoutines": @"Tâches automatiques",
+                @"quickNoRoutines": @"Aucune tâche automatique. Demande-la à {name}, par exemple : « chaque matin à 8 h 30, résume mes e-mails ».",
+                @"quickPaused": @"En pause",
+                @"quickFinished": @"Terminée",
+                @"quickNow": @"Maintenant",
+                @"quickOverdue": @"En retard (%@)",
+                @"quickNextToday": @"Aujourd'hui à %@",
+                @"quickNextTomorrow": @"Demain à %@",
+                @"quickNextOn": @"%@ à %@",
+                @"quickNeverRun": @"Jamais lancée",
+                @"quickWordDone": @"Terminée",
+                @"quickWordFailed": @"En échec",
+                @"quickWordSkipped": @"Passée",
+                @"quickWordMissed": @"Manquée",
+                @"quickWordRunning": @"En cours",
+                @"quickWordApproval": @"Accord attendu",
+                @"quickSince": @" depuis %@",
+                @"quickMissedDuring": @" pendant la fermeture de ThinnyTT (prévue le %@)",
+                @"quickMissionPlanning": @"Mission en préparation",
+                @"quickMissionRunning": @"Mission en cours",
+                @"quickMissionWaiting": @"Mission : attend ta réponse",
+                @"quickReport": @"Rapport",
+                @"quickStatusRunning": @"%@ en cours",
+                @"quickStatusApprovalsOne": @"%@ accord à donner",
+                @"quickStatusApprovalsMany": @"%@ accords à donner",
+                @"quickStatusFailed": @"%@ en échec",
+                @"quickStatusMissionsOne": @"%@ mission en attente",
+                @"quickStatusMissionsMany": @"%@ missions en attente",
+                @"quickStatusIdle": @"Rien en cours",
+                @"quickStandbyHint": @"Dis « hello {name} »",
+                @"quickThinkingAbout": @"Demande en cours : %@",
+                @"quickHeard": @"« %@ »",
+                @"quickEveryMinute": @"Chaque minute",
+                @"quickEveryMinutes": @"Toutes les %@ min",
+                @"quickEveryHour": @"Chaque heure",
+                @"quickEveryHours": @"Toutes les %@ h",
+                @"quickEveryDay": @"Chaque jour",
+                @"quickEveryDays": @"Tous les %@ j",
+                @"quickDailyAt": @"Chaque jour à %@",
+                @"quickWeeklyAt": @"Le %@ à %@",
+                @"quickOnceAt": @"Le %@ à %@",
+                @"quickAnd": @"et",
+                @"quickJustNow": @"à l'instant",
+                @"quickAgoMinutes": @"il y a %@ min",
+                @"quickTodayAt": @"aujourd'hui %@",
+                @"quickYesterdayAt": @"hier %@",
+                @"quickDayUnit": @"j",
+                @"quickReasonBudget": @"Limite de dépenses du mois atteinte.",
+                @"quickReasonQuiet": @"Reportée pendant les heures calmes.",
+                @"quickReasonFolder": @"Le dossier de la tâche n'existe plus.",
+                @"quickReasonArchived": @"La session de la tâche est archivée.",
+                @"quickReasonBusy": @"La session de la tâche travaille encore sur l'ordre précédent.",
+                @"quickCloseHint": @"Ferme la vue (Échap)",
+                @"slimeHint": @"Ouvre la vue rapide. Un double-clic parle à {name}.",
             },
             @"en": @{
-                @"ready": @"Ready. Press Option+Space or type an order for {name}.",
                 @"idle": @"Idle",
                 @"listening": @"Listening",
                 @"speaking": @"Speaking",
@@ -203,18 +304,12 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"speak": @"Speak",
                 @"stop": @"Stop",
                 @"interrupt": @"Interrupt",
-                @"askJarvis": @"Ask {name} or give an order...",
+                @"askJarvis": @"Type an order...",
                 @"send": @"Send",
-                @"running": @"Running",
-                @"waitingApproval": @"Waiting approval",
-                @"completed": @"Completed",
-                @"archived": @"Archived",
                 @"agent": @"Agent",
                 @"allow": @"Allow",
                 @"deny": @"Deny",
                 @"open": @"Open",
-                @"archive": @"Archive",
-                @"noSessions": @"No active or unclosed sessions.",
                 @"talkToJarvis": @"Talk to {name} (Option+Space)",
                 @"openWindow": @"Open Full Window",
                 @"switchFrench": @"Switch interface to French",
@@ -226,7 +321,6 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"quit": @"Quit ThinnyTT",
                 @"connecting": @"Connecting...",
                 @"approvalCount": @"Pending Approvals (%@)",
-                @"openSessions": @"Open Sessions (%@)",
                 @"listeningWith": @"Listening",
                 @"jarvisError": @"{name} error: %@",
                 @"approvalNeededFor": @"Approval needed: %@ - %@",
@@ -258,6 +352,61 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"wakeTestOff": @"Wake word test: turn on the always-on microphone and the wake word first.",
                 @"wakeTestNotArmed": @"Wake word test: standby did not start (microphone or speech recognition refused).",
                 @"wakeTestFailed": @"Wake word test: not possible (%@).",
+                @"quickConversations": @"Conversations at work",
+                @"quickRoutines": @"Automatic tasks",
+                @"quickNoRoutines": @"No automatic task. Ask {name} for one, for example: \"every morning at 8:30, summarize my emails\".",
+                @"quickPaused": @"Paused",
+                @"quickFinished": @"Done",
+                @"quickNow": @"Now",
+                @"quickOverdue": @"Overdue (%@)",
+                @"quickNextToday": @"Today at %@",
+                @"quickNextTomorrow": @"Tomorrow at %@",
+                @"quickNextOn": @"%@ at %@",
+                @"quickNeverRun": @"Never run",
+                @"quickWordDone": @"Done",
+                @"quickWordFailed": @"Failed",
+                @"quickWordSkipped": @"Skipped",
+                @"quickWordMissed": @"Missed",
+                @"quickWordRunning": @"Running",
+                @"quickWordApproval": @"Waiting for your OK",
+                @"quickSince": @" for %@",
+                @"quickMissedDuring": @" while ThinnyTT was closed (planned for %@)",
+                @"quickMissionPlanning": @"Mission being planned",
+                @"quickMissionRunning": @"Mission running",
+                @"quickMissionWaiting": @"Mission: waiting for your answer",
+                @"quickReport": @"Report",
+                @"quickStatusRunning": @"%@ running",
+                @"quickStatusApprovalsOne": @"%@ approval to give",
+                @"quickStatusApprovalsMany": @"%@ approvals to give",
+                @"quickStatusFailed": @"%@ failed",
+                @"quickStatusMissionsOne": @"%@ mission waiting",
+                @"quickStatusMissionsMany": @"%@ missions waiting",
+                @"quickStatusIdle": @"Nothing running",
+                @"quickStandbyHint": @"Say \"hello {name}\"",
+                @"quickThinkingAbout": @"Thinking about: %@",
+                @"quickHeard": @"\"%@\"",
+                @"quickEveryMinute": @"Every minute",
+                @"quickEveryMinutes": @"Every %@ min",
+                @"quickEveryHour": @"Every hour",
+                @"quickEveryHours": @"Every %@ h",
+                @"quickEveryDay": @"Every day",
+                @"quickEveryDays": @"Every %@ days",
+                @"quickDailyAt": @"Every day at %@",
+                @"quickWeeklyAt": @"On %@ at %@",
+                @"quickOnceAt": @"On %@ at %@",
+                @"quickAnd": @"and",
+                @"quickJustNow": @"just now",
+                @"quickAgoMinutes": @"%@ min ago",
+                @"quickTodayAt": @"today %@",
+                @"quickYesterdayAt": @"yesterday %@",
+                @"quickDayUnit": @"d",
+                @"quickReasonBudget": @"Monthly spending limit reached.",
+                @"quickReasonQuiet": @"Deferred during quiet hours.",
+                @"quickReasonFolder": @"The folder of the task no longer exists.",
+                @"quickReasonArchived": @"The session of the task is archived.",
+                @"quickReasonBusy": @"The session of the task is still working on its previous order.",
+                @"quickCloseHint": @"Close this view (Esc)",
+                @"slimeHint": @"Opens the quick view. A double-click talks to {name}.",
             },
         };
     });
@@ -321,6 +470,11 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     item.agentType = ThinnySafeString(dict[@"agentType"], @"claude");
     item.status = ThinnySafeString(dict[@"status"], @"idle");
     item.lastSummary = ThinnySafeString(dict[@"lastSummary"], @"");
+    item.progressText = ThinnyNullableString(dict[@"progressText"]);
+    item.lastActivityAt = ThinnyNullableString(dict[@"lastActivityAt"]);
+    item.statusSince = ThinnyNullableString(dict[@"statusSince"]);
+    // Without the word (an older daemon), a session is not said to be launched here.
+    item.origin = ThinnySafeString(dict[@"origin"], @"discovered");
     item.updatedAt = ThinnySafeString(dict[@"updatedAt"], @"");
     return item;
 }
@@ -347,6 +501,71 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     item.agentType = ThinnySafeString(dict[@"agentType"], @"claude");
     item.toolName = ThinnySafeString(dict[@"toolName"], @"tool");
     item.itemDescription = ThinnySafeString(dict[@"description"], ThinnyT(ThinnyTextApprovalRequested));
+    item.createdAt = ThinnyNullableString(dict[@"createdAt"]);
+    return item;
+}
+
+@end
+
+@implementation ThinnyRoutineRunItem
+
++ (nullable instancetype)fromDictionary:(NSDictionary *)dict {
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    ThinnyRoutineRunItem *item = [[ThinnyRoutineRunItem alloc] init];
+    item.runId = ThinnySafeString(dict[@"id"], @"");
+    item.launchedAt = ThinnySafeString(dict[@"launchedAt"], @"");
+    item.outcome = ThinnySafeString(dict[@"outcome"], @"done");
+    item.error = ThinnyNullableString(dict[@"error"]);
+    item.sessionId = ThinnyNullableString(dict[@"sessionId"]);
+    item.hasReport = ThinnySafeBool(dict[@"hasReport"], NO);
+    item.recap = ThinnyNullableString(dict[@"recap"]);
+    item.summary = ThinnyNullableString(dict[@"summary"]);
+    return item;
+}
+
+@end
+
+@implementation ThinnyRoutineItem
+
++ (nullable instancetype)fromDictionary:(NSDictionary *)dict {
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    NSString *rid = ThinnySafeString(dict[@"id"], @"");
+    if (rid.length == 0) {
+        return nil;
+    }
+    ThinnyRoutineItem *item = [[ThinnyRoutineItem alloc] init];
+    item.routineId = rid;
+    item.title = ThinnySafeString(dict[@"title"], @"");
+    item.enabled = ThinnySafeBool(dict[@"enabled"], YES);
+    id timing = dict[@"timing"];
+    item.timing = [timing isKindOfClass:[NSDictionary class]] ? timing : @{};
+    item.nextRunAt = ThinnyNullableString(dict[@"nextRunAt"]);
+    item.lastRun = [ThinnyRoutineRunItem fromDictionary:dict[@"lastRun"]];
+    return item;
+}
+
+@end
+
+@implementation ThinnyMissionItem
+
++ (nullable instancetype)fromDictionary:(NSDictionary *)dict {
+    if (![dict isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    NSString *mid = ThinnySafeString(dict[@"id"], @"");
+    if (mid.length == 0) {
+        return nil;
+    }
+    ThinnyMissionItem *item = [[ThinnyMissionItem alloc] init];
+    item.missionId = mid;
+    item.goal = ThinnySafeString(dict[@"goal"], @"");
+    item.status = ThinnySafeString(dict[@"status"], @"running");
+    item.summary = ThinnySafeString(dict[@"summary"], @"");
+    item.updatedAt = ThinnySafeString(dict[@"updatedAt"], @"");
     return item;
 }
 
@@ -364,6 +583,8 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     state.subtitle = ThinnyT(ThinnyTextConnectingDaemon);
     state.activeSessions = @[];
     state.pendingApprovals = @[];
+    state.routines = @[];
+    state.activeMissions = @[];
     return state;
 }
 
@@ -403,6 +624,30 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
         }
     }
     state.pendingApprovals = [approvals copy];
+
+    NSMutableArray<ThinnyRoutineItem *> *routines = [NSMutableArray array];
+    id rawRoutines = dict[@"routines"];
+    if ([rawRoutines isKindOfClass:[NSArray class]]) {
+        for (id entry in (NSArray *)rawRoutines) {
+            ThinnyRoutineItem *parsed = [ThinnyRoutineItem fromDictionary:entry];
+            if (parsed) {
+                [routines addObject:parsed];
+            }
+        }
+    }
+    state.routines = [routines copy];
+
+    NSMutableArray<ThinnyMissionItem *> *missions = [NSMutableArray array];
+    id rawMissions = dict[@"activeMissions"];
+    if ([rawMissions isKindOfClass:[NSArray class]]) {
+        for (id entry in (NSArray *)rawMissions) {
+            ThinnyMissionItem *parsed = [ThinnyMissionItem fromDictionary:entry];
+            if (parsed) {
+                [missions addObject:parsed];
+            }
+        }
+    }
+    state.activeMissions = [missions copy];
 
     if (state.activeSessionCount == 0 && state.activeSessions.count > 0) {
         state.activeSessionCount = (NSInteger)state.activeSessions.count;

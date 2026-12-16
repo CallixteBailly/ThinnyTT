@@ -17,7 +17,7 @@ import { JarvisBand } from "../src/components/JarvisBand";
 import { SessionFiche, formatCost, type SessionFicheProps } from "../src/components/SessionFiche";
 import { SimpleBoard } from "../src/components/SimpleBoard";
 import type { ProjectGroup } from "../src/projectUtils";
-import { elapsedText, foldedSessions, formatElapsed, orderBands } from "../src/simpleBoard";
+import { elapsedText, foldedSessions, formatElapsed, orderBands, worksOutside } from "../src/simpleBoard";
 
 describe("The texts of the recap and of the two themes", () => {
   test("exist in French and in English", () => {
@@ -156,6 +156,13 @@ describe("The Simple theme of the dashboard", () => {
       "idle",
       "done",
     ]);
+  });
+
+  test("reads again, while its page is open, the transcript of a session that works in its own agent, and only of that one", () => {
+    expect(worksOutside(session("ext", "running", { origin: "discovered" }))).toBe(true);
+    expect(worksOutside(session("ext", "waiting_approval", { origin: "discovered" }))).toBe(false);
+    expect(worksOutside(session("ext", "completed", { origin: "discovered" }))).toBe(false);
+    expect(worksOutside(session("own", "running"))).toBe(false);
   });
 
   test("says how long a state has lasted", () => {
@@ -494,7 +501,7 @@ const shellProps = {
   onCancelSession: () => undefined,
   onResolveApproval: () => undefined,
   onOpenNewSession: () => undefined,
-  onOpenSettings: () => undefined,
+  onSelectSettings: () => undefined,
   onSubmitJarvis: () => undefined,
   onDiscoverSessions: () => undefined,
 } satisfies Partial<ComponentProps<typeof ConsoleShell>>;

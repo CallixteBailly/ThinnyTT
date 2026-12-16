@@ -9,7 +9,11 @@ import {
   type BaseSkill,
   type ComputerUseStepEvent,
   type DaemonSnapshot,
+  type ProjectInspection,
+  type ProjectInspectionSession,
   type ProjectRecord,
+  type ProjectReportResult,
+  type ProjectSkillScope,
   type ScheduleRecord,
   type ServerEvent,
   type SessionGoal,
@@ -18,6 +22,7 @@ import {
   type SearchResult,
   type SessionUsageSummary,
   type SlimeStatePayload,
+  type SpecialistAgent,
   type StreamChannel,
   type ThinnySettings,
 } from "@thinnytt/shared";
@@ -25,6 +30,7 @@ import { AcpAgentAdapter } from "./adapters/acp-client";
 import { ClaudeAdapter } from "./adapters/claude";
 import { HermesAdapter } from "./adapters/hermes";
 import {
+  compactionNote,
   truncateSummary,
   type AgentAdapter,
   type DiscoveredSession,
@@ -32,12 +38,13 @@ import {
   type TurnHandle,
   type TurnMessageEvent,
   type TurnResult,
+  withTurnActivity,
 } from "./adapters/types";
 import { ZCodeAdapter } from "./adapters/zcode";
 import { buildComputerUseBrief, COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
 import { parseCommand, SESSION_COMMANDS } from "./commands";
-import { getDefaultDbPath, ThinnyDatabase, type SessionListFilters } from "./db";
+import { getDefaultDbPath, holdsOnlyImportedMessages, ThinnyDatabase, type SessionListFilters, type UpsertDiscoveredSessionInput } from "./db";
 import {
   buildGoalRoundPrompt,
   goalRoundCapMessage,
@@ -52,21 +59,43 @@ import {
   getGitDiff,
   getGitRepoRoot,
   getGitStatus,
+  readGitJournal,
   type GitStatusInfo,
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
 import { SCHEDULE_DENIED_TOOLS, SCHEDULED_BROWSER_NOTE } from "./schedule-policy";
 import { chosenSkills } from "./skill-choice";
 import { SKILL_NOTE_PREFIX, SkillBase, buildSkillsBrief, type SkillCandidate } from "./skill-base";
+import {
+  buildSpecialistBrief,
+  mergeSpecialistSkills,
+  modelForSpecialist,
+  type SpecialistDesign,
+} from "./specialist-design";
+import { SpecialistRegistry } from "./specialists";
+import { MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
+import { ProjectMemory } from "./project-memory";
+import { buildProjectMemoryBrief, scopeIsOpen, skillInScope } from "./project-scope";
+import { readProjectJournal } from "./project-journal";
+import { projectReportPath, readProjectReportStatus, skillsOfProject, writeProjectReport } from "./project-report";
+import { listSkills } from "./skills";
 import { closesWithReport, withClosingNote } from "./task-recap";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
 const PROGRESS_THROTTLE_MS = 500;
+/** How many sessions per agent each discovery asks about by id, the most recent first. */
+const DISCOVERY_REREAD_MAX = 200;
 const PROGRESS_MAX_CHARS = 200;
 const THINKING_MAX_CHARS = 20_000;
 const SCHEDULE_TITLE_MAX_CHARS = 72;
 const PINNED_SKILLS_MAX = 5;
+/** Sessions of a project the inspection lists, at the most: the count is given whatever the cap. */
+const PROJECT_INSPECTION_SESSIONS_MAX = 50;
+/** Skills of the base the inspection lists, at the most: the count is given whatever the cap. */
+const PROJECT_INSPECTION_SKILLS_MAX = 60;
+/** Start of the transcript note left when an order hands a session over to a specialist. */
+const SPECIALIST_NOTE_PREFIX = "Specialist invoked: ";
 
 function formatProgressText(raw: string, maxLen = PROGRESS_MAX_CHARS): string | null {
   const normalized = raw.replace(/\s+/g, " ").trim();
@@ -100,6 +129,11 @@ export interface OrchestratorOptions {
   db: ThinnyDatabase;
   adapters?: Partial<Record<AgentType, AgentAdapter>>;
   autoDiscoverOnInit?: boolean;
+  /**
+   * How often the sessions of the other agents are read again while the daemon runs, in
+   * milliseconds. Off (0) unless the daemon turns it on.
+   */
+  discoverIntervalMs?: number;
   computerUse?: ComputerUseService;
   /** Clock used by the schedules, in milliseconds since the epoch. Defaults to the system clock. */
   now?: () => number;
@@ -109,6 +143,8 @@ export interface OrchestratorOptions {
   skillBaseDir?: string;
   /** The skill bases themselves, for a test that fixes the PATH their tools are looked up in. */
   skillBase?: SkillBase;
+  /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
+  turnIdleTimeoutMs?: number;
 }
 
 export interface CreateSessionInput {
@@ -147,6 +183,17 @@ export class ThinnyOrchestrator {
   public skillChooser:
     | ((order: string, candidates: readonly SkillCandidate[]) => Promise<string[] | null>)
     | null = null;
+  /** The specialists of the daemon: a record per line of work, invoked by the orders of that line. */
+  public readonly specialists: SpecialistRegistry;
+  /**
+   * Asks a model to write the profile of a specialist the first time an order needs one. The daemon
+   * sets it; without it the words of the order alone write the profile.
+   */
+  public specialistDesigner:
+    | ((order: string, candidates: readonly SkillCandidate[]) => Promise<SpecialistDesign | null>)
+    | null = null;
+  /** The memory of the projects: reads the turns that end and keeps, per project, what stays true. */
+  public readonly projectMemory: ProjectMemory;
   /** Called when a scheduled task starts a turn in a session, so a channel can send its recap once it finishes. */
   public onScheduledTurn: ((session: SessionRecord, schedule: ScheduleRecord) => void) | null = null;
   private readonly adapters: Record<AgentType, AgentAdapter>;
@@ -159,6 +206,10 @@ export class ThinnyOrchestrator {
   private readonly autoDiscoverOnInit: boolean;
   private readonly schedulerEnabled: boolean;
   private readonly now: () => number;
+  private readonly turnIdleTimeoutMs: number | null;
+  private readonly discoverIntervalMs: number;
+  private discoverTimer: ReturnType<typeof setInterval> | null = null;
+  private discovering = false;
   private agentsCache: AgentAvailability[] = [];
   private voiceState: VoiceState = "idle";
   private voiceSubtitle = "";
@@ -181,8 +232,15 @@ export class ThinnyOrchestrator {
     this.db = options.db;
     this.autoDiscoverOnInit = options.autoDiscoverOnInit ?? true;
     this.schedulerEnabled = options.scheduler ?? false;
+    this.discoverIntervalMs = options.discoverIntervalMs ?? 0;
     this.now = options.now ?? (() => Date.now());
+    this.turnIdleTimeoutMs = options.turnIdleTimeoutMs ?? null;
     this.skillBase = options.skillBase ?? new SkillBase(options.skillBaseDir ?? "");
+    this.specialists = new SpecialistRegistry(this.db, { now: () => this.now() });
+    this.projectMemory = new ProjectMemory(this.db, { now: () => this.now() });
+    // The model that writes a profile is the one the daemon gives; it may come after this build.
+    this.specialists.designer = (order, candidates) =>
+      this.specialistDesigner ? this.specialistDesigner(order, candidates) : Promise.resolve(null);
     this.computerUse =
       options.computerUse ??
       new ComputerUseService({
@@ -256,6 +314,7 @@ export class ThinnyOrchestrator {
     await this.listAgents(true);
     if (this.autoDiscoverOnInit) {
       await this.discoverExternalSessions();
+      this.startDiscoveryRefresh();
     }
     this.closeStrandedSessions();
     if (this.schedulerEnabled) {
@@ -380,11 +439,30 @@ export class ThinnyOrchestrator {
       sessions: this.db.listSessions({ activeOnly: true }),
       approvals: this.db.listApprovals("pending"),
       subtitle: this.voiceSubtitle || this.computerUseSubtitle || undefined,
+      routines: this.schedules.slimeRoutines(),
+      missions: this.db.listMissions(),
     });
     if (this.computerUseActive && state.mood === "idle") {
       return { ...state, mood: "working" };
     }
     return state;
+  }
+
+  /**
+   * The journal of a project: what runs, what waits for the owner, and what was done. Null when
+   * the project is not there. The folder is asked to git on each call, so the interface asks
+   * again when something changed, never on each event.
+   */
+  public async journalOf(projectId: string) {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    return readProjectJournal({
+      project,
+      db: this.db,
+      routines: () => this.schedules.slimeRoutines(),
+      git: readGitJournal,
+      now: new Date(this.now()),
+    });
   }
 
   public emitSlimeState(): SlimeStatePayload {
@@ -401,6 +479,8 @@ export class ThinnyOrchestrator {
       sessions,
       approvals,
       subtitle: this.voiceSubtitle || this.computerUseSubtitle || undefined,
+      routines: this.schedules.slimeRoutines(),
+      missions: this.db.listMissions(),
     });
     return {
       projects: this.db.listProjects(),
@@ -436,15 +516,23 @@ export class ThinnyOrchestrator {
 
   // Projects
 
-  public async addProject(input: {
-    name?: string;
-    path: string;
-    defaultAgent?: AgentType;
-  }): Promise<ProjectRecord> {
+  /**
+   * Registers a folder as a project. `report: false` is for a project that a session registers in
+   * passing: its folder was chosen for a session, not for the report, so none is written there.
+   */
+  public async addProject(
+    input: {
+      name?: string;
+      path: string;
+      defaultAgent?: AgentType;
+    },
+    options: { report?: boolean } = {},
+  ): Promise<ProjectRecord> {
     const absPath = resolve(input.path);
     const name = input.name?.trim() || basename(absPath) || absPath;
     const defaultAgent = input.defaultAgent ?? this.db.getSettings().defaultAgent;
     const gitBranch = await getGitBranch(absPath);
+    const known = this.db.getProjectByPath(absPath);
 
     const project = this.db.upsertProject({
       name,
@@ -453,7 +541,109 @@ export class ThinnyOrchestrator {
       gitBranch,
     });
     this.emit({ type: "project.updated", payload: project });
+    // A project registered by hand has its architecture report written in the background, in the
+    // limit where it has none: a big folder must not hold the answer of the daemon back, and a
+    // report already there is kept. A session alone never causes a report to be written.
+    if ((options.report ?? true) && (!known || !existsSync(projectReportPath(absPath)))) {
+      void this.writeProjectReportQuietly(project);
+    }
     return project;
+  }
+
+  /**
+   * Writes the architecture report of a project at `docs/architecture/REPORT.md` of its folder,
+   * without letting a failure rise: the report is an extra, never the reason a turn fails.
+   */
+  private async writeProjectReportQuietly(project: ProjectRecord, sessionCount?: number): Promise<void> {
+    try {
+      writeProjectReport(this.projectReportInput(project, sessionCount));
+    } catch (error) {
+      console.error("[project-report] failed:", error);
+    }
+  }
+
+  /** What the report of a project is built from: its folder, and what the base serves it. */
+  private projectReportInput(project: ProjectRecord, sessionCount?: number) {
+    return {
+      project,
+      sessionCount,
+      baseSources: this.skillBase.sources(),
+      baseSkills: this.skillBase.list(),
+      localSkills: listSkills(project.path),
+    };
+  }
+
+  /**
+   * The project as the daemon holds it, with the branch its folder is on now: the one read at its
+   * registration may be old, or none. A folder that is gone keeps what was read last.
+   */
+  private async onItsBranchNow(project: ProjectRecord): Promise<ProjectRecord> {
+    if (!existsSync(project.path)) return project;
+    return { ...project, gitBranch: (await getGitBranch(project.path)) ?? project.gitBranch };
+  }
+
+  /**
+   * The architecture report of a project, written again at the ask of the owner. Null when the
+   * project is not there; an error of the write is said in the result instead of raised.
+   */
+  public async regenerateProjectReport(projectId: string): Promise<ProjectReportResult | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const sessions = this.db.listSessions({ projectId });
+    return writeProjectReport(this.projectReportInput(await this.onItsBranchNow(project), sessions.length));
+  }
+
+  /** One session of a project, as the inspection of the project reads it. */
+  private inspectionSession(session: SessionRecord): ProjectInspectionSession {
+    return {
+      id: session.id,
+      title: session.title,
+      agentType: session.agentType,
+      model: session.model,
+      status: session.status,
+      origin: session.origin,
+      projectId: session.projectId,
+      closedAt: session.closedAt,
+      archivedAt: session.archivedAt,
+      costUsd: session.costUsd,
+      lastActivityAt: session.lastActivityAt,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+    };
+  }
+
+  /**
+   * The inspection of a project: its summary (the branch read from its folder now), its sessions
+   * (the archived ones included), what it works with in the skill base, and what the daemon knows
+   * of its architecture report. Null when the project is not there.
+   */
+  public async inspectProject(projectId: string): Promise<ProjectInspection | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const sessions = this.db.listSessions({ projectId });
+    const scope = project.skills ?? { sources: [], skills: [] };
+    const baseSkills = this.skillBase.list();
+    const inScope = baseSkills.filter((skill) => skillInScope({ name: skill.name, source: skill.source }, scope));
+    return {
+      project: await this.onItsBranchNow(project),
+      folderExists: existsSync(project.path),
+      sessionsTotal: sessions.length,
+      sessions: sessions.slice(0, PROJECT_INSPECTION_SESSIONS_MAX).map((session) => this.inspectionSession(session)),
+      skills: {
+        scopeOpen: scopeIsOpen(scope),
+        sources: skillsOfProject(scope, this.skillBase.sources(), baseSkills).sources,
+        picked: scope.skills,
+        active: inScope.slice(0, PROJECT_INSPECTION_SKILLS_MAX).map((skill) => ({
+          name: skill.name,
+          description: skill.description,
+          source: skill.source,
+        })),
+        activeTotal: inScope.length,
+        // Only the skills of the folders of the project: the ones of the user are not about it.
+        local: listSkills(project.path).filter((skill) => skill.origin === "project"),
+      },
+      report: readProjectReportStatus(project.path),
+    };
   }
 
   public deleteProject(id: string): boolean {
@@ -527,10 +717,22 @@ export class ThinnyOrchestrator {
       this.adapters.hermes,
     ];
 
+    // The sessions shown open or failed are asked about by id: an agent that reads only the recent
+    // ones would else leave them as they were last seen.
+    const readAgain = new Map<AgentType, string[]>();
+    for (const session of this.db.listSessions({ archived: false })) {
+      if (session.status === "completed" || !session.nativeSessionId) continue;
+      const ids = readAgain.get(session.agentType) ?? [];
+      if (ids.length < DISCOVERY_REREAD_MAX) {
+        ids.push(session.nativeSessionId);
+        readAgain.set(session.agentType, ids);
+      }
+    }
+
     const discoveredGroups = await Promise.all(
       adapterList.map(async (adapter) => {
         try {
-          return await adapter.discoverSessions();
+          return await adapter.discoverSessions({ refreshIds: readAgain.get(adapter.agentType) });
         } catch {
           return [];
         }
@@ -548,12 +750,27 @@ export class ThinnyOrchestrator {
     };
 
     const updatedSessions: SessionRecord[] = [];
+    const changedSessions: SessionRecord[] = [];
     const homeDir = homedir();
     // The workspace of this daemon, and the one of the installed daemon: a session of either
     // belongs to no project, whichever daemon reads it.
     const workspaceDirs = new Set([workspacePathOf(this.db.dbPath), workspacePathOf(getDefaultDbPath())]);
-    const upsertProjectLess = (item: DiscoveredSession, absCwd: string): SessionRecord => {
-      const session = this.db.upsertDiscoveredSession({
+    // A session is announced when the reading changed its record: a reading that changes nothing costs the web nothing.
+    const record = (input: UpsertDiscoveredSessionInput): SessionRecord => {
+      const before = this.db.getSessionByNativeId(input.agentType, input.nativeSessionId);
+      // A turn the daemon drives keeps its own state of work, approvals included: only a session
+      // left to its agent is settled by what the reading saw of its work.
+      const driven = before !== null && this.activeTurns.has(before.id);
+      const session = this.db.upsertDiscoveredSession(driven ? { ...input, workObserved: false } : input);
+      if (!before || JSON.stringify(before) !== JSON.stringify(session)) {
+        changedSessions.push(session);
+        this.emit({ type: "session.updated", payload: session });
+      }
+      updatedSessions.push(session);
+      return session;
+    };
+    const upsertProjectLess = (item: DiscoveredSession, absCwd: string): SessionRecord =>
+      record({
         projectId: null,
         projectName: "No project",
         agentType: item.agentType,
@@ -565,11 +782,9 @@ export class ThinnyOrchestrator {
         createdAt: item.createdAt,
         updatedAt: item.updatedAt,
         archivedAt: item.archivedAt,
+        child: item.child,
+        workObserved: item.observesWork,
       });
-      updatedSessions.push(session);
-      this.emit({ type: "session.updated", payload: session });
-      return session;
-    };
     for (const group of discoveredGroups) {
       for (const item of group) {
         const absCwd = resolve(item.cwd);
@@ -604,7 +819,7 @@ export class ThinnyOrchestrator {
           this.emit({ type: "project.updated", payload: project });
         }
 
-        const session = this.db.upsertDiscoveredSession({
+        const session = record({
           projectId: project.id,
           projectName: project.name,
           agentType: item.agentType,
@@ -616,16 +831,34 @@ export class ThinnyOrchestrator {
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
           archivedAt: item.archivedAt,
+          child: item.child,
+          workObserved: item.observesWork,
         });
-        updatedSessions.push(session);
-        this.emit({ type: "session.updated", payload: session });
       }
     }
 
-    if (updatedSessions.length > 0) {
+    if (changedSessions.length > 0) {
       this.emitSlimeState();
     }
     return updatedSessions;
+  }
+
+  /**
+   * Reads the sessions of the other agents again from time to time, so that a session which
+   * failed and then finished does not stay failed until a restart or a click.
+   */
+  private startDiscoveryRefresh(): void {
+    if (this.discoverIntervalMs <= 0 || this.discoverTimer) return;
+    this.discoverTimer = setInterval(() => {
+      // A reading that runs late is skipped, not stacked on the one before it.
+      if (this.discovering) return;
+      this.discovering = true;
+      void this.discoverExternalSessions()
+        .catch(() => undefined)
+        .finally(() => {
+          this.discovering = false;
+        });
+    }, this.discoverIntervalMs);
   }
 
   /**
@@ -662,7 +895,7 @@ export class ThinnyOrchestrator {
     if (!project) {
       project = inWorkspace ? null : this.db.getProjectByPath(baseCwd);
       if (!project && input.cwd && !inWorkspace) {
-        project = await this.addProject({ path: baseCwd, defaultAgent: input.agentType });
+        project = await this.addProject({ path: baseCwd, defaultAgent: input.agentType }, { report: false });
       }
     }
 
@@ -702,12 +935,107 @@ export class ThinnyOrchestrator {
 
     if (input.prompt && input.prompt.trim().length > 0) {
       const prompt = input.prompt.trim();
-      const skills = await this.skillsForOrder(session.pinnedSkills ?? [], prompt, true, []);
-      const turn = this.sendMessageToSession(session.id, prompt, { skills });
+      const turn = await this.dispatchOrder(session.id, prompt);
       return { session: turn.session, turnPromise: turn.turnPromise };
     }
 
     return { session, turnPromise: null };
+  }
+
+  /**
+   * Sends an order the way every path sends one: to the specialist of its line of work, briefed
+   * with the skills that answer it. `skipSkills` sets skills of the base aside for this order, as
+   * the interface asks; `taskRecap` ends the turn with a recap for someone who was away.
+   */
+  public async dispatchOrder(
+    sessionId: string,
+    prompt: string,
+    options: { skipSkills?: readonly string[]; taskRecap?: boolean } = {},
+  ): Promise<{
+    session: SessionRecord;
+    turnPromise: Promise<TurnResult>;
+    specialist: SpecialistAgent | null;
+  }> {
+    const session = this.db.getSession(sessionId);
+    if (!session) {
+      throw new Error(`Session not found: ${sessionId}`);
+    }
+    const ready = await this.prepareOrder(session, prompt, options);
+    const turn = this.sendMessageToSession(sessionId, prompt, { ...options, ...ready });
+    return { ...turn, specialist: ready.specialist };
+  }
+
+  /**
+   * What an order is sent with: its specialist and the skills that answer it. It may await a model,
+   * so a path that marks its session before the turn (a scheduled task) prepares the order first.
+   */
+  public async prepareOrder(
+    session: SessionRecord,
+    prompt: string,
+    options: { skipSkills?: readonly string[] } = {},
+  ): Promise<{
+    skills: BaseSkill[];
+    specialist: SpecialistAgent | null;
+    specialistNote?: "written" | "invoked";
+  }> {
+    const routed = await this.specialistForOrder(session, prompt);
+    // A specialist the model just wrote comes with the skills it chose for this very order: the
+    // choice of the skills is not asked of it a second time.
+    const skills = await this.skillsForOrder(
+      session.pinnedSkills ?? [],
+      prompt,
+      !routed.designed,
+      options.skipSkills ?? [],
+      this.scopeOf(session),
+    );
+    return {
+      skills,
+      specialist: routed.specialist,
+      specialistNote: routed.changed ? (routed.created ? "written" : "invoked") : undefined,
+    };
+  }
+
+  /**
+   * The specialist an order is handed to: the one whose line of work it belongs to, written on the
+   * spot when none answers it yet. The session keeps it: its later orders are briefed with the same
+   * one. `changed` says whether this order hands the session over, and `created` whether the
+   * specialist was written for it, so its transcript says so once. A null specialist when the
+   * settings keep orders from going to one.
+   */
+  public async specialistForOrder(
+    session: SessionRecord,
+    order: string,
+  ): Promise<{
+    specialist: SpecialistAgent | null;
+    changed: boolean;
+    created: boolean;
+    designed: boolean;
+  }> {
+    const none = { specialist: null, changed: false, created: false, designed: false };
+    if (!this.db.getSettings().specialistAgents) return none;
+    const { specialist, created, designed } = await this.specialists.resolve(
+      order,
+      this.skillBase.candidates(order),
+    );
+    // The session may have ended while the profile was being written.
+    if (!this.db.getSession(session.id)) return { ...none, created, designed };
+    const changed = session.specialistId !== specialist.id;
+    if (changed) this.db.setSessionSpecialistId(session.id, specialist.id);
+    return { specialist, changed, created, designed };
+  }
+
+  /**
+   * The model a specialist starts the tool of the session with, or null when the session or the
+   * settings already chose one: the choices of the owner stand.
+   */
+  private specialistModelFor(
+    specialist: SpecialistAgent,
+    session: SessionRecord,
+    settings: ThinnySettings,
+  ): string | null {
+    if (!settings.specialistModelChoice) return null;
+    if (session.model?.trim() || settings.agentModels[session.agentType]?.trim()) return null;
+    return modelForSpecialist(specialist, session.agentType);
   }
 
   /**
@@ -723,6 +1051,10 @@ export class ThinnyOrchestrator {
       skipSkills?: readonly string[];
       skills?: readonly BaseSkill[];
       taskRecap?: boolean;
+      /** The specialist the order is handed to. Left out: the one the session keeps. Null: none. */
+      specialist?: SpecialistAgent | null;
+      /** Leaves in the transcript that this order hands the session over, to a specialist just written or one known. */
+      specialistNote?: "written" | "invoked";
     } = {},
   ): { session: SessionRecord; turnPromise: Promise<TurnResult> } {
     const existing = this.db.getSession(sessionId);
@@ -739,11 +1071,44 @@ export class ThinnyOrchestrator {
       session = this.db.reopenSession(sessionId) ?? session;
     }
 
-    const attached =
+    // The specialist of the order: the one handed over, else the one the session keeps. It is a
+    // record, not a process: invoking it is briefing the order with it and counting one more run.
+    const settings = this.db.getSettings();
+    const specialist = !settings.specialistAgents
+      ? null
+      : options.specialist !== undefined
+        ? options.specialist
+        : session.specialistId
+          ? this.db.getSpecialist(session.specialistId)
+          : null;
+    const withSpecialist = specialist ? buildSpecialistBrief(specialist, prompt) : prompt;
+    const chosen =
       options.skills ??
-      this.lexicalSkillsForOrder(session.pinnedSkills ?? [], prompt, options.autoSkills ?? true, options.skipSkills ?? []);
+      this.lexicalSkillsForOrder(
+        session.pinnedSkills ?? [],
+        prompt,
+        options.autoSkills ?? true,
+        options.skipSkills ?? [],
+        this.scopeOf(session),
+      );
+    // The skills of the specialist go first among those briefed, while the owner leaves the calling
+    // on. A skill the owner set aside for this order stays out.
+    const attached =
+      specialist && settings.skillAutoSelect
+        ? mergeSpecialistSkills(
+            specialist,
+            chosen,
+            (name) => this.skillBase.find(name) ?? undefined,
+            options.skipSkills ?? [],
+          )
+        : chosen;
     const withSkills =
-      attached.length > 0 ? buildSkillsBrief(attached, prompt, this.skillBase.missingTools(attached)) : prompt;
+      attached.length > 0
+        ? buildSkillsBrief(attached, withSpecialist, this.skillBase.missingTools(attached))
+        : withSpecialist;
+    // Every order in a project is briefed with what is kept about that project, before all the rest.
+    const projectNotes = this.projectNotesOf(session);
+    const withMemory = buildProjectMemoryBrief(projectNotes, withSkills);
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. Jarvis
     // keeps its own access either way.
     const adapter = this.adapters[session.agentType];
@@ -752,7 +1117,7 @@ export class ThinnyOrchestrator {
     // sessions. Its session keeps that rule on every turn, and the browser MCP servers stay refused
     // even when the agent got no tools to replace them.
     const scheduled = this.scheduledSessions.has(sessionId);
-    const brief = computerUseMcp ? buildComputerUseBrief(withSkills, { scheduled }) : withSkills;
+    const brief = computerUseMcp ? buildComputerUseBrief(withMemory, { scheduled }) : withMemory;
     // An order launched without the user ends with a recap for someone who was away.
     const effectivePrompt = options.taskRecap ? withClosingNote(brief) : brief;
     const userMsg = this.db.addMessage({
@@ -761,8 +1126,18 @@ export class ThinnyOrchestrator {
       content: prompt,
     });
     this.emit({ type: "session.message", payload: userMsg });
+    if (specialist && options.specialistNote) {
+      const what =
+        options.specialistNote === "written"
+          ? "Specialist written for this line of work and invoked: "
+          : SPECIALIST_NOTE_PREFIX;
+      this.addSessionNote(sessionId, `${what}${specialist.name} (${specialist.domain})`);
+    }
     if (attached.length > 0) {
       this.addSessionNote(sessionId, `${SKILL_NOTE_PREFIX}${attached.map((skill) => skill.name).join(", ")}`);
+    }
+    if (projectNotes.length > 0) {
+      this.addSessionNote(sessionId, `Project memory: ${projectNotes.length} notes`);
     }
     // Said once per session, on its first turn; the tool cards then speak for themselves.
     if (computerUseMcp && !session.nativeSessionId) {
@@ -771,6 +1146,10 @@ export class ThinnyOrchestrator {
 
     this.turnStartedAt.set(sessionId, Date.now());
     this.clearProgressThrottle(sessionId);
+    // The run of the specialist is counted from here; how it ended and what it cost, when the turn ends.
+    const invokedSpecialistId = specialist?.id ?? null;
+    const costBeforeTurn = session.costUsd ?? 0;
+    if (specialist) this.db.recordSpecialistRun(specialist.id, new Date(this.now()).toISOString());
     session =
       this.db.updateSession(sessionId, {
         status: "running",
@@ -784,6 +1163,12 @@ export class ThinnyOrchestrator {
     let latestProgressText: string | null = null;
     let turnFinished = false;
     let timedOut = false;
+    // The last sign of life of the agent, and the approvals of the turn waiting for its owner.
+    let lastActivityAt = Date.now();
+    let approvalsWaiting = 0;
+    const noteActivity = (): void => {
+      lastActivityAt = Date.now();
+    };
     let lastKnownNativeSessionId: string | null = session.nativeSessionId ?? null;
 
     // The transcript is written in order while the turn runs: each stretch of answer text is
@@ -871,8 +1256,11 @@ export class ThinnyOrchestrator {
       }
     };
 
+    // A specialist chooses the model of the tool it starts with, unless the owner chose one: for
+    // the session, or for that tool in the settings.
+    const specialistModel = specialist ? this.specialistModelFor(specialist, session, settings) : null;
     const effectiveModel =
-      session.model?.trim() || this.db.getSettings().agentModels[session.agentType]?.trim() || null;
+      specialistModel || session.model?.trim() || settings.agentModels[session.agentType]?.trim() || null;
 
     let handle: TurnHandle;
     let resultPromise: Promise<TurnResult>;
@@ -885,7 +1273,9 @@ export class ThinnyOrchestrator {
         model: effectiveModel,
         mcpServers: computerUseMcp ? [computerUseMcp] : undefined,
         deniedTools: scheduled && adapter.acceptsDeniedTools ? SCHEDULE_DENIED_TOOLS : undefined,
-        callbacks: {
+        // The agents that take it compact the context of the session at this share of its window.
+        autoCompactPercent: settings.autoCompactPercent,
+        callbacks: withTurnActivity({
           onNativeSessionId: (nativeSessionId) => {
             // The CLI repeats its session id on every output line (including hundreds of
             // system/thinking events per turn). Only the first sighting changes anything:
@@ -1001,36 +1391,54 @@ export class ThinnyOrchestrator {
           onUsage: (usage) => {
             this.db.addTurnUsage(sessionId, usage);
           },
-          onApprovalRequest: async (req) => {
-            const { decisionPromise } = this.createApproval({
-              sessionId,
-              agentType: session.agentType,
-              toolName: req.toolName,
-              description: req.description,
-              payload: req.payload,
-            });
-            return decisionPromise;
+          onCompacted: (report) => {
+            // Said apart from the stream: a compaction also runs after the turn, once its transcript is closed.
+            this.addSessionNote(sessionId, compactionNote(report));
           },
-        },
+          onApprovalRequest: async (req) => {
+            // An agent that waits for its owner is not silent: the clock of the silence starts
+            // again once the owner answered.
+            approvalsWaiting += 1;
+            try {
+              const { decisionPromise } = this.createApproval({
+                sessionId,
+                agentType: session.agentType,
+                toolName: req.toolName,
+                description: req.description,
+                payload: req.payload,
+              });
+              return await decisionPromise;
+            } finally {
+              approvalsWaiting -= 1;
+              noteActivity();
+            }
+          },
+        }, noteActivity),
       });
       handle = started.handle;
       resultPromise = started.resultPromise;
 
       // Safety net: a turn must never keep a session stuck in "running" forever (hung CLI,
-      // network stall, unexpected prompt). Past the limit the turn is cancelled and the
-      // session ends in a clean, retryable error.
-      const turnTimeoutMs = Number(process.env.THINNY_TURN_TIMEOUT_MS) || 10 * 60 * 1000;
-      if (Number.isFinite(turnTimeoutMs) && turnTimeoutMs > 0) {
-        const timer = setTimeout(() => {
-          if (turnFinished) return;
+      // network stall, unexpected prompt). What betrays them is silence: an agent that keeps
+      // writing works, however long its order takes, and one that waits for the approval of its
+      // owner was asked a question. Past the set silence the turn is cancelled and the session
+      // ends in a clean, retryable error.
+      const idleTimeoutMs = this.turnIdleTimeoutMs ?? settings.turnIdleTimeoutMinutes * 60_000;
+      if (idleTimeoutMs > 0) {
+        const pollMs = Math.min(30_000, Math.max(10, Math.round(idleTimeoutMs / 4)));
+        const timer = setInterval(() => {
+          if (turnFinished || approvalsWaiting > 0) return;
+          if (Date.now() - lastActivityAt < idleTimeoutMs) return;
           turnFinished = true;
           timedOut = true;
+          this.turnTimers.delete(sessionId);
+          clearInterval(timer);
           this.clearProgressThrottle(sessionId);
-          const mins = Math.round(turnTimeoutMs / 60000);
-          const message = `Turn timed out after ${mins} min and was cancelled. Use Retry to run it again.`;
+          const mins = Math.max(1, Math.round(idleTimeoutMs / 60000));
+          const message = `The agent wrote nothing for ${mins} min and the turn was cancelled. Use Retry to run it again.`;
           void handle.cancel().catch(() => undefined);
           this.activeTurns.delete(sessionId);
-          finalizeTranscript("Cancelled: the turn timed out");
+          finalizeTranscript("Cancelled: nothing came from the agent");
           const sysMsg = this.db.addMessage({
             sessionId,
             role: "system",
@@ -1053,7 +1461,7 @@ export class ThinnyOrchestrator {
             payload: { sessionId, delta: "", done: true, kind: "thinking", reset: true },
           });
           this.emitSlimeState();
-        }, turnTimeoutMs);
+        }, pollMs);
         timer.unref?.();
         this.turnTimers.set(sessionId, timer);
       }
@@ -1079,6 +1487,9 @@ export class ThinnyOrchestrator {
         }) ?? session;
       this.emit({ type: "session.updated", payload: errored });
       this.emitSlimeState();
+      if (invokedSpecialistId) {
+        this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
+      }
 
       return {
         session: errored,
@@ -1138,6 +1549,10 @@ export class ThinnyOrchestrator {
           payload: { sessionId, delta: "", done: true, kind: "thinking", reset: true },
         });
 
+        // How the run of the specialist ended is kept with it: a failure, and what the turn cost.
+        if (invokedSpecialistId && timedOut) {
+          this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
+        }
         // When the safety timeout already failed this turn, keep that clear, retryable error:
         // the cancelled turn resolves afterwards and must not overwrite it with "idle".
         if (timedOut) {
@@ -1159,6 +1574,15 @@ export class ThinnyOrchestrator {
           if (updated) {
             this.emit({ type: "session.updated", payload: updated });
           }
+        }
+        if (invokedSpecialistId && !timedOut) {
+          const costAfterTurn = this.db.getSession(sessionId)?.costUsd ?? costBeforeTurn;
+          this.db.recordSpecialistOutcome(
+            invokedSpecialistId,
+            result.ok && !result.cancelled,
+            Math.max(0, costAfterTurn - costBeforeTurn),
+            new Date(this.now()).toISOString(),
+          );
         }
         // A successful turn lets the objective of the session, if any, decide what happens next.
         if (result.ok && !result.cancelled) {
@@ -1191,6 +1615,9 @@ export class ThinnyOrchestrator {
           this.emit({ type: "session.updated", payload: updated });
         }
         this.emitSlimeState();
+        if (invokedSpecialistId) {
+          this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
+        }
         return {
           ok: false,
           nativeSessionId: session.nativeSessionId,
@@ -1199,6 +1626,25 @@ export class ThinnyOrchestrator {
           error: message,
         } satisfies TurnResult;
       });
+
+    // Once the turn ended, the memory of the project reads it: what stays true, and the lesson of a
+    // failure. It reads in the background and never holds the turn.
+    if (session.projectId) {
+      const projectId = session.projectId;
+      const agent = specialist ? `${specialist.name} (${specialist.domain})` : null;
+      void wrappedPromise.then((result) => {
+        // A turn the owner cut teaches nothing: it is left unread.
+        if ("cancelled" in result && result.cancelled) return;
+        void this.projectMemory.readTurn({
+          projectId,
+          order: prompt,
+          ok: result.ok,
+          outcome: result.ok ? result.outputText : (result.error ?? ""),
+          agent,
+          messageId: userMsg.id,
+        });
+      });
+    }
 
     return { session, turnPromise: wrappedPromise };
   }
@@ -1215,6 +1661,31 @@ export class ThinnyOrchestrator {
     };
   }
 
+  /**
+   * Puts a failed session back at rest without running anything: a mission about to send a step
+   * its own order asks for this. Null when the session is unknown.
+   */
+  public resetFailedSession(sessionId: string): SessionRecord | null {
+    const existing = this.db.getSession(sessionId);
+    if (!existing) return null;
+    if (existing.status !== "error") return existing;
+    this.clearProgressThrottle(sessionId);
+    const updated =
+      this.db.updateSession(sessionId, {
+        status: "idle",
+        progressText: null,
+        lastSummary: "Ready to retry",
+      }) ?? existing;
+    this.emit({ type: "session.updated", payload: updated });
+    this.emitSlimeState();
+    return updated;
+  }
+
+  /**
+   * Runs a failed session again: with the prompt it is given, else with the last order of the
+   * session, which is what the Retry action promises. A session that holds no order only goes
+   * back at rest.
+   */
   public retrySession(
     sessionId: string,
     prompt?: string,
@@ -1225,19 +1696,13 @@ export class ThinnyOrchestrator {
       return { session: existing, turnPromise: null };
     }
 
-    this.clearProgressThrottle(sessionId);
-    const updated =
-      this.db.updateSession(sessionId, {
-        status: "idle",
-        progressText: null,
-        lastSummary: "Ready to retry",
-      }) ?? existing;
-    this.emit({ type: "session.updated", payload: updated });
-    this.emitSlimeState();
-
+    const updated = this.resetFailedSession(sessionId) ?? existing;
+    // Without a prompt, the order that failed runs again.
     const trimmedPrompt = prompt?.trim();
-    if (trimmedPrompt && trimmedPrompt.length > 0) {
-      const turn = this.sendMessageToSession(sessionId, trimmedPrompt);
+    const order =
+      trimmedPrompt && trimmedPrompt.length > 0 ? trimmedPrompt : (this.db.lastUserOrder(sessionId)?.trim() ?? "");
+    if (order.length > 0) {
+      const turn = this.sendMessageToSession(sessionId, order);
       return { session: turn.session, turnPromise: turn.turnPromise };
     }
 
@@ -1594,16 +2059,19 @@ export class ThinnyOrchestrator {
     order: string,
     autoSelect: boolean,
     skipped: readonly string[] = [],
+    project?: ProjectSkillScope,
   ): Promise<BaseSkill[]> {
     const attached = new Map<string, BaseSkill>();
-    for (const name of pinned) {
+    // The single skills of the project of the session stand with those pinned on the session.
+    for (const name of [...pinned, ...(project?.skills ?? [])]) {
       const skill = this.skillBase.find(name);
       if (skill) attached.set(skill.name, skill);
     }
     const settings = this.db.getSettings();
     if (!(autoSelect && settings.skillAutoSelect)) return Array.from(attached.values());
 
-    const candidates = this.skillBase.candidates(order);
+    // With the scope of a project, the words of the order call on that scope alone.
+    const candidates = this.skillBase.candidates(order, project);
     let chosen: string[] | null = null;
     // One candidate, or none, is not a choice to ask.
     if (settings.skillModelChoice && this.skillChooser && candidates.length > 1) {
@@ -1625,7 +2093,18 @@ export class ThinnyOrchestrator {
   ): Promise<BaseSkill[]> {
     const session = this.db.getSession(sessionId);
     if (!session) throw new Error(`Session not found: ${sessionId}`);
-    return this.skillsForOrder(session.pinnedSkills ?? [], order, true, skipped);
+    return this.skillsForOrder(session.pinnedSkills ?? [], order, true, skipped, this.scopeOf(session));
+  }
+
+  /** What the project of a session works with in the skill base; undefined for a session of no project. */
+  private scopeOf(session: SessionRecord): ProjectSkillScope | undefined {
+    return session.projectId ? this.db.getProject(session.projectId)?.skills : undefined;
+  }
+
+  /** What is kept about the project of a session, the latest first; nothing for a session of no project. */
+  private projectNotesOf(session: SessionRecord): string[] {
+    if (!session.projectId) return [];
+    return this.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS, { projectId: session.projectId }).map((fact) => fact.text);
   }
 
   /** The same, on the words of the order alone: what the interface shows before an order is sent. */
@@ -1634,14 +2113,15 @@ export class ThinnyOrchestrator {
     order: string,
     autoSelect: boolean,
     skipped: readonly string[] = [],
+    project?: ProjectSkillScope,
   ): BaseSkill[] {
     const attached = new Map<string, BaseSkill>();
-    for (const name of pinned) {
+    for (const name of [...pinned, ...(project?.skills ?? [])]) {
       const skill = this.skillBase.find(name);
       if (skill) attached.set(skill.name, skill);
     }
     if (autoSelect && this.db.getSettings().skillAutoSelect) {
-      for (const selected of this.skillBase.select(order)) {
+      for (const selected of this.skillBase.select(order, undefined, project)) {
         const skill = this.skillBase.find(selected.name);
         if (skill && !skipped.includes(skill.name)) attached.set(skill.name, skill);
       }
@@ -1649,9 +2129,13 @@ export class ThinnyOrchestrator {
     return Array.from(attached.values());
   }
 
-  /** The skills an order will be briefed with, as the interface shows it before sending. */
-  public matchSkills(order: string): BaseSkill[] {
-    return this.lexicalSkillsForOrder([], order, true);
+  /**
+   * The skills an order will be briefed with, as the interface shows it before sending: the single
+   * skills of the project included, and the automatic choice narrowed to what the project works with.
+   */
+  public matchSkills(order: string, projectId?: string | null): BaseSkill[] {
+    const project = projectId ? this.db.getProject(projectId) : undefined;
+    return this.lexicalSkillsForOrder([], order, true, [], project?.skills);
   }
 
   /** Pins or unpins skills of the base on a session. Every later order there is briefed with the pinned ones. */
@@ -1907,9 +2391,9 @@ export class ThinnyOrchestrator {
         }
         try {
           // Chosen before the session is marked: the choice may await a model.
-          const skills = await this.skillsForOrder(existing.pinnedSkills ?? [], schedule.prompt, true, []);
+          const ready = await this.prepareOrder(existing, schedule.prompt);
           this.startScheduledOrder(existing, schedule);
-          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, skills });
+          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, ...ready });
           return { sessionId: existing.id };
         } catch (error) {
           return { failed: error instanceof Error ? error.message : String(error) };
@@ -1923,9 +2407,9 @@ export class ThinnyOrchestrator {
         agentType: schedule.agentType,
         title: schedule.title,
       });
-      const skills = await this.skillsForOrder(session.pinnedSkills ?? [], schedule.prompt, true, []);
+      const ready = await this.prepareOrder(session, schedule.prompt);
       this.startScheduledOrder(session, schedule);
-      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, skills });
+      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, ...ready });
       return { sessionId: session.id };
     } catch (error) {
       return { failed: error instanceof Error ? error.message : String(error) };
@@ -2069,17 +2553,24 @@ export class ThinnyOrchestrator {
     if (!session) return null;
 
     let messages = this.db.listMessages(sessionId);
-    if (messages.length === 0 && session.nativeSessionId) {
-      const adapter = this.adapters[session.agentType];
-      if (typeof adapter.loadDiscoveredMessages === "function") {
-        try {
-          const loaded = await adapter.loadDiscoveredMessages(session.nativeSessionId, session.cwd);
-          if (loaded.length > 0) {
-            messages = this.db.seedMessagesIfEmpty(sessionId, loaded);
-          }
-        } catch {
-          // Ignore discovery read errors
+    // The transcript of a session lives in the log of its agent while the agent runs it by itself:
+    // it is read there at each reading of its page, so that the page says what the agent writes.
+    // A session ThinnyTT wrote in, or drives a turn of, keeps the transcript ThinnyTT wrote.
+    const adapter = session.nativeSessionId ? this.adapters[session.agentType] : undefined;
+    const leftToItsAgent = session.origin === "discovered" && !this.activeTurns.has(sessionId);
+    const readsTheAgent =
+      messages.length === 0 || (leftToItsAgent && holdsOnlyImportedMessages(messages));
+    if (adapter && session.nativeSessionId && readsTheAgent && typeof adapter.loadDiscoveredMessages === "function") {
+      try {
+        const loaded = await adapter.loadDiscoveredMessages(session.nativeSessionId, session.cwd);
+        if (loaded.length > 0) {
+          messages =
+            messages.length === 0
+              ? this.db.seedMessagesIfEmpty(sessionId, loaded)
+              : this.db.refreshImportedMessages(sessionId, loaded);
         }
+      } catch {
+        // Ignore discovery read errors
       }
     }
 
@@ -2111,6 +2602,11 @@ export class ThinnyOrchestrator {
 
   public async shutdown(): Promise<void> {
     this.schedules.stop();
+    this.projectMemory.stop();
+    if (this.discoverTimer) {
+      clearInterval(this.discoverTimer);
+      this.discoverTimer = null;
+    }
     this.computerUseMcp = null;
     for (const timer of this.progressTimers.values()) {
       clearTimeout(timer);

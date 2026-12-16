@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { SessionMessage, SessionStatus } from "@thinnytt/shared";
 import { DEFAULT_SETTINGS, isSessionVisibleInSlime } from "@thinnytt/shared";
-import { ThinnyDatabase } from "../src/db";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { holdsOnlyImportedMessages, ThinnyDatabase } from "../src/db";
 
 let db: ThinnyDatabase | null = null;
 
@@ -123,6 +128,248 @@ describe("ThinnyDatabase", () => {
     expect(second.id).toBe(first.id);
     expect(second.status).toBe("running");
     expect(second.title).toBe("Initial task");
+  });
+
+  test("closes a session of an agent found finished, a subagent once it is read, and a failure left alone past the active window", () => {
+    db = new ThinnyDatabase(":memory:");
+    const start = Date.now();
+    setSystemTime(new Date(start));
+    try {
+      const read = (nativeSessionId: string, status: SessionStatus, updatedAt: string, child = false) =>
+        db!.upsertDiscoveredSession({
+          projectId: null,
+          projectName: "RepoA",
+          agentType: "zcode",
+          nativeSessionId,
+          cwd: "/tmp/repo-a",
+          title: nativeSessionId,
+          status,
+          lastSummary: "Note",
+          createdAt: updatedAt,
+          updatedAt,
+          archivedAt: null,
+          child,
+        });
+      const ago = (ms: number) => new Date(start - ms).toISOString();
+
+      // Open and working, then found finished: closed, as it is when discovered finished.
+      expect(read("zc-finished", "idle", ago(60_000)).closedAt).toBeNull();
+      const finished = read("zc-finished", "completed", ago(30_000));
+      expect(finished.status).toBe("completed");
+      expect(finished.closedAt).toBe(new Date(start).toISOString());
+
+      // Reopened by hand, it stays open while nothing changes for it.
+      db.reopenSession(finished.id);
+      expect(read("zc-finished", "completed", ago(30_000)).closedAt).toBeNull();
+
+      // A subagent ends inside its parent: read in any state, it is not left open.
+      for (const status of ["idle", "completed", "error"] as const) {
+        expect(read(`zc-child-${status}`, status, ago(60_000), true).closedAt).toBeTruthy();
+      }
+
+      // A failure, like a session at rest, stays open for the active window, then closes on its own.
+      const failedAt = ago(60_000);
+      const restingAt = ago(120_000);
+      expect(read("zc-failure", "error", failedAt).closedAt).toBeNull();
+      expect(read("zc-resting", "idle", restingAt).closedAt).toBeNull();
+      expect(read("zc-failure", "error", failedAt).closedAt).toBeNull();
+      setSystemTime(new Date(start + 13 * 60 * 60 * 1000));
+      expect(read("zc-failure", "error", failedAt).closedAt).toBeTruthy();
+      expect(read("zc-resting", "idle", restingAt).closedAt).toBeTruthy();
+
+      // A session ThinnyTT started itself waits for the owner, however old.
+      const own = db.createSession({
+        projectId: null,
+        projectName: "RepoA",
+        origin: "managed",
+        agentType: "zcode",
+        nativeSessionId: "zc-own",
+        cwd: "/tmp/repo-a",
+        title: "Its own",
+        status: "error",
+        updatedAt: restingAt,
+      });
+      expect(read("zc-own", "error", restingAt).id).toBe(own.id);
+      expect(db.getSession(own.id)?.closedAt).toBeNull();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("opens again a session of an agent found at work, and closes it once a reading finds its turn over", () => {
+    db = new ThinnyDatabase(":memory:");
+    const start = Date.now();
+    setSystemTime(new Date(start - 60 * 60 * 1000));
+    try {
+      const read = (nativeSessionId: string, status: SessionStatus, lastSummary: string) =>
+        db!.upsertDiscoveredSession({
+          projectId: null,
+          projectName: "RepoA",
+          agentType: "zcode",
+          nativeSessionId,
+          cwd: "/tmp/repo-a",
+          title: nativeSessionId,
+          status,
+          lastSummary,
+          createdAt: "2026-12-15T17:00:00.000Z",
+          updatedAt: new Date().toISOString(),
+          archivedAt: null,
+          workObserved: true,
+        });
+
+      // Finished an hour ago, it was closed.
+      expect(read("zc-at-work", "completed", "Outcome: completed").closedAt).not.toBeNull();
+
+      // The owner asks it something else in its agent: at work, it is open again, whoever closed it.
+      setSystemTime(new Date(start));
+      const atWork = read("zc-at-work", "running", "POur les prestations il faut rajouter une taille");
+      expect(atWork.status).toBe("running");
+      expect(atWork.closedAt).toBeNull();
+      expect(atWork.statusSince).toBe(new Date(start).toISOString());
+      expect(atWork.lastSummary).toBe("POur les prestations il faut rajouter une taille");
+
+      // Its turn over, it is closed as it is when a reading finds a session finished.
+      setSystemTime(new Date(start + 5 * 60 * 1000));
+      const over = read("zc-at-work", "completed", "Outcome: completed");
+      expect(over.status).toBe("completed");
+      expect(over.closedAt).toBe(new Date(start + 5 * 60 * 1000).toISOString());
+
+      // A turn the owner stopped leaves it at rest, open for the active window.
+      setSystemTime(new Date(start));
+      expect(read("zc-stopped", "running", "Va jusqu'au bout").closedAt).toBeNull();
+      setSystemTime(new Date(start + 60_000));
+      const stopped = read("zc-stopped", "idle", "Outcome: interrupted");
+      expect(stopped.status).toBe("idle");
+      expect(stopped.closedAt).toBeNull();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("keeps the transcript read from an agent up to date: written again from a newer reading, never over a word of ThinnyTT", () => {
+    db = new ThinnyDatabase(":memory:");
+    const session = db.createSession({
+      projectId: null,
+      projectName: "App",
+      agentType: "zcode",
+      cwd: "/tmp/app",
+      title: "Fix the cart",
+    });
+    type Entry = Omit<SessionMessage, "id" | "sessionId">;
+    const entry = (role: "user" | "assistant" | "tool", content: string, createdAt: string, more: Partial<Entry> = {}): Entry => ({
+      role,
+      content,
+      toolName: null,
+      toolInput: null,
+      createdAt,
+      ...more,
+    });
+    const ask = entry("user", "Corrige le panier", "2026-12-15T10:00:00.000Z");
+    const call = entry("tool", "Tool: Read", "2026-12-15T10:00:02.000Z", {
+      kind: "tool_call",
+      toolName: "Read",
+      toolStatus: "running",
+      toolCallId: "call-1",
+      filePaths: ["src/Cart.tsx"],
+    });
+    const answered = { ...call, toolStatus: "success" as const, toolOutput: "export function Cart() {}" };
+
+    // Nothing of ThinnyTT's yet: the reading is stored as it came, under ids of its own.
+    const seeded = db.seedMessagesIfEmpty(session.id, [ask, call]);
+    expect(seeded.map((m) => [m.role, m.content, m.toolStatus ?? null])).toEqual([
+      ["user", "Corrige le panier", null],
+      ["tool", "Tool: Read", "running"],
+    ]);
+    expect(seeded[1]!.filePaths).toEqual(["src/Cart.tsx"]);
+    expect(holdsOnlyImportedMessages(seeded)).toBe(true);
+
+    // The tool answered: that entry alone is written again, the other keeps its row.
+    let written = 0;
+    const addMessage = db.addMessage.bind(db);
+    db.addMessage = (input) => {
+      written += 1;
+      return addMessage(input);
+    };
+    const refreshed = db.refreshImportedMessages(session.id, [ask, answered]);
+    expect(refreshed.map((m) => [m.content, m.toolStatus ?? null, m.toolOutput ?? null])).toEqual([
+      ["Corrige le panier", null, null],
+      ["Tool: Read", "success", "export function Cart() {}"],
+    ]);
+    expect(written).toBe(1);
+    expect(refreshed[0]!.id).toBe(seeded[0]!.id);
+    expect(refreshed[1]!.id).not.toBe(seeded[1]!.id);
+    expect(db.listMessages(session.id).map((m) => m.id)).toEqual(refreshed.map((m) => m.id));
+
+    // A reading that says the same thing writes nothing.
+    written = 0;
+    expect(db.refreshImportedMessages(session.id, [ask, answered]).map((m) => m.id)).toEqual(refreshed.map((m) => m.id));
+    expect(written).toBe(0);
+
+    // The agent dropped its oldest entries from what it answers: the rest stays, in its order.
+    const more = entry("assistant", "C'est corrigé.", "2026-12-15T10:00:05.000Z");
+    expect(db.refreshImportedMessages(session.id, [answered, more]).map((m) => m.content)).toEqual(["Tool: Read", "C'est corrigé."]);
+    expect(db.listMessages(session.id).map((m) => m.content)).toEqual(["Tool: Read", "C'est corrigé."]);
+
+    // A word of ThinnyTT's in the session: its transcript is never replaced.
+    db.addMessage = addMessage;
+    db.addMessage({ sessionId: session.id, role: "user", content: "Continue" });
+    expect(holdsOnlyImportedMessages(db.listMessages(session.id))).toBe(false);
+    const kept = db.refreshImportedMessages(session.id, [entry("user", "Tout autre chose", "2026-12-15T11:00:00.000Z")]);
+    expect(kept.map((m) => m.content)).toEqual(["Tool: Read", "C'est corrigé.", "Continue"]);
+
+    // An entry the agent writes twice is two rows.
+    const twin = db.createSession({ projectId: null, projectName: "App", agentType: "zcode", cwd: "/tmp/app", title: "Twice" });
+    const twice = db.seedMessagesIfEmpty(twin.id, [entry("assistant", "Bien reçu.", "2026-12-15T10:00:00.000Z"), entry("assistant", "Bien reçu.", "2026-12-15T10:00:00.000Z")]);
+    expect(twice.length).toBe(2);
+    expect(twice[0]!.id).not.toBe(twice[1]!.id);
+
+    // A reading of nothing leaves what is there.
+    expect(db.refreshImportedMessages(session.id, []).map((m) => m.content)).toEqual(kept.map((m) => m.content));
+  });
+
+  test("closes once, at the first opening, the sessions of the agents that finished while they stayed open", () => {
+    const dir = mkdtempSync(join(tmpdir(), "thinny-db-test-"));
+    const path = join(dir, "base.sqlite");
+    try {
+      const before = new ThinnyDatabase(path);
+      const leftOpen = before.createSession({
+        projectId: null,
+        projectName: "RepoA",
+        origin: "discovered",
+        agentType: "zcode",
+        cwd: "/tmp/repo-a",
+        title: "Left open",
+        status: "completed",
+      });
+      const own = before.createSession({
+        projectId: null,
+        projectName: "RepoA",
+        origin: "managed",
+        agentType: "claude",
+        cwd: "/tmp/repo-a",
+        title: "Its own",
+        status: "completed",
+      });
+      before.close();
+      // A base written before the repair holds no mark for it.
+      const raw = new Database(path);
+      raw.query("DELETE FROM schema_flags WHERE flag = ?").run("discovered_finished_closed");
+      raw.close();
+
+      db = new ThinnyDatabase(path);
+      expect(db.getSession(leftOpen.id)?.closedAt).toBeTruthy();
+      // A session ThinnyTT drives itself is not touched.
+      expect(db.getSession(own.id)?.closedAt).toBeNull();
+      // Reopened by hand afterwards, it is not closed again.
+      db.reopenSession(leftOpen.id);
+      db.close();
+      db = new ThinnyDatabase(path);
+      expect(db.getSession(leftOpen.id)?.closedAt).toBeNull();
+    } finally {
+      db?.close();
+      db = null;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("manages messages, approvals, missions, jarvis messages, and settings merge", () => {

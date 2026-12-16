@@ -20,7 +20,7 @@ import {
   type TurnHandle,
   type TurnResult,
 } from "./types";
-import { agentEnvironment } from "./types";
+import { agentEnvironment, claudeCompactionReport, compactEnv } from "./types";
 
 /** Per-turn stream state: streamed text, tool id to name mapping and what partial messages already carried. */
 interface ClaudeTurnContext {
@@ -450,8 +450,8 @@ export class ClaudeAdapter implements AgentAdapter {
       try {
         proc = Bun.spawn(args, {
           cwd: opts.cwd,
-          // The key of the assistant stays with the daemon.
-          env: agentEnvironment(),
+          // The key of the assistant stays with the daemon. The line of compaction of the context goes with the turn.
+          env: agentEnvironment(compactEnv(opts.autoCompactPercent)),
           // stdin must be closed: a non-interactive "-p" run that inherits an open stdin can wait on it forever
           stdin: "ignore",
           stdout: "pipe",
@@ -553,6 +553,13 @@ export class ClaudeAdapter implements AgentAdapter {
           : null;
     if (sid) {
       ctx.onSessionId(sid);
+    }
+
+    // Claude Code says itself when it compacted the context of the session: it goes in the transcript.
+    const compacted = claudeCompactionReport(parsed);
+    if (compacted) {
+      opts.callbacks.onCompacted?.(compacted);
+      return;
     }
 
     // Partial messages arrive as { type: "stream_event", event: { type: "content_block_delta", delta } }.

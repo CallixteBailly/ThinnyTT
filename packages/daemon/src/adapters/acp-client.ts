@@ -80,6 +80,9 @@ interface PendingRpc {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** How long a compaction of the context is waited for at most: the bridge settles within 300 s, and starts first. */
+export const COMPACT_WAIT_MS = 330_000;
+
 export class AcpClient {
   private readonly proc: ReturnType<typeof Bun.spawn>;
   private readonly pending = new Map<number | string, PendingRpc>();
@@ -229,6 +232,14 @@ export class AcpClient {
     } catch {
       // Ignore write failure during shutdown
     }
+  }
+
+  /**
+   * Asks the agent to compact the context of a session (an extension of the ZCode bridge: other
+   * agents may not know it). Its own turn can take minutes, so the wait is longer than the others.
+   */
+  public compact(sessionId: string, timeoutMs = COMPACT_WAIT_MS): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("session/compact", { sessionId }, timeoutMs);
   }
 
   public async close(): Promise<void> {
@@ -456,6 +467,7 @@ export type AcpUpdate =
   | { type: "text"; delta: string }
   | { type: "thinking"; delta: string }
   | { type: "tool_call"; update: AcpToolUpdate }
+  | { type: "usage"; used: number; size: number }
   | { type: "none" };
 
 function extractAcpChunkText(update: Record<string, unknown>): string | null {
@@ -491,6 +503,16 @@ export function parseAcpUpdate(params: Record<string, unknown>): AcpUpdate {
   ) {
     const delta = extractAcpChunkText(update);
     return delta ? { type: "thinking", delta } : { type: "none" };
+  }
+
+  if (updateType === "usage_update") {
+    // The context gauge of the session: what is used, and the window it lives in.
+    const used = update.used;
+    const size = update.size;
+    if (typeof used === "number" && Number.isFinite(used) && typeof size === "number" && Number.isFinite(size)) {
+      return { type: "usage", used, size };
+    }
+    return { type: "none" };
   }
 
   if (updateType === "tool_call" || updateType === "tool_call_update") {
@@ -536,6 +558,10 @@ export function applyAcpUpdate(
   }
   if (update.type === "thinking") {
     callbacks.onThinkingDelta?.(update.delta);
+    return;
+  }
+  if (update.type === "usage") {
+    callbacks.onContextUsage?.({ used: update.used, size: update.size });
     return;
   }
   if (update.type !== "tool_call") return;

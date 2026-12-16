@@ -12,6 +12,10 @@ const SOURCE_SUMMARY_KEYS: Readonly<Record<string, TKey>> = {
   openviking: "skillSourceSummaryOpenviking",
   weknora: "skillSourceSummaryWeknora",
   "open-design": "skillSourceSummaryOpenDesign",
+  vercel: "skillSourceSummaryVercel",
+  prisma: "skillSourceSummaryPrisma",
+  expo: "skillSourceSummaryExpo",
+  "skills-cli": "skillSourceSummarySkillsCli",
 };
 
 /** The key of the line on a source, or null for a source the interface knows nothing about (it then shows its own line). */

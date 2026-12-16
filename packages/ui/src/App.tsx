@@ -46,6 +46,7 @@ import {
   type UiSession,
 } from "./api";
 import { buildProjectGroups } from "./projectUtils";
+import { worksOutside } from "./simpleBoard";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
 import { ntr } from "./nodStrings";
 import type { HeadView } from "./headSubtitle";
@@ -53,10 +54,13 @@ import { webSpeaksJarvisReplies } from "./voice-speak";
 import { ConsoleShell } from "./components/ConsoleShell";
 import { JarvisThread } from "./components/JarvisThread";
 import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
-import { ProjectTable } from "./components/ProjectTable";
+import { ProjectView } from "./components/ProjectView";
+import { SimpleProjects } from "./components/SimpleProjects";
+import { createThrottle } from "./journalRefresh";
+import { useProjectJournal } from "./useProjectJournal";
 import { NewSessionPanel } from "./components/NewSessionPanel";
 import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { SessionPage, type GoalAction } from "./components/SessionPage";
 import { SimpleWorkspace, type SimpleSection } from "./components/SimpleWorkspace";
 import { UsagePanel } from "./components/UsagePanel";
@@ -102,6 +106,11 @@ const LIVE_BUFFER_MAX_CHARS = 200_000;
 
 /** The search waits for a pause in typing before asking the daemon. */
 const SEARCH_DEBOUNCE_MS = 200;
+/** An open journal reads itself again at most this often, whatever comes from the daemon. */
+const JOURNAL_REFRESH_MS = 3000;
+
+/** How often the open page of a session at work in its own agent reads its transcript again. */
+const OUTSIDE_TRANSCRIPT_POLL_MS = 4000;
 
 function applyStreamDelta(
   buffers: Record<string, string>,
@@ -121,7 +130,7 @@ const INITIAL_SLIME_STATE: SlimeStatePayload = buildSlimeState({
   approvals: [],
 });
 
-type CentreView = "jarvis" | "session" | "project" | "schedules" | "usage" | "memory";
+type CentreView = "jarvis" | "session" | "project" | "schedules" | "usage" | "memory" | "settings";
 
 export const App: React.FC = () => {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -140,6 +149,18 @@ export const App: React.FC = () => {
   const [scheduleIdeas, setScheduleIdeas] = useState<ScheduleIdea[]>([]);
   const [schedulePrefill, setSchedulePrefill] = useState<SchedulePrefill | null>(null);
   const [simpleSection, setSimpleSection] = useState<SimpleSection>("chat");
+  // The project whose journal is open in the Simple. The console of the Expert keeps its own.
+  const [simpleProjectId, setSimpleProjectId] = useState<string | null>(null);
+  // Moves each time a session, a task or a mission changed: an open journal then reads itself again.
+  const [journalRefreshKey, setJournalRefreshKey] = useState(0);
+  const refreshJournal = useMemo(
+    () => createThrottle(JOURNAL_REFRESH_MS, () => setJournalRefreshKey((key) => key + 1)),
+    []
+  );
+  const simpleJournal = useProjectJournal(
+    simpleSection === "projects" ? simpleProjectId : null,
+    journalRefreshKey
+  );
   const [settings, setSettings] = useState<ThinnySettings>(DEFAULT_SETTINGS);
   const [slimeState, setSlimeState] = useState<SlimeStatePayload>(INITIAL_SLIME_STATE);
   const [agents, setAgents] = useState<AgentAvailability[]>([]);
@@ -173,7 +194,8 @@ export const App: React.FC = () => {
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | undefined>(undefined);
   const [newSessionInitialCwd, setNewSessionInitialCwd] = useState<string | undefined>(undefined);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The open tab of the settings: the console keeps it, so they reopen where they were left.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
 
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -331,6 +353,7 @@ export const App: React.FC = () => {
           case "session.updated": {
             const updated = event.payload as UiSession;
             setSessions((prev) => upsertById(prev, updated, true));
+            refreshJournal();
             if (updated.status !== "running") {
               setStreamBySession((prev) => withoutKey(prev, updated.id));
               setThinkingBySession((prev) => withoutKey(prev, updated.id));
@@ -346,9 +369,11 @@ export const App: React.FC = () => {
             break;
           case "schedule.updated":
             setSchedules((prev) => upsertById(prev, event.payload));
+            refreshJournal();
             break;
           case "schedule.deleted":
             setSchedules((prev) => prev.filter((schedule) => schedule.id !== event.payload.id));
+            refreshJournal();
             break;
           case "session.message":
             setMessagesBySession((prev) => {
@@ -375,6 +400,7 @@ export const App: React.FC = () => {
             break;
           case "jarvis.mission_updated":
             setMissions((prev) => upsertById(prev, event.payload, true));
+            refreshJournal();
             break;
           case "jarvis.proposal":
             setPendingProposal(event.payload);
@@ -416,13 +442,28 @@ export const App: React.FC = () => {
     return () => {
       handle.close();
     };
-  }, [applySnapshot, fetchState, fetchSessionDetail]);
+  }, [applySnapshot, fetchState, fetchSessionDetail, refreshJournal]);
 
   useEffect(() => {
     if (selectedView === "session" && selectedSessionId) {
       void fetchSessionDetail(selectedSessionId);
     }
   }, [selectedView, selectedSessionId, fetchSessionDetail]);
+
+  // A session at work in its own agent sends nothing to ThinnyTT: while its page is open, the
+  // page reads its transcript again in the log of that agent.
+  const followedOutsideId = useMemo(() => {
+    const open = selectedSessionId ? sessions.find((item) => item.id === selectedSessionId) : undefined;
+    return open && worksOutside(open) ? open.id : null;
+  }, [sessions, selectedSessionId]);
+
+  useEffect(() => {
+    if (selectedView !== "session" || !followedOutsideId) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void fetchSessionDetail(followedOutsideId);
+    }, OUTSIDE_TRANSCRIPT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [selectedView, followedOutsideId, fetchSessionDetail]);
 
   // The search asks the daemon after a pause in typing; a slow answer to older words is dropped.
   useEffect(() => {
@@ -469,7 +510,6 @@ export const App: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setNewSessionOpen(false);
-        setSettingsOpen(false);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "e") {
         e.preventDefault();
         const nextMode: ExperienceMode =
@@ -479,6 +519,18 @@ export const App: React.FC = () => {
           (res) => setSettings(res.settings),
           () => undefined
         );
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+        // The settings, the shortcut of the macOS applications, in both shells. This handler is
+        // the only one for that key: a second one on the same key would be skipped whenever
+        // this one redraws the page between two listeners.
+        e.preventDefault();
+        if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+          setSelectedSessionId(null);
+          setSelectedRunAt(null);
+          setSimpleSection("settings");
+        } else {
+          showCentreView("settings");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -645,8 +697,8 @@ export const App: React.FC = () => {
     }
   };
 
-  // Skills of the base: what an order calls for, what a search matches, and the ones pinned on the selected session.
-  const handleMatchSkills = useCallback((order: string) => api.matchSkills(order), []);
+  // Skills of the base: what a search matches, and the ones pinned on the selected session. What an
+  // order calls for is asked with the project of the session, so it follows what that project works with.
   const handleSearchSkills = useCallback((query: string) => api.getSkillBase(query).then((res) => res.skills ?? []), []);
 
   const applyPinnedSkills = useCallback((sessionId: string, change: { pin?: string[]; unpin?: string[] }) => {
@@ -883,7 +935,7 @@ export const App: React.FC = () => {
   const handleImportMemoryFacts = async (rawText: string) => {
     const res = await api.importAssistantFacts(rawText);
     setAssistantFacts(res.facts);
-    return { added: res.added, skipped: res.skipped };
+    return { added: res.added, skipped: res.skipped, kept: res.kept, projects: res.projects };
   };
 
   const handleExportMemoryMarkdown = async () => {
@@ -995,6 +1047,24 @@ export const App: React.FC = () => {
     />
   );
 
+  const simpleProjectsNode = (
+    <SimpleProjects
+      lang={uiLang}
+      projects={projects}
+      sessions={sessions}
+      openProjectId={simpleSection === "projects" ? simpleProjectId : null}
+      journal={simpleJournal.journal}
+      error={simpleJournal.error}
+      onOpenProject={setSimpleProjectId}
+      onBack={() => setSimpleProjectId(null)}
+      onSelectSession={(sessionId) => {
+        setSelectedSessionId(sessionId);
+        setSelectedRunAt(null);
+        void fetchSessionDetail(sessionId);
+      }}
+    />
+  );
+
   const usagePanelNode = (
     <UsagePanel
       lang={uiLang}
@@ -1036,12 +1106,27 @@ export const App: React.FC = () => {
     />
   );
 
-  // What a view of the rail shows in the centre: the Jarvis thread, the project table,
-  // scheduled tasks, usage & budget, or memory & rules.
+  const settingsPanelNode = (
+    <SettingsPanel
+      settings={settings}
+      agents={agents}
+      projects={projects}
+      skillBase={skillBase}
+      skillSources={skillSources}
+      onSearchSkills={handleSearchSkills}
+      tab={settingsTab}
+      onTabChange={setSettingsTab}
+      onUpdateSettings={handleUpdateSettings}
+    />
+  );
+
+  // What a view of the rail shows in the centre: the Jarvis thread, the project view (its journal,
+  // then its sessions), scheduled tasks, usage & budget, memory & rules, or the settings.
   const centreContent =
     selectedView === "project" && activeProjectGroup ? (
-      <ProjectTable
+      <ProjectView
         group={activeProjectGroup}
+        refreshKey={journalRefreshKey}
         streamBySession={streamBySession}
         retryingSessions={retryingSessions}
         onSelectSession={handleSelectSession}
@@ -1066,7 +1151,7 @@ export const App: React.FC = () => {
         onResumeMission={handleResumeMission}
         onResolveApproval={handleResolveApproval}
         onUpdateSettings={handleUpdateSettings}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => showCentreView("settings")}
         onSelectSession={handleSelectSession}
         pendingProposal={pendingProposal}
         onDecideProposal={handleDecideProposal}
@@ -1077,6 +1162,8 @@ export const App: React.FC = () => {
       usagePanelNode
     ) : selectedView === "memory" ? (
       memoryPanelNode
+    ) : selectedView === "settings" ? (
+      settingsPanelNode
     ) : null;
 
   const centreTitle =
@@ -1090,7 +1177,9 @@ export const App: React.FC = () => {
             ? ntr(uiLang, "usageTitle")
             : selectedView === "memory"
               ? ntr(uiLang, "memoryTitle")
-              : undefined;
+              : selectedView === "settings"
+                ? t("settings")
+                : undefined;
 
   // What each centre view counts, for the subtitle of the header: the project its sessions,
   // the schedules their tasks, other rail views nothing.
@@ -1102,9 +1191,11 @@ export const App: React.FC = () => {
           total: activeProjectGroup.allSessions.length,
           running: activeProjectGroup.runningCount,
         }
-      : selectedView === "jarvis" || selectedView === "usage" || selectedView === "memory"
-        ? { kind: "none" }
-        : selectedView === "schedules"
+        : selectedView === "settings"
+          ? { kind: "settings" }
+          : selectedView === "jarvis" || selectedView === "usage" || selectedView === "memory"
+            ? { kind: "none" }
+            : selectedView === "schedules"
           ? {
               kind: "schedules",
               total: schedules.length,
@@ -1151,12 +1242,18 @@ export const App: React.FC = () => {
       </div>
     );
 
+  // The single skills of the project of the session: they go with every order of that project.
+  const projectSkills = selectedSession?.projectId
+    ? (projects.find((item) => item.id === selectedSession.projectId)?.skills?.skills ?? [])
+    : [];
   const sessionSkillsProp =
     skillBase.length > 0
       ? {
           base: skillBase,
           auto: settings.skillAutoSelect,
-          onMatch: handleMatchSkills,
+          fromProject: projectSkills,
+          // Asked with the project of the session: the answer follows what that project works with.
+          onMatch: (order: string) => api.matchSkills(order, selectedSession?.projectId),
           onSearch: handleSearchSkills,
           onPin: selectedSession
             ? (name: string) => applyPinnedSkills(selectedSession.id, { pin: [name] })
@@ -1227,14 +1324,17 @@ export const App: React.FC = () => {
           tasksContent={schedulesPanelNode}
           usageContent={usagePanelNode}
           memoryContent={memoryPanelNode}
+          projectsContent={simpleProjectsNode}
+          settingsContent={settingsPanelNode}
           sessionContent={simpleSessionContent}
           onChangeSection={(nextSection) => {
             setSelectedSessionId(null);
             setSelectedRunAt(null);
+            // Another section of the Simple closes the journal that was open.
+            setSimpleProjectId(null);
             setSimpleSection(nextSection);
           }}
           onChangeMode={handleChangeExperienceMode}
-          onOpenSettings={() => setSettingsOpen(true)}
           onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
           onSendJarvis={handleSendJarvisMessage}
           onDecideProposal={handleDecideProposal}
@@ -1305,7 +1405,8 @@ export const App: React.FC = () => {
           onOpenNewSession={(projectId, initialCwd) =>
             handleOpenNewSession(projectId, initialCwd)
           }
-          onOpenSettings={() => setSettingsOpen(true)}
+          onSelectSettings={() => showCentreView("settings")}
+          settingsActive={selectedView === "settings"}
           onSelectJarvis={() => showCentreView("jarvis")}
           jarvisActive={selectedView === "jarvis"}
           onSelectSchedules={() => showCentreView("schedules")}
@@ -1346,20 +1447,6 @@ export const App: React.FC = () => {
           initialCwd={newSessionInitialCwd}
           onClose={() => setNewSessionOpen(false)}
           onCreate={handleCreateSession}
-        />
-      )}
-
-      {settingsOpen && (
-        <SettingsPanel
-          settings={settings}
-          agents={agents}
-          projects={projects}
-          skillBase={skillBase}
-          skillSources={skillSources}
-          onSearchSkills={handleSearchSkills}
-          onClose={() => setSettingsOpen(false)}
-          onSave={handleUpdateSettings}
-          onUpdateSettings={handleUpdateSettings}
         />
       )}
     </LangProvider>

@@ -10,6 +10,7 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 import { nextRunAt, normalizeScheduleTiming, ScheduleRunner, type ScheduleDelivery, weekdayIso } from "../src/schedule";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import { withClosingNote } from "../src/task-recap";
+import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
@@ -54,7 +55,8 @@ class HeldAdapter implements AgentAdapter {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;
   } {
-    this.prompts.push(opts.prompt);
+    // The block of the specialist the order goes to is set aside: these tests read the order.
+    this.prompts.push(withoutSpecialist(opts.prompt));
     this.callbacks = opts.callbacks;
     let resolveResult: ((result: TurnResult) => void) | null = null;
     const resultPromise = new Promise<TurnResult>((resolve) => {
@@ -562,7 +564,7 @@ describe("Scheduled tasks", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({ title: "Hourly check", status: "running", agentType: "claude", cwd: folder });
     expect(adapter.prompts).toEqual([withClosingNote("Run the tests")]);
-    const transcript = db.listMessages(sessions[0]!.id);
+    const transcript = withoutSpecialistNotes(db.listMessages(sessions[0]!.id));
     expect(transcript.map((message) => message.role)).toEqual(["system", "user"]);
     expect(transcript[0]?.content).toBe("Scheduled task started: Hourly check");
     expect(transcript[1]?.content).toBe("Run the tests");

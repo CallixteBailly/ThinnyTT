@@ -1,0 +1,183 @@
+import React from "react";
+import { AGENT_MODEL_PRESETS, DEFAULT_SETTINGS, TURN_IDLE_LINES, type AgentModelMap } from "@thinnytt/shared";
+import { AGENT_LABELS, useLang, useT } from "../../i18n";
+import { SpecialistsGroup } from "./SpecialistsGroup";
+import {
+  SelectRow,
+  SettingBlock,
+  SettingGroup,
+  TextField,
+  agentLabel,
+  useSettings,
+  useStr,
+} from "./primitives";
+
+/** The agents whose model the console can pass at launch. */
+const MODEL_AGENTS = ["claude", "zcode", "hermes"] as const;
+
+/** The shares of the context window offered as the line of a compaction. */
+const COMPACT_LINES: readonly number[] = [30, 40, 50, 60, 70, 80];
+
+/** The models of the agents with one of them replaced; the others keep theirs. */
+function withModel(
+  models: Partial<AgentModelMap> | undefined,
+  agent: (typeof MODEL_AGENTS)[number],
+  value: string,
+): AgentModelMap {
+  return {
+    claude: models?.claude ?? "",
+    zcode: models?.zcode ?? "",
+    hermes: models?.hermes ?? "",
+    acp: models?.acp ?? "",
+    [agent]: value,
+  };
+}
+
+/** The tab Agents: the model each agent starts with, the command of the ACP agent, what the daemon found, and the specialists. */
+export const AgentsPane: React.FC = () => {
+  const t = useT();
+  const lang = useLang();
+  const s = useStr();
+  const { settings, agents, change, status } = useSettings();
+  const acpCommand = settings.acpCommand ?? "";
+  // The line kept in the settings stands in the list even when it is not one offered.
+  const compactLine = settings.autoCompactPercent ?? DEFAULT_SETTINGS.autoCompactPercent;
+  const compactLines = Array.from(new Set([...COMPACT_LINES, compactLine]))
+    .filter((percent) => percent > 0)
+    .sort((a, b) => a - b);
+  // The line of the silence that ends a turn, offered with the others kept in the settings.
+  const idleLine = settings.turnIdleTimeoutMinutes ?? DEFAULT_SETTINGS.turnIdleTimeoutMinutes;
+  const idleLines = Array.from(new Set([...TURN_IDLE_LINES, idleLine]))
+    .filter((minutes) => minutes > 0)
+    .sort((a, b) => a - b);
+
+  return (
+    <div className="settings-column">
+      <SettingGroup title={t("agentModelsSection")} hint={s("agentModelDesc")}>
+        {MODEL_AGENTS.map((agentKey) => {
+          const presets = status.catalog?.agents?.[agentKey] ?? AGENT_MODEL_PRESETS[agentKey] ?? [];
+          const current = settings.agentModels?.[agentKey] ?? "";
+          const options = [
+            { value: "", label: t("cliDefaultModel") },
+            ...presets.map((preset) => ({ value: preset, label: preset })),
+          ];
+          if (current && !presets.includes(current)) options.push({ value: current, label: current });
+          return (
+            <SelectRow
+              key={agentKey}
+              id={`set-agent-model-${agentKey}`}
+              label={AGENT_LABELS[agentKey]}
+              value={current}
+              options={options}
+              onChange={(value) => void change({ agentModels: withModel(settings.agentModels, agentKey, value) })}
+            />
+          );
+        })}
+        <TextField
+          id="set-acp-command"
+          label={t("acpCommandLabel")}
+          description={s("acpCommandDesc")}
+          value={acpCommand}
+          placeholder={t("acpCommandPlaceholder")}
+          onCommit={(next) => change({ acpCommand: next.trim() })}
+        />
+      </SettingGroup>
+
+      <SettingGroup title={t("compactionSection")} hint={s("compactionDesc")}>
+        <SelectRow
+          id="set-auto-compact"
+          label={t("compactionLine")}
+          value={String(compactLine)}
+          options={[
+            { value: "0", label: t("compactionOff") },
+            ...compactLines.map((percent) => ({
+              value: String(percent),
+              label: lang === "fr" ? `${percent} %` : `${percent}%`,
+            })),
+          ]}
+          onChange={(value) => void change({ autoCompactPercent: Number(value) })}
+        />
+      </SettingGroup>
+
+      <SettingGroup title={t("turnIdleSection")} hint={s("turnIdleDesc")}>
+        <SelectRow
+          id="set-turn-idle"
+          label={t("turnIdleLine")}
+          value={String(idleLine)}
+          options={[
+            { value: "0", label: t("turnIdleOff") },
+            ...idleLines.map((minutes) => ({
+              value: String(minutes),
+              label: minutes === 1 ? t("turnIdleMinute", { n: 1 }) : t("turnIdleMinutes", { n: minutes }),
+            })),
+          ]}
+          onChange={(value) => void change({ turnIdleTimeoutMinutes: Number(value) })}
+        />
+      </SettingGroup>
+
+      <SettingGroup title={t("agentDetection")}>
+        <SettingBlock flush>
+          <div className="set-scroll">
+            <table className="table set-table">
+              <colgroup>
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "22%" }} />
+                <col style={{ width: "44%" }} />
+                <col style={{ width: "12%" }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">{t("agent")}</th>
+                  <th scope="col">{t("status")}</th>
+                  <th scope="col">{t("binaryPath")}</th>
+                  <th scope="col">{t("acpColumn")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agents.length === 0 ? (
+                  <tr>
+                    <td>{t("none")}</td>
+                    <td className="t-idle">{t("unknown")}</td>
+                    <td className="t-idle">{t("noDetectionReport")}</td>
+                    <td className="t-idle">{t("no")}</td>
+                  </tr>
+                ) : (
+                  agents.map((agent) => {
+                    const unconfiguredAcp = agent.agentType === "acp" && !agent.installed && !acpCommand.trim();
+                    return (
+                      <tr key={agent.agentType}>
+                        <td>{agentLabel(agent.agentType, t)}</td>
+                        <td>
+                          <span
+                            className={
+                              agent.installed ? "t-completed" : unconfiguredAcp ? "t-idle" : "t-error"
+                            }
+                          >
+                            {agent.installed ? t("installed") : unconfiguredAcp ? t("notConfigured") : t("missing")}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="clip" title={agent.binaryPath ?? ""}>
+                            {agent.binaryPath || (unconfiguredAcp ? t("notConfigured") : t("notFound"))}
+                            {agent.version ? ` (${agent.version})` : ""}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={agent.acpAvailable ? "t-completed" : "t-idle"}>
+                            {agent.acpAvailable ? t("yes") : t("no")}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </SettingBlock>
+      </SettingGroup>
+
+      <SpecialistsGroup />
+    </div>
+  );
+};

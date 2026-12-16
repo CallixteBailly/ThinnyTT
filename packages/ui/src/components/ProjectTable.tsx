@@ -23,6 +23,8 @@ export interface ProjectTableProps {
   onReopenSession: (sessionId: string) => Promise<void>;
   /** Deletes the registered project (never offered for the no-project group). */
   onDeleteProject?: (projectId: string) => void | Promise<void>;
+  /** What the head of the panel shows before its buttons: the tabs of a project. With it the head stays, even without a session. */
+  headExtra?: React.ReactNode;
 }
 
 function statusTextClass(
@@ -59,6 +61,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
   onArchiveSession,
   onReopenSession,
   onDeleteProject,
+  headExtra,
 }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const t = useT();
@@ -77,43 +80,49 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
 
   const groupName = projectGroupDisplayName(group, lang);
 
-  return (
-    <div className="panel">
-      <header className="panel-head">
-        <div>
-          <div className="isub">
-            <span title={group.path ?? ""}>{group.path || t("noDirectoryPath")}</span>
-            {group.gitBranch && (
-              <>
-                {" - "}
-                <span>
-                  {t("branchLabel")}
-                  {labelColon(lang)}
-                  {group.gitBranch}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="head-actions">
-          {/* Secondary: the header of the centre, right above, already carries the primary one */}
-          <button type="button" className="btn btn-sm" onClick={openNewSession}>
-            {t("newSessionInProject")}
-          </button>
-          {onDeleteProject && group.project && (
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => {
-                void onDeleteProject(group.project!.id);
-              }}
-            >
-              {t("deleteProject")}
-            </button>
+  // Without a session the panel shows its invitation alone, unless something sits in its head.
+  const header = (
+    <header className="panel-head">
+      <div>
+        <div className="isub">
+          <span title={group.path ?? ""}>{group.path || t("noDirectoryPath")}</span>
+          {group.gitBranch && (
+            <>
+              {" - "}
+              <span>
+                {t("branchLabel")}
+                {labelColon(lang)}
+                {group.gitBranch}
+              </span>
+            </>
           )}
         </div>
-      </header>
+      </div>
+
+      <div className="head-actions">
+        {headExtra}
+        {/* Secondary: the header of the centre, right above, already carries the primary one */}
+        <button type="button" className="btn btn-sm" onClick={openNewSession}>
+          {t("newSessionInProject")}
+        </button>
+        {onDeleteProject && group.project && (
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            onClick={() => {
+              void onDeleteProject(group.project!.id);
+            }}
+          >
+            {t("deleteProject")}
+          </button>
+        )}
+      </div>
+    </header>
+  );
+
+  return (
+    <div className="panel">
+      {(group.allSessions.length > 0 || headExtra) && header}
 
       {group.allSessions.length === 0 ? (
         <div className="strips-empty">

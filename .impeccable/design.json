@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06",
+  "generatedAt": "2026-12-14",
   "title": "Design System: ThinnyTT",
   "extensions": {
     "colorMeta": {
@@ -195,8 +195,8 @@
       }
     },
     "typographyMeta": {
-      "panel-title": { "displayName": "Panel Title", "purpose": "Heading of a generic panel (project overview, settings, new session)." },
-      "centre-title": { "displayName": "Centre Title", "purpose": "Centre header title, session page title, modal headings." },
+      "panel-title": { "displayName": "Panel Title", "purpose": "Heading of a generic panel (project view, Jarvis thread, New Session dialog)." },
+      "centre-title": { "displayName": "Centre Title", "purpose": "Centre header title (the settings included), session page title, New Session dialog heading." },
       "fiche-title": { "displayName": "Fiche Title", "purpose": "Advanced fiche titles, scheduled task titles, report openers, Jarvis identity." },
       "body": { "displayName": "Body", "purpose": "Rows, bubbles, fields, buttons, table cells; agent prose reads at 1.6 line-height." },
       "label": { "displayName": "Label", "purpose": "Section heads, group heads, table headers, chips, tabs, state words, form labels." },
@@ -216,7 +216,8 @@
       { "name": "window-list-narrow", "value": "max-width: 980px", "purpose": "The session list narrows from 280px to 240px." },
       { "name": "centre-tight", "value": "container centre max-width: 649px", "purpose": "Header buttons show their icon only; a Simple row's tail and a fiche's extra figures hide." },
       { "name": "centre-min", "value": "container centre max-width: 549px", "purpose": "The header summary line hides; the fiche's side column of figures hides." },
-      { "name": "centre-french", "value": "container centre 650px to 709px, :lang(fr)", "purpose": "In French the summary line hides while the button labels are back." }
+      { "name": "centre-french", "value": "container centre 650px to 709px, :lang(fr)", "purpose": "In French the summary line hides while the button labels are back." },
+      { "name": "settings-narrow", "value": "container settings max-width: 639px", "purpose": "The settings in either shell: side padding steps to 16px, the control track narrows from 320px to 200px, and a field row stacks its field under the text." }
     ]
   },
   "components": [
@@ -291,6 +292,14 @@
       "description": "The signature shell at the foot of every view: a raised rounded composer holding the round mic, the input and the yellow Send.",
       "html": "<form class=\"ds-composer\"><button class=\"ds-mic\" type=\"button\" aria-label=\"Micro\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"4\" height=\"7\" rx=\"2\"></rect><path d=\"M4 8a4 4 0 0 0 8 0\"></path><line x1=\"8\" y1=\"12\" x2=\"8\" y2=\"14\"></line><line x1=\"5.5\" y1=\"14\" x2=\"10.5\" y2=\"14\"></line></svg></button><input class=\"ds-composer-input\" placeholder=\"Donnez un ordre à Jarvis\" /><button class=\"ds-send\" type=\"submit\">Envoyer</button></form>",
       "css": ".ds-composer { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 4px 0 8px; background: var(--console-surface, #262522); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius-xl, 16px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-composer:focus-within { border-color: var(--console-text-faint, #a3a096); } .ds-mic { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 50%; color: var(--signal-yellow, #f2b705); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-mic:hover { background: var(--console-strip, #2e2d29); } .ds-composer-input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; caret-color: var(--signal-yellow, #f2b705); } .ds-composer-input::placeholder { color: var(--console-text-faint, #a3a096); } .ds-composer-input:focus { outline: none; } .ds-send { flex: none; height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-lg, 12px); background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-send:hover { background: var(--signal-yellow-hover, #ffc61a); }"
+    },
+    {
+      "name": "Settings Switch",
+      "kind": "custom",
+      "refersTo": "switch",
+      "description": "The switch of the settings page: off a neutral raised track with the ivory knob, on Signal Yellow with the on-yellow knob slid right. Nothing lifts.",
+      "html": "<input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" checked aria-label=\"Example setting\" /> <input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" aria-label=\"Example setting off\" />",
+      "css": ".ds-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border: 0; border-radius: var(--radius-pill, 999px); background: var(--console-raise, #45443e); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-switch::before { content: \"\"; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--console-text, #f3f1ea); transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-switch:checked { background: var(--signal-yellow, #f2b705); } .ds-switch:checked::before { background: var(--on-yellow, #1b1d21); transform: translateX(16px); } .ds-switch:hover:not(:disabled, :checked) { background: var(--console-raise-hover, #504f48); } .ds-switch:disabled { cursor: not-allowed; opacity: 0.55; } .ds-switch:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
     }
   ],
   "narrative": {
@@ -302,6 +311,7 @@
       "Depth as tonal steps plus three soft shadows (shadow-1 cards, shadow-2 raised shells, shadow-3 overlays), none of which ever grows on hover.",
       "One motion token: 150ms on the curve cubic-bezier(0.2, 0, 0, 1), and nothing else; a view change fades once, on entry only.",
       "Two dashboards behind one switch: the Simple list under three headings, the Advanced deck of fiches; the Jarvis composer shell as the signature move at the foot of every view.",
+      "The settings are a page of the centre, not a modal: one tab per job in both shells, faint group headings over rows split by hairlines, controls flush right on one shared track, every change applied at once.",
       "Native system sans and monospace with global tabular figures, custom 16px stroke SVG icons, and the CSS Slime as the one organic silhouette."
     ],
     "rules": [
@@ -312,7 +322,11 @@
       { "name": "The Tabular Figures Rule", "body": "font-variant-numeric: tabular-nums is applied globally on body so counts, elapsed figures, timestamps, costs, and durations stay aligned as live data streams in.", "section": "typography" },
       { "name": "The Flat Solid Heading Rule", "body": "Every heading renders in solid #f3f1ea ink. Never apply gradient text, italic serif accent words, Space Grotesk, emojis, or adjacent pill badges.", "section": "typography" },
       { "name": "The Still Shadow Rule", "body": "A shadow belongs to a surface at rest. It never grows on hover, and no control ever lifts: hover changes background, border, or text colour only.", "section": "elevation" },
-      { "name": "The Tonal Fiche Rule", "body": "An Advanced fiche is one tonal step lighter than the centre, with no border and no shadow of its own: the step alone groups what belongs to the session, and a border on every fiche would stack boxes on the page.", "section": "elevation" }
+      { "name": "The Tonal Fiche Rule", "body": "An Advanced fiche is one tonal step lighter than the centre, with no border and no shadow of its own: the step alone groups what belongs to the session, and a border on every fiche would stack boxes on the page.", "section": "elevation" },
+      { "name": "The Apply-At-Once Rule", "body": "A change of setting is saved the moment it is made: no Save button closes the page, the row it came from says the outcome, and a refused save is said once above the panes.", "section": "components" },
+      { "name": "The Shared Track Rule", "body": "Every control of a pane sits flush right on one shared track (320px, 440px with buttons, 200px narrow), so the eye finds the control where the last pane left it.", "section": "components" },
+      { "name": "The Tab-Dot Rule", "body": "A tab that holds something that waits wears the round state dot of the console, and nothing else moves: the tab order never reorders when a dot appears.", "section": "components" },
+      { "name": "The Whole-Word Cut Rule", "body": "A text capped at a number of lines is cut by the interface itself: it ends on a whole word followed by one ellipsis, and the punctuation before the cut is dropped. Never let an automatic truncation double the mark it meets (`relancés....`).", "section": "typography" }
     ],
     "dos": [
       "Do use custom minimal inline SVGs (Icons.tsx, 16x16 viewBox, 1.5px stroke) when an icon is needed.",
@@ -335,7 +349,10 @@
       "Do restrict hover feedback to flat background, border, or text colour changes.",
       "Do carry the state of a task, a schedule or an objective with fills and text alone; their boxes keep neutral borders.",
       "Do show the focus of a text field as its border stepping to the faint tone (#a3a096), keeping the yellow ring for buttons, rows and rail entries.",
-      "Do keep closed and archived sessions visible in the project overview table with explicit state words and a Reopen control."
+      "Do keep closed and archived sessions visible in the project overview table with explicit state words and a Reopen control.",
+      "Do build the settings as rows on hairlines under faint group headings, controls flush right on the shared track, every change applied at once and its outcome said in the row it came from.",
+      "Do wear the round state dot on a settings tab that holds a blocker (red when something is missing, yellow when a macOS permission is to grant), leaving the tab order alone.",
+      "Do cut a text capped at a number of lines on a whole word followed by one ellipsis, dropping the punctuation before it."
     ],
     "donts": [
       "Don't import lucide-react or paste Lucide SVGs anywhere in the codebase.",
@@ -356,7 +373,10 @@
       "Don't lift, scale, or grow a box-shadow on hover (translateY, scale, and shadow growth are banned).",
       "Don't paint a state as a coloured stripe, band, filled edge, or tinted card; the retired sign bands and channel strips, the square state dots and the level meter are gone and stay gone.",
       "Don't reintroduce the retired cold charcoal palette or the flat 4 px hardware corner on cards, fiches and modals: the warm ladder and the radius scale above are the system.",
-      "Don't hide closed or archived sessions from project history or remove the bottom Jarvis band on secondary views."
+      "Don't hide closed or archived sessions from project history or remove the bottom Jarvis band on secondary views.",
+      "Don't close the settings behind a Save button or a modal: they are a view of the centre, and a change is saved when it is made.",
+      "Don't box a settings group, its rows or its lists: hairlines split the rows, and no box sits inside a box.",
+      "Don't let a truncation double the punctuation before its ellipsis or end a cut inside a word."
     ]
   }
 }

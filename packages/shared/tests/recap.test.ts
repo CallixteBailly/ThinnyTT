@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SETTINGS, normalizeDashboardTheme, splitRecap } from "../src/index";
+import { DEFAULT_SETTINGS, normalizeAutoCompactPercent, normalizeDashboardTheme, splitRecap } from "../src/index";
 
 const ANSWER = [
   "## Récap de la boîte",
@@ -43,5 +43,20 @@ describe("The theme of the dashboard", () => {
     expect(normalizeDashboardTheme("simple")).toBe("simple");
     expect(normalizeDashboardTheme("dark")).toBe("simple");
     expect(normalizeDashboardTheme(undefined)).toBe("simple");
+  });
+});
+
+describe("The line of the compaction of a context", () => {
+  test("is half of the window by default, off at zero, and a whole share from 1 to 90 only", () => {
+    expect(DEFAULT_SETTINGS.autoCompactPercent).toBe(50);
+    expect(normalizeAutoCompactPercent(0)).toBe(0);
+    expect(normalizeAutoCompactPercent("30")).toBe(30);
+    expect(normalizeAutoCompactPercent(49.6)).toBe(50);
+    expect(normalizeAutoCompactPercent(90)).toBe(90);
+    expect(normalizeAutoCompactPercent(91)).toBe(50);
+    expect(normalizeAutoCompactPercent(-10)).toBe(50);
+    expect(normalizeAutoCompactPercent("half")).toBe(50);
+    expect(normalizeAutoCompactPercent(undefined)).toBe(50);
+    expect(normalizeAutoCompactPercent(null)).toBe(50);
   });
 });

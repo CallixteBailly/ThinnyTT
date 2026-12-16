@@ -1,5 +1,6 @@
 import type {
   AgentAvailability,
+  AgentTier,
   AgentType,
   ApprovalRequest,
   AssistantFact,
@@ -18,7 +19,12 @@ import type {
   MemoryStage,
   ModelsCatalogPayload,
   PendingProposal,
+  ProjectInspection,
+  ProjectJournal,
   ProjectRecord,
+  ProjectReportResult,
+  ProjectSkillScope,
+  RemoteAccessPayload,
   ResolvedLanguage,
   RuleCategory,
   ScheduleIdea,
@@ -35,6 +41,8 @@ import type {
   SkillSummary,
   BaseSkill,
   SkillSourceInfo,
+  SpecialistAgent,
+  SpecialistsOverview,
   ThinnySettings,
   UsageReport,
   VaultEntry,
@@ -42,6 +50,20 @@ import type {
 import { resolveUiLang, tr, type TKey } from "./i18n";
 
 const TOKEN_STORAGE_KEY = "thinnytt_auth_token";
+/** The token of a paired phone. It lives in the local storage: a session of the browser ends when the app is closed. */
+const DEVICE_STORAGE_KEY = "thinnytt_device_token";
+/** How the token of a paired phone starts: the console then knows it speaks to the second ear of the daemon. */
+export const DEVICE_TOKEN_PREFIX = "tdv_";
+
+let backToPairing = false;
+
+/** A phone the daemon no longer knows goes back to the page that links phones, once. */
+function returnToPairingPage(): void {
+  if (backToPairing || window.location.pathname === "/pair") return;
+  backToPairing = true;
+  forgetPairedPhone();
+  window.location.replace("/pair");
+}
 
 export function initSessionTokenFromUrl(): string {
   if (typeof window !== "undefined") {
@@ -70,7 +92,13 @@ export function initSessionTokenFromUrl(): string {
     return queryToken.trim();
   }
   try {
-    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
+    const session = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (session) return session;
+  } catch {
+    // A storage refused: the phone may be known all the same.
+  }
+  try {
+    return window.localStorage.getItem(DEVICE_STORAGE_KEY) ?? "";
   } catch {
     return "";
   }
@@ -87,6 +115,20 @@ export function setStoredToken(token: string): void {
     } else {
       window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+/** True when the console speaks to the daemon as a paired phone, not as the app of this Mac. */
+export function isPairedPhone(): boolean {
+  return getStoredToken().startsWith(DEVICE_TOKEN_PREFIX);
+}
+
+/** Forgets the phone this browser was. The daemon no longer knows it: it will have to link again. */
+export function forgetPairedPhone(): void {
+  try {
+    window.localStorage.removeItem(DEVICE_STORAGE_KEY);
   } catch {
     // Ignore storage restrictions
   }
@@ -191,6 +233,9 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   });
 
   if (!response.ok) {
+    // A phone the daemon no longer knows (revoked, or linked again) is sent back to the page that
+    // links phones, instead of reading errors on every line.
+    if (response.status === 401 && token.startsWith(DEVICE_TOKEN_PREFIX)) returnToPairingPage();
     let message = `HTTP ${response.status}`;
     try {
       const errBody = (await response.json()) as { error?: string; message?: string };
@@ -433,6 +478,12 @@ export interface VaultStatePayload {
 
 export type ServiceKeyName = "linear" | "notion" | "n8n" | "composio" | "whatsapp";
 
+/** What an import of the memory put back on the projects of this machine, and what it left out. */
+export interface MemoryImportProjects {
+  restored: { id: string; name: string; added: number }[];
+  unknown: { name: string; path: string | null; notes: number }[];
+}
+
 export const api = {
   async getState(): Promise<UiDaemonSnapshot> {
     return requestJson<UiDaemonSnapshot>("/api/state");
@@ -453,6 +504,55 @@ export const api = {
 
   async deleteProject(id: string): Promise<{ ok: boolean }> {
     return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Sets what a project works with in the skill base: whole sources, and single skills. Nothing chosen: the whole base. */
+  async setProjectSkills(id: string, skills: ProjectSkillScope): Promise<{ project: ProjectRecord }> {
+    return requestJson<{ project: ProjectRecord }>(`/api/projects/${encodeURIComponent(id)}/skills`, {
+      method: "PATCH",
+      body: JSON.stringify({ skills }),
+    });
+  },
+
+  /** What is kept about one project, apart from the other projects and from the user. */
+  async getProjectMemory(id: string): Promise<{ facts: AssistantFact[] }> {
+    return requestJson<{ facts: AssistantFact[] }>(`/api/projects/${encodeURIComponent(id)}/memory`);
+  },
+
+  /** What was done, what runs and what waits in one project: its sessions, scheduled tasks, missions and commits. */
+  async getProjectJournal(id: string): Promise<{ journal: ProjectJournal }> {
+    return requestJson<{ journal: ProjectJournal }>(`/api/projects/${encodeURIComponent(id)}/journal`);
+  },
+
+  /** The inspection of one project: its summary, its sessions, its skills and its report. */
+  async getProjectInspection(id: string): Promise<{ inspection: ProjectInspection }> {
+    return requestJson<{ inspection: ProjectInspection }>(`/api/projects/${encodeURIComponent(id)}/inspect`);
+  },
+
+  /** The architecture report of one project, written again at docs/architecture/REPORT.md. */
+  async regenerateProjectReport(id: string): Promise<{ report: ProjectReportResult }> {
+    return requestJson<{ report: ProjectReportResult }>(`/api/projects/${encodeURIComponent(id)}/report`, {
+      method: "POST",
+    });
+  },
+
+  async addProjectFact(id: string, text: string): Promise<{ fact: AssistantFact }> {
+    return requestJson<{ fact: AssistantFact }>(`/api/projects/${encodeURIComponent(id)}/memory`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  async deleteProjectFact(id: string, factId: string): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}/memory/${encodeURIComponent(factId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async clearProjectMemory(id: string): Promise<{ cleared: number }> {
+    return requestJson<{ cleared: number }>(`/api/projects/${encodeURIComponent(id)}/memory`, {
       method: "DELETE",
     });
   },
@@ -662,10 +762,14 @@ export const api = {
     return requestJson<SkillBaseResponse>(`/api/skills/base${text ? `?q=${encodeURIComponent(text)}` : ""}`);
   },
 
-  /** The skills of the base an order will be briefed with. */
-  async matchSkills(order: string): Promise<BaseSkill[]> {
+  /**
+   * The skills of the base an order will be briefed with. With the id of a project, the single skills
+   * of that project come first, and the automatic choice looks only in what the project works with.
+   */
+  async matchSkills(order: string, projectId?: string | null): Promise<BaseSkill[]> {
+    const project = projectId ? `&project=${encodeURIComponent(projectId)}` : "";
     const res = await requestJson<{ skills: BaseSkill[] }>(
-      `/api/skills/match?q=${encodeURIComponent(order)}`
+      `/api/skills/match?q=${encodeURIComponent(order)}${project}`
     );
     return res.skills ?? [];
   },
@@ -829,8 +933,54 @@ export const api = {
     return "settings" in res ? res : { settings: res };
   },
 
+  /** The second ear of the daemon: whether phones are accepted, its addresses, the phones linked. */
+  async getRemoteAccess(): Promise<RemoteAccessPayload> {
+    const res = await requestJson<RemoteAccessPayload | { remote: RemoteAccessPayload }>("/api/remote");
+    return "remote" in res ? res.remote : res;
+  },
+
+  /** Asks for six digits to enter on a phone: two minutes, one use. */
+  async askPairingCode(): Promise<RemoteAccessPayload> {
+    const res = await requestJson<RemoteAccessPayload | { remote: RemoteAccessPayload }>("/api/remote", {
+      method: "POST",
+    });
+    return "remote" in res ? res.remote : res;
+  },
+
+  /** Cuts a phone: its token opens nothing from then on. */
+  async revokeRemoteDevice(id: string): Promise<RemoteAccessPayload> {
+    const res = await requestJson<RemoteAccessPayload | { remote: RemoteAccessPayload }>(
+      `/api/remote/devices/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    );
+    return "remote" in res ? res.remote : res;
+  },
+
   async getModelsCatalog(): Promise<ModelsCatalogPayload> {
     return requestJson<ModelsCatalogPayload>("/api/models");
+  },
+
+  /** The specialists the daemon wrote for the lines of work met so far, and what each tool starts with. */
+  async getSpecialists(): Promise<SpecialistsOverview> {
+    return requestJson<SpecialistsOverview>("/api/specialists");
+  },
+
+  /** Changes a specialist by hand: its tier, its model, its name. `retired` forgets it, or wakes it. */
+  async updateSpecialist(
+    id: string,
+    patch: { tier?: AgentTier; model?: string; name?: string; retired?: boolean },
+  ): Promise<{ specialist: SpecialistAgent }> {
+    return requestJson<{ specialist: SpecialistAgent }>(`/api/specialists/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** Forgets a specialist: no later order goes to it, until one is written again for its line of work. */
+  async retireSpecialist(id: string): Promise<{ specialist: SpecialistAgent }> {
+    return requestJson<{ specialist: SpecialistAgent }>(`/api/specialists/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   /** The key goes to the Keychain of the Mac, through the daemon. It is sent and never returned. */
@@ -1140,8 +1290,23 @@ export const api = {
     });
   },
 
-  async importAssistantFacts(text: string): Promise<{ added: number; skipped: number; facts: AssistantFact[] }> {
-    return requestJson<{ added: number; skipped: number; facts: AssistantFact[] }>(
+  async importAssistantFacts(
+    text: string,
+  ): Promise<{
+    added: number;
+    skipped: number;
+    /** Notes the base already kept, left as they were. */
+    kept?: number;
+    facts: AssistantFact[];
+    projects?: MemoryImportProjects;
+  }> {
+    return requestJson<{
+      added: number;
+      skipped: number;
+      kept?: number;
+      facts: AssistantFact[];
+      projects?: MemoryImportProjects;
+    }>(
       "/api/assistant/memory/import",
       {
         method: "POST",

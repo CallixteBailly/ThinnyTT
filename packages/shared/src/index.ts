@@ -54,12 +54,25 @@ export interface AgentModelMap {
   acp: string;
 }
 
+/**
+ * What a project works with in the skill base bundled with ThinnyTT: whole sources (their id), and
+ * single skills (their name). Empty: the whole base, as for a project that chose nothing.
+ */
+export interface ProjectSkillScope {
+  /** Sources of the base whose skills the orders of the project may call on. */
+  sources: string[];
+  /** Skills briefed with every order of the project, whatever its words. */
+  skills: string[];
+}
+
 export interface ProjectRecord {
   id: string;
   name: string;
   path: string;
   defaultAgent: AgentType;
   gitBranch: string | null;
+  /** Skills of the base the project works with. Absent on a record read before the column existed. */
+  skills?: ProjectSkillScope;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,8 +105,85 @@ export interface SessionRecord {
   archivedAt: string | null;
   /** Skills of the base pinned on the session: every order sent here is briefed with them. */
   pinnedSkills?: string[];
+  /** The specialist invoked for the last order of the session; its later orders are briefed with it. */
+  specialistId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One session of a project, as the inspection of the project reads it. A thin SessionRecord. */
+export interface ProjectInspectionSession {
+  id: string;
+  title: string;
+  agentType: AgentType;
+  model?: string | null;
+  status: SessionStatus;
+  origin: SessionOrigin;
+  /** Null when the session runs with no project: it never belongs to a project here. */
+  projectId: string | null;
+  closedAt: string | null;
+  archivedAt: string | null;
+  costUsd?: number | null;
+  lastActivityAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One skill of the base the orders of the project may call on, as the inspection shows it. */
+export interface ProjectInspectionSkill {
+  name: string;
+  description: string;
+  /** The source of the base the skill belongs to. */
+  source: string;
+}
+
+/** What the inspection of a project says about what it works with in the skill base. */
+export interface ProjectInspectionSkills {
+  /** True when the project narrowed nothing: the whole base is at its orders. */
+  scopeOpen: boolean;
+  /** Sources the project chose, empty when the scope is open or the base holds none of them. */
+  sources: SkillSourceInfo[];
+  /** Single skills the project chose, empty when the scope is open. */
+  picked: string[];
+  /** Every skill of the base the orders of the project may call on, within the cap. */
+  active: ProjectInspectionSkill[];
+  /** How many skills of the base the orders of the project may call on, cap aside. */
+  activeTotal: number;
+  /** The skills read in the folders of the project itself (`.claude`, `.agents`). */
+  local: SkillSummary[];
+}
+
+/** What the daemon knows of the architecture report of a project. */
+export interface ProjectReportStatus {
+  /** True when the report file stands at docs/architecture/REPORT.md of the project. */
+  present: boolean;
+  /** The path the report was written to, null when none was written yet. */
+  file: string | null;
+  /** When the report on disk was last written. Null when it never was. */
+  generatedAt: string | null;
+}
+
+/** What an inspection of a project holds: its summary, its sessions, its skills, its report. */
+export interface ProjectInspection {
+  /** The project as it is registered, its skill scope included. */
+  project: ProjectRecord;
+  /** True when the folder of the project is still there. */
+  folderExists: boolean;
+  /** Every session of the project, the archived ones included, the most recent first. */
+  sessions: ProjectInspectionSession[];
+  /** How many sessions the project holds, cap of the list aside. */
+  sessionsTotal: number;
+  /** What the project works with in the skill base. */
+  skills: ProjectInspectionSkills;
+  /** What the daemon knows of its architecture report. */
+  report: ProjectReportStatus;
+}
+
+/** What a report of architecture written, or tried to. Null file when nothing was written. */
+export interface ProjectReportResult {
+  file: string | null;
+  /** Why nothing was written. Null when the report is on disk. */
+  error: string | null;
 }
 
 export type MessageRole = "user" | "assistant" | "system" | "tool";
@@ -202,9 +292,14 @@ export type MemoryArea = "about" | "preferences" | "people" | "routines" | "less
 /** Lifecycle stage of a saved memory. */
 export type MemoryStage = "tentative" | "observed" | "stated" | "archived";
 
-/** A fact the assistant keeps about the user: read from a conversation, or written by hand. */
+/**
+ * A fact kept about the user, or about one project when `projectId` is set: read from a
+ * conversation or from a turn that ended, or written by hand.
+ */
 export interface AssistantFact {
   id: string;
+  /** The project this fact is about. Null or absent: the user. */
+  projectId?: string | null;
   text: string;
   source: "auto" | "user";
   area?: MemoryArea;
@@ -457,6 +552,133 @@ export interface ScheduleRecord {
   folderMissing?: boolean;
 }
 
+/** How the last run of a scheduled task ended, as the Slime tells it. */
+export type SlimeRoutineOutcome = "running" | "waiting" | "done" | "failed" | "skipped" | "missed";
+
+/** A scheduled task as the Slime reads it: when it runs next, and how its last run ended. */
+export interface SlimeRoutineItem {
+  id: string;
+  title: string;
+  enabled: boolean;
+  timing: ScheduleTiming;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  runCount: number;
+  lastRun: {
+    id: string;
+    /** When the daemon launched the run. */
+    launchedAt: string;
+    outcome: SlimeRoutineOutcome;
+    /** Why the run was not delivered, or what failed, in the words of the daemon. */
+    error: string | null;
+    sessionId: string | null;
+    /** True when the answer of the run carries its report page or its recap. */
+    hasReport: boolean;
+    /** The recap the agent wrote for that run, or null when it wrote none. */
+    recap: string | null;
+    /** The first line of that recap without its bullet, cut short. */
+    headline: string | null;
+    /** The one-line summary of the session, when the run wrote no recap. */
+    summary: string | null;
+  } | null;
+}
+
+/**
+ * How the last run of a scheduled task ended, as a reader sees it. A run is recorded as delivered
+ * long before its order is done, so the session of the run has the last word: still working,
+ * waiting for a permission, failed, or finished.
+ */
+export function routineRunOutcome(
+  run: ScheduleRun,
+  session: Pick<SessionRecord, "status"> | null
+): SlimeRoutineOutcome {
+  if (run.status !== "completed") {
+    if (run.reason === "missed") return "missed";
+    return run.status === "failed" ? "failed" : "skipped";
+  }
+  switch (session?.status) {
+    case "running":
+      return "running";
+    case "waiting_approval":
+      return "waiting";
+    case "error":
+      return "failed";
+    default:
+      return "done";
+  }
+}
+
+/** What made an entry of the journal of a project. */
+export type JournalKind = "session" | "schedule" | "mission" | "git";
+
+/** The list an entry of the journal belongs to. */
+export type JournalSection = "running" | "waiting" | "done";
+
+/** How an entry stands: its dot and its word in the interface. */
+export type JournalState = "running" | "waiting" | "failed" | "missed" | "skipped" | "paused" | "next" | "done";
+
+/** What git says about the folder of a code project. */
+export type JournalGit =
+  | {
+      /** Work that is not committed yet. */
+      type: "changes";
+      modified: number;
+      added: number;
+      deleted: number;
+      branch: string | null;
+    }
+  | {
+      /** Commits of the branch that were not pushed yet. */
+      type: "ahead";
+      count: number;
+    }
+  | {
+      /** One commit. */
+      type: "commit";
+      hash: string;
+      subject: string;
+      author: string;
+    };
+
+/**
+ * One line of the journal of a project: a session, a scheduled task, a mission of the assistant,
+ * or what git says. The interface puts its state into words in its own language.
+ */
+export interface JournalEntry {
+  id: string;
+  kind: JournalKind;
+  section: JournalSection;
+  state: JournalState;
+  title: string;
+  /** The text the daemon has for it: the first line of an answer, the recap of a run, the reason of a failure. */
+  detail: string | null;
+  /** When it last moved. */
+  at: string;
+  agentType: AgentType | null;
+  /** The session the entry opens on, when it has one. */
+  sessionId: string | null;
+  /** A scheduled task: when its next run is due. Null when none is planned. */
+  nextAt: string | null;
+  git?: JournalGit;
+  /** What the memory of the project kept from the session of this entry. */
+  notes?: string[];
+}
+
+/** The journal of a project: what runs, what waits for the owner, and what was done. */
+export interface ProjectJournal {
+  projectId: string;
+  generatedAt: string;
+  running: JournalEntry[];
+  waiting: JournalEntry[];
+  done: JournalEntry[];
+  /** Entries done that the journal leaves out beyond the ones it lists. */
+  moreDone: number;
+  /** Notes kept in the memory of the project. */
+  memoryNotes: number;
+  /** True when the folder of the project is a git repository the journal could read. */
+  git: boolean;
+}
+
 export interface SkillSummary {
   name: string;
   /** Null when the SKILL.md header gives none. */
@@ -561,6 +783,20 @@ export interface ThinnySettings {
    * a model, or when it fails, the order of that preselection stands.
    */
   skillModelChoice: boolean;
+  /**
+   * When true, every order goes to a specialist of its line of work: one is written on the spot
+   * the first time an order needs it, then invoked for every later order of that line.
+   */
+  specialistAgents: boolean;
+  /**
+   * When true, the model a specialist starts its tool with follows what its orders ask. Off, or
+   * when the settings give that tool a model, the tool keeps the model of the settings.
+   */
+  specialistModelChoice: boolean;
+  /** When true, devices paired in the settings (a phone) reach this daemon over the network. */
+  remoteAccessEnabled: boolean;
+  /** Port of the listener paired devices reach. */
+  remoteAccessPort: number;
   voiceHotkey: string;
   slimeVisible: boolean;
   // When true the microphone stays armed between orders (no hotkey needed for each command)
@@ -571,6 +807,22 @@ export interface ThinnySettings {
   assistantName: string;
   /** When true the assistant recalls the conversation and what it learned about the user. */
   assistantMemory: boolean;
+  /**
+   * When true, after each order run in a project, the model of the assistant reads the turn and
+   * keeps in the memory of that project what stays true: decisions, ways of doing, lessons.
+   */
+  projectMemory: boolean;
+  /**
+   * Share of its context window at which an agent compacts the context of a session on its own.
+   * 0: the rule of the agent itself. Claude Code and ZCode follow it; Hermes keeps its own.
+   */
+  autoCompactPercent: number;
+  /**
+   * Minutes an agent may write nothing during a turn before ThinnyTT cancels it: a hung tool, a
+   * stalled network, an unexpected prompt. A turn that keeps writing runs as long as its order
+   * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
+   */
+  turnIdleTimeoutMinutes: number;
   /** Layout of the dashboard centre in Expert mode. */
   dashboardTheme: DashboardTheme;
   /** Workspace experience mode: playful chat-first Simple mode, or full Expert orchestrator console. */
@@ -785,9 +1037,17 @@ export interface SlimeStatePayload {
     lastSummary: string;
     progressText?: string | null;
     lastActivityAt?: string | null;
+    /** When the session entered the state it is in: the quick view counts its time from there. */
+    statusSince?: string | null;
+    /** managed when the daemon launched it, discovered when it was found on the disk. */
+    origin?: SessionRecord["origin"] | null;
     updatedAt: string;
   }>;
   pendingApprovals: ApprovalRequest[];
+  /** The scheduled tasks, each with how its last run ended. */
+  routines?: SlimeRoutineItem[];
+  /** The missions of the assistant still at work: planning, running, or waiting for the owner. */
+  activeMissions?: JarvisMission[];
 }
 
 export interface AgentAvailability {
@@ -872,6 +1132,11 @@ export function isSessionVisibleInSlime(session: Pick<SessionRecord, "status" | 
   return session.status !== "archived" && session.archivedAt === null && session.closedAt === null;
 }
 
+/** True while a mission of the assistant still has work: it plans, it runs, or it waits for the owner. */
+export function isMissionActive(mission: Pick<JarvisMission, "status">): boolean {
+  return mission.status === "planning" || mission.status === "running" || mission.status === "waiting_human";
+}
+
 /** The voice states the slime knows: `standby` is the always-on microphone waiting for its wake phrase. */
 export type SlimeVoiceState = "idle" | "listening" | "thinking" | "speaking" | "standby";
 
@@ -906,6 +1171,8 @@ export function buildSlimeState(params: {
   sessions: SessionRecord[];
   approvals: ApprovalRequest[];
   subtitle?: string;
+  routines?: SlimeRoutineItem[];
+  missions?: JarvisMission[];
 }): SlimeStatePayload {
   const openSessions = params.sessions.filter(isSessionVisibleInSlime);
   const pendingApprovals = params.approvals.filter((a) => a.status === "pending");
@@ -961,9 +1228,13 @@ export function buildSlimeState(params: {
       lastSummary: s.lastSummary,
       progressText: s.progressText ?? null,
       lastActivityAt: s.lastActivityAt ?? null,
+      statusSince: s.statusSince ?? null,
+      origin: s.origin ?? null,
       updatedAt: s.updatedAt,
     })),
     pendingApprovals,
+    ...(params.routines ? { routines: params.routines } : {}),
+    ...(params.missions ? { activeMissions: params.missions.filter(isMissionActive) } : {}),
   };
 }
 
@@ -1025,6 +1296,104 @@ export const AGENT_MODEL_PRESETS: Record<AgentType, string[]> = {
   ],
   acp: [],
 };
+
+/**
+ * How much model a line of work needs, judged when its specialist is written: mechanical work,
+ * usual work, or work that calls for the strongest model of the tool.
+ */
+export type AgentTier = "fast" | "balanced" | "powerful";
+
+/** The tiers, from the lightest model to the strongest. */
+export const AGENT_TIERS: readonly AgentTier[] = ["fast", "balanced", "powerful"];
+
+/**
+ * The model each tier starts a tool with. Claude Code keeps its aliases: the tool maps them onto
+ * the models of its own configuration, so they stand whatever runs behind it.
+ */
+export const TIER_MODELS: Record<AgentType, Record<AgentTier, string>> = {
+  claude: { fast: "haiku", balanced: "sonnet", powerful: "opus" },
+  zcode: { fast: "glm-4.5-air", balanced: "glm-4.7", powerful: "glm-5.4" },
+  hermes: { fast: "glm-5.3", balanced: "glm-5.4", powerful: "glm-5.4" },
+  acp: { fast: "", balanced: "", powerful: "" },
+};
+
+/** A specialist at rest waits; invoked, it works in a session; forgotten, it is no longer called. */
+export type SpecialistState = "standby" | "working" | "retired";
+
+/**
+ * A specialist: the profile written for a line of work the first time an order needs it, then
+ * invoked for every later order of that line. It is a record, not a process: at rest it holds no
+ * memory and costs nothing.
+ */
+export interface SpecialistAgent {
+  id: string;
+  /** Short name, written to be read in a list. */
+  name: string;
+  /** The line of work, in one sentence. */
+  domain: string;
+  /** What it does with an order, and what it leaves to other specialists. */
+  mission: string;
+  /** How it works: read before every order it is invoked for. */
+  instructions: string;
+  /** Words and phrases an order of its line holds. */
+  triggers: string[];
+  /** Skills of the base it works with. */
+  skills: string[];
+  /** The tool it asks for, or null to follow the session it is invoked in. */
+  runtime: AgentType | null;
+  /** The model it starts its tool with. Empty: the default of the tool, as the settings set it. */
+  model: string;
+  tier: AgentTier;
+  state: SpecialistState;
+  /** Orders it was invoked for, and those of them that ended in error. */
+  runs: number;
+  failures: number;
+  /** Cost of its turns since those that reported a usage. */
+  costUsd: number;
+  lastRunAt: string | null;
+  /** The order that caused it to be written. */
+  createdFrom: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What the daemon answers about its specialists: the list, and whether orders are routed. */
+export interface SpecialistsOverview {
+  specialists: SpecialistAgent[];
+  /** Whether orders go to a specialist. */
+  enabled: boolean;
+  /** Whether the model of a specialist follows its line of work. */
+  modelChoice: boolean;
+  /** The models each tool can start with, as the settings of the console know them. */
+  models: Record<AgentType, string[]>;
+}
+
+/** A phone paired with the daemon: it talks to its second ear with a token of its own, kept hashed. */
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  /** Set once the owner revoked the phone: its token opens nothing any more. */
+  revokedAt: string | null;
+}
+
+/** A code shown on the Mac that links a phone: six digits, two minutes, one use. */
+export interface PairingCode {
+  code: string;
+  expiresAt: string;
+}
+
+/** What the daemon answers about its second ear, the one the phone talks to. */
+export interface RemoteAccessPayload {
+  enabled: boolean;
+  port: number;
+  /** The addresses a phone can open on the network of this machine, one per network interface. */
+  addresses: string[];
+  /** The code waiting to be entered on a phone; null when none was asked for, or once it was used. */
+  pairing: PairingCode | null;
+  devices: RemoteDevice[];
+}
 
 /** The assistant's name when the setting is empty or invalid. */
 export const DEFAULT_ASSISTANT_NAME = "Jarvis";
@@ -1142,6 +1511,12 @@ export function normalizeDigitsSetting(value: unknown, max: number): string {
   return value.replace(/\D+/g, "").slice(0, max);
 }
 
+/** A port as the settings keep it: a whole number above the reserved ones, or the fallback. */
+export function normalizePortSetting(value: unknown, fallback: number): number {
+  const port = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : fallback;
+}
+
 /**
  * The address of an n8n instance as the settings keep it: n8n Cloud only (`name.app.n8n.cloud` or
  * `name.n8n.run`), as an `https` origin without a path. Anything else, a local network address, another
@@ -1155,6 +1530,25 @@ export function normalizeN8nBaseUrlSetting(value: unknown): string {
   );
   if (!match) return "";
   return `https://${trimmed.slice(8).replace(/\/+$/, "")}`.toLowerCase();
+}
+
+/** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
+export function normalizeAutoCompactPercent(value: unknown): number {
+  if (value === 0) return 0;
+  const percent = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(percent) && percent >= 1 && percent <= 90 ? Math.round(percent) : DEFAULT_SETTINGS.autoCompactPercent;
+}
+
+/** The silences offered for the line that ends a turn, in minutes. */
+export const TURN_IDLE_LINES: readonly number[] = [5, 10, 15, 20, 30, 60];
+
+/** The silence that ends a turn: a whole number of minutes from 1 to 1440, 0 to never end one; anything else gives the default. */
+export function normalizeTurnIdleTimeoutMinutes(value: unknown): number {
+  if (value === 0) return 0;
+  const minutes = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(minutes) && minutes >= 1 && minutes <= 1440
+    ? Math.round(minutes)
+    : DEFAULT_SETTINGS.turnIdleTimeoutMinutes;
 }
 
 export const DEFAULT_SETTINGS: ThinnySettings = {
@@ -1179,12 +1573,19 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   computerUseRequireApproval: false,
   skillAutoSelect: true,
   skillModelChoice: true,
+  specialistAgents: true,
+  specialistModelChoice: true,
+  remoteAccessEnabled: false,
+  remoteAccessPort: 47322,
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   alwaysOnMicrophone: false,
   wakeWordEnabled: true,
   assistantName: DEFAULT_ASSISTANT_NAME,
   assistantMemory: true,
+  projectMemory: true,
+  autoCompactPercent: 50,
+  turnIdleTimeoutMinutes: 15,
   dashboardTheme: "simple",
   experienceMode: "simple",
   monthlyBudgetUsd: null,

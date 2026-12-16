@@ -10,8 +10,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)slimePanelDidRequestToggleVoice:(SlimePanelController *)controller;
 - (void)slimePanel:(SlimePanelController *)controller didSubmitJarvisPrompt:(NSString *)prompt;
 - (void)slimePanel:(SlimePanelController *)controller didRequestOpenDashboardWithSessionId:(nullable NSString *)sessionId;
-- (void)slimePanel:(SlimePanelController *)controller didRequestCloseSession:(NSString *)sessionId;
-- (void)slimePanel:(SlimePanelController *)controller didRequestArchiveSession:(NSString *)sessionId;
 - (void)slimePanel:(SlimePanelController *)controller didRequestResolveApproval:(NSString *)approvalId decision:(NSString *)decision;
 - (void)slimePanelDidRequestToggleLanguage:(SlimePanelController *)controller;
 - (void)slimePanelDidRequestSyncSessions:(SlimePanelController *)controller;

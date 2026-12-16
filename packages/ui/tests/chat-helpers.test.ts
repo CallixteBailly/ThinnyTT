@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionMessage } from "@thinnytt/shared";
 import { splitThinkingSections, tokenizeFileLinks } from "../src/components/chat/fileLinks";
 import { baseName, describeTool, formatToolInput } from "../src/components/chat/toolPresentation";
-import { buildTranscript, formatDuration, turnText, type TranscriptTurn } from "../src/components/chat/transcript";
+import { buildTranscript, errorText, formatDuration, lastHeardAt, turnText, type TranscriptTurn } from "../src/components/chat/transcript";
 import { tr } from "../src/i18n";
 
 describe("File path detection in agent text", () => {
@@ -217,6 +217,16 @@ describe("Transcript turns", () => {
     expect(first.text).toBe("Session créée");
   });
 
+  test("keeps an error whole unless it starts with the plain legacy prefix", () => {
+    expect(errorText("Error: Claude exited with code 1")).toBe("Claude exited with code 1");
+    expect(errorText("Unexpected error: no socket")).toBe("no socket");
+    // A sentence that begins with these words is a message, not a prefix: it was cut in two.
+    expect(errorText("Turn timed out after 10 min and was cancelled. Use Retry to run it again.")).toBe(
+      "Turn timed out after 10 min and was cancelled. Use Retry to run it again.",
+    );
+    expect(errorText("errors found in the configuration file")).toBe("errors found in the configuration file");
+  });
+
   test("appends what the running turn is streaming after the stored messages", () => {
     const stored = [msg("1", "user", "Résume"), msg("2", "assistant", "Partie un.")];
     let turns = buildTranscript(stored, { thinking: "Je cherche." });
@@ -235,6 +245,26 @@ describe("Transcript turns", () => {
     // While the agent runs, its turn exists before the first content so the thread can show it is working.
     expect(buildTranscript([msg("1", "user", "Résume")], { running: true }).map(shape)).toEqual(["user", "agent[]"]);
     expect(buildTranscript(stored, { running: true }).map(shape)).toEqual(["user", "agent[text]"]);
+  });
+
+  test("dates the last thing written before a turn, even before the empty turn of an agent at work", () => {
+    const stored = [msg("1", "user", "Résume"), msg("2", "assistant", "Partie un."), msg("3", "user", "Continue")];
+    // The turn a running session opens before its first content carries no date of its own: the count
+    // starts from the last entry before it, here the order.
+    const working = buildTranscript(stored, { running: true });
+    expect(working.map(shape)).toEqual(["user", "agent[text]", "user", "agent[]"]);
+    expect(lastHeardAt(working, 3)).toBe("2026-12-02T10:00:03Z");
+    // A stored turn still open when the session runs keeps the time of its last entry: the stream of
+    // the running turn carries no date and must not erase it.
+    const open = buildTranscript([msg("1", "user", "Résume"), msg("2", "assistant", "Partie un.")], { running: true });
+    expect(open.map(shape)).toEqual(["user", "agent[text]"]);
+    expect(lastHeardAt(open, 1)).toBe("2026-12-02T10:00:02Z");
+    // A stored turn is heard from at its own last entry.
+    expect(lastHeardAt(buildTranscript(stored), 1)).toBe("2026-12-02T10:00:02Z");
+    // A session that begins counts from its order.
+    expect(lastHeardAt(buildTranscript([msg("1", "user", "Résume")], { running: true }), 1)).toBe("2026-12-02T10:00:01Z");
+    // Nothing written yet: nothing to count from.
+    expect(lastHeardAt(buildTranscript([], { running: true }), 0)).toBeNull();
   });
 
   test("formats a measured duration in both languages", () => {

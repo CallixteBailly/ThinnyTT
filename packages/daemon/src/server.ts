@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import type { ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket } from "bun";
 import {
   ASSISTANT_KEY_VAR,
   DEFAULT_DAEMON_PORT,
@@ -18,13 +18,16 @@ import {
   type MemoryStage,
   type ResolvedLanguage,
   type ServerEvent,
+  type SpecialistsOverview,
   type ThinnySettings,
 } from "@thinnytt/shared";
-import { MAX_FACT_CHARS, isRecordableFact } from "./assistant-memory";
+import { MAX_FACT_CHARS, isRecordableFact, isSafeFact } from "./assistant-memory";
+import { normalizeProjectSkills } from "./project-scope";
 import {
   buildMemoryImportPrompt,
   classifyMemoryArea,
   exportMemoryMarkdown,
+  matchImportedProject,
   parseImportedMemoryText,
 } from "./memory-transfer";
 import { buildScheduleIdeas } from "./schedule-ideas";
@@ -39,6 +42,8 @@ import { SESSION_COMMANDS } from "./commands";
 import { ThinnyOrchestrator, type VoiceState } from "./orchestrator";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
+import { toolModels } from "./specialist-design";
+import { RemoteAccess } from "./remote-access";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
 import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
@@ -69,6 +74,10 @@ export interface DaemonServerOptions {
   connectorsFetch?: Fetcher;
   /** How long a channel waits before looking again without a token, or after a refusal. */
   connectorsIdleMs?: number;
+  /** Serves the paired phones on a second ear. On by default: the settings alone say whether it listens. */
+  remoteAccess?: boolean;
+  /** The interfaces of the second ear. Every one by default; the tests keep it to this machine. */
+  remoteHostname?: string;
 }
 
 export interface DaemonServerHandle {
@@ -80,6 +89,8 @@ export interface DaemonServerHandle {
   hookSecret: string;
   orchestrator: ThinnyOrchestrator;
   jarvis: JarvisSupervisor;
+  /** The second ear of the daemon, the one the phones talk to. */
+  remote: RemoteAccess;
   stop: () => Promise<void>;
 }
 
@@ -156,6 +167,8 @@ function mimeTypeForExt(filePath: string): string {
       return "image/svg+xml";
     case ".png":
       return "image/png";
+    case ".webmanifest":
+      return "application/manifest+json; charset=utf-8";
     case ".ico":
       return "image/x-icon";
     case ".woff2":
@@ -250,6 +263,8 @@ export async function createDaemonServer(
     new ThinnyOrchestrator({
       db: new ThinnyDatabase(dbPath),
       autoDiscoverOnInit: options.autoDiscoverOnInit ?? true,
+      // The sessions of the other agents are read again twice a minute while the daemon runs.
+      discoverIntervalMs: 30_000,
       scheduler: true,
       skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
     });
@@ -258,6 +273,12 @@ export async function createDaemonServer(
   // The model of the assistant chooses the skills of an order among those its words preselected.
   if (!options.jarvis) {
     orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+    // The same model writes the profile of a specialist the first time an order needs one.
+    orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+  }
+  // The model of the assistant also reads the turns that end in a project, for the memory of that project.
+  if (!options.jarvis) {
+    orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
   }
   // The model requests read their keys in the environment of the daemon: the key saved in the
   // settings is put there at start. A server created without a store (a test, an isolated
@@ -310,7 +331,9 @@ export async function createDaemonServer(
     return false;
   };
 
-  const server = Bun.serve<WsClientData>({
+  // Typed by hand: the second ear below asks this server to answer, which would make the two
+  // types depend on each other.
+  const server: Server<WsClientData> = Bun.serve<WsClientData>({
     hostname,
     port: requestedPort,
     websocket: {
@@ -408,7 +431,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, connectors);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, connectors, remote);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -428,7 +451,9 @@ export async function createDaemonServer(
   // The port is bound: the agents can now be given the Computer Use tools through the daemon.
   // Without the socket, they simply get none; Jarvis keeps its own access.
   let computerUseSocket: ComputerUseSocketServer | null = null;
-  if (options.computerUseSocket !== false) {
+  // The screen belongs to macOS: elsewhere (a Linux server, a container) there is none to act on,
+  // and the agents get no Computer Use tools rather than tools that would fail.
+  if (options.computerUseSocket !== false && process.platform === "darwin") {
     const socketServer = new ComputerUseSocketServer({
       path: computerUseSocketPath(orchestrator.db.dbPath),
       service: orchestrator.computerUse,
@@ -446,6 +471,25 @@ export async function createDaemonServer(
 
   const boundPort = server.port ?? requestedPort;
   const startedAt = new Date().toISOString();
+
+  // The second ear of the daemon: the phones. It listens only when the settings say so, and it
+  // hands what it receives to the first ear in this process.
+  const remote = new RemoteAccess({
+    db: orchestrator.db,
+    upstream: { port: boundPort, token, answer: (request) => server.fetch(request) },
+    port: orchestrator.db.getSettings().remoteAccessPort,
+    hostname: options.remoteHostname,
+  });
+  // `THINNY_REMOTE_ACCESS` has two words. `false` keeps the second ear closed whatever the
+  // settings say: a daemon of test, a copy of a base. `true` opens it even where the settings
+  // closed it: a machine reached by the phone alone, as in a container, has no other console.
+  const remoteWanted = process.env.THINNY_REMOTE_ACCESS;
+  if (options.remoteAccess ?? remoteWanted !== "false") {
+    const settings = orchestrator.db.getSettings();
+    await remote.sync(
+      remoteWanted === "true" ? { remoteAccessEnabled: true, remoteAccessPort: settings.remoteAccessPort } : settings,
+    );
+  }
 
   const shouldWriteDaemonJson =
     options.writeDaemonJson ?? process.env.THINNY_WRITE_DAEMON_JSON !== "false";
@@ -500,11 +544,13 @@ export async function createDaemonServer(
       jarvis.stopMemory();
       await connectors.stop();
       computerUseSocket?.stop();
+      await remote.stop();
       server.stop(true);
       if (ownedOrchestrator) {
         await orchestrator.shutdown();
       }
     },
+    remote,
   };
 }
 
@@ -517,6 +563,7 @@ async function handleApiRequest(
   jarvis: JarvisSupervisor,
   secrets: SecretStore,
   connectors: ConnectorsService,
+  remote: RemoteAccess,
 ): Promise<Response> {
   if (pathname.startsWith("/api/connectors/")) {
     const reply = await connectors.handleApi(method, pathname, () => parseJsonBody(req), url.searchParams);
@@ -529,6 +576,13 @@ async function handleApiRequest(
       ...orchestrator.getSnapshot(),
       pendingProposal: jarvis.getPendingProposal(),
     });
+  }
+
+  // GET /api/slime-state
+  // What the floating Slime shows, and nothing else: the native shell asks for it again when a
+  // scheduled task or a mission changes, since the event of the Slime does not follow those.
+  if (method === "GET" && pathname === "/api/slime-state") {
+    return jsonResponse(req, { slimeState: orchestrator.getSlimeState() });
   }
 
   // Schedule ideas (curated + project + conversation derived)
@@ -639,6 +693,86 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true, id });
   }
 
+  // The journal of a project: what runs, what waits for the owner, and what was done
+  const projectJournalMatch = pathname.match(/^\/api\/projects\/([^/]+)\/journal$/);
+  if (method === "GET" && projectJournalMatch) {
+    const journal = await orchestrator.journalOf(decodeURIComponent(projectJournalMatch[1]!));
+    if (!journal) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { journal });
+  }
+
+  // The inspection of a project: its summary, its sessions, its skills, its report
+  const projectInspectMatch = pathname.match(/^\/api\/projects\/([^/]+)\/inspect$/);
+  if (method === "GET" && projectInspectMatch) {
+    const inspection = await orchestrator.inspectProject(decodeURIComponent(projectInspectMatch[1]!));
+    if (!inspection) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { inspection });
+  }
+
+  // The architecture report of a project, written again at the ask of the owner
+  const projectReportMatch = pathname.match(/^\/api\/projects\/([^/]+)\/report$/);
+  if (method === "POST" && projectReportMatch) {
+    const report = await orchestrator.regenerateProjectReport(decodeURIComponent(projectReportMatch[1]!));
+    if (!report) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { report });
+  }
+
+  // What a project works with in the skill base
+  const projectSkillsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills$/);
+  if (method === "PATCH" && projectSkillsMatch) {
+    const id = decodeURIComponent(projectSkillsMatch[1]!);
+    if (!orchestrator.db.getProject(id)) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    const body = await parseJsonBody(req);
+    const project = orchestrator.db.setProjectSkills(id, normalizeProjectSkills(body.skills));
+    if (!project) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    orchestrator.emit({ type: "project.updated", payload: project });
+    return jsonResponse(req, { project });
+  }
+
+  // The memory of a project: what is kept about it, and read before each of its orders
+  const projectMemoryMatch = pathname.match(/^\/api\/projects\/([^/]+)\/memory$/);
+  const projectFactMatch = pathname.match(/^\/api\/projects\/([^/]+)\/memory\/([^/]+)$/);
+  if (projectMemoryMatch && (method === "GET" || method === "POST" || method === "DELETE")) {
+    const id = decodeURIComponent(projectMemoryMatch[1]!);
+    if (!orchestrator.db.getProject(id)) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (method === "GET") {
+      return jsonResponse(req, { facts: orchestrator.db.listAssistantFacts(200, { projectId: id }) });
+    }
+    if (method === "DELETE") {
+      return jsonResponse(req, { cleared: orchestrator.db.clearProjectFacts(id) });
+    }
+    const body = await parseJsonBody(req);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    // The same rule as for a fact read from a turn: a note goes back to the model with every order
+    // of the project, so it never carries a key, a password or an order.
+    if (!text || text.length > MAX_FACT_CHARS || !isSafeFact(text)) {
+      return jsonResponse(req, { error: "Fact refused" }, 400);
+    }
+    const fact = orchestrator.db.addAssistantFactItem({ text, source: "user", projectId: id });
+    return jsonResponse(req, { fact }, 201);
+  }
+
+  // One fact is forgotten from its own project only.
+  if (method === "DELETE" && projectFactMatch) {
+    const fact = orchestrator.db.getAssistantFact(decodeURIComponent(projectFactMatch[2]!));
+    if (!fact || fact.projectId !== decodeURIComponent(projectFactMatch[1]!)) {
+      return jsonResponse(req, { error: "Fact not found" }, 404);
+    }
+    return jsonResponse(req, { ok: orchestrator.db.deleteAssistantFact(fact.id) });
+  }
+
   // Sessions
   if (method === "GET" && pathname === "/api/sessions") {
     const activeOnly = url.searchParams.get("activeOnly") === "true";
@@ -712,9 +846,8 @@ async function handleApiRequest(
         const skipSkills = Array.isArray(body.skipSkills)
           ? body.skipSkills.filter((name): name is string => typeof name === "string")
           : [];
-        // The skills are chosen first: a model may be asked, and the turn waits for that alone.
-        const skills = await orchestrator.orderSkills(id, prompt, skipSkills);
-        const result = orchestrator.sendMessageToSession(id, prompt, { skipSkills, skills });
+        // The specialist and the skills are chosen first: a model may be asked, and the turn waits for that alone.
+        const result = await orchestrator.dispatchOrder(id, prompt, { skipSkills });
         return jsonResponse(req, { session: result.session }, 202);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Failed to send message";
@@ -1017,8 +1150,47 @@ async function handleApiRequest(
     });
   }
 
+  // With `project`, the id of a project: the single skills of that project come first, and the
+  // automatic choice looks only in what the project works with.
   if (method === "GET" && pathname === "/api/skills/match") {
-    return jsonResponse(req, { skills: orchestrator.skillBase.present(orchestrator.matchSkills(url.searchParams.get("q") ?? "")) });
+    const skills = orchestrator.matchSkills(url.searchParams.get("q") ?? "", url.searchParams.get("project"));
+    return jsonResponse(req, { skills: orchestrator.skillBase.present(skills) });
+  }
+
+  // The specialists: what the daemon wrote for the lines of work met so far, and what each tool can
+  // start with. The owner reads the list, changes the tier or the model of one by hand, or forgets
+  // it; none of these routes writes a specialist, the orders alone do.
+  if (method === "GET" && pathname === "/api/specialists") {
+    const settings = orchestrator.db.getSettings();
+    return jsonResponse(req, {
+      specialists: orchestrator.specialists.list(true),
+      enabled: settings.specialistAgents,
+      modelChoice: settings.specialistModelChoice,
+      models: {
+        claude: [...toolModels("claude")],
+        zcode: [...toolModels("zcode")],
+        hermes: [...toolModels("hermes")],
+        acp: [],
+      },
+    } satisfies SpecialistsOverview);
+  }
+
+  const specialistMatch = pathname.match(/^\/api\/specialists\/([^/]+)$/);
+  if (specialistMatch && (method === "PATCH" || method === "DELETE")) {
+    const id = decodeURIComponent(specialistMatch[1]!);
+    if (!orchestrator.db.getSpecialist(id)) {
+      return jsonResponse(req, { error: "Specialist not found" }, 404);
+    }
+    const body = method === "PATCH" ? ((await parseJsonBody(req)) as Record<string, unknown>) : {};
+    const now = new Date().toISOString();
+    const patch: Parameters<ThinnyDatabase["updateSpecialist"]>[1] = {};
+    if (typeof body.name === "string") patch.name = body.name;
+    if (typeof body.model === "string") patch.model = body.model;
+    if (body.tier === "fast" || body.tier === "balanced" || body.tier === "powerful") patch.tier = body.tier;
+    if (method === "DELETE") patch.retiredAt = now;
+    else if (body.retired === true) patch.retiredAt = now;
+    else if (body.retired === false) patch.retiredAt = null;
+    return jsonResponse(req, { specialist: orchestrator.db.updateSpecialist(id, patch) });
   }
 
   // Key of the assistant: kept in the Keychain. The daemon says whether one is saved, never
@@ -1048,21 +1220,58 @@ async function handleApiRequest(
   if (method === "POST" && pathname === "/api/assistant/memory/import") {
     const body = await parseJsonBody(req);
     const rawText = typeof body.text === "string" ? body.text : "";
-    const parsed = parseImportedMemoryText(rawText);
+    // An export of ThinnyTT carries notes the base already judged once: it is read whole. A list
+    // pasted from elsewhere keeps the limit of a list.
+    const fromThinny = /^#\s+(?:Mémoire ThinnyTT|ThinnyTT Memory)\s*\(/.test(rawText.trim());
+    const parsed = parseImportedMemoryText(rawText, fromThinny ? 2000 : 80);
     let added = 0;
+    // A note already kept there, and not archived, is left as it is: an export imported again into
+    // the base it came from changes nothing.
+    let kept = 0;
+    // The notes of the projects of an export go back to their project on this machine. A project
+    // that is not here leaves its notes out, and the answer says which.
+    const projects = orchestrator.db.listProjects();
+    const restored = new Map<string, { id: string; name: string; added: number }>();
+    const unknown = new Map<string, { name: string; path: string | null; notes: number }>();
     for (const item of parsed.accepted) {
+      let found: { id: string; name: string } | null = null;
+      if (item.project) {
+        found = matchImportedProject(item.project, projects);
+        if (!found) {
+          const key = `${item.project.name}\n${item.project.path ?? ""}`;
+          unknown.set(key, {
+            name: item.project.name,
+            path: item.project.path,
+            notes: (unknown.get(key)?.notes ?? 0) + 1,
+          });
+          continue;
+        }
+      }
+      if (orchestrator.db.findActiveAssistantFact(item.text, found?.id ?? null)) {
+        kept += 1;
+        continue;
+      }
       const saved = orchestrator.db.addAssistantFactItem({
         text: item.text,
         source: "user",
         area: item.area,
-        stage: "stated",
+        // The stage and the day of expiry an export of ThinnyTT gave, or those of a note written by hand.
+        stage: item.stage ?? "stated",
+        expiresAt: item.expiresAt ?? null,
+        projectId: found?.id ?? null,
       });
-      if (saved) added += 1;
+      if (!saved) continue;
+      added += 1;
+      if (found) {
+        restored.set(found.id, { id: found.id, name: found.name, added: (restored.get(found.id)?.added ?? 0) + 1 });
+      }
     }
     return jsonResponse(req, {
       added,
       skipped: parsed.skipped,
+      kept,
       facts: orchestrator.db.listAssistantFacts(200, { includeArchived: true }),
+      projects: { restored: [...restored.values()], unknown: [...unknown.values()] },
     });
   }
 
@@ -1077,6 +1286,15 @@ async function handleApiRequest(
       learnedSkills: orchestrator.db.listLearnedSkills(),
       standingInstruction: settings.standingInstruction,
       language,
+      // What is kept about the projects travels with the rest.
+      projects: orchestrator.db
+        .listProjects()
+        .map((project) => ({
+          name: project.name,
+          path: project.path,
+          facts: orchestrator.db.listAssistantFacts(200, { projectId: project.id }),
+        }))
+        .filter((project) => project.facts.length > 0),
     });
     return new Response(md, {
       status: 200,
@@ -1315,6 +1533,21 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true });
   }
 
+  // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it
+  // reaches the first ear. The owner reads the state, asks for a code, revokes a phone.
+  if (pathname === "/api/remote" && (method === "GET" || method === "POST")) {
+    if (method === "POST") {
+      if (!remote.listening) return jsonResponse(req, { error: "Remote access is off" }, 409);
+      remote.issuePairingCode();
+    }
+    return jsonResponse(req, { remote: remote.overview() });
+  }
+  const remoteDeviceMatch = pathname.match(/^\/api\/remote\/devices\/([^/]+)$/);
+  if (remoteDeviceMatch && method === "DELETE") {
+    remote.revokeDevice(remoteDeviceMatch[1]!);
+    return jsonResponse(req, { remote: remote.overview() });
+  }
+
   // Settings
   if (method === "GET" && pathname === "/api/settings") {
     return jsonResponse(req, { settings: orchestrator.db.getSettings() });
@@ -1335,6 +1568,10 @@ async function handleApiRequest(
     }
     const prev = orchestrator.db.getSettings();
     const updated = orchestrator.updateSettings(body);
+    // The second ear follows its two settings at once.
+    if (body.remoteAccessEnabled !== undefined || body.remoteAccessPort !== undefined) {
+      await remote.sync(updated);
+    }
     let agents = orchestrator.getSnapshot().agents;
     if (
       (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||

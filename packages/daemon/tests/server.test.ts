@@ -415,15 +415,16 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(siblingRes.status).toBe(201);
     await Bun.sleep(40);
 
-    // Retry endpoint without prompt: 200, session back to idle
+    // Retry endpoint without prompt: 202, the last order of the session runs again (and fails again here)
     shouldFail = true;
     const retryResetRes = await fetch(`${handle.baseUrl}/api/sessions/${session.id}/retry`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({}),
     });
-    expect(retryResetRes.status).toBe(200);
-    expect(((await retryResetRes.json()) as { session: { status: string } }).session.status).toBe("idle");
+    expect(retryResetRes.status).toBe(202);
+    expect(((await retryResetRes.json()) as { session: { status: string } }).session.status).toBe("running");
+    await Bun.sleep(40);
 
     // Force error again then retry with prompt: 202 + completed turn
     await fetch(`${handle.baseUrl}/api/sessions/${session.id}/messages`, {

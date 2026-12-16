@@ -571,7 +571,7 @@
 
     self.isJarvisThinking = YES;
     [self.slimeController updateVoiceState:@"thinking"];
-    [self.slimeController updateJarvisDisplayText:[NSString stringWithFormat:@"Thinking: %@", trimmed] isLiveTranscript:NO];
+    [self.slimeController updateJarvisDisplayText:ThinnyTF(ThinnyTextQuickThinkingAbout, trimmed) isLiveTranscript:NO];
     [self.mainWindowController notifyWebVoiceState:@"thinking" transcript:trimmed];
 
     __weak typeof(self) weakSelf = self;
@@ -789,14 +789,6 @@
 
 - (void)slimePanel:(SlimePanelController *)controller didRequestOpenDashboardWithSessionId:(nullable NSString *)sessionId {
     [self.mainWindowController showWindowWithSessionId:sessionId];
-}
-
-- (void)slimePanel:(SlimePanelController *)controller didRequestCloseSession:(NSString *)sessionId {
-    [self.daemonBridge closeSession:sessionId completion:nil];
-}
-
-- (void)slimePanel:(SlimePanelController *)controller didRequestArchiveSession:(NSString *)sessionId {
-    [self.daemonBridge archiveSession:sessionId completion:nil];
 }
 
 - (void)slimePanel:(SlimePanelController *)controller didRequestResolveApproval:(NSString *)approvalId decision:(NSString *)decision {
