@@ -1,6 +1,7 @@
 import React from "react";
 import type { AgentType } from "@thinnytt/shared";
 import { useT } from "../../i18n";
+import { AppearanceGroup } from "./AppearanceGroup";
 import { PhoneGroup } from "./PhoneGroup";
 import {
   AGENT_TYPES,
@@ -13,7 +14,7 @@ import {
   useStr,
 } from "./primitives";
 
-/** The tab Général: the language of the console, the agent a new session starts with, and the phone. */
+/** The tab Général: the colours of the console, its language, the agent a new session starts with, and the phone. */
 export const GeneralPane: React.FC = () => {
   const t = useT();
   const s = useStr();
@@ -21,6 +22,8 @@ export const GeneralPane: React.FC = () => {
 
   return (
     <div className="settings-column">
+      <AppearanceGroup />
+
       <SettingGroup>
         <SettingRow label={t("language")} description={s("langDesc")}>
           <div className="seg" role="group" aria-label={t("languageSelection")}>

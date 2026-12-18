@@ -5,9 +5,14 @@
  * All surfaces are opaque. Borders are neutral greys. Corners are round: 6, 8, 12 and 16 px, and pills.
  * Depth comes from warm tonal steps and three soft shadows. Nothing lifts on hover.
  * This file holds every style of the console: components, panels and the fixes of the reviews.
+ * The other themes of the console (the same tokens on another ground) are in themes.css.
  */
 
-:root {
+/* The theme "dark", also the default when the page element carries no data-theme */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
   /* Ground and surfaces (opaque, no translucency anywhere), from the recessed well up to the raised chip */
   --console-well: #1a1917;
   --console-ground: #1f1e1c;
@@ -40,12 +45,21 @@
   /* Lighter tones for a text to read on the dim surfaces of the same signal */
   --signal-red-text: #f4a3a6;
   --signal-yellow-text: #f2d27a;
+  /* The yellow of a Slime that thinks: paler than the one at work, in every theme */
+  --signal-yellow-pale: var(--signal-yellow-text);
   --signal-green-text: #8fd9b6;
   --signal-grey: #827f76;
   --signal-yellow-dim: #3f3208;
   --signal-green-dim: #16352a;
   --signal-red-dim: #3c1a1d;
   --signal-red-hover: #4a2024;
+
+  /* The signals as a mark, a glyph or a word on the surfaces of the theme: a dot, a state word, a
+     glyph and the ring of the focus. Equal to the fills here; a light theme darkens them (themes.css). */
+  --mark-yellow: var(--signal-yellow);
+  --mark-green: var(--signal-green);
+  --mark-red: var(--signal-red);
+  --mark-grey: var(--signal-grey);
 
   /* On-signal text */
   --on-yellow: #1b1d21;
@@ -177,7 +191,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal-yellow);
+  outline: 2px solid var(--mark-yellow);
   outline-offset: 1px;
 }
 
@@ -289,7 +303,7 @@ textarea {
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
   border: 2px solid var(--rail-ring);
   border-radius: 50%;
 }
@@ -420,34 +434,34 @@ textarea {
 }
 
 .dot-running {
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
 }
 
 .dot-signal-grey {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 .dot-waiting {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 .dot-completed {
-  background: var(--signal-green);
+  background: var(--mark-green);
 }
 .dot-error {
-  background: var(--signal-red);
+  background: var(--mark-red);
 }
 .dot-idle,
 .dot-archived {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 
 .t-running {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 .t-waiting {
   color: var(--console-text-faint);
 }
 .t-completed {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 .t-error {
   color: var(--signal-red-text);
@@ -905,7 +919,7 @@ select.field {
 .approval-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .approval-tool {
@@ -924,7 +938,7 @@ select.field {
   flex: none;
   font-size: var(--fs-11);
   font-weight: 600;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .approval-desc {
@@ -989,7 +1003,7 @@ select.field {
   background: var(--console-ground);
   border: 0;
   border-radius: 50%;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -1078,7 +1092,7 @@ select.field {
   background: var(--signal-yellow);
 }
 .slime-blob.is-thinking {
-  background: var(--signal-yellow-text);
+  background: var(--signal-yellow-pale);
 }
 .slime-blob.is-error {
   background: var(--signal-red);
@@ -1444,11 +1458,11 @@ select.field {
 .action-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .action-row.is-failed .action-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .action-label {
@@ -1748,7 +1762,7 @@ select.field {
 
 .cua-live-row.is-error .cua-live-label,
 .cua-live-err {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .cua-live-time,
@@ -1854,7 +1868,7 @@ select.field {
 .msg-working-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 /* How long nothing was written, after the waiting text; the figures keep their width as they change. */
@@ -1900,7 +1914,7 @@ select.field {
 }
 
 .icon-btn.is-done {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .icon-btn.has-label {
@@ -1922,8 +1936,17 @@ select.field {
 .msg-error-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-red);
+  color: var(--mark-red);
   line-height: 1.45;
+}
+
+/* Why the turn failed, as the daemon read it: said in the words of the console, over the words of the agent */
+.msg-error-cause {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  color: var(--console-text);
+  overflow-wrap: anywhere;
 }
 
 .msg-error-text {
@@ -1985,7 +2008,7 @@ select.field {
 }
 
 .reasoning.is-live .reasoning-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .reasoning.is-live .reasoning-label {
@@ -2037,15 +2060,15 @@ details[open] > summary .disclosure-chevron {
 .tool-group-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .tool-group.is-running .tool-group-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .tool-group.has-failed .tool-group-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .tool-group-label {
@@ -2107,15 +2130,15 @@ details[open] > summary .disclosure-chevron {
 }
 
 .tool-row.is-running .tool-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .tool-row.is-success .tool-glyph {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .tool-row.is-failed .tool-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .tool-cat {
@@ -2326,7 +2349,7 @@ details[open] > summary .disclosure-chevron {
   vertical-align: text-bottom;
   border: 1px solid var(--console-line-strong);
   border-radius: var(--radius-sm);
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .chat-task.is-checked {
@@ -2553,7 +2576,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line-strong);
   border-radius: var(--radius-sm);
   background: var(--console-well);
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .task.is-active .task-box {
@@ -2564,7 +2587,7 @@ details[open] > summary .disclosure-chevron {
   display: block;
   width: 8px;
   height: 8px;
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
   border-radius: 50%;
 }
 
@@ -2608,7 +2631,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .task.is-question .task-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .task.is-agent .task-text > span {
@@ -3685,7 +3708,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-legend-line.is-actual {
-  background: var(--signal-green);
+  background: var(--mark-green);
 }
 
 .nod-legend-line.is-forecast {
@@ -3693,7 +3716,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-legend-line.is-limit {
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
 }
 
 .nod-chart-svg {
@@ -3715,7 +3738,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-line {
   fill: none;
-  stroke: var(--signal-green);
+  stroke: var(--mark-green);
   stroke-width: 2;
 }
 
@@ -3727,18 +3750,18 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-chart-limit {
-  stroke: var(--signal-yellow);
+  stroke: var(--mark-yellow);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
 
 .nod-chart-point {
-  fill: var(--signal-green);
+  fill: var(--mark-green);
   cursor: pointer;
 }
 
 .nod-chart-point.is-selected {
-  fill: var(--signal-yellow);
+  fill: var(--mark-yellow);
 }
 
 .nod-chart-readout {
@@ -4905,7 +4928,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skill-source-state.is-missing {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .skill-source-line {
@@ -6013,6 +6036,23 @@ label.set-row-label {
   display: none;
 }
 
+/* The bar of the installation of the voice engine, under the step it is on */
+.tts-progress {
+  display: flex;
+  width: 160px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--console-well);
+  border-radius: var(--radius-pill);
+}
+
+.tts-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--signal-yellow);
+  border-radius: var(--radius-pill);
+}
+
 /* The list of the specialists, under their two switches. A specialist is a row (its name, its
    domain, its facts, its state and its button), then its two selects on a line. */
 .spec-list > .set-note {
@@ -6328,47 +6368,10 @@ label.set-row-label {
   color: var(--console-text-muted);
 }
 
-/* ============ Inspection of a project: its summary, its report, its skills ============ */
+.journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); font-size: var(--fs-12); color: var(--console-text-muted); }
 
-.journal-subhead {
-  margin: var(--sp-3) 0 0;
-  font-size: var(--fs-12);
-  font-weight: 600;
-  color: var(--console-text-muted);
-}
-
-.inspect-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--sp-2) var(--sp-6);
-}
-
-.inspect-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.inspect-field-label {
-  font-size: var(--fs-11);
-  color: var(--console-text-faint);
-}
-
-.inspect-field-value {
-  font-size: var(--fs-12);
-  color: var(--console-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.inspect-actions {
-  display: flex;
-  gap: var(--sp-2);
-}
-
-/* The projects of the Simple: their list, then the journal of the one that is open */
+/* The projects of the Simple: their list, then the journal of the one that is open.
+   What the other tabs of a project draw is in project-tabs.css. */
 
 .nod-project {
   max-width: 880px;
@@ -6388,3 +6391,6 @@ label.set-row-label {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* What the tabs of a project draw (the report, the actions, the skills, the context) is in project-tabs.css. */
+.composer-stage { margin: 0 0 var(--sp-1); font-size: var(--fs-12); color: var(--console-text-muted); }

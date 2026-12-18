@@ -30,6 +30,7 @@ const PROJECT: ProjectRecord = {
   path: "/tmp/atelier",
   defaultAgent: "claude",
   gitBranch: null,
+  instructions: "",
   createdAt: ago(600),
   updatedAt: ago(600),
 };

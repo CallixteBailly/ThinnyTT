@@ -66,6 +66,22 @@ function twoSourceBase(): string {
   return dir;
 }
 
+/** A base of two skills, one by source, built as project-routes.test.ts builds one. */
+function twoSkillBase(): string {
+  const dir = mkdtempSync(join(tmpdir(), "thinny-project-orders-"));
+  dirs.push(dir);
+  const skills = [
+    ["alpha", "redis-caching", "Caching patterns with Redis for session storage"],
+    ["beta", "react-testing", "Testing React components with a testing library"],
+  ] as const;
+  for (const [source, name, description] of skills) {
+    mkdirSync(join(dir, source, name), { recursive: true });
+    writeFileSync(join(dir, source, "SOURCE.json"), JSON.stringify({ id: source, name: source }));
+    writeFileSync(join(dir, source, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`);
+  }
+  return dir;
+}
+
 async function start(): Promise<{ db: ThinnyDatabase; alpha: string }> {
   const db = new ThinnyDatabase(":memory:");
   // The orders here are about the project alone: no specialist comes between.
@@ -174,5 +190,35 @@ describe("an order sent in a session of a project", () => {
     expect(orchestrator!.matchSkills(ORDER).map((skill) => skill.name).sort()).toEqual(whole);
     expect(orchestrator!.matchSkills(ORDER, "no-such-project").map((skill) => skill.name).sort()).toEqual(whole);
     expect(orchestrator!.matchSkills(ORDER, null).map((skill) => skill.name).sort()).toEqual(whole);
+  });
+});
+
+describe("a skill set aside for a project", () => {
+  test("is not called on by the words of an order on the real path, nor in the preview, unless the order names it in full", async () => {
+    const db = new ThinnyDatabase(":memory:");
+    db.updateSettings({ specialistAgents: false });
+    const alpha = db.upsertProject({ name: "alpha", path: "/tmp/projects/alpha", defaultAgent: "claude", gitBranch: null }).id;
+    echo = new EchoAdapter("claude");
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: {
+        claude: echo,
+        zcode: new EchoAdapter("zcode"),
+        hermes: new EchoAdapter("hermes"),
+        acp: new EchoAdapter("acp"),
+      },
+      skillBase: new SkillBase(twoSkillBase(), () => "/usr/bin:/bin"),
+    });
+    await orchestrator.init();
+    const { session } = await orchestrator.createSession({ projectId: alpha, agentType: "claude" });
+    db.setProjectSkills(alpha, { sources: [], skills: [], excluded: ["redis-caching"] });
+    // The orchestrator is driven directly, no server is built: the filter sits upstream of the
+    // chooser in skillsForOrder, so a chooser never sees a skill set aside.
+    expect((await orchestrator.orderSkills(session.id, "Redis session")).map((skill) => skill.name)).toEqual([]);
+    expect((await orchestrator.orderSkills(session.id, "redis-caching Redis session")).map((skill) => skill.name)).toEqual(["redis-caching"]);
+    // The preview of the interface answers the same names as the real path, for both orders.
+    expect(orchestrator.matchSkills("Redis session", alpha).map((skill) => skill.name)).toEqual([]);
+    expect(orchestrator.matchSkills("redis-caching Redis session", alpha).map((skill) => skill.name)).toEqual(["redis-caching"]);
   });
 });

@@ -7,7 +7,7 @@ import { type AgentAdapter, type StartTurnOptions, type TurnHandle, type TurnMes
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
-import { SKILL_NOTE_PREFIX, SkillBase } from "../src/skill-base";
+import { buildSkillsBrief, SKILL_NOTE_PREFIX, SkillBase } from "../src/skill-base";
 import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 
 /** Adapter whose turn stays open until the test ends it. */
@@ -473,5 +473,25 @@ describe("Skill routes", () => {
     await Bun.sleep(30);
     const unknown = await call(handle, "/api/sessions/nope/messages", { method: "POST", body: JSON.stringify({ prompt: "Bonjour" }) });
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe("the brief of the skills with the notes of a project", () => {
+  test("briefs the note of the owner under the SKILL.md line of its skill, and nothing under the others", () => {
+    const skills = [
+      { name: "redis-caching", description: "Caching patterns with Redis", source: "alpha", dir: "/base/alpha/redis-caching", file: "/base/alpha/redis-caching/SKILL.md", hasScripts: false },
+      { name: "react-testing", description: "Testing React components", source: "beta", dir: "/base/beta/react-testing", file: "/base/beta/react-testing/SKILL.md", hasScripts: false },
+    ];
+    const missing = new Map<string, readonly string[]>([["redis-caching", ["redis-cli"]]]);
+    const brief = buildSkillsBrief(skills, "Add a cache.", missing, { "redis-caching": "Use it for the sessions." });
+    const lines = brief.split("\n");
+    const at = lines.findIndex((line) => line.includes("SKILL.md: /base/alpha/redis-caching/SKILL.md"));
+    expect(lines.slice(at, at + 3)).toEqual([
+      "   SKILL.md: /base/alpha/redis-caching/SKILL.md",
+      "   For this project: Use it for the sessions.",
+      "   Tools not found on this machine: redis-cli",
+    ]);
+    expect(brief.match(/For this project:/g)?.length).toBe(1);
+    expect(buildSkillsBrief(skills, "Add a cache.", missing)).not.toContain("For this project:");
   });
 });

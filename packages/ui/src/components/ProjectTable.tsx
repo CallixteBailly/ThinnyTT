@@ -158,7 +158,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
               const isOpen = isSessionVisibleInSlime(session);
               const isArchived = session.status === "archived" || session.archivedAt !== null;
               const isClosedOnly = !isArchived && session.closedAt !== null;
-              const preview = getSessionPreviewText(session, streamBySession[session.id]);
+              const preview = getSessionPreviewText(session, streamBySession[session.id], lang);
               const activityIso = getSessionActivityIso(session);
               const retrying = Boolean(retryingSessions[session.id]);
               const sessionTitle = session.title || t("untitledSession");

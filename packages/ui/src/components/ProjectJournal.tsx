@@ -15,6 +15,8 @@ export interface ProjectJournalProps {
   onSelectSession: (sessionId: string) => void;
   /** Shows every session of the project: the journal keeps the last lines of what is done only. */
   onShowAllSessions?: () => void;
+  /** Opens the tab of the actions. With the counts, the journal says them at its head. */
+  onOpenActions?: () => void;
 }
 
 type Translate = ReturnType<typeof useT>;
@@ -77,10 +79,12 @@ export function journalTitle(entry: JournalEntry, t: Translate, colon = ""): str
 }
 
 /** What a line says under its title: the answer, the error, the author, or the files git counts. */
-export function journalDetail(entry: JournalEntry, t: Translate): string | null {
+export function journalDetail(entry: JournalEntry, t: Translate, colon = ""): string | null {
   const git = entry.git;
   if (git?.type === "changes") {
+    // The counts sit behind their labels, so no word has to agree with a number.
     const changed = t("journalGitChanged", {
+      colon,
       modified: git.modified,
       added: git.added,
       deleted: git.deleted,
@@ -100,7 +104,7 @@ const JournalRow: React.FC<{
   // The colon of the page, spaces included: it stands between two words.
   const colon = labelColon(lang);
   const title = journalTitle(entry, t, colon);
-  const detail = journalDetail(entry, t);
+  const detail = journalDetail(entry, t, colon);
   const notes = entry.notes ?? [];
 
   const meta: string[] = [];
@@ -160,7 +164,7 @@ const JournalRow: React.FC<{
   );
 };
 
-export const ProjectJournal: React.FC<ProjectJournalProps> = ({ journal, onSelectSession, onShowAllSessions }) => {
+export const ProjectJournal: React.FC<ProjectJournalProps> = ({ journal, onSelectSession, onShowAllSessions, onOpenActions }) => {
   const t = useT();
   const lang = useLang();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -174,9 +178,20 @@ export const ProjectJournal: React.FC<ProjectJournalProps> = ({ journal, onSelec
 
   const colon = labelColon(lang);
   const empty = journal.running.length + journal.waiting.length + journal.done.length === 0;
+  // The line tells the open actions alone: a project with none keeps its head clean, and an
+  // empty board is reached by its tab.
+  const openActions = journal.actions ? journal.actions.todo + journal.actions.doing + journal.actions.review : 0;
 
   return (
     <div className="journal">
+      {journal.actions && onOpenActions && openActions > 0 ? (
+        <p className="journal-actions">
+          {t("journalActionsLine", { ...journal.actions })}
+          <button type="button" className="mini-btn" onClick={onOpenActions}>
+            {t("journalActionsOpen")}
+          </button>
+        </p>
+      ) : null}
       {empty ? (
         <p className="journal-empty">{t("journalEmptyProject")}</p>
       ) : (
@@ -205,7 +220,7 @@ export const ProjectJournal: React.FC<ProjectJournalProps> = ({ journal, onSelec
         <footer className="journal-foot">
           {journal.moreDone > 0 && <span>{t("journalMoreDone", { n: journal.moreDone })}</span>}
           {journal.memoryNotes > 0 && (
-            <span>{t("journalMemoryNotes", { colon, n: journal.memoryNotes })}</span>
+            <span>{journal.memoryNotes === 1 ? t("journalMemoryNotesOne", { colon }) : t("journalMemoryNotesMany", { colon, n: journal.memoryNotes })}</span>
           )}
           {onShowAllSessions && (
             <button type="button" className="mini-btn" onClick={onShowAllSessions}>

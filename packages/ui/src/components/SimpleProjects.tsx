@@ -1,10 +1,19 @@
-import React from "react";
-import { isSessionVisibleInSlime, type ProjectJournal, type ProjectRecord } from "@thinnytt/shared";
+import React, { useState } from "react";
+import {
+  isSessionVisibleInSlime,
+  type AgentAvailability,
+  type AgentModelMap,
+  type ProjectJournal,
+  type ProjectRecord,
+} from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import type { UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { tabForProject, type ProjectTab } from "../projectTabs";
 import { IconChevronLeft, IconFolder } from "./Icons";
-import { ProjectJournal as JournalLists } from "./ProjectJournal";
+import type { SettingsTab } from "./SettingsPanel";
+import { ProjectTabBar } from "./report/ProjectTabBar";
+import { ProjectTabBody } from "./report/ProjectTabBody";
 
 export interface SimpleProjectsProps {
   lang: UiLang;
@@ -13,27 +22,46 @@ export interface SimpleProjectsProps {
   sessions: readonly UiSession[];
   /** The project whose journal is open. Null shows the list of the projects. */
   openProjectId: string | null;
+  /** Moves each time something of a project may have changed. */
+  refreshKey: number;
   journal: ProjectJournal | null;
   /** Why the journal of the open project could not be read. */
   error: string | null;
   onOpenProject: (projectId: string) => void;
   onBack: () => void;
   onSelectSession: (sessionId: string) => void;
+  /** Replaces the project in the list of the shell, after a change of its scope. */
+  onProject?: (project: ProjectRecord) => void;
+  /** The tools of the Mac, drawn by the agents of the team. */
+  agents?: readonly AgentAvailability[];
+  /** The model of each agent, set in the settings. */
+  agentModels?: AgentModelMap;
+  /** Opens the settings of the shell on a tab. */
+  onOpenSettings?: (tab: SettingsTab) => void;
 }
 
-/** What the Simple says of the projects: their list, then the journal of the one that is open. */
+/** What the Simple says of the projects: their list, then the tabs of the one that is open. */
 export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   lang,
   projects,
   sessions,
   openProjectId,
+  refreshKey,
   journal,
   error,
   onOpenProject,
   onBack,
   onSelectSession,
+  onProject,
+  agents,
+  agentModels,
+  onOpenSettings,
 }) => {
   const openProject = openProjectId ? (projects.find((project) => project.id === openProjectId) ?? null) : null;
+  const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
+  const tab = tabForProject(last, openProject?.id ?? "");
+  // Sets the tab shown, the way the Expert does: a line of the journal opens another tab.
+  const setTab = (next: ProjectTab) => setLast({ id: openProject?.id ?? "", tab: next });
 
   if (openProject) {
     return (
@@ -46,11 +74,20 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           <h1>{openProject.name}</h1>
           <p className="nod-project-path">{openProject.path}</p>
         </header>
-        {journal ? (
-          <JournalLists journal={journal} onSelectSession={onSelectSession} />
-        ) : error ? (
-          <p className="field-hint t-error">{ntr(lang, "projectsUnreadable", { reason: error })}</p>
-        ) : null}
+        <ProjectTabBar tab={tab} onChange={setTab} showSessions={false} />
+        <ProjectTabBody
+          tab={tab}
+          project={openProject}
+          refreshKey={refreshKey}
+          journal={journal}
+          journalError={error}
+          onSelectSession={onSelectSession}
+          onOpenTab={setTab}
+          onProject={onProject}
+          agents={agents}
+          agentModels={agentModels}
+          onOpenSettings={onOpenSettings}
+        />
       </div>
     );
   }

@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AssistantFact, BaseSkill, ProjectSkillScope } from "@thinnytt/shared";
+import type { AssistantFact, BaseSkill, ProjectSkillScope, SkillSourceInfo } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useLang, useT } from "../../i18n";
-import { capSkills } from "../../skillTools";
-import { IconClose } from "../Icons";
+import { SkillScopeEditor } from "../SkillScopeEditor";
 import { formatDay } from "../chat/transcript";
 import {
   SettingBlock,
@@ -18,10 +17,6 @@ import {
   useStr,
 } from "./primitives";
 
-/** The search waits for the end of the word: one request per pause, not one per letter. */
-const SEARCH_DEBOUNCE_MS = 200;
-/** Results of the search drawn at most: a fuller word narrows the rest. */
-const SEARCH_RESULTS = 20;
 /** While the tab is shown, the memory is read again: a note learned in the background appears then. */
 const MEMORY_POLL_MS = 10_000;
 /** How long the command that forgets everything waits for its second click. */
@@ -35,7 +30,7 @@ export interface ProjectsPaneProps {
   /** The skill base bundled with ThinnyTT, empty when it is not installed. */
   skillBase?: readonly BaseSkill[];
   /** The sources of that base. */
-  skillSources?: readonly { id: string; name: string; count: number }[];
+  skillSources?: readonly SkillSourceInfo[];
   /** Searches the base through the daemon, so a French word finds an English skill. */
   onSearchSkills?: (query: string) => Promise<BaseSkill[]>;
 }
@@ -62,18 +57,6 @@ export const ProjectsPane: React.FC<ProjectsPaneProps> = ({
   );
   const projectId = project?.id ?? "";
 
-  // The scope sent for a project is shown at once, and kept until the list of the projects carries
-  // an answer as recent: two boxes ticked quickly each leave from what the first one sent.
-  const [sent, setSent] = useState<{ id: string; at: string | null; skills: ProjectSkillScope } | null>(null);
-  const listedAt = project?.updatedAt ?? "";
-  const scope: ProjectSkillScope =
-    sent && sent.id === projectId && (sent.at === null || sent.at > listedAt)
-      ? sent.skills
-      : (project?.skills ?? EMPTY_SCOPE);
-
-  const [skillQuery, setSkillQuery] = useState("");
-  const [results, setResults] = useState<BaseSkill[] | null>(null);
-  const [skillMessage, setSkillMessage] = useState("");
   const [facts, setFacts] = useState<AssistantFact[] | null>(null);
   const [factsFailed, setFactsFailed] = useState(false);
   const [draft, setDraft] = useState("");
@@ -120,64 +103,6 @@ export const ProjectsPane: React.FC<ProjectsPaneProps> = ({
     const timer = setInterval(readFacts, MEMORY_POLL_MS);
     return () => clearInterval(timer);
   }, [active, projectId, readFacts]);
-
-  useEffect(() => {
-    const text = skillQuery.trim();
-    let live = true;
-    if (!text || !onSearchSkills) {
-      setResults(null);
-      return () => {
-        live = false;
-      };
-    }
-    const timer = setTimeout(() => {
-      onSearchSkills(text).then(
-        (found) => {
-          if (live) {
-            setResults(found);
-            setSkillMessage("");
-          }
-        },
-        () => {
-          // The base was not read: the tab says so, and does not call that an empty search.
-          if (live) {
-            setResults(null);
-            setSkillMessage(t("memoryFailed"));
-          }
-        },
-      );
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [skillQuery, onSearchSkills, t]);
-  const { shown, hidden } = capSkills(results ?? [], SEARCH_RESULTS);
-
-  const saveScope = async (next: ProjectSkillScope) => {
-    setSkillMessage("");
-    setSent({ id: projectId, at: null, skills: next });
-    try {
-      const res = await api.setProjectSkills(projectId, next);
-      setSent({ id: projectId, at: res.project.updatedAt, skills: res.project.skills ?? next });
-    } catch (error) {
-      // What the list of the projects says is then the truth again.
-      setSent(null);
-      setSkillMessage(error instanceof Error && error.message ? error.message : t("memoryFailed"));
-    }
-  };
-
-  const toggleSource = (id: string, on: boolean) =>
-    void saveScope({
-      sources: on ? [...scope.sources, id] : scope.sources.filter((item) => item !== id),
-      skills: scope.skills,
-    });
-
-  const toggleSkill = (name: string, on: boolean) =>
-    void saveScope({
-      sources: scope.sources,
-      skills: on ? [...scope.skills, name] : scope.skills.filter((item) => item !== name),
-    });
 
   const reload = async () => {
     const res = await api.getProjectMemory(projectId);
@@ -254,67 +179,15 @@ export const ProjectsPane: React.FC<ProjectsPaneProps> = ({
             title={s("projectSkillsTitle")}
             hint={skillSources.length > 0 ? s("projectSkillsHint") : t("skillBaseMissing")}
           >
-            {skillSources.map((source) => (
-              <SwitchRow
-                key={source.id}
-                id={`set-project-source-${source.id}`}
-                label={source.name}
-                description={t(source.count === 1 ? "skillCountOne" : "skillCountMany", { count: source.count })}
-                checked={scope.sources.includes(source.id)}
-                onChange={(on) => toggleSource(source.id, on)}
-              />
-            ))}
-            <SettingRow
-              label={s("projectSkillsSingle")}
-              description={scope.skills.length === 0 ? s("projectSkillsNoSingle") : undefined}
-              wide={scope.skills.length > 0}
-            >
-              {scope.skills.length > 0 && (
-                <div className="cua-actions">
-                  {scope.skills.map((name) => (
-                    <span key={name} className="skill-chip is-pinned">
-                      <span className="skill-chip-name">{name}</span>
-                      <button
-                        type="button"
-                        className="skill-chip-x"
-                        aria-label={s("projectSkillsRemove", { name })}
-                        title={s("projectSkillsRemove", { name })}
-                        onClick={() => toggleSkill(name, false)}
-                      >
-                        <IconClose size={10} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </SettingRow>
-            {skillBase.length > 0 && (
-              <SettingRow label={s("projectSkillsSearch")} htmlFor="set-project-skill-search" wide>
-                <div className="set-control">
-                  <input
-                    id="set-project-skill-search"
-                    className="field"
-                    type="text"
-                    value={skillQuery}
-                    placeholder={s("projectSkillsSearchPlaceholder")}
-                    onChange={(event) => setSkillQuery(event.target.value)}
-                  />
-                </div>
-              </SettingRow>
-            )}
-            {results !== null && shown.length === 0 && <SettingRow label={t("skillBaseNoMatch")} />}
-            {shown.map((skill, index) => (
-              <SwitchRow
-                key={skill.name}
-                id={`set-project-skill-${index}`}
-                label={skill.name}
-                description={`${skill.source} · ${skill.description}`}
-                checked={scope.skills.includes(skill.name)}
-                onChange={(on) => toggleSkill(skill.name, on)}
-              />
-            ))}
-            {results !== null && hidden > 0 && <SettingNote>{t("skillBaseMore", { count: hidden })}</SettingNote>}
-            {skillMessage && <SettingNote live>{skillMessage}</SettingNote>}
+            <SkillScopeEditor
+              projectId={project.id}
+              scope={project.skills ?? EMPTY_SCOPE}
+              scopeUpdatedAt={project.updatedAt}
+              sources={skillSources}
+              baseSkills={skillBase}
+              onSearchSkills={skillBase.length > 0 ? onSearchSkills : undefined}
+              headingLevel={3}
+            />
           </SettingGroup>
 
           <SettingGroup title={s("projectMemoryTitle")} hint={s("projectMemoryHint")}>

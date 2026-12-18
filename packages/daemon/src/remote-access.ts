@@ -41,11 +41,22 @@ export function isRemotePathAllowed(method: string, pathname: string): boolean {
   if (pathname === "/api/remote" || pathname.startsWith("/api/remote/")) return false;
   if (pathname.startsWith("/api/assistant-key")) return false;
   if (pathname.startsWith("/api/connectors/")) return false;
+  // The engine of the voice is installed and spoken from the Mac alone.
+  if (pathname.startsWith("/api/tts")) return false;
   // The usage is read (the dashboard shows it); its export and its limit stay on the Mac.
   if (pathname.startsWith("/api/usage/") || pathname === "/api/usage/export" || pathname === "/api/usage/limit") return false;
   if (pathname === "/api/assistant/memory/export") return false;
   if (pathname === "/api/assistant/memory/import") return false;
   if (pathname === "/api/computer-use/permissions") return false;
+  // A specialist is written from the Mac alone.
+  if (method !== "GET" && (pathname === "/api/specialists" || pathname.startsWith("/api/specialists/"))) {
+    return false;
+  }
+  // The branches and the settings of a project are changed from the Mac alone.
+  const projectWrite = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
+  if (method !== "GET" && projectWrite && (projectWrite[2] === undefined || projectWrite[2]?.startsWith("/skills") || projectWrite[2]?.startsWith("/branches"))) {
+    return false;
+  }
   // The settings are read (the console starts with them) and never written from a phone.
   return method === "GET" || pathname !== "/api/settings";
 }

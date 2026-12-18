@@ -13,7 +13,8 @@ import type {
 
 export interface UsageTurnInput {
   id: string;
-  sessionId: string;
+  /** Null for a session the owner deleted: the row then keeps the name the session had. */
+  sessionId: string | null;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;

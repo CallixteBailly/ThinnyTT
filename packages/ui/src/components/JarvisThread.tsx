@@ -73,6 +73,7 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{ code: LanguageCode; labelKey: TKey }> = 
 
 const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey }> = [
   { mode: "local", labelKey: "localVoice" },
+  { mode: "qwen", labelKey: "qwenVoice" },
   { mode: "cloud", labelKey: "cloudVoice" },
 ];
 

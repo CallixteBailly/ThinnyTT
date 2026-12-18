@@ -15,10 +15,12 @@ const withoutUrls = (text: string) => text.replace(/url\("[^"]*"\)/g, "url()");
 const consoleSheet = read("src/console.css");
 const pageSheet = read("src/session-page.css");
 const reportSheet = read("src/components/chat/report-document.css");
+const tabsSheet = read("src/project-tabs.css");
 const sheets: ReadonlyArray<readonly [string, string]> = [
   ["console.css", consoleSheet],
   ["session-page.css", pageSheet],
   ["report-document.css", reportSheet],
+  ["project-tabs.css", tabsSheet],
 ];
 
 /** The declarations of the first :root block of a sheet: the only place a raw colour is allowed. */

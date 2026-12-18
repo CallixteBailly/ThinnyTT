@@ -116,9 +116,6 @@ export function buildConversationHistory(messages: JarvisMessage[], currentId: s
 /** A line that is not a fact at all, as models sometimes answer when there is nothing to keep. */
 const NOTHING_WORDS = new Set(["[]", "none", "n/a", "null"]);
 
-/** A run of letters, digits, `_` and `-` with both letters and digits in it: what a key looks like. */
-const KEY_LIKE_TOKEN = /[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*|[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*/g;
-
 /** A fact that gives a secret away, in English or in French. */
 const CREDENTIAL_PHRASE = /(api[ -]?cl[eé]s?|api[ -]?key|mot de passe|password|jeton|token|secret)\s*(est|is|:|=)/i;
 
@@ -139,14 +136,30 @@ const SCHEDULED_TASK_PHRASE =
   /t[aâ]ches?\s+(?:planifi[eé]e?s?|r[eé]currente?s?|automatis[eé]e?s?|programm[eé]e?s?)|(?:scheduled|recurring|automated)\s+tasks?/i;
 
 /**
+ * True when a run of letters, digits, underscores and dashes, twenty units or more, holds a letter
+ * and a digit (what a key looks like). A regular expression read this before, but its stars sat on
+ * overlapping classes, and a long text of letters alone was read in a cube of steps (twenty
+ * seconds at the ceiling of the instructions): the runs are walked in one pass instead.
+ */
+function hasLongToken(text: string): boolean {
+  for (const run of text.split(/[^A-Za-z0-9_-]+/)) {
+    if (run.length >= 20 && /[A-Za-z]/.test(run) && /\d/.test(run)) return true;
+  }
+  return false;
+}
+
+/** True for a text that gives a key or a password away, in English or in French. */
+export function givesAwaySecret(text: string): boolean {
+  return hasLongToken(text) || CREDENTIAL_PHRASE.test(text);
+}
+
+/**
  * False for a fact that must never be recalled anywhere, about a user or about a project: one
  * that carries a key or a password, since notes go back to the provider with each request, or
  * one that is an order in disguise.
  */
 export function isSafeFact(fact: string): boolean {
-  const tokens = fact.match(KEY_LIKE_TOKEN) ?? [];
-  if (tokens.some((token) => token.length >= 20)) return false;
-  if (CREDENTIAL_PHRASE.test(fact)) return false;
+  if (givesAwaySecret(fact)) return false;
   return !INJECTION_PHRASE.test(fact);
 }
 

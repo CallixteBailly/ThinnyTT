@@ -8,6 +8,7 @@ import { buildModelsCatalog } from "../src/models-catalog";
 import { resolveAndValidateOutboundLlmUrl, validateOutboundLlmUrl } from "../src/net-guard";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
+import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 
 describe("validateOutboundLlmUrl SSRF guard", () => {
   test("accepts public HTTPS endpoints", () => {
@@ -117,11 +118,17 @@ describe("ComputerUseService", () => {
 describe("Providers, Models, ACP custom & Computer Use API", () => {
   let handle: DaemonServerHandle | null = null;
   let tmpDir = "";
+  let ttsMade: TtsEngineFixture | null = null;
 
   afterEach(async () => {
     if (handle) {
       await handle.stop();
       handle = null;
+    }
+    if (ttsMade) {
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
+      ttsMade = null;
     }
     if (tmpDir) {
       rmSync(tmpDir, { recursive: true, force: true });
@@ -153,10 +160,12 @@ describe("Providers, Models, ACP custom & Computer Use API", () => {
       autoDiscoverOnInit: false,
       computerUse: mockCua,
     });
+    ttsMade = makeTtsEngine();
     const srv = await createDaemonServer({
       port: 0,
       writeDaemonJson: false,
       orchestrator,
+      tts: ttsMade.engine,
     });
     handle = srv;
 

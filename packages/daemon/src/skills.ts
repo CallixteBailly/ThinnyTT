@@ -19,16 +19,19 @@ interface SkillRoot {
 /**
  * Where the skills are read, in order of precedence: those of the project hide the user's
  * when they share a name. Only skill folders are looked at, never any other configuration file.
+ * A null home reads the skills of the project alone.
  */
-function skillRoots(cwd: string | null, home: string): SkillRoot[] {
+function skillRoots(cwd: string | null, home: string | null): SkillRoot[] {
   const roots: SkillRoot[] = [];
   if (cwd) {
     roots.push({ origin: "project", scope: "claude", dir: join(cwd, ".claude", "skills") });
     roots.push({ origin: "project", scope: "agents", dir: join(cwd, ".agents", "skills") });
   }
-  roots.push({ origin: "user", scope: "claude", dir: join(home, ".claude", "skills") });
-  roots.push({ origin: "user", scope: "agents", dir: join(home, ".agents", "skills") });
-  roots.push({ origin: "user", scope: "zcode", dir: join(home, ".zcode", "skills") });
+  if (home) {
+    roots.push({ origin: "user", scope: "claude", dir: join(home, ".claude", "skills") });
+    roots.push({ origin: "user", scope: "agents", dir: join(home, ".agents", "skills") });
+    roots.push({ origin: "user", scope: "zcode", dir: join(home, ".zcode", "skills") });
+  }
   return roots;
 }
 
@@ -92,8 +95,8 @@ export function resolveSkillsFolder(cwd: string | null | undefined): string | nu
   return cwd;
 }
 
-/** The skills available in a project: its own, then those of the user. Sorted by name. */
-export function listSkills(cwd: string | null, home: string = homedir()): SkillSummary[] {
+/** The skills available in a project: its own, then those of the user. Sorted by name. A null home reads its own alone. */
+export function listSkills(cwd: string | null, home: string | null = homedir()): SkillSummary[] {
   const skills = new Map<string, SkillSummary>();
   for (const root of skillRoots(cwd, home)) {
     let entries: string[];

@@ -143,6 +143,127 @@ static void StandIn(Class cls, IMP replacement) {
     class_replaceMethod(object_getClass(cls), @selector(allocWithZone:), replacement, "@@:^v");
 }
 
+#pragma mark - Stand-ins for the players and the bridge of the daemon
+
+// Stands in for AVAudioPlayer: counts the plays and the stops, never makes a sound. The swizzle
+// of +alloc hands it out, like the recognisers above.
+@interface FakePlayer : NSObject
+@property (nonatomic, strong) NSData *data;
+@property (nonatomic, assign) NSUInteger plays;
+@property (nonatomic, assign) NSUInteger stops;
+@property (nonatomic, assign) float volume;
+@property (nonatomic, weak) id<AVAudioPlayerDelegate> delegate;
+- (nullable instancetype)initWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)outError;
+- (BOOL)play;
+- (void)stop;
+@end
+
+static NSMutableArray<FakePlayer *> *players;
+
+@implementation FakePlayer
+- (instancetype)initWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)outError {
+    self = [super init];
+    if (self) {
+        _data = data;
+        [players addObject:self];
+    }
+    return self;
+}
+- (BOOL)play {
+    self.plays += 1;
+    return YES;
+}
+- (void)stop {
+    self.stops += 1;
+}
+@end
+
+static id NewPlayer(id cls, SEL selector) NS_RETURNS_RETAINED {
+    (void)cls;
+    (void)selector;
+    return [[FakePlayer alloc] init];
+}
+
+typedef void (^QwenCompletion)(NSData * _Nullable audio, NSError * _Nullable error);
+
+// A few bytes of WAV: enough for a stand-in player.
+static NSData *TinyWav(void) {
+    NSMutableData *wav = [NSMutableData dataWithLength:64];
+    memcpy(wav.mutableBytes, "RIFF", 4);
+    return wav;
+}
+
+// Stands in for DaemonBridge: records the requests and answers from a script. The class
+// DaemonBridge is not linked in the driver: the messages are dynamic, the cast below is enough.
+// Each answer carries { audio: NSData } or { code: NSString } (the refusal of the daemon), in
+// order. With holdAnswers, the completions wait for flushHeld: the test decides when they land.
+@interface FakeBridge : NSObject
+@property (nonatomic, strong) NSMutableArray<NSString *> *qwenRequests;   // "text|language"
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *script;
+@property (nonatomic, assign) BOOL holdAnswers;
+@property (nonatomic, strong) NSMutableArray<QwenCompletion> *held;
+@property (nonatomic, strong) NSMutableArray<NSString *> *fetchRequests;  // the paths asked
+@property (nonatomic, strong, nullable) NSData *fetchAudio;
+- (void)synthesizeQwenSpeech:(NSString *)text language:(NSString *)language completion:(QwenCompletion)completion;
+- (void)fetchDaemonAudioAtPath:(NSString *)path completion:(void (^)(NSData * _Nullable, NSError * _Nullable))completion;
+- (void)flushHeld;
+@end
+
+@implementation FakeBridge
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _qwenRequests = [NSMutableArray array];
+        _script = [NSMutableArray array];
+        _held = [NSMutableArray array];
+        _fetchRequests = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (void)answerNext:(QwenCompletion)completion {
+    NSDictionary *answer = self.script.count > 0 ? self.script.firstObject : @{ @"audio": TinyWav() };
+    if (self.script.count > 0) {
+        [self.script removeObjectAtIndex:0];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSData *audio = answer[@"audio"];
+        if (audio) {
+            completion(audio, nil);
+            return;
+        }
+        NSString *code = answer[@"code"] ?: @"";
+        completion(nil, [NSError errorWithDomain:@"ThinnyVoiceError" code:503
+                                        userInfo:@{ @"TtsCode": code, NSLocalizedDescriptionKey: code }]);
+    });
+}
+
+- (void)synthesizeQwenSpeech:(NSString *)text language:(NSString *)language completion:(QwenCompletion)completion {
+    [self.qwenRequests addObject:[NSString stringWithFormat:@"%@|%@", text, language]];
+    if (self.holdAnswers) {
+        [self.held addObject:completion];
+        return;
+    }
+    [self answerNext:completion];
+}
+
+- (void)fetchDaemonAudioAtPath:(NSString *)path completion:(void (^)(NSData * _Nullable, NSError * _Nullable))completion {
+    [self.fetchRequests addObject:path];
+    NSData *audio = self.fetchAudio;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        completion(audio, audio ? nil : [NSError errorWithDomain:@"ThinnyVoiceError" code:404 userInfo:@{ NSLocalizedDescriptionKey: @"no audio" }]);
+    });
+}
+
+- (void)flushHeld {
+    NSArray<QwenCompletion> *waiting = [self.held copy];
+    [self.held removeAllObjects];
+    for (QwenCompletion completion in waiting) {
+        [self answerNext:completion];
+    }
+}
+@end
+
 #pragma mark - Checking the controller
 
 // Methods the controller keeps to itself, reached by name.
@@ -156,6 +277,7 @@ static void StandIn(Class cls, IMP replacement) {
 - (void)rememberPreRoll:(AVAudioPCMBuffer *)buffer;
 - (void)deliverOrder:(NSString *)transcript;
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer didFinishSpeechUtterance:(AVSpeechUtterance *)utterance;
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag;
 @end
 
 static AVAudioPCMBuffer *Buffer(float value) {
@@ -239,8 +361,10 @@ int main(void) {
     @autoreleasepool {
         recognizers = [NSMutableArray array];
         requests = [NSMutableArray array];
+        players = [NSMutableArray array];
         StandIn([SFSpeechRecognizer class], (IMP)NewRecognizer);
         StandIn([SFSpeechAudioBufferRecognitionRequest class], (IMP)NewRequest);
+        StandIn([AVAudioPlayer class], (IMP)NewPlayer);
 
         // An order: the request stays open and is fed by the controller.
         VoiceController *order = [[VoiceController alloc] init];
@@ -376,6 +500,19 @@ int main(void) {
         }
         Report(@"interrupted reply stops", cutProblem);
 
+        // An emoji never reaches the synthesizer, whatever the text spoken: the synthesizer of
+        // macOS reads one as its long name. The signs it reads as words stay.
+        VoiceController *pictographs = [[VoiceController alloc] init];
+        FakeSynthesizer *pictographSynthesizer = [[FakeSynthesizer alloc] init];
+        [pictographs setValue:pictographSynthesizer forKey:@"synthesizer"];
+        [pictographs speakText:@"Avec plaisir 😊 et la suite 👍🏽 👨‍👩‍👧 1️⃣ 🇫🇷 © ® ™ 12 #3 → ⌘." language:nil];
+        Spin(0.05);
+        NSString *given = pictographSynthesizer.spoken.firstObject.speechString;
+        NSString *pictographProblem = [given isEqualToString:@"Avec plaisir et la suite © ® ™ 12 #3 → ⌘."]
+            ? nil
+            : [NSString stringWithFormat:@"the synthesizer was given %@", given ?: @"nothing"];
+        Report(@"reply without emoji", pictographProblem);
+
         // In wake mode the name alone is the assistant called: it is answered, never sent as an order.
         VoiceController *called = [[VoiceController alloc] init];
         LevelDelegate *calledDelegate = [[LevelDelegate alloc] init];
@@ -387,6 +524,236 @@ int main(void) {
         [called deliverOrder:@"Thinny."];
         Spin(0.05);
         Report(@"called by name", calledDelegate.orders == 0 ? nil : [NSString stringWithFormat:@"the name alone was sent as an order: %@", calledDelegate.order]);
+
+        // A preview of the tab Voix: the audio of a draft or the sample of a kept voice, fetched
+        // by the bridge. The path is checked before any request: only the two shapes of the
+        // routes pass, nothing else leaves the shell.
+        VoiceController *preview = [[VoiceController alloc] init];
+        FakeSynthesizer *previewSynthesizer = [[FakeSynthesizer alloc] init];
+        [preview setValue:previewSynthesizer forKey:@"synthesizer"];
+        FakeBridge *previewBridge = [[FakeBridge alloc] init];
+        preview.daemonBridge = (DaemonBridge *)previewBridge;
+        [preview playPreviewFromPath:@"/api/settings"];
+        [preview playPreviewFromPath:@"/api/tts/drafts/0-fr.wav"];
+        [preview playPreviewFromPath:@"/api/tts/drafts/42-xx.wav"];
+        [preview playPreviewFromPath:@"/api/tts/voices/../../etc/sample.wav"];
+        [preview playPreviewFromPath:@"/api/tts/voices/no/slash.wav"];
+        Spin(0.05);
+        Report(@"preview path refused", previewBridge.fetchRequests.count == 0
+            ? nil
+            : [NSString stringWithFormat:@"%lu path(s) reached the bridge that must not", (unsigned long)previewBridge.fetchRequests.count]);
+
+        // A valid path: the audio comes back and plays on the preview player, which a reply or
+        // an interruption stops with everything else. The controller speaks (ttsEnabled).
+        preview.ttsEnabled = YES;
+        previewBridge.fetchAudio = TinyWav();
+        [preview playPreviewFromPath:@"/api/tts/drafts/42-fr.wav"];
+        Spin(0.05);
+        NSString *previewPlayProblem = nil;
+        FakePlayer *previewPlayer = (FakePlayer *)[preview valueForKey:@"previewPlayer"];
+        if (![previewPlayer isKindOfClass:[FakePlayer class]] || previewPlayer.plays != 1) {
+            previewPlayProblem = @"the audio of the draft did not play on the preview player";
+        } else if (previewBridge.fetchRequests.count != 1
+                   || ![previewBridge.fetchRequests[0] isEqualToString:@"/api/tts/drafts/42-fr.wav"]) {
+            previewPlayProblem = @"the valid path was not fetched as it was given";
+        } else {
+            [preview speakText:@"Une phrase." language:nil];
+            Spin(0.05);
+            if (previewPlayer.stops != 1) {
+                previewPlayProblem = @"the preview went on while a reply started";
+            } else {
+                // The reply is over, then two clicks in a row before any answer lands: the
+                // audio of the first click falls, the second sounds, never two at once.
+                [preview speechSynthesizer:previewSynthesizer didFinishSpeechUtterance:previewSynthesizer.spoken[0]];
+                Spin(0.05);
+                if (![preview.state isEqualToString:@"idle"]) {
+                    previewPlayProblem = [NSString stringWithFormat:@"state %@ after the reply", preview.state];
+                } else {
+                    NSUInteger soundedBefore = players.count;
+                    [preview playPreviewFromPath:@"/api/tts/drafts/42-fr.wav"];
+                    [preview playPreviewFromPath:@"/api/tts/drafts/42-fr.wav"];
+                    Spin(0.1);
+                    if (previewBridge.fetchRequests.count != 3) {
+                        previewPlayProblem = [NSString stringWithFormat:@"%lu fetch(es) for two clicks", (unsigned long)previewBridge.fetchRequests.count];
+                    } else if (players.count != soundedBefore + 1) {
+                        previewPlayProblem = @"two preview players were created: the samples would overlap";
+                    } else {
+                        FakePlayer *renewed = (FakePlayer *)[preview valueForKey:@"previewPlayer"];
+                        if (![renewed isKindOfClass:[FakePlayer class]] || renewed.plays != 1) {
+                            previewPlayProblem = @"the second click does not sound on the preview player";
+                        }
+                    }
+                }
+            }
+        }
+        Report(@"preview sample plays", previewPlayProblem);
+
+        // A preview never covers a reply being spoken, nor an order being taken: the rule of
+        // speakText (the microphone armed without continuous listening: the order wins).
+        VoiceController *busy = [[VoiceController alloc] init];
+        [busy setValue:[[FakeSynthesizer alloc] init] forKey:@"synthesizer"];
+        busy.ttsEnabled = YES;
+        busy.continuousListening = NO;
+        FakeBridge *busyBridge = [[FakeBridge alloc] init];
+        busyBridge.fetchAudio = TinyWav();
+        busy.daemonBridge = (DaemonBridge *)busyBridge;
+        [busy setValue:@"listening" forKey:@"state"];
+        [busy playPreviewFromPath:@"/api/tts/drafts/42-fr.wav"];
+        [busy setValue:@"speaking" forKey:@"state"];
+        [busy playPreviewFromPath:@"/api/tts/voices/ab12/sample.wav"];
+        Spin(0.05);
+        NSString *busyProblem = busyBridge.fetchRequests.count == 0
+            ? nil
+            : [NSString stringWithFormat:@"%lu path(s) reached the bridge under an order or a reply", (unsigned long)busyBridge.fetchRequests.count];
+        if (!busyProblem) {
+            // The same rule when the answer is late: a reply starts before the fetch of the
+            // preview lands, and the audio falls, the reply keeps the speakers and the state.
+            [busy setValue:@"idle" forKey:@"state"];
+            NSUInteger soundedBefore = players.count;
+            [busy playPreviewFromPath:@"/api/tts/drafts/42-fr.wav"];
+            [busy speakText:@"Une reponse." language:nil];
+            Spin(0.1);
+            if (busyBridge.fetchRequests.count != 1) {
+                busyProblem = @"the fetch of the preview did not leave";
+            } else if (players.count != soundedBefore) {
+                busyProblem = @"the audio of a preview played over the reply that started";
+            } else if (![busy.state isEqualToString:@"speaking"]) {
+                busyProblem = [NSString stringWithFormat:@"state %@ while the reply sounds", busy.state];
+            }
+        }
+        Report(@"preview yields to speech", busyProblem);
+
+        // A reply in Qwen3-TTS mode: the sentences go to the daemon in order, the next one is
+        // asked while the current one still sounds, and the microphone comes back after the last.
+        // (The bridge holds its answers and the test flushes them one by one: the stand-in
+        // answers within the first Spin, so the flushes are what mark the steps of the pipeline.)
+        VoiceController *qwen = [[VoiceController alloc] init];
+        FakeSynthesizer *qwenSynthesizer = [[FakeSynthesizer alloc] init];
+        [qwen setValue:qwenSynthesizer forKey:@"synthesizer"];
+        qwen.voiceMode = @"qwen";
+        qwen.continuousListening = YES;
+        qwen.wakeWordEnabled = YES;
+        FakeBridge *qwenBridge = [[FakeBridge alloc] init];
+        qwenBridge.holdAnswers = YES;
+        qwen.daemonBridge = (DaemonBridge *)qwenBridge;
+        [qwen speakText:@"Premiere phrase. Deuxieme phrase. Troisieme phrase." language:nil];
+        Spin(0.1);
+        NSString *qwenProblem = nil;
+        if (qwenBridge.qwenRequests.count != 1) {
+            qwenProblem = [NSString stringWithFormat:@"%lu request(s) before any answer, instead of 1", (unsigned long)qwenBridge.qwenRequests.count];
+        } else if (![qwenBridge.qwenRequests[0] isEqualToString:@"Premiere phrase.|fr"]) {
+            qwenProblem = [NSString stringWithFormat:@"the first request was %@", qwenBridge.qwenRequests[0]];
+        } else {
+            [qwenBridge flushHeld];   // sentence 1: it plays, sentence 2 is asked while it sounds
+            Spin(0.1);
+            FakePlayer *playing = (FakePlayer *)[qwen valueForKey:@"audioPlayer"];
+            if (![playing isKindOfClass:[FakePlayer class]] || playing.plays != 1) {
+                qwenProblem = @"the first sentence does not play";
+            } else if (qwenBridge.qwenRequests.count != 2) {
+                qwenProblem = [NSString stringWithFormat:@"%lu request(s) while the first one plays, instead of 2: the next sentence is not fetched in advance", (unsigned long)qwenBridge.qwenRequests.count];
+            } else {
+                [qwen audioPlayerDidFinishPlaying:playing successfully:YES];
+                [qwenBridge flushHeld];   // sentence 2: it plays, sentence 3 is asked
+                Spin(0.05);
+                FakePlayer *second = (FakePlayer *)[qwen valueForKey:@"audioPlayer"];
+                if (second == playing || ![second isKindOfClass:[FakePlayer class]] || second.plays != 1 || qwenBridge.qwenRequests.count != 3) {
+                    qwenProblem = @"the second sentence did not follow at once, or the third was not asked";
+                } else {
+                    [qwen audioPlayerDidFinishPlaying:second successfully:YES];
+                    [qwenBridge flushHeld];   // sentence 3: it plays
+                    Spin(0.05);
+                    FakePlayer *third = (FakePlayer *)[qwen valueForKey:@"audioPlayer"];
+                    [qwen audioPlayerDidFinishPlaying:third successfully:YES];
+                    Spin(0.05);
+                    if (![qwen.state isEqualToString:@"idle"]) {
+                        qwenProblem = [NSString stringWithFormat:@"state %@ after the last sentence", qwen.state];
+                    }
+                }
+            }
+        }
+        Report(@"qwen sentences in order", qwenProblem);
+
+        // The reply is cut between two sentences: what the daemon still owes falls, and nothing
+        // that answers late is played.
+        VoiceController *fallen = [[VoiceController alloc] init];
+        FakeSynthesizer *fallenSynthesizer = [[FakeSynthesizer alloc] init];
+        [fallen setValue:fallenSynthesizer forKey:@"synthesizer"];
+        fallen.voiceMode = @"qwen";
+        FakeBridge *fallenBridge = [[FakeBridge alloc] init];
+        fallenBridge.holdAnswers = YES;
+        fallen.daemonBridge = (DaemonBridge *)fallenBridge;
+        [fallen speakText:@"Premiere phrase. Deuxieme phrase. Troisieme phrase." language:nil];
+        Spin(0.05);
+        [fallenBridge flushHeld];   // sentence 1: it plays, sentence 2 is asked
+        Spin(0.05);
+        [fallenBridge flushHeld];   // sentence 2: kept aside while sentence 1 sounds
+        FakePlayer *sounding = (FakePlayer *)[fallen valueForKey:@"audioPlayer"];
+        [fallen audioPlayerDidFinishPlaying:sounding successfully:YES];   // sentence 2 plays, sentence 3 is asked
+        Spin(0.05);
+        NSUInteger playsBefore = 0;
+        for (FakePlayer *counted in players) playsBefore += counted.plays;
+        [fallen stopSpeaking];
+        [fallenBridge flushHeld];   // the answer of sentence 3 lands after the stop
+        Spin(0.05);
+        NSUInteger playsAfter = 0;
+        for (FakePlayer *counted in players) playsAfter += counted.plays;
+        Report(@"qwen cut reply falls", playsAfter != playsBefore
+            ? @"a late answer played after the interruption"
+            : ([fallen.state isEqualToString:@"idle"] ? nil
+              : [NSString stringWithFormat:@"state %@ after the interruption", fallen.state]));
+
+        // The engine is gone and nothing sounded yet: the whole reply is spoken by the voice of
+        // macOS, once, and no second request leaves.
+        VoiceController *fallback = [[VoiceController alloc] init];
+        FakeSynthesizer *fallbackSynthesizer = [[FakeSynthesizer alloc] init];
+        [fallback setValue:fallbackSynthesizer forKey:@"synthesizer"];
+        fallback.voiceMode = @"qwen";
+        FakeBridge *fallbackBridge = [[FakeBridge alloc] init];
+        [fallbackBridge.script addObjectsFromArray:@[
+            @{ @"code": @"engine_missing" },
+            @{ @"audio": TinyWav() },
+            @{ @"audio": TinyWav() },
+        ]];
+        fallback.daemonBridge = (DaemonBridge *)fallbackBridge;
+        [fallback speakText:@"Phrase une. Phrase deux." language:@"fr"];
+        Spin(0.1);
+        Report(@"qwen fallback to mac voice", fallbackBridge.qwenRequests.count != 1
+            ? [NSString stringWithFormat:@"%lu request(s) after the refusal, instead of 1", (unsigned long)fallbackBridge.qwenRequests.count]
+            : (fallbackSynthesizer.spoken.count == 2 ? nil
+              : [NSString stringWithFormat:@"%lu sentence(s) given to the voice of macOS, instead of the whole reply", (unsigned long)fallbackSynthesizer.spoken.count]));
+
+        // A sentence that fails once the reply has begun is skipped: the others follow, and the
+        // reply still ends in idle.
+        VoiceController *skip = [[VoiceController alloc] init];
+        FakeSynthesizer *skipSynthesizer = [[FakeSynthesizer alloc] init];
+        [skip setValue:skipSynthesizer forKey:@"synthesizer"];
+        skip.voiceMode = @"qwen";
+        FakeBridge *skipBridge = [[FakeBridge alloc] init];
+        [skipBridge.script addObjectsFromArray:@[
+            @{ @"audio": TinyWav() },
+            @{ @"code": @"timeout" },
+            @{ @"audio": TinyWav() },
+        ]];
+        skip.daemonBridge = (DaemonBridge *)skipBridge;
+        [skip speakText:@"Une. Deux. Trois." language:nil];
+        Spin(0.1);
+        NSString *skipProblem = nil;
+        if (skipBridge.qwenRequests.count != 3) {
+            skipProblem = [NSString stringWithFormat:@"%lu request(s), instead of 3", (unsigned long)skipBridge.qwenRequests.count];
+        } else if (skipSynthesizer.spoken.count != 0) {
+            skipProblem = @"the voice of macOS took over in the middle of a reply";
+        } else {
+            for (int i = 0; i < 4; i++) {
+                FakePlayer *current = (FakePlayer *)[skip valueForKey:@"audioPlayer"];
+                if (![current isKindOfClass:[FakePlayer class]]) break;
+                [skip audioPlayerDidFinishPlaying:current successfully:YES];
+                Spin(0.05);
+            }
+            if (![skip.state isEqualToString:@"idle"]) {
+                skipProblem = [NSString stringWithFormat:@"state %@ after the reply with one sentence skipped", skip.state];
+            }
+        }
+        Report(@"qwen skips a failed sentence", skipProblem);
     }
     return 0;
 }

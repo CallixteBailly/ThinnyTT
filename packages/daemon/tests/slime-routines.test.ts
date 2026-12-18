@@ -13,6 +13,7 @@ import type {
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
+import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 
 /** Answers each order when the test says so, with the text the test gives. */
 class ScriptedAdapter implements AgentAdapter {
@@ -58,12 +59,18 @@ class ScriptedAdapter implements AgentAdapter {
 describe("The routines the slime state carries", () => {
   let orchestrator: ThinnyOrchestrator | null = null;
   let handle: DaemonServerHandle | null = null;
+  let ttsMade: TtsEngineFixture | null = null;
   const tempDirs: string[] = [];
 
   afterEach(async () => {
     if (handle) {
       await handle.stop();
       handle = null;
+    }
+    if (ttsMade) {
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
+      ttsMade = null;
     }
     if (orchestrator) {
       await orchestrator.shutdown();
@@ -193,7 +200,8 @@ describe("The routines the slime state carries", () => {
     const uiDir = mkdtempSync(join(tmpdir(), "thinny-routines-ui-"));
     tempDirs.push(uiDir);
     writeFileSync(join(uiDir, "index.html"), "<!doctype html><html><body>ThinnyUI</body></html>", "utf8");
-    handle = await createDaemonServer({ port: 0, writeDaemonJson: false, uiDir, orchestrator: orch, computerUseSocket: false });
+    ttsMade = makeTtsEngine();
+    handle = await createDaemonServer({ port: 0, writeDaemonJson: false, uiDir, orchestrator: orch, computerUseSocket: false, tts: ttsMade.engine });
 
     const state = orch.getSlimeState();
     expect(state.activeMissions?.map((item) => item.id).sort()).toEqual(["mis-running", "mis-waiting"]);

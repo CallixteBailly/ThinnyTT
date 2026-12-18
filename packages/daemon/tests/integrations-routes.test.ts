@@ -9,6 +9,7 @@ import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import type { Fetcher } from "../src/telegram";
+import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 
 // Invented keys, written in two parts so that they read as none: they open nothing.
 const LINEAR_KEY = ["fake-linear-api", "key-for-tests-only-0000"].join("_");
@@ -75,11 +76,17 @@ describe("the outside services through the daemon", () => {
   let orchestrator: ThinnyOrchestrator | null = null;
   let handle: DaemonServerHandle | null = null;
   let dir = "";
+  let ttsMade: TtsEngineFixture | null = null;
 
   afterEach(async () => {
     if (handle) {
       await handle.stop();
       handle = null;
+    }
+    if (ttsMade) {
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
+      ttsMade = null;
     }
     if (orchestrator) {
       await orchestrator.shutdown();
@@ -117,6 +124,7 @@ describe("the outside services through the daemon", () => {
     // The assistant answers by its command router here: no model is called.
     db.updateSettings({ jarvisProvider: "deterministic", language: "fr" });
     const api = servicesApi();
+    ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
       port: 0,
       writeDaemonJson: false,
@@ -124,6 +132,7 @@ describe("the outside services through the daemon", () => {
       connectorStores: memoryConnectorStores(),
       connectorsFetch: api.fetcher,
       connectorsIdleMs: 5,
+      tts: ttsMade.engine,
     });
     await Bun.sleep(60);
     return { db, api };

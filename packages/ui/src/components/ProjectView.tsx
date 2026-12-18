@@ -1,12 +1,13 @@
 import React, { useState } from "react";
+import type { AgentAvailability, AgentModelMap, ProjectRecord } from "@thinnytt/shared";
 import { labelColon, useLang, useT } from "../i18n";
+import type { SettingsTab } from "./SettingsPanel";
 import type { ProjectGroup } from "../projectUtils";
-import { api } from "../api";
-import { ProjectInspect } from "./ProjectInspect";
-import { ProjectJournal } from "./ProjectJournal";
 import { ProjectTable } from "./ProjectTable";
-import { useProjectInspection } from "../useProjectInspection";
+import { ProjectTabBar } from "./report/ProjectTabBar";
+import { ProjectTabBody } from "./report/ProjectTabBody";
 import { useProjectJournal } from "../useProjectJournal";
+import { tabForProject, type ProjectTab } from "../projectTabs";
 
 export interface ProjectViewProps {
   group: ProjectGroup;
@@ -22,14 +23,20 @@ export interface ProjectViewProps {
   onReopenSession: (sessionId: string) => Promise<void>;
   /** Deletes the registered project (never offered for the no-project group). */
   onDeleteProject: (projectId: string) => void | Promise<void>;
+  /** Replaces the project in the list of the shell, after a change of its scope. */
+  onProject?: (project: ProjectRecord) => void;
+  /** The tools of the Mac, drawn by the agents of the team. */
+  agents?: readonly AgentAvailability[];
+  /** The model of each agent, set in the settings. */
+  agentModels?: AgentModelMap;
+  /** Opens the settings of the shell on a tab. */
+  onOpenSettings?: (tab: SettingsTab) => void;
 }
-
-type ProjectTab = "journal" | "sessions" | "inspect";
 
 /**
  * A project open in the console of the Expert. It opens on its journal: what is done, what runs
- * and what waits, each in one line. The table of its sessions is a tab away, and its inspection
- * (summary, sessions, skills, report of architecture) a third one. A group without a registered
+ * and what waits, each in one line. The other tabs sit beside it, the Rapport among them; the
+ * table of its sessions is drawn around the body when it is shown. A group without a registered
  * project has no journal: it keeps its table of sessions alone.
  */
 export const ProjectView: React.FC<ProjectViewProps> = (props) => {
@@ -37,66 +44,14 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
   const t = useT();
   const lang = useLang();
   const project = group.project;
-  const [tab, setTab] = useState<ProjectTab>("journal");
-  const [regenerating, setRegenerating] = useState(false);
-  const [reportError, setReportError] = useState<string | null>(null);
-  // One move each time the report was written again: the inspection is read once more, its report with it.
-  const [reportRefresh, setReportRefresh] = useState(0);
-  const { journal, error } = useProjectJournal(project?.id ?? null, refreshKey);
-  const { inspection, error: inspectError } = useProjectInspection(
-    project?.id ?? null,
-    refreshKey + reportRefresh,
-  );
-
-  /** Writes the report of architecture again, and says what failed, when it failed. */
-  const regenerate = () => {
-    if (!project || regenerating) return;
-    setRegenerating(true);
-    setReportError(null);
-    api.regenerateProjectReport(project.id).then(
-      (res) => {
-        setRegenerating(false);
-        if (res.report.error) {
-          setReportError(res.report.error);
-          return;
-        }
-        setReportRefresh((value) => value + 1);
-      },
-      (err) => {
-        setRegenerating(false);
-        setReportError(err instanceof Error ? err.message : String(err));
-      },
-    );
+  const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
+  const tab = tabForProject(last, project?.id ?? "");
+  const chooseTab = (next: ProjectTab) => {
+    if (project) setLast({ id: project.id, tab: next });
   };
+  const { journal, error } = useProjectJournal(project?.id ?? null, refreshKey);
 
-  const tabs = project ? (
-    <div className="seg" role="group" aria-label={t("projectViewSwitch")}>
-      <button
-        type="button"
-        className={`seg-btn${tab === "journal" ? " is-on" : ""}`}
-        aria-pressed={tab === "journal"}
-        onClick={() => setTab("journal")}
-      >
-        {t("projectJournalTab")}
-      </button>
-      <button
-        type="button"
-        className={`seg-btn${tab === "sessions" ? " is-on" : ""}`}
-        aria-pressed={tab === "sessions"}
-        onClick={() => setTab("sessions")}
-      >
-        {t("projectSessionsTab")}
-      </button>
-      <button
-        type="button"
-        className={`seg-btn${tab === "inspect" ? " is-on" : ""}`}
-        aria-pressed={tab === "inspect"}
-        onClick={() => setTab("inspect")}
-      >
-        {t("projectInspectTab")}
-      </button>
-    </div>
-  ) : null;
+  const tabs = project ? <ProjectTabBar tab={tab} onChange={chooseTab} /> : null;
 
   const table = (
     <ProjectTable
@@ -135,7 +90,7 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
           </div>
         </div>
 
-        <div className="head-actions">
+        <div className="head-actions project-head-actions">
           {tabs}
           {/* Secondary: the header of the centre, right above, already carries the primary one */}
           <button
@@ -157,33 +112,20 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
         </div>
       </header>
 
-      {tab === "inspect" ? (
-        inspection ? (
-          <ProjectInspect
-            inspection={inspection}
-            regenerating={regenerating}
-            reportError={reportError}
-            onRegenerate={regenerate}
-            onSelectSession={props.onSelectSession}
-          />
-        ) : inspectError ? (
-          <div className="strips-empty">
-            <strong>{t("inspectUnavailable")}</strong>
-            <span>{inspectError}</span>
-          </div>
-        ) : null
-      ) : journal ? (
-        <ProjectJournal
-          journal={journal}
-          onSelectSession={props.onSelectSession}
-          onShowAllSessions={() => setTab("sessions")}
-        />
-      ) : error ? (
-        <div className="strips-empty">
-          <strong>{t("journalUnavailable")}</strong>
-          <span>{error}</span>
-        </div>
-      ) : null}
+      <ProjectTabBody
+        tab={tab}
+        project={project}
+        refreshKey={refreshKey}
+        journal={journal}
+        journalError={error}
+        onSelectSession={props.onSelectSession}
+        onShowAllSessions={() => chooseTab("sessions")}
+        onOpenTab={chooseTab}
+        onProject={props.onProject}
+        agents={props.agents}
+        agentModels={props.agentModels}
+        onOpenSettings={props.onOpenSettings}
+      />
     </div>
   );
 };

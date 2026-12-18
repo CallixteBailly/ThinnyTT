@@ -1,4 +1,5 @@
 import {
+  countActions,
   isSessionVisibleInSlime,
   normalizeRuleCategory,
   type AgentType,
@@ -9,11 +10,13 @@ import {
   type LanguageCode,
   type MissionStep,
   type PendingProposal,
+  type ProjectRecord,
   type ResolvedLanguage,
   type ScheduleRecord,
   type ScheduleTiming,
   type SessionRecord,
   type ThinnySettings,
+  type WorkStage,
 } from "@thinnytt/shared";
 import { summarizeTurnOutput, truncateSummary } from "./adapters/types";
 import {
@@ -44,6 +47,10 @@ import { computerBatchFromTool, computerRequestFromTool, computerUseToolSchemas 
 import { getGitDiff } from "./git";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "./llm-keys";
 import { LLM_PROVIDERS } from "./llm-providers";
+import { buildByokPlan, MemoryByokKeyStore, type ByokKeyStore, type ByokPlan, type ByokRouteCandidate } from "./byok";
+import { createLlmClient, type LlmChatMessage, type LlmToolSpec } from "./llm-client";
+import { resolveModels, resolveReplyPath, type LlmClassifyFallback, type RouteDecision } from "./model-router";
+import { readAnthropicContent, readOpenAiAssistantMessage, type ReplyDeltaSink } from "./model-stream";
 import type { ThinnyOrchestrator } from "./orchestrator";
 import type { OutlookMessage } from "./outlook-connector";
 import { normalizeScheduleTiming, type ScheduleInput } from "./schedule";
@@ -95,6 +102,11 @@ export interface JarvisSupervisorOptions {
   now?: () => number;
   /** How long a choice of skills waits for the model before the words of the order decide alone. */
   skillChoiceTimeoutMs?: number;
+  /**
+   * The keys of the BYOK providers. The daemon entry gives the Keychain of the machine; a
+   * supervisor built without one keeps the keys given to it in memory only.
+   */
+  byokKeys?: ByokKeyStore;
 }
 
 /** Where the assistant talks to its model, when one is configured. */
@@ -262,24 +274,39 @@ export function answerNameQuestion(text: string, language: ResolvedLanguage, nam
   return language === "en" ? `I am ${name}, the ThinnyTT assistant.` : `Je m'appelle ${name}, l'assistant de ThinnyTT.`;
 }
 
-function toSpeechText(markdown: string, maxLen = 220): string {
-  const cleaned = markdown
+// An address written as is. Only its name is said: the voice spells the rest out letter by letter.
+const BARE_ADDRESS = /https?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*/g;
+// An emoji with everything that completes it (skin tone, joiner, keycap, selector) and the
+// flags. A digit, # or * counts only as the base of a keycap, so a number is never touched.
+const EMOJI = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0F]+/gu;
+
+/**
+ * The reply as it is read aloud: the whole reply, without what is for the eye only. Markdown
+ * marks, code, the address of a link, an emoji (the voice of macOS reads each one as its long
+ * name: 2.6 s for a smiley) are left out. Nothing is cut: until 2026-12-16 the text was stopped
+ * at 220 characters, and a story was never read to its end.
+ */
+export function toSpeechText(markdown: string): string {
+  return markdown
     .replace(/```[\s\S]*?```/g, "")
+    // A picture and a link keep their label, never their address.
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")
     .replace(/^#+\s*/gm, "")
+    .replace(/^[-*]\s+\[[ xX]\]\s+/gm, "")
     .replace(/^[-*]\s+/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(BARE_ADDRESS, (address, name: string) => name + (address.match(/[.,;:!?)\]]+$/)?.[0] ?? ""))
+    .replace(EMOJI, (emoji) =>
+      // The signs ©, ® and ™ are pictographs too: the voice reads them as words, they stay.
+      /^[\u00A9\u00AE\u2122\uFE0F]+$/u.test(emoji) ? emoji.replace(/\uFE0F/gu, "") : "",
+    )
     .replace(/\s+/g, " ")
+    .replace(/ ([,.)\]])/g, "$1")
     .trim();
-
-  if (cleaned.length <= maxLen) return cleaned;
-  const cut = cleaned.slice(0, maxLen);
-  const lastPeriod = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
-  if (lastPeriod > maxLen * 0.45) {
-    return cut.slice(0, lastPeriod + 1).trim();
-  }
-  return `${cut.trim()}...`;
 }
 
 function extractAgentFromText(text: string): AgentType | null {
@@ -437,6 +464,8 @@ async function fetchLiveWeather(
 
 export class JarvisSupervisor {
   private readonly orchestrator: ThinnyOrchestrator;
+  /** The keys of the BYOK providers, read for each turn: a key saved in the settings is picked up at once. */
+  private readonly byokKeys: ByokKeyStore;
   private readonly missionPromises = new Map<string, Promise<JarvisMission>>();
   private readonly missionPlans = new Map<string, PlannedStep[]>();
   private readonly stoppedMissions = new Set<string>();
@@ -483,6 +512,7 @@ export class JarvisSupervisor {
     this.memoryWired = options.memory === true;
     this.now = options.now ?? (() => Date.now());
     this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
+    this.byokKeys = options.byokKeys ?? new MemoryByokKeyStore();
   }
 
   /** True when the memory is wired and switched on in the settings. */
@@ -741,8 +771,10 @@ export class JarvisSupervisor {
         return finish(this.missionStarted(mission, language, input.source));
       }
 
-      // Use cloud LLM tool-calling if enabled and API key is available
-      const llmReply = await this.tryCloudLlm(input.text, language, history, remember);
+      // Use cloud LLM tool-calling if enabled and API key is available. The reply streams only
+      // when the voice would read it: elsewhere the pieces have nowhere to go.
+      const streamReply = settings.ttsEnabled && settings.autoSpeakReplies && !input.quiet;
+      const llmReply = await this.tryCloudLlm(input.text, language, history, remember, streamReply);
       if (llmReply) {
         // An agent run as the supervisor through its CLI is not an API to ask again.
         if (remember && settings.jarvisProvider !== "local-cli") {
@@ -1630,6 +1662,56 @@ export class JarvisSupervisor {
           };
         }
 
+        case "list_actions": {
+          const project = this.projectNamed(args.project);
+          if (!project) return refused(toolName, this.projectError(args.project));
+          const view = (await this.orchestrator.actionsOf(project.id)) ?? { actions: [], doneMore: 0, sessions: [] };
+          return {
+            ok: true,
+            result: {
+              project: project.name,
+              counts: countActions(view.actions),
+              doneMore: view.doneMore,
+              actions: view.actions.map((action) => ({ id: action.id, title: action.title, status: action.status, stage: action.stage, branch: action.branch, session: action.sessionId })),
+            },
+            action: { tool: toolName, ok: true, summary: `${view.actions.length} action(s) in ${project.name}` },
+          };
+        }
+
+        case "create_action": {
+          const project = this.projectNamed(args.project);
+          if (!project) return refused(toolName, this.projectError(args.project));
+          const title = typeof args.title === "string" ? args.title : "";
+          if (!title.trim()) return refused(toolName, "Title required");
+          const outcome = this.orchestrator.createAction(project.id, {
+            title,
+            details: typeof args.details === "string" ? args.details : undefined,
+            stage: typeof args.stage === "string" ? (args.stage as WorkStage) : undefined,
+            branch: typeof args.branch === "string" ? args.branch : undefined,
+          });
+          if (!outcome || !outcome.ok) return refused(toolName, outcome?.error ?? "Project not found");
+          return {
+            ok: true,
+            result: { id: outcome.action.id, title: outcome.action.title, status: outcome.action.status },
+            action: { tool: toolName, ok: true, summary: `action created: ${outcome.action.title}` },
+          };
+        }
+
+        case "move_action": {
+          const id = typeof args.id === "string" ? args.id.trim() : "";
+          const status = typeof args.status === "string" ? args.status : "";
+          if (!id || !status) return refused(toolName, "Action id and status required");
+          const outcome = await this.orchestrator.moveAction(id, status, null);
+          if (!outcome) return refused(toolName, "Action not found");
+          if (!outcome.ok) return refused(toolName, outcome.error);
+          const moved = outcome.view.actions.find((item) => item.id === id);
+          return {
+            ok: true,
+            result: { id, status: moved?.status ?? status },
+            action: { tool: toolName, ok: true, summary: `action moved to ${moved?.status ?? status}` },
+          };
+        }
+
         case "create_schedule": {
           // Checked in full, then proposed: what the user agrees to is what will run. Nothing is
           // created here, only once the user said yes.
@@ -1811,7 +1893,7 @@ export class JarvisSupervisor {
           );
           const turns = this.orchestrator.db.listTurnUsageWithSessions(range.startIso, range.endIso).map((t) => ({
             ...t,
-            isScheduled: scheduledIds.has(t.sessionId),
+            isScheduled: t.sessionId !== null && scheduledIds.has(t.sessionId),
           }));
           const report = buildUsageReport({
             month: range.month,
@@ -2962,6 +3044,7 @@ export class JarvisSupervisor {
     language: ResolvedLanguage,
     history: readonly ChatTurn[],
     remember: boolean,
+    stream = false,
   ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] } | null> {
     const settings = this.orchestrator.db.getSettings();
     this.llmOutcome = "ok";
@@ -2986,21 +3069,223 @@ export class JarvisSupervisor {
     }
 
     const route = this.chatRoute(settings);
-    if (!route) {
+    // The lanes BYOK, read for this turn: a key saved a moment ago is picked up at once.
+    const byokPlan = await this.byokPlan(settings, route?.providerId ?? null);
+    if (!route && !byokPlan) {
       this.llmOutcome = "no-key";
       return null;
     }
+    // Which lane the order takes: the light model for what the words say is simple, the model of
+    // the settings for what asks to reason.
+    const { fastModel, deepModel } = byokPlan
+      ? {
+          fastModel: byokPlan.flash[0]?.model ?? "",
+          deepModel: byokPlan.deep[0]?.model ?? "",
+        }
+      : resolveModels({ providerId: route!.providerId, model: route!.model });
+    const decision = await resolveReplyPath(userText, this.classifyFallback(fastModel));
+    const startedAt = this.now();
+    let firstTokenMs: number | null = null;
+    const onDelta: ReplyDeltaSink | undefined = stream
+      ? (delta, reset) => {
+          if (firstTokenMs === null) firstTokenMs = this.now() - startedAt;
+          this.orchestrator.emit({ type: "jarvis.reply_delta", payload: { delta, language, reset } });
+        }
+      : undefined;
     // What the assistant keeps about the user goes into the prompt, as notes.
     const facts = remember
       ? this.orchestrator.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS).map((fact) => fact.text)
       : [];
-    try {
-      return route.style === "anthropic"
-        ? await this.runAnthropicToolLoop(userText, language, route.key, route.model, history, facts)
-        : await this.runOpenAiToolLoop(userText, language, route.key, route.model, route.providerId, history, facts);
-    } catch {
+
+    if (byokPlan) {
+      const lane = decision.path === "fast" ? byokPlan.flash : byokPlan.deep;
+      const reply = await this.runByokLane(userText, language, lane, decision, history, facts, onDelta, startedAt);
+      if (reply) return reply;
       return null;
     }
+
+    const model = decision.path === "fast" ? fastModel : deepModel;
+    try {
+      const reply =
+        route!.style === "anthropic"
+          ? await this.runAnthropicToolLoop(userText, language, route!.key, model, history, facts, onDelta)
+          : await this.runOpenAiToolLoop(
+              userText,
+              language,
+              route!.key,
+              model,
+              route!.providerId,
+              history,
+              facts,
+              onDelta,
+            );
+      this.logRoute(decision, model, startedAt, firstTokenMs, "ok", route!.providerId);
+      return reply;
+    } catch (error) {
+      this.logRoute(
+        decision,
+        model,
+        startedAt,
+        firstTokenMs,
+        `error: ${String(error instanceof Error ? error.message : error).slice(0, 80)}`,
+        route!.providerId,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The short classification call the heuristics may fall back on: one word from the light
+   * model, within a tight timeout. Off unless the environment asks for it, or when no model of
+   * the fast lane is known.
+   */
+  private classifyFallback(fastModel: string): LlmClassifyFallback | undefined {
+    if (process.env.THINNY_ROUTE_LLM_FALLBACK !== "1") return undefined;
+    if (!fastModel.trim()) return undefined;
+    return {
+      enabled: true,
+      ask: (system, user, maxTokens) => this.askModel(system, user, maxTokens, fastModel),
+    };
+  }
+
+  /** The two lanes BYOK of a turn, or null when the settings leave them off or no provider answers. */
+  private byokPlan(settings: ThinnySettings, chatProviderId: string | null): Promise<ByokPlan | null> {
+    return buildByokPlan(settings, this.byokKeys, process.env, chatProviderId);
+  }
+
+  /**
+   * A turn on its lane BYOK: the provider the settings chose first, then the others that have a
+   * key. A provider whose key is refused, or whose API fails, hands the turn to the next, and
+   * what it had begun to say is taken back before the next one starts. Null when none answered.
+   */
+  private async runByokLane(
+    userText: string,
+    language: ResolvedLanguage,
+    lane: readonly ByokRouteCandidate[],
+    decision: RouteDecision,
+    history: readonly ChatTurn[],
+    facts: readonly string[],
+    onDelta?: ReplyDeltaSink,
+    startedAt: number = this.now(),
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] } | null> {
+    for (let index = 0; index < lane.length; index++) {
+      const candidate = lane[index]!;
+      const next = lane[index + 1];
+      let firstTokenMs: number | null = null;
+      const sink: ReplyDeltaSink | undefined = onDelta
+        ? (delta, reset) => {
+            if (firstTokenMs === null && delta) firstTokenMs = this.now() - startedAt;
+            onDelta(delta, reset);
+          }
+        : undefined;
+      try {
+        const reply = await this.runByokToolLoop(userText, language, candidate, history, facts, sink);
+        this.logRoute(decision, candidate.model, startedAt, firstTokenMs, "ok", candidate.providerId);
+        return reply;
+      } catch (error) {
+        this.noteModelError(error);
+        const reason = String(error instanceof Error ? error.message : error).slice(0, 80);
+        this.logRoute(
+          decision,
+          candidate.model,
+          startedAt,
+          firstTokenMs,
+          `error: ${reason}${next ? ` fallback: ${next.providerId}` : ""}`,
+          candidate.providerId,
+        );
+        onDelta?.("", true);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The tool loop of a lane BYOK: the same conversation the two older loops carry, written in the
+   * dialect of the provider the client speaks, with the pieces of the answer leaving as they come.
+   */
+  private async runByokToolLoop(
+    userText: string,
+    language: ResolvedLanguage,
+    candidate: ByokRouteCandidate,
+    history: readonly ChatTurn[],
+    facts: readonly string[],
+    onDelta?: ReplyDeltaSink,
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+    const client = createLlmClient({
+      providerId: candidate.providerId,
+      apiKey: candidate.key,
+      baseUrl: candidate.baseUrl,
+    });
+    // From here on, a failure is the model's: it is said so unless a reply comes back.
+    this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
+    const actions: JarvisActionResult[] = [];
+    // The earlier exchanges, then the message being answered.
+    const messages: LlmChatMessage[] = [
+      { role: "system", content: this.buildSystemPrompt(language, facts) },
+      ...history.map((turn) => ({ role: turn.role, content: turn.content }) as LlmChatMessage),
+      { role: "user", content: userText },
+    ];
+    const tools: LlmToolSpec[] = this.getToolSchemas().map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.input_schema,
+    }));
+
+    for (let turn = 0; turn < 10; turn++) {
+      const reply = await client.chat({
+        model: candidate.model,
+        messages,
+        tools,
+        maxTokens: 600,
+        stream: true,
+        onDelta,
+      });
+      if (reply.toolCalls.length === 0) {
+        const replyText = reply.content.trim() || "OK";
+        return { replyText, speechText: toSpeechText(replyText), actions };
+      }
+      // What the model said before calling its tools is not the reply: the stream starts over.
+      if (reply.content.trim()) onDelta?.("", true);
+      messages.push({ role: "assistant", content: reply.content, toolCalls: reply.toolCalls });
+      for (const call of reply.toolCalls) {
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+        } catch {
+          parsedArgs = {};
+        }
+        const exec = await this.executeTool(call.function.name, parsedArgs);
+        actions.push(exec.action);
+        messages.push({
+          role: "tool",
+          toolCallId: call.id,
+          toolName: call.function.name,
+          content: JSON.stringify(exec.result),
+        });
+      }
+    }
+
+    const fallback = language === "en" ? "Actions executed." : "Actions executees.";
+    return { replyText: fallback, speechText: fallback, actions };
+  }
+
+  /** One line per turn: what the order was read as, which model answered it, and what it cost. */
+  private logRoute(
+    decision: RouteDecision,
+    model: string,
+    startedAt: number,
+    firstTokenMs: number | null,
+    outcome: string,
+    provider?: string,
+  ): void {
+    const first = firstTokenMs === null ? "-" : String(Math.round(firstTokenMs));
+    const who = provider ? ` provider=${provider}` : "";
+    console.log(
+      `[model-router] intent=${decision.intent} path=${decision.path} via=${decision.via} model=${model}${who}` +
+        ` classifyMs=${Math.round(decision.classifyMs)} firstTokenMs=${first} totalMs=${Math.round(
+          this.now() - startedAt,
+        )} ${outcome}`,
+    );
   }
 
   /**
@@ -3267,6 +3552,39 @@ export class JarvisSupervisor {
         input_schema: { type: "object", properties: {} },
       },
       {
+        name: "list_actions",
+        description: "List the actions of a project: id, title, status (todo, doing, review, done), stage, branch and session.",
+        input_schema: {
+          type: "object",
+          properties: { project: { type: "string", description: "Name or id of the project" } },
+          required: ["project"],
+        },
+      },
+      {
+        name: "create_action",
+        description: "Create an action to do later in a project. Nothing is launched: the owner launches it from the board.",
+        input_schema: {
+          type: "object",
+          properties: {
+            project: { type: "string", description: "Name or id of the project" },
+            title: { type: "string" },
+            details: { type: "string" },
+            stage: { type: "string", enum: ["plan", "implementation", "tests", "review", "docs"] },
+            branch: { type: "string" },
+          },
+          required: ["project", "title"],
+        },
+      },
+      {
+        name: "move_action",
+        description: "Move an action of a project to another column.",
+        input_schema: {
+          type: "object",
+          properties: { id: { type: "string" }, status: { type: "string", enum: ["todo", "doing", "review", "done"] } },
+          required: ["id", "status"],
+        },
+      },
+      {
         name: "create_schedule",
         description:
           "Propose a scheduled task: an agent would be given a prompt later, or again and again. " +
@@ -3445,6 +3763,10 @@ export class JarvisSupervisor {
         .map((s) => `- ${s.name} (v${s.version}): ${s.description || s.body.slice(0, 100)}`);
       sections.push(`Learned procedures:\n${skillLines.join("\n")}`);
     }
+    // The actions board: the assistant plans work for later, it never launches an action itself.
+    sections.push(
+      "You also hold the board of the actions of a project: list_actions, create_action, move_action. An action is created without launching anything.",
+    );
     sections.push(buildDynamicPrompt(new Date(this.now()), language));
     // What waits for a yes is named here, with its id: the model may run it, never decide of it.
     const pending = this.livePending();
@@ -3484,6 +3806,24 @@ export class JarvisSupervisor {
     return { id: null, error: `Unknown project: "${name}". Known projects: ${known.join(", ") || "none"}.` };
   }
 
+  /** The project a tool names, by its id or by its name. Null when the name is empty or unknown. */
+  private projectNamed(value: unknown): ProjectRecord | null {
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name) return null;
+    return this.orchestrator.db.listProjects().find((project) => project.id === name || project.name.toLowerCase() === name.toLowerCase()) ?? null;
+  }
+
+  /**
+   * Why a tool of the actions that named a project gets nothing: an empty name is asked again, a
+   * named one that is not there is told the projects known, in the words of `projectForSchedule`.
+   */
+  private projectError(value: unknown): string {
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name) return "Project required: give its name or its id";
+    const known = this.orchestrator.db.listProjects().map((item) => item.name);
+    return `Unknown project: "${name}". Known projects: ${known.join(", ") || "none"}.`;
+  }
+
   /**
    * The task the model named, by its id or by a title that matches one task only. A voice gives
    * titles without their capitals or their accents, so the match ignores both.
@@ -3515,6 +3855,7 @@ export class JarvisSupervisor {
     model: string,
     history: readonly ChatTurn[],
     facts: readonly string[],
+    onDelta?: ReplyDeltaSink,
   ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
     // From here on, a failure is the model's: it is said so unless a reply comes back.
     this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
@@ -3541,6 +3882,7 @@ export class JarvisSupervisor {
           system: this.buildSystemPrompt(language, facts),
           tools,
           messages,
+          stream: true,
         }),
       });
 
@@ -3549,11 +3891,8 @@ export class JarvisSupervisor {
         throw new Error(`Anthropic API returned ${res.status}`);
       }
 
-      const data = (await res.json()) as {
-        content?: Array<Record<string, unknown>>;
-        stop_reason?: string;
-      };
-      const content = Array.isArray(data.content) ? data.content : [];
+      // The pieces of the answer leave as they arrive; a body that is not a stream is read whole.
+      const content = await readAnthropicContent(res, onDelta);
       const toolUses = content.filter((b) => b.type === "tool_use");
       const textParts = content
         .filter((b) => b.type === "text" && typeof b.text === "string")
@@ -3563,6 +3902,8 @@ export class JarvisSupervisor {
         const replyText = textParts.join("\n").trim() || "OK";
         return { replyText, speechText: toSpeechText(replyText), actions };
       }
+      // What the model said before calling its tools is not the reply: the stream starts over.
+      if (textParts.join("").trim()) onDelta?.("", true);
 
       messages.push({ role: "assistant", content });
       const toolResults: Array<Record<string, unknown>> = [];
@@ -3616,6 +3957,7 @@ export class JarvisSupervisor {
     providerId: keyof typeof LLM_PROVIDERS = "openai",
     history: readonly ChatTurn[] = [],
     facts: readonly string[] = [],
+    onDelta?: ReplyDeltaSink,
   ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
     const safeUrl = this.staticEndpointForProvider(providerId);
     // From here on, a failure is the model's: it is said so unless a reply comes back.
@@ -3650,6 +3992,7 @@ export class JarvisSupervisor {
           messages,
           tools,
           max_tokens: 600,
+          stream: true,
         }),
       });
 
@@ -3658,27 +4001,18 @@ export class JarvisSupervisor {
         throw new Error(`OpenAI-compatible API returned ${res.status}`);
       }
 
-      const data = (await res.json()) as {
-        choices?: Array<{
-          message?: {
-            content?: string | null;
-            tool_calls?: Array<{
-              id: string;
-              function: { name: string; arguments: string };
-            }>;
-          };
-        }>;
-      };
-
-      const msg = data.choices?.[0]?.message;
-      const toolCalls = msg?.tool_calls ?? [];
+      // The pieces of the answer leave as they arrive; a body that is not a stream is read whole.
+      const msg = await readOpenAiAssistantMessage(res, onDelta);
+      const toolCalls = msg.tool_calls ?? [];
 
       if (toolCalls.length === 0) {
-        const replyText = (msg?.content ?? "").trim() || "OK";
+        const replyText = msg.content.trim() || "OK";
         return { replyText, speechText: toSpeechText(replyText), actions };
       }
+      // What the model said before calling its tools is not the reply: the stream starts over.
+      if (msg.content.trim()) onDelta?.("", true);
 
-      messages.push(msg as Record<string, unknown>);
+      messages.push(msg as unknown as Record<string, unknown>);
       for (const tc of toolCalls) {
         let parsedArgs: Record<string, unknown> = {};
         try {
@@ -3760,11 +4094,12 @@ export class JarvisSupervisor {
 
   /**
    * One request to the model of the assistant, without tools: a system message and a user
-   * message. It goes where the chat goes, with the same key. Null when no model is configured,
-   * or when the request failed: a failure here is never the failure of the reply that precedes
-   * it, and nothing of it reaches `llmOutcome`.
+   * message. It goes where the chat goes, with the same key; a model name given last answers in
+   * place of the one of the route, as the light model of a classification. Null when no model is
+   * configured, or when the request failed: a failure here is never the failure of the reply that
+   * precedes it, and nothing of it reaches `llmOutcome`.
    */
-  private async askModel(system: string, user: string, maxTokens: number): Promise<string | null> {
+  private async askModel(system: string, user: string, maxTokens: number, modelOverride?: string): Promise<string | null> {
     const route = this.chatRoute(this.orchestrator.db.getSettings());
     if (!route) return null;
     try {
@@ -3777,7 +4112,7 @@ export class JarvisSupervisor {
             "anthropic-version": "2023-06-01",
           },
           body: JSON.stringify({
-            model: route.model || "claude-sonnet-4-20250514",
+            model: modelOverride || route.model || "claude-sonnet-4-20250514",
             max_tokens: maxTokens,
             system,
             messages: [{ role: "user", content: user }],
@@ -3795,7 +4130,7 @@ export class JarvisSupervisor {
       // budget and the answer comes cut: it is switched off there, and there alone.
       const withoutThinking = route.providerId === "zai" || route.providerId === "zai-coding-plan";
       const payload: Record<string, unknown> = {
-        model: route.model,
+        model: modelOverride || route.model,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },

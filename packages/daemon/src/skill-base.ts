@@ -45,10 +45,12 @@ export function buildSkillsBrief(
   skills: readonly BaseSkill[],
   order: string,
   missing: ReadonlyMap<string, readonly string[]> = new Map(),
+  notes: Readonly<Record<string, string>> = {},
 ): string {
   const lines = skills.flatMap((skill, rank) => [
     `${rank + 1}. ${skill.name}: ${skill.description}`,
     `   SKILL.md: ${skill.file}`,
+    ...(notes[skill.name] ? [`   For this project: ${notes[skill.name]}`] : []),
     ...(missing.has(skill.name) ? [`   Tools not found on this machine: ${(missing.get(skill.name) ?? []).join(", ")}`] : []),
   ]);
   const lacking = skills.filter((skill) => missing.has(skill.name));

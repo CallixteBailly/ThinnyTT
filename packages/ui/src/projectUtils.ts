@@ -5,6 +5,7 @@ import {
   type SessionStatus,
 } from "@thinnytt/shared";
 import type { UiSession } from "./api";
+import { failureLine } from "./failureLine";
 import { STATUS_LABELS, tr, type UiLang } from "./i18n";
 
 export const NO_PROJECT_KEY = "__no_project__";
@@ -95,7 +96,8 @@ export function latestStreamLine(streamingText?: string): string {
 
 export function getSessionPreviewText(
   session: UiSession,
-  streamingText?: string
+  streamingText?: string,
+  lang?: UiLang
 ): { text: string; isLive: boolean } {
   if (session.status === "running") {
     const progress = session.progressText?.trim();
@@ -112,6 +114,10 @@ export function getSessionPreviewText(
     }
     return { text: "", isLive: false };
   }
+
+  // A session in error says the cause the daemon read, when it read one.
+  const cause = lang ? failureLine(session, lang) : null;
+  if (cause) return { text: cause, isLive: false };
 
   return {
     text: session.lastSummary?.trim() || "",

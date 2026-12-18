@@ -5,9 +5,11 @@ import { dirname, join } from "node:path";
 import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
 import { normalizeProjectSkills } from "./project-scope";
 import { plainSnippet, plainText } from "./search-snippet";
+import { readFailure } from "./turn-recovery";
 import {
   AGENT_TIERS,
   DEFAULT_SETTINGS,
+  type ActionStatus,
   type AgentTier,
   type AgentType,
   type ApprovalRequest,
@@ -26,8 +28,13 @@ import {
   type MissionStatus,
   type MissionStep,
   type RemoteDevice,
+  type SessionDiagnosis,
   normalizeAssistantName,
+  normalizeByokCustomBaseUrl,
   normalizeClockTime,
+  normalizeColorScheme,
+  normalizeConsoleTheme,
+  consoleThemeMode,
   normalizeDashboardTheme,
   normalizeDigitsSetting,
   normalizeAutoCompactPercent,
@@ -37,8 +44,13 @@ import {
   normalizeMemoryStage,
   normalizeN8nBaseUrlSetting,
   normalizePortSetting,
+  normalizeRouteSlotBinding,
   normalizeRuleCategory,
+  normalizeStageModels,
+  nextPosition,
+  PROJECT_INSTRUCTIONS_MAX,
   sanitizeWritingStyle,
+  type ProjectAction,
   type ProjectRecord,
   type ProjectSkillScope,
   type ResolvedLanguage,
@@ -57,10 +69,13 @@ import {
   type SessionStatus,
   type SpecialistAgent,
   type SpecialistState,
+  type StageModels,
   type ThinnySettings,
   type ToolStatus,
+  type TtsDesignedVoice,
   type TurnUsage,
   type VaultEntry,
+  type WorkStage,
 } from "@thinnytt/shared";
 
 export interface SessionListFilters {
@@ -95,8 +110,40 @@ interface ProjectRow {
   default_agent: string;
   git_branch: string | null;
   skills_json: string | null;
+  production_branch: string | null;
+  instructions: string;
+  stage_models_json: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProjectActionRow {
+  id: string;
+  project_id: string;
+  title: string;
+  details: string;
+  status: string;
+  stage: string | null;
+  branch: string | null;
+  session_id: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  done_at: string | null;
+}
+
+export interface NewProjectActionInput {
+  id?: string;
+  projectId: string;
+  title: string;
+  details?: string;
+  status?: ActionStatus;
+  stage?: WorkStage | null;
+  branch?: string | null;
+  sessionId?: string | null;
+  position?: number;
+  createdAt?: string;
+  doneAt?: string | null;
 }
 
 interface SessionRow {
@@ -123,6 +170,7 @@ interface SessionRow {
   archived_at: string | null;
   pinned_skills: string | null;
   specialist_id: string | null;
+  diagnosis_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -249,9 +297,10 @@ interface LearnedSkillRow {
   updated_at: string;
 }
 
+/** A turn and the session it was spent on. `sessionId` is null for a session the owner deleted: it then keeps its name and its agent. */
 export interface TurnUsageJoinedRow {
   id: string;
-  sessionId: string;
+  sessionId: string | null;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -261,7 +310,7 @@ export interface TurnUsageJoinedRow {
   createdAt: string;
   sessionTitle: string;
   agentType: AgentType;
-  sessionStatus: SessionStatus;
+  sessionStatus: SessionStatus | "deleted";
   lastSummary: string;
   missionId: string | null;
 }
@@ -312,6 +361,7 @@ export function getDefaultDbPath(): string {
 }
 
 function mapProjectRow(row: ProjectRow): ProjectRecord {
+  const stageModels = normalizeStageModels(row.stage_models_json);
   return {
     id: row.id,
     name: row.name,
@@ -319,8 +369,28 @@ function mapProjectRow(row: ProjectRow): ProjectRecord {
     defaultAgent: row.default_agent as AgentType,
     gitBranch: row.git_branch,
     skills: normalizeProjectSkills(row.skills_json),
+    productionBranch: row.production_branch ?? null,
+    instructions: row.instructions,
+    ...(Object.keys(stageModels).length > 0 ? { stageModels } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function mapActionRow(row: ProjectActionRow): ProjectAction {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    title: row.title,
+    details: row.details,
+    status: row.status as ActionStatus,
+    stage: row.stage ? (row.stage as WorkStage) : null,
+    branch: row.branch,
+    sessionId: row.session_id,
+    position: row.position,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    doneAt: row.done_at,
   };
 }
 
@@ -332,6 +402,19 @@ function readPinnedSkills(raw: string | null): string[] {
     return Array.isArray(parsed) ? parsed.filter((name): name is string => typeof name === "string") : [];
   } catch {
     return [];
+  }
+}
+
+/** The cause kept on a session in error, stored as JSON; anything else reads as none. */
+function readDiagnosis(raw: string | null): SessionDiagnosis | null {
+  if (!raw) return null;
+  try {
+    const parsed: Partial<SessionDiagnosis> = JSON.parse(raw);
+    return typeof parsed.kind === "string"
+      ? { kind: parsed.kind, resetAt: typeof parsed.resetAt === "number" ? parsed.resetAt : null, retry: parsed.retry ?? null }
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -360,6 +443,7 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     archivedAt: row.archived_at,
     pinnedSkills: readPinnedSkills(row.pinned_skills),
     specialistId: row.specialist_id ?? null,
+    diagnosis: readDiagnosis(row.diagnosis_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -831,6 +915,7 @@ export class ThinnyDatabase {
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.initSchema();
     this.initProjectColumns();
+    this.initTurnUsageSurvivesDelete();
   }
 
   private initSchema(): void {
@@ -842,6 +927,8 @@ export class ThinnyDatabase {
         default_agent TEXT NOT NULL,
         git_branch TEXT,
         skills_json TEXT NOT NULL DEFAULT '{"sources":[],"skills":[]}',
+        instructions TEXT NOT NULL DEFAULT '',
+        stage_models_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -979,18 +1066,28 @@ export class ThinnyDatabase {
 
       CREATE TABLE IF NOT EXISTS turn_usage (
         id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
         input_tokens INTEGER NOT NULL,
         output_tokens INTEGER NOT NULL,
         cache_read_tokens INTEGER NOT NULL DEFAULT 0,
         cache_write_tokens INTEGER NOT NULL DEFAULT 0,
         cost_usd REAL,
         model TEXT,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        deleted_title TEXT,
+        deleted_agent_type TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_turn_usage_session
         ON turn_usage (session_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS session_tombstones (
+        agent_type TEXT NOT NULL,
+        native_session_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        deleted_at TEXT NOT NULL,
+        PRIMARY KEY (agent_type, native_session_id)
+      );
 
       CREATE TABLE IF NOT EXISTS schedules (
         id TEXT PRIMARY KEY,
@@ -1011,6 +1108,22 @@ export class ThinnyDatabase {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS project_actions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'todo',
+        stage TEXT,
+        branch TEXT,
+        session_id TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        done_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_actions_open ON project_actions (project_id, status, position);
 
       CREATE TABLE IF NOT EXISTS schedule_runs (
         id TEXT PRIMARY KEY,
@@ -1113,6 +1226,15 @@ export class ThinnyDatabase {
         revoked_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS tts_voices (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        language TEXT NOT NULL,
+        seed INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
       CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
         content,
         content='messages',
@@ -1188,6 +1310,7 @@ export class ThinnyDatabase {
       "ALTER TABLE schedules ADD COLUMN only_when_changed INTEGER NOT NULL DEFAULT 0",
       "ALTER TABLE schedules ADD COLUMN last_output_hash TEXT",
       "ALTER TABLE sessions ADD COLUMN specialist_id TEXT",
+      "ALTER TABLE sessions ADD COLUMN diagnosis_json TEXT",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -1198,14 +1321,54 @@ export class ThinnyDatabase {
     }
   }
 
+  /**
+   * A row of usage went with its session (a cascade). It now stays when the owner deletes the
+   * session, under the name the session had, so the figures of the usage do not fall. A base
+   * written before has its table rebuilt once, rows kept.
+   */
+  private initTurnUsageSurvivesDelete(): void {
+    const cascades = this.db
+      .query<{ on_delete: string }, []>("PRAGMA foreign_key_list(turn_usage)")
+      .all()
+      .some((row) => row.on_delete === "CASCADE");
+    if (cascades) {
+      this.db.transaction(() => {
+        this.db
+          .query(
+            "CREATE TABLE turn_usage_kept (id TEXT PRIMARY KEY, session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL, model TEXT, created_at TEXT NOT NULL, deleted_title TEXT, deleted_agent_type TEXT)",
+          )
+          .run();
+        this.db
+          .query(
+            "INSERT INTO turn_usage_kept (id, session_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, model, created_at) SELECT id, session_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, model, created_at FROM turn_usage",
+          )
+          .run();
+        this.db.query("DROP TABLE turn_usage").run();
+        this.db.query("ALTER TABLE turn_usage_kept RENAME TO turn_usage").run();
+        this.db.query("CREATE INDEX IF NOT EXISTS idx_turn_usage_session ON turn_usage (session_id, created_at ASC)").run();
+      })();
+    }
+    try {
+      this.db.exec("ALTER TABLE turn_usage ADD COLUMN deleted_title TEXT");
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.exec("ALTER TABLE turn_usage ADD COLUMN deleted_agent_type TEXT");
+    } catch {
+      // Column already exists
+    }
+  }
+
   public close(): void {
     this.db.close();
   }
 
   /**
-   * Columns added for the projects: what a project works with in the skill base, and the project
-   * a fact is about. Each statement is tried on its own, since it fails on a base that already
-   * holds the column; the index comes last, once its column is there whoever added it.
+   * Columns added for the projects (`skills_json`, `production_branch`, `instructions`,
+   * `stage_models_json`) and the project of a fact (`assistant_facts.project_id`). Each statement
+   * is tried on its own, since it fails on a base that already holds the column; the index comes
+   * last, once its column is there whoever added it.
    */
   private initProjectColumns(): void {
     try {
@@ -1217,6 +1380,21 @@ export class ThinnyDatabase {
     }
     try {
       this.db.query("ALTER TABLE assistant_facts ADD COLUMN project_id TEXT").run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN production_branch TEXT").run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN instructions TEXT NOT NULL DEFAULT ''").run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN stage_models_json TEXT NOT NULL DEFAULT '{}'").run();
     } catch {
       // Column already exists
     }
@@ -1336,12 +1514,94 @@ export class ThinnyDatabase {
     return result.changes > 0;
   }
 
+  /** Every action of a project, by column then place. */
+  public listProjectActions(projectId: string): ProjectAction[] {
+    const rows = this.db
+      .query("SELECT * FROM project_actions WHERE project_id = ? ORDER BY CASE status WHEN 'todo' THEN 0 WHEN 'doing' THEN 1 WHEN 'review' THEN 2 ELSE 3 END, position")
+      .all(projectId) as ProjectActionRow[];
+    return rows.map(mapActionRow);
+  }
+
+  public getProjectAction(id: string): ProjectAction | null {
+    const row = this.db.query("SELECT * FROM project_actions WHERE id = ?").get(id) as ProjectActionRow | null;
+    return row ? mapActionRow(row) : null;
+  }
+
+  /** Creates an action at the end of its column. */
+  public createProjectAction(input: NewProjectActionInput): ProjectAction {
+    const at = new Date().toISOString();
+    const id = input.id ?? crypto.randomUUID();
+    const status = input.status ?? "todo";
+    const position = input.position ?? nextPosition(this.listProjectActions(input.projectId), status);
+    this.db
+      .query(
+        "INSERT INTO project_actions (id, project_id, title, details, status, stage, branch, session_id, position, created_at, updated_at, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(id, input.projectId, input.title, input.details ?? "", status, input.stage ?? null, input.branch ?? null, input.sessionId ?? null, position, input.createdAt ?? at, at, input.doneAt ?? null);
+    return this.getProjectAction(id)!;
+  }
+
+  /** Changes what an action is: never its session nor its column. A key left out is left as it is. */
+  public updateProjectAction(
+    id: string,
+    patch: { title?: string; details?: string; stage?: WorkStage | null | undefined; branch?: string | null | undefined },
+  ): ProjectAction | null {
+    const current = this.getProjectAction(id);
+    if (!current) return null;
+    this.db
+      .query("UPDATE project_actions SET title = ?, details = ?, stage = ?, branch = ?, updated_at = ? WHERE id = ?")
+      .run(
+        patch.title ?? current.title,
+        patch.details ?? current.details,
+        patch.stage === undefined ? current.stage : patch.stage,
+        patch.branch === undefined ? current.branch : patch.branch,
+        new Date().toISOString(),
+        id,
+      );
+    return this.getProjectAction(id);
+  }
+
+  /** Writes the actions an alignment or a move changed. */
+  public saveProjectActions(actions: readonly ProjectAction[]): void {
+    const write = this.db.query("UPDATE project_actions SET status = ?, position = ?, session_id = ?, done_at = ?, updated_at = ? WHERE id = ?");
+    for (const action of actions) write.run(action.status, action.position, action.sessionId, action.doneAt, action.updatedAt, action.id);
+  }
+
+  public deleteProjectAction(id: string): boolean {
+    return this.db.query("DELETE FROM project_actions WHERE id = ?").run(id).changes > 0;
+  }
+
   /** Sets what a project works with in the skill base. Nothing chosen: the whole base. */
   public setProjectSkills(id: string, skills: ProjectSkillScope): ProjectRecord | null {
     const result = this.db
       .query("UPDATE projects SET skills_json = ?, updated_at = ? WHERE id = ?")
       .run(JSON.stringify(normalizeProjectSkills(skills)), new Date().toISOString(), id);
     return result.changes > 0 ? this.getProject(id) : null;
+  }
+
+  /** Fixes the reference of production of a project; null returns to the reference found by itself. */
+  public setProjectProductionBranch(id: string, productionBranch: string | null): ProjectRecord | null {
+    const result = this.db
+      .query("UPDATE projects SET production_branch = ?, updated_at = ? WHERE id = ?")
+      .run(productionBranch, new Date().toISOString(), id);
+    return result.changes > 0 ? this.getProject(id) : null;
+  }
+
+  /** Writes what the owner wrote on how to work in the project. */
+  public setProjectInstructions(id: string, instructions: string): ProjectRecord | null {
+    // A slice in UTF-16 units can halve a character: the ceiling counts code points instead.
+    this.db
+      .query("UPDATE projects SET instructions = ?, updated_at = ? WHERE id = ?")
+      .run(Array.from(instructions).slice(0, PROJECT_INSTRUCTIONS_MAX).join(""), new Date().toISOString(), id);
+    return this.getProject(id);
+  }
+
+  /** Writes the model each tool starts with for each stage on the project. */
+  public setProjectStageModels(id: string, models: StageModels): ProjectRecord | null {
+    this.db
+      .query("UPDATE projects SET stage_models_json = ?, updated_at = ? WHERE id = ?")
+      .run(JSON.stringify(models), new Date().toISOString(), id);
+    return this.getProject(id);
   }
 
   // Sessions
@@ -1455,7 +1715,7 @@ export class ThinnyDatabase {
   public upsertDiscoveredSession(input: UpsertDiscoveredSessionInput): SessionRecord {
     const existing = this.getSessionByNativeId(input.agentType, input.nativeSessionId);
     if (!existing) {
-      return this.createSession({
+      const created = this.createSession({
         projectId: input.projectId,
         projectName: input.projectName,
         agentType: input.agentType,
@@ -1476,6 +1736,9 @@ export class ThinnyDatabase {
         createdAt: input.createdAt,
         updatedAt: input.updatedAt,
       });
+      // A session its agent left in error gets its cause read from the words of the agent.
+      const diagnosis = input.status === "error" ? readFailure(input.lastSummary) : null;
+      return diagnosis ? (this.setSessionDiagnosis(created.id, diagnosis) ?? created) : created;
     }
 
     // Preserve user archive choices. A state of work is kept against a reading that cannot see
@@ -1514,6 +1777,15 @@ export class ThinnyDatabase {
         : existing.lastActivityAt;
     const nextSummary = input.lastSummary || existing.lastSummary;
     const nextTitle = existing.title && existing.title !== "Untitled session" ? existing.title : input.title;
+    // A session its agent left in error gets its cause read from the words of the agent, each time
+    // it is read again; one that left its error loses it. A cause ThinnyTT read itself on a session
+    // it runs stands.
+    const nextDiagnosis =
+      nextStatus !== "error"
+        ? null
+        : existing.origin === "discovered"
+          ? readFailure(nextSummary)
+          : (existing.diagnosis ?? null);
 
     this.db
       .query(
@@ -1527,6 +1799,7 @@ export class ThinnyDatabase {
              last_activity_at = ?,
              closed_at = ?,
              archived_at = ?,
+             diagnosis_json = ?,
              updated_at = ?
          WHERE id = ?`,
       )
@@ -1540,6 +1813,7 @@ export class ThinnyDatabase {
         nextLastActivityAt,
         nextClosedAt,
         nextArchivedAt,
+        nextDiagnosis ? JSON.stringify(nextDiagnosis) : null,
         nextUpdatedAt,
         existing.id,
       );
@@ -1567,6 +1841,7 @@ export class ThinnyDatabase {
         | "costUsd"
         | "recapAt"
         | "missionId"
+        | "diagnosis"
         | "closedAt"
         | "archivedAt"
       >
@@ -1583,6 +1858,14 @@ export class ThinnyDatabase {
         : patch.statusSince !== undefined
           ? patch.statusSince
           : (existing.statusSince ?? null);
+    // A cause stays on a session only while it is in error: it leaves with the error.
+    const nextStatus = patch.status !== undefined ? patch.status : existing.status;
+    const diagnosis =
+      patch.diagnosis !== undefined
+        ? patch.diagnosis
+        : nextStatus === "error"
+          ? (existing.diagnosis ?? null)
+          : null;
     this.db
       .query(
         `UPDATE sessions
@@ -1601,6 +1884,7 @@ export class ThinnyDatabase {
              cost_usd = ?,
              recap_at = ?,
              mission_id = ?,
+             diagnosis_json = ?,
              closed_at = ?,
              archived_at = ?,
              updated_at = ?
@@ -1622,12 +1906,21 @@ export class ThinnyDatabase {
         patch.costUsd !== undefined ? patch.costUsd : (existing.costUsd ?? null),
         patch.recapAt !== undefined ? patch.recapAt : (existing.recapAt ?? null),
         patch.missionId !== undefined ? patch.missionId : existing.missionId,
+        diagnosis ? JSON.stringify(diagnosis) : null,
         patch.closedAt !== undefined ? patch.closedAt : existing.closedAt,
         patch.archivedAt !== undefined ? patch.archivedAt : existing.archivedAt,
         now,
         id,
       );
 
+    return this.getSession(id);
+  }
+
+  /** Replaces the cause kept on a session in error. A cause is not activity: the session keeps its place in the lists. */
+  public setSessionDiagnosis(id: string, diagnosis: SessionDiagnosis | null): SessionRecord | null {
+    this.db
+      .query("UPDATE sessions SET diagnosis_json = ? WHERE id = ?")
+      .run(diagnosis ? JSON.stringify(diagnosis) : null, id);
     return this.getSession(id);
   }
 
@@ -1696,6 +1989,41 @@ export class ThinnyDatabase {
     return updated;
   }
 
+  /** True when the owner deleted this session of this agent: a reading of the agent never brings it back. */
+  public isSessionTombstoned(agentType: AgentType, nativeSessionId: string): boolean {
+    return this.db.query("SELECT 1 FROM session_tombstones WHERE agent_type = ? AND native_session_id = ?").get(agentType, nativeSessionId) !== null;
+  }
+
+  /** The actions that carry a session. */
+  public listActionsOfSession(sessionId: string): ProjectAction[] {
+    return (this.db.query("SELECT * FROM project_actions WHERE session_id = ?").all(sessionId) as ProjectActionRow[]).map(mapActionRow);
+  }
+
+  /**
+   * Deletes a session and what it holds: its messages, its permissions, its goal. The tasks that
+   * reused it, their runs and the actions that carried it are unlinked, and an agent that still
+   * holds the session never brings it back. What it consumed stays in the figures of the usage,
+   * under its name. False when the session is not there.
+   */
+  public deleteSession(id: string): boolean {
+    const existing = this.getSession(id);
+    if (!existing) return false;
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      if (existing.nativeSessionId) {
+        this.db
+          .query("INSERT OR REPLACE INTO session_tombstones (agent_type, native_session_id, title, deleted_at) VALUES (?, ?, ?, ?)")
+          .run(existing.agentType, existing.nativeSessionId, existing.title, now);
+      }
+      this.db.query("UPDATE turn_usage SET deleted_title = ?, deleted_agent_type = ? WHERE session_id = ?").run(existing.title, existing.agentType, id);
+      this.db.query("UPDATE schedules SET session_id = NULL WHERE session_id = ?").run(id);
+      this.db.query("UPDATE schedule_runs SET session_id = NULL WHERE session_id = ?").run(id);
+      this.db.query("UPDATE project_actions SET session_id = NULL WHERE session_id = ?").run(id);
+      this.db.query("DELETE FROM sessions WHERE id = ?").run(id);
+    })();
+    return true;
+  }
+
   public getArchiveSnapshot(sessionId: string): { snapshotJson: string; archivedAt: string } | null {
     const row = this.db
       .query<ArchiveSnapshotRow, [string]>(
@@ -1718,6 +2046,20 @@ export class ThinnyDatabase {
       )
       .all(sessionId, limit);
     return rows.map(mapMessageRow);
+  }
+
+  /**
+   * The newest messages of a session, answered in ascending date like listMessages. Used by the
+   * skill usage of a project, which reads the end of a long session instead of its beginning.
+   */
+  public listLastMessages(sessionId: string, limit = 500): SessionMessage[] {
+    // Messages written in the same millisecond are told apart by their row, as listSessions tells its sessions apart.
+    const rows = this.db
+      .query<MessageRow, [string, number]>(
+        "SELECT * FROM messages WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+      )
+      .all(sessionId, limit);
+    return rows.reverse().map(mapMessageRow);
   }
 
   /** The last answer the agent wrote in a session, apart from its reasoning and its tool calls. Null when there is none. */
@@ -2047,11 +2389,11 @@ export class ThinnyDatabase {
       .map(mapUsageRow);
   }
 
-  /** Turn usage rows within [startIso, endIso) joined with their session metadata. */
+  /** Turn usage rows within [startIso, endIso) joined with their session metadata. A session the owner deleted keeps its name and its agent. */
   public listTurnUsageWithSessions(startIso: string, endIso: string): TurnUsageJoinedRow[] {
     interface JoinedRow {
       id: string;
-      session_id: string;
+      session_id: string | null;
       input_tokens: number;
       output_tokens: number;
       cache_read_tokens: number;
@@ -2059,23 +2401,20 @@ export class ThinnyDatabase {
       cost_usd: number | null;
       model: string | null;
       created_at: string;
-      session_title: string;
-      agent_type: string;
-      session_status: string;
-      last_summary: string;
+      session_title: string | null;
+      deleted_title: string | null;
+      agent_type: string | null;
+      deleted_agent_type: string | null;
+      session_status: string | null;
+      last_summary: string | null;
       mission_id: string | null;
     }
     const rows = this.db
       .query<JoinedRow, [string, string]>(
-        `SELECT u.id, u.session_id, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens,
-                u.cost_usd, u.model, u.created_at,
-                s.title AS session_title, s.agent_type, s.status AS session_status, s.last_summary, s.mission_id
-           FROM turn_usage u
-           JOIN sessions s ON s.id = u.session_id
-          WHERE u.created_at >= ? AND u.created_at < ?
-          ORDER BY u.created_at DESC`,
+        "SELECT u.id, u.session_id, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost_usd, u.model, u.created_at, s.title AS session_title, u.deleted_title, s.agent_type, u.deleted_agent_type, s.status AS session_status, s.last_summary, s.mission_id FROM turn_usage u LEFT JOIN sessions s ON s.id = u.session_id WHERE u.created_at >= ? AND u.created_at < ? ORDER BY u.created_at DESC",
       )
       .all(startIso, endIso);
+    // A session the owner deleted is away from the join: the row then reads the name and the agent kept for it.
     return rows.map((r) => ({
       id: r.id,
       sessionId: r.session_id,
@@ -2086,10 +2425,10 @@ export class ThinnyDatabase {
       costUsd: r.cost_usd,
       model: r.model,
       createdAt: r.created_at,
-      sessionTitle: r.session_title,
-      agentType: r.agent_type as AgentType,
-      sessionStatus: r.session_status as SessionStatus,
-      lastSummary: r.last_summary,
+      sessionTitle: r.session_title ?? r.deleted_title ?? "",
+      agentType: (r.agent_type ?? r.deleted_agent_type ?? "") as AgentType,
+      sessionStatus: (r.session_status ?? "deleted") as SessionStatus | "deleted",
+      lastSummary: r.last_summary ?? "",
       missionId: r.mission_id,
     }));
   }
@@ -2739,6 +3078,8 @@ export class ThinnyDatabase {
           ...DEFAULT_SETTINGS.agentBinaries,
           ...(parsed.agentBinaries ?? {}),
         },
+        byokFlash: normalizeRouteSlotBinding(parsed.byokFlash, DEFAULT_SETTINGS.byokFlash),
+        byokDeep: normalizeRouteSlotBinding(parsed.byokDeep, DEFAULT_SETTINGS.byokDeep),
       };
     } catch {
       return {
@@ -2763,12 +3104,23 @@ export class ThinnyDatabase {
         ...current.agentBinaries,
         ...(patch.agentBinaries ?? {}),
       },
+      byokFlash: normalizeRouteSlotBinding(patch.byokFlash ?? current.byokFlash, DEFAULT_SETTINGS.byokFlash),
+      byokDeep: normalizeRouteSlotBinding(patch.byokDeep ?? current.byokDeep, DEFAULT_SETTINGS.byokDeep),
     };
     // The name is stored clean whatever the caller sent (menu, panel, raw API call).
     merged.assistantName = normalizeAssistantName(merged.assistantName);
+    // An endpoint of the custom provider is kept canonical, or dropped.
+    merged.byokCustomBaseUrl = normalizeByokCustomBaseUrl(merged.byokCustomBaseUrl);
+    merged.byokEnabled = merged.byokEnabled === true;
     // An unknown theme falls back to the default one.
     merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
     merged.experienceMode = normalizeExperienceMode(merged.experienceMode);
+    // An unknown theme of the console falls back to the one of its scheme.
+    merged.colorScheme = normalizeColorScheme(merged.colorScheme);
+    merged.themeDark = normalizeConsoleTheme(merged.themeDark, DEFAULT_SETTINGS.themeDark);
+    merged.themeLight = normalizeConsoleTheme(merged.themeLight, DEFAULT_SETTINGS.themeLight);
+    if (consoleThemeMode(merged.themeDark) !== "dark") merged.themeDark = DEFAULT_SETTINGS.themeDark;
+    if (consoleThemeMode(merged.themeLight) !== "light") merged.themeLight = DEFAULT_SETTINGS.themeLight;
     merged.monthlyBudgetUsd =
       typeof merged.monthlyBudgetUsd === "number" && Number.isFinite(merged.monthlyBudgetUsd) && merged.monthlyBudgetUsd > 0
         ? Math.round(merged.monthlyBudgetUsd * 100) / 100
@@ -2782,6 +3134,8 @@ export class ThinnyDatabase {
     merged.projectMemory = merged.projectMemory !== false;
     merged.autoCompactPercent = normalizeAutoCompactPercent(merged.autoCompactPercent);
     merged.turnIdleTimeoutMinutes = normalizeTurnIdleTimeoutMinutes(merged.turnIdleTimeoutMinutes);
+    // On unless the owner switched it off.
+    merged.autoRetryFailedTurns = merged.autoRetryFailedTurns !== false;
     merged.quietHoursStart = normalizeClockTime(merged.quietHoursStart, DEFAULT_SETTINGS.quietHoursStart);
     merged.quietHoursEnd = normalizeClockTime(merged.quietHoursEnd, DEFAULT_SETTINGS.quietHoursEnd);
     merged.standingInstruction =
@@ -3056,24 +3410,45 @@ export class ThinnyDatabase {
     return this.getSpecialist(id)!;
   }
 
-  /** Changes what the owner changes by hand in the list: its name, its tier, its model, or whether it is forgotten. */
+  /**
+   * Changes a specialist, most often by hand. A key left out is left as it is, and an empty
+   * line of work means the name of the specialist: the name the patch carries when it carries
+   * one, else the name stored.
+   */
   public updateSpecialist(
     id: string,
-    patch: { name?: string; model?: string; tier?: AgentTier; retiredAt?: string | null },
+    patch: {
+      name?: string;
+      model?: string;
+      tier?: AgentTier;
+      retiredAt?: string | null;
+      domain?: string;
+      mission?: string;
+      instructions?: string;
+      triggers?: readonly string[];
+      skills?: readonly string[];
+    },
   ): SpecialistAgent | null {
     const row = this.db.query<SpecialistRow, [string]>("SELECT * FROM specialists WHERE id = ?").get(id);
     if (!row) return null;
     // Forgetting dates the row; waking it clears the date. Untouched, the row keeps what it has.
-    const retiredAt =
-      patch.retiredAt === undefined ? row.retired_at : patch.retiredAt === null ? null : patch.retiredAt;
+    const retiredAt = patch.retiredAt === undefined ? row.retired_at : patch.retiredAt === null ? null : patch.retiredAt;
     const tier = patch.tier !== undefined && AGENT_TIERS.includes(patch.tier) ? patch.tier : row.tier;
+    const name = patch.name?.trim() ? patch.name.trim().slice(0, 80) : row.name;
+    const words = (value: readonly string[] | undefined, kept: string): string =>
+      value === undefined ? kept : JSON.stringify(Array.from(new Set(value.map((item) => item.trim().slice(0, 80)).filter(Boolean))).slice(0, 20));
     this.db
-      .query("UPDATE specialists SET name = ?, model = ?, tier = ?, retired_at = ?, updated_at = ? WHERE id = ?")
+      .query("UPDATE specialists SET name = ?, model = ?, tier = ?, retired_at = ?, domain = ?, mission = ?, instructions = ?, triggers_json = ?, skills_json = ?, updated_at = ? WHERE id = ?")
       .run(
-        patch.name?.trim() ? patch.name.trim().slice(0, 80) : row.name,
+        name,
         typeof patch.model === "string" ? patch.model.trim().slice(0, 80) : row.model,
         tier,
         retiredAt,
+        patch.domain !== undefined ? patch.domain.trim().slice(0, 80) || name : row.domain,
+        typeof patch.mission === "string" ? patch.mission.trim().slice(0, 2000) : row.mission,
+        typeof patch.instructions === "string" ? patch.instructions.trim().slice(0, 8000) : row.instructions,
+        words(patch.triggers, row.triggers_json),
+        words(patch.skills, row.skills_json),
         new Date().toISOString(),
         id,
       );
@@ -3108,6 +3483,16 @@ export class ThinnyDatabase {
       )
       .all()
       .map((row) => row.specialist_id);
+  }
+
+  /** How much a project used each specialist: its sessions, and the latest of their dates, in one grouped read. */
+  public specialistUseOf(projectId: string): Array<{ specialistId: string; sessions: number; lastAt: string | null }> {
+    return this.db
+      .query<{ specialist_id: string; sessions: number; last_at: string | null }, [string]>(
+        "SELECT specialist_id, COUNT(*) AS sessions, MAX(COALESCE(last_activity_at, updated_at)) AS last_at FROM sessions WHERE project_id = ? AND specialist_id IS NOT NULL GROUP BY specialist_id",
+      )
+      .all(projectId)
+      .map((row) => ({ specialistId: row.specialist_id, sessions: row.sessions, lastAt: row.last_at }));
   }
 
   /**
@@ -3163,6 +3548,34 @@ export class ThinnyDatabase {
   public revokeRemoteDevice(id: string, at: string): boolean {
     const result = this.db.query("UPDATE remote_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(at, id);
     return result.changes > 0;
+  }
+
+  /** The voices created from a description, the newest first. */
+  public listTtsVoices(): TtsDesignedVoice[] {
+    return this.db
+      .query<{ id: string; name: string; description: string; language: string; seed: number; created_at: string }, []>(
+        "SELECT id, name, description, language, seed, created_at FROM tts_voices ORDER BY created_at DESC",
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        language: row.language === "en" ? "en" : "fr",
+        seed: row.seed,
+        createdAt: row.created_at,
+      }));
+  }
+
+  public createTtsVoice(row: { id: string; name: string; description: string; language: "fr" | "en"; seed: number; createdAt: string }): TtsDesignedVoice {
+    this.db
+      .query("INSERT INTO tts_voices (id, name, description, language, seed, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(row.id, row.name, row.description, row.language, row.seed, row.createdAt);
+    return { ...row };
+  }
+
+  public deleteTtsVoice(id: string): boolean {
+    return this.db.query("DELETE FROM tts_voices WHERE id = ?").run(id).changes > 0;
   }
 }
 

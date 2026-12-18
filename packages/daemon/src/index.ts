@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { RemoteAccessPayload } from "@thinnytt/shared";
 import { createDaemonServer } from "./server";
 import { runComputerUseMcpServer } from "./computer-use-mcp";
-import { createSecretStore } from "./secrets";
+import { createByokKeyStore } from "./byok";
+import { createSecretStore, KEYCHAIN_SERVICE } from "./secrets";
 
 export { ThinnyDatabase } from "./db";
 export { ThinnyOrchestrator } from "./orchestrator";
@@ -47,9 +48,10 @@ if (import.meta.main) {
     }
     console.log("Behind a container or a reverse proxy: the address is that of the machine, with the port opened.");
   } else {
-    // The keys of the assistant and its connectors live in the Keychain of the machine.
+    // The keys of the assistant, its connectors and the BYOK providers live in the Keychain.
     const handle = await createDaemonServer({
       secrets: createSecretStore(),
+      byokKeys: createByokKeyStore((account) => createSecretStore(process.env, KEYCHAIN_SERVICE, account)),
       connectorStores: {
         telegram: createSecretStore(process.env, "thinnytt.telegram", "bot"),
         outlookClient: createSecretStore(process.env, "thinnytt.outlook", "client"),

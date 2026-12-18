@@ -1,5 +1,6 @@
 #import "SlimePanelController.h"
 #import "SlimeCanvasView.h"
+#import "ThinnyConsolePalette.h"
 #import "ThinnyQuickButton.h"
 #import "ThinnyQuickView.h"
 #include <CoreText/CoreText.h>

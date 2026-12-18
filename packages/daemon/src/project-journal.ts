@@ -6,6 +6,7 @@
  * its tasks. The lists are built here, apart from the base and from git, which the caller reads.
  */
 import type {
+  ActionCounts,
   AgentType,
   AssistantFact,
   JarvisMission,
@@ -330,6 +331,8 @@ export interface JournalSources {
   missions: JarvisMission[];
   /** The notes kept in the memory of the project. */
   facts: AssistantFact[];
+  /** How many actions the project holds in each column. */
+  actions?: ActionCounts;
   git: GitJournal | null;
   now: Date;
 }
@@ -472,6 +475,7 @@ export function buildProjectJournal(
     done: shown.sort(byNewest),
     moreDone: Math.max(0, done.length - JOURNAL_DONE_MAX),
     memoryNotes: sources.facts.length,
+    actions: sources.actions,
     git: sources.git !== null,
   };
 }
@@ -493,6 +497,8 @@ export async function readProjectJournal(input: {
   /** The scheduled tasks with how their last run ended. */
   routines: () => SlimeRoutineItem[];
   git: (cwd: string, now: Date) => Promise<GitJournal | null>;
+  /** How many actions the project holds in each column. */
+  actions?: () => ActionCounts;
   now?: Date;
 }): Promise<ProjectJournal> {
   const now = input.now ?? new Date();
@@ -511,6 +517,7 @@ export async function readProjectJournal(input: {
       routines: input.routines(),
       missions: db.listMissions(100),
       facts,
+      actions: input.actions?.(),
       git,
       now,
     },

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentAvailability,
   BaseSkill,
+  ByokProvidersPayload,
   ComputerUseStatus,
   ModelsCatalogPayload,
   ProjectRecord,
@@ -13,6 +14,7 @@ import { useLang, useT } from "../i18n";
 import { str, type SettingsStringKey } from "../settingsStrings";
 import { AgentsPane } from "./settings/AgentsPane";
 import { AssistantPane } from "./settings/AssistantPane";
+import { ByokPane } from "./settings/ByokPane";
 import { GeneralPane } from "./settings/GeneralPane";
 import { MacControlPane } from "./settings/MacControlPane";
 import { MessagesPane } from "./settings/MessagesPane";
@@ -31,6 +33,7 @@ import {
 export type SettingsTab =
   | "general"
   | "assistant"
+  | "byok"
   | "voice"
   | "agents"
   | "skills"
@@ -39,10 +42,11 @@ export type SettingsTab =
   | "messages"
   | "services";
 
-/** The tabs in the order the reader comes to them: the console, the assistant, its voice, its agents, then what it acts with. */
+/** The tabs in the order the reader comes to them: the console, the assistant, its keys, its voice, its agents, then what it acts with. */
 export const SETTINGS_TABS: readonly SettingsTab[] = [
   "general",
   "assistant",
+  "byok",
   "voice",
   "agents",
   "skills",
@@ -55,6 +59,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
 const TAB_LABEL: Record<SettingsTab, SettingsStringKey> = {
   general: "tabGeneral",
   assistant: "tabAssistant",
+  byok: "tabByok",
   voice: "tabVoice",
   agents: "tabAgents",
   skills: "tabSkills",
@@ -88,6 +93,12 @@ export function tabAttention(
       return keyMissing(settings.jarvisProvider, status.catalog, status.assistantKeySaved)
         ? { kind: "missing", reason: "attentionKey" }
         : null;
+    case "byok": {
+      // The tab wears the dot while BYOK is asked for and no key answers it.
+      if (settings.byokEnabled !== true) return null;
+      if (!status.byok) return null;
+      return status.byok.anyKeyConfigured ? null : { kind: "missing", reason: "attentionByok" };
+    }
     case "mac": {
       const cua = status.computerUse;
       if (!settings.computerUseEnabled || !cua) return null;
@@ -176,6 +187,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [catalog, setCatalog] = useState<ModelsCatalogPayload | null>(known.catalog ?? null);
   const [assistantKeySaved, setAssistantKeySaved] = useState(known.assistantKeySaved ?? false);
   const [computerUse, setComputerUse] = useState<ComputerUseStatus | null>(known.computerUse ?? null);
+  const [byok, setByok] = useState<ByokProvidersPayload | null>(known.byok ?? null);
   // The changes the daemon has not answered yet, already applied to what the page shows.
   const [pending, setPending] = useState<Partial<ThinnySettings>>({});
   const [error, setError] = useState("");
@@ -209,10 +221,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         () => undefined,
       );
     }
+    if (!known.byok) {
+      void api.getByokProviders().then(
+        (res) => {
+          if (active) setByok(res);
+        },
+        () => undefined,
+      );
+    }
     return () => {
       active = false;
     };
-  }, [known.catalog, known.computerUse]);
+  }, [known.catalog, known.computerUse, known.byok]);
 
   const change = async (patch: Partial<ThinnySettings>): Promise<boolean> => {
     const keys = Object.keys(patch) as (keyof ThinnySettings)[];
@@ -252,8 +272,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     [settings, pending],
   );
   const status = useMemo<SettingsStatus>(
-    () => ({ catalog, assistantKeySaved, computerUse }),
-    [catalog, assistantKeySaved, computerUse],
+    () => ({ catalog, assistantKeySaved, computerUse, byok }),
+    [catalog, assistantKeySaved, computerUse, byok],
   );
   const bag: SettingsBag = {
     settings: shown,
@@ -262,6 +282,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     status,
     setAssistantKeySaved,
     setComputerUse,
+    setByok,
   };
 
   return (
@@ -325,6 +346,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <>
                 {id === "general" && <GeneralPane />}
                 {id === "assistant" && <AssistantPane />}
+                {id === "byok" && <ByokPane />}
                 {id === "voice" && <VoicePane />}
                 {id === "agents" && <AgentsPane />}
                 {id === "skills" && (

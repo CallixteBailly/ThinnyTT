@@ -273,7 +273,7 @@ const PROBE_GRACE_MS = 500;
 
 /** Waits for a program and gives up on time, whether or not it has gone: Hermes was seen surviving the TERM
  *  sent when its version probe ran late, which held every caller forever. */
-async function settleWithin<T>(
+export async function settleWithin<T>(
   proc: { kill(signal?: number | NodeJS.Signals): void },
   wait: Promise<T>,
   timeoutMs: number,

@@ -11,10 +11,15 @@ export const LLM_PROVIDERS: Readonly<
       id: string;
       label: string;
       host: string;
+      /** The path of a chat request, with `{model}` where the id of the model goes. */
       path: string;
-      apiStyle: "openai-chat" | "anthropic-messages";
+      /** The path of a streamed chat request, when the provider streams on another endpoint. */
+      streamPath?: string;
+      apiStyle: "openai-chat" | "anthropic-messages" | "google-gemini";
       /** Env var names that may hold the API key for this provider (checked in order). */
       keyEnvVars: readonly string[];
+      /** When false, the path never carries the id of the model: a template is not used. */
+      pathTakesModel?: boolean;
     }>
   >
 > = {
@@ -25,6 +30,16 @@ export const LLM_PROVIDERS: Readonly<
     path: "/v1/messages",
     apiStyle: "anthropic-messages",
     keyEnvVars: ["ANTHROPIC_API_KEY"],
+  },
+  google: {
+    id: "google",
+    label: "Google Gemini",
+    host: "generativelanguage.googleapis.com",
+    path: "/v1beta/models/{model}:generateContent",
+    streamPath: "/v1beta/models/{model}:streamGenerateContent?alt=sse",
+    apiStyle: "google-gemini",
+    keyEnvVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    pathTakesModel: true,
   },
   openai: {
     id: "openai",
@@ -115,13 +130,25 @@ export function listProvidersWithEnvKey(): string[] {
 }
 
 /**
- * Resolves the absolute HTTPS endpoint for a provider id from the static table.
- * The returned URL is built exclusively from trusted constants (never from user input).
+ * Resolves the absolute HTTPS endpoint for a provider id from the static table. The returned URL
+ * is built exclusively from trusted constants (never from user input) and, where the id of the
+ * model takes place in the path, from a model id checked for its characters alone.
  */
-export function resolveProviderEndpoint(providerId: string): string {
+export function resolveProviderEndpoint(
+  providerId: string,
+  options: { model?: string; stream?: boolean } = {},
+): string {
   const provider = getLlmProvider(providerId);
   if (!provider) {
     throw new Error("Unknown LLM provider");
   }
-  return `https://${provider.host}${provider.path}`;
+  const template = options.stream ? (provider.streamPath ?? provider.path) : provider.path;
+  if (!template.includes("{model}")) {
+    return `https://${provider.host}${template}`;
+  }
+  const model = (options.model ?? "").trim();
+  if (!model || !/^[A-Za-z0-9._\-:/]+$/.test(model)) {
+    throw new Error("Model id missing or invalid for this provider");
+  }
+  return `https://${provider.host}${template.replace("{model}", encodeURIComponent(model))}`;
 }

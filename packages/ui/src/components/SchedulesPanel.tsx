@@ -12,6 +12,7 @@ import { api, type CreateScheduleInput, type UiSession } from "../api";
 import { AGENT_LABELS, labelColon, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
 import { formatRelativeTime } from "../projectUtils";
+import { failureLine } from "../failureLine";
 import {
   describeNextRun,
   describeRun,
@@ -197,11 +198,11 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
             {t("scheduleRunsCount", { n: schedule.runCount })}
           </p>
         )}
-        {lastSession && lastSession.lastSummary.trim() !== "" && (
+        {lastSession && (lastSession.lastSummary.trim() !== "" || failureLine(lastSession, lang)) && (
           <p className="sched-meta">
             {t(lastSession.recapAt ? "scheduleLastReport" : "scheduleLastResult")}
             {labelColon(lang)}
-            {lastSession.lastSummary}
+            {failureLine(lastSession, lang) ?? lastSession.lastSummary}
             {onOpenSession && (
               <>
                 {" "}

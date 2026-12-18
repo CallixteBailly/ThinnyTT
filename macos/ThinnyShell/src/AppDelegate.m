@@ -837,6 +837,10 @@
     [self.voiceController speakText:text language:language];
 }
 
+- (void)mainWindow:(MainWindowController *)controller didRequestPlayAudioAtPath:(NSString *)path {
+    [self.voiceController playPreviewFromPath:path];
+}
+
 - (void)mainWindow:(MainWindowController *)controller didRequestSetLanguage:(NSString *)language {
     [self applyLanguageChange:language];
 }

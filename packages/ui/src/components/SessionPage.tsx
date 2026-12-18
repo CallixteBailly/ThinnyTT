@@ -10,6 +10,7 @@ import {
 } from "@thinnytt/shared";
 import type { SessionCommandDescriptor, UiSession } from "../api";
 import { AGENT_LABELS } from "../projectUtils";
+import { failureLine } from "../failureLine";
 import { STATUS_LABELS, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
 import { IconArrowDown, IconChevronLeft } from "./Icons";
@@ -17,7 +18,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { ChatActionsContext, type ChatActions } from "./chat/ChatActions";
 import { ContextView } from "./chat/ContextView";
 import { Deliverables, deliverablesOf } from "./chat/Deliverables";
-import { ComposerSkills, FollowUpComposer } from "./chat/FollowUpComposer";
+import { ComposerSkills, FollowUpComposer, type ComposerStage } from "./chat/FollowUpComposer";
 import { ReportView } from "./ReportView";
 import { TasksView } from "./chat/TasksView";
 import { TranscriptView } from "./chat/TranscriptView";
@@ -58,6 +59,8 @@ export interface SessionPageProps {
   sending?: boolean;
   /** Skills of the base, briefed with the orders and shown above the composer. */
   skills?: Omit<ComposerSkills, "pinned">;
+  /** The stage of the order being typed, and the model it will run with. Null while nothing is typed. */
+  stageOf?: (order: string) => ComposerStage | null;
   /** Leaves the page for the view it was opened from. No button without it. */
   onBack?: () => void;
   /** The scheduled task that leads to this session, when there is one. */
@@ -163,6 +166,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   retrying = false,
   sending = false,
   skills,
+  stageOf,
   onBack,
   schedule = null,
   reportAt = null,
@@ -366,6 +370,8 @@ export const SessionPage: React.FC<SessionPageProps> = ({
 
   const lastTurn = turns[turns.length - 1];
   const failed = session.status === "error";
+  // Why the session is in error, when the daemon read its cause.
+  const cause = failed ? failureLine(session, lang) : null;
   // A failure is retried from its own error block; the top bar keeps the action when there is none.
   const retryInTranscript =
     failed && tab === "transcript" && lastTurn?.type === "agent" && lastTurn.parts.some((part) => part.type === "error");
@@ -396,6 +402,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
             {startedLabel ? ` · ${startedLabel}` : ""} ·{" "}
             <span className={`t-${token}`}>{stateLabel}</span>
           </p>
+          {cause && <p className="session-cause">{cause}</p>}
         </div>
         <div className="session-actions">
           {onScheduleSession && (
@@ -581,6 +588,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
                   turns={turns}
                   running={isRunning}
                   failed={failed}
+                  cause={cause}
                   retrying={retrying}
                   onRetry={() => onRetrySession(session.id)}
                   reportTurnIds={reportTurnIds}
@@ -614,6 +622,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
                   sending={sending}
                   commands={commands}
                   skills={skills ? { ...skills, pinned: session.pinnedSkills ?? [] } : undefined}
+                  stageOf={stageOf}
                   onSend={(text, options) => onSendSessionMessage!(session.id, text, options)}
                   onCancel={() => onCancelSession(session.id)}
                 />

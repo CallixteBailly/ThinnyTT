@@ -8,10 +8,11 @@ import {
   type SpecialistsOverview,
 } from "@thinnytt/shared";
 import { api } from "../../api";
-import { AGENT_LABELS, useLang } from "../../i18n";
+import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { formatRelativeTime } from "../../projectUtils";
 import { type SettingsStringKey } from "../../settingsStrings";
 import { ConsoleSelect, type ConsoleSelectOption } from "../ConsoleSelect";
+import { SpecialistForm, type SpecialistInput } from "../report/SpecialistForm";
 import {
   SettingGroup,
   SettingNote,
@@ -24,8 +25,8 @@ import {
 /**
  * The group Specialists of the tab Agents: the two switches that hand the orders to specialists
  * and let their specialty choose the model, then the list of the specialists the orders have
- * written. Nothing here writes one: the orders alone do. The list lets the owner change the tier
- * or the model of a specialist, forget it, or wake it back.
+ * written. The list lets the owner change the tier or the model of a specialist, forget it, or
+ * wake it back, and the shared form writes one by hand, new or changed.
  *
  * The group reads its list from the daemon itself, again while the tab is shown. A list given in
  * place of that reading shows as it is: the first paint of a page, or of a test.
@@ -90,8 +91,10 @@ const SpecialistItem: React.FC<{
   item: SpecialistAgent;
   models: readonly ConsoleSelectOption[];
   onPatch: (id: string, patch: SpecialistPatch) => void;
-}> = ({ item, models, onPatch }) => {
+  onEdit: (item: SpecialistAgent) => void;
+}> = ({ item, models, onPatch, onEdit }) => {
   const s = useStr();
+  const t = useT();
   const lang = useLang();
   const tierCaptionId = useId();
   const modelCaptionId = useId();
@@ -111,6 +114,9 @@ const SpecialistItem: React.FC<{
     <div className={`spec-item${forgotten ? " is-forgotten" : ""}`}>
       <SettingRow label={item.name} description={item.domain} note={facts}>
         <span className={item.state === "working" ? "t-running" : "t-idle"}>{s(STATE_KEYS[item.state])}</span>
+        <button type="button" className="mini-btn" onClick={() => onEdit(item)}>
+          {t("actionEdit")}
+        </button>
         <button type="button" className="mini-btn" onClick={() => onPatch(item.id, { retired: !forgotten })}>
           {s(forgotten ? "specialistWake" : "specialistForget")}
         </button>
@@ -149,10 +155,14 @@ const SpecialistItem: React.FC<{
 
 export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null }> = ({ overview: given }) => {
   const s = useStr();
+  const t = useT();
   const { settings, change } = useSettings();
   const owns = given === undefined;
   const [read, setRead] = useState<SpecialistsOverview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [editing, setEditing] = useState<SpecialistAgent | "new" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formFailure, setFormFailure] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -189,6 +199,32 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
     }
   };
 
+  /** Writes the form back: a new specialist is created, a known one is patched with what it is. */
+  const saveForm = async (target: SpecialistAgent | "new", input: SpecialistInput) => {
+    setFormFailure(null);
+    setSaving(true);
+    try {
+      const { specialist } =
+        target === "new" ? await api.createSpecialist(input) : await api.updateSpecialist(target.id, input);
+      setRead((current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          specialists:
+            target === "new"
+              ? [...current.specialists, specialist]
+              : current.specialists.map((item) => (item.id === target.id ? specialist : item)),
+        };
+      });
+      setEditing(null);
+    } catch (err) {
+      // The daemon says in its own words why it refused; a rejection that is not an Error says the save failed.
+      setFormFailure(err instanceof Error ? err.message : t("skillsSaveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const overview = owns ? read : given;
   const all = overview?.specialists ?? [];
   const live = all.filter((item) => item.state !== "retired").sort(byRecent);
@@ -201,7 +237,7 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
   else if (all.length === 0) list = <SettingNote>{s("specialistsEmpty")}</SettingNote>;
   else
     list = [...live, ...forgotten.slice(0, FORGOTTEN_SHOWN)].map((item) => (
-      <SpecialistItem key={item.id} item={item} models={models} onPatch={patch} />
+      <SpecialistItem key={item.id} item={item} models={models} onPatch={patch} onEdit={setEditing} />
     ));
 
   return (
@@ -226,6 +262,30 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
         {moreForgotten > 0 && (
           <p className="set-note spec-more">{s("specialistMoreForgotten", { count: moreForgotten })}</p>
         )}
+      </div>
+      {editing ? (
+        <>
+          {formFailure ? <p className="set-note t-error">{formFailure}</p> : null}
+          <SpecialistForm
+            key={editing === "new" ? "new" : editing.id}
+            specialist={editing === "new" ? undefined : editing}
+            saving={saving}
+            onSave={(input) => void saveForm(editing, input)}
+            onCancel={() => setEditing(null)}
+          />
+        </>
+      ) : null}
+      <div className="kcard-actions">
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setFormFailure(null);
+            setEditing("new");
+          }}
+        >
+          {t("specialistNew")}
+        </button>
       </div>
     </SettingGroup>
   );

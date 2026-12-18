@@ -440,6 +440,85 @@ describe("ThinnyDatabase", () => {
     expect(updatedSettings.agentBinaries.hermes).toBe(DEFAULT_SETTINGS.agentBinaries.hermes);
   });
 
+  test("reads the last messages of a session, answered in ascending date", () => {
+    db = new ThinnyDatabase(":memory:");
+    const session = db.createSession({
+      projectId: null,
+      projectName: "App",
+      agentType: "claude",
+      cwd: "/tmp/app",
+      title: "Long session",
+    });
+    for (let i = 1; i <= 5; i += 1) {
+      db.addMessage({ sessionId: session.id, role: "user", content: `Message ${i}` });
+    }
+    // Five messages read with a limit of three answer the last three, oldest first.
+    expect(db.listLastMessages(session.id, 3).map((m) => m.content)).toEqual(["Message 3", "Message 4", "Message 5"]);
+    expect(db.listLastMessages(session.id).length).toBe(5);
+    // A session that holds no message answers an empty list.
+    const empty = db.createSession({
+      projectId: null,
+      projectName: "App",
+      agentType: "claude",
+      cwd: "/tmp/app",
+      title: "Empty session",
+    });
+    expect(db.listLastMessages(empty.id)).toEqual([]);
+  });
+
+  test("reads messages written in the same millisecond in the order they were written", () => {
+    db = new ThinnyDatabase(":memory:");
+    const session = db.createSession({
+      projectId: null,
+      projectName: "App",
+      agentType: "claude",
+      cwd: "/tmp/app",
+      title: "Same millisecond",
+    });
+    const at = "2026-12-15T10:00:00.000Z";
+    for (let i = 1; i <= 3; i += 1) {
+      db.addMessage({ sessionId: session.id, role: "user", content: `Message ${i}`, createdAt: at });
+    }
+    // Same date on the three rows: the row order, the order they were written in, answers them.
+    expect(db.listLastMessages(session.id).map((m) => m.content)).toEqual(["Message 1", "Message 2", "Message 3"]);
+  });
+
+  test("counts how much a project used its specialists, in one grouped read", () => {
+    const base = new ThinnyDatabase(":memory:");
+    db = base;
+    const specialist = base.createSpecialist({
+      slug: "mail",
+      name: "Email drafting",
+      domain: "Email",
+      triggers: ["email"],
+      skills: [],
+      runtime: null,
+      model: "",
+      tier: "balanced",
+      createdFrom: "",
+    });
+    const project = base.upsertProject({ name: "alpha", path: "/tmp/alpha", defaultAgent: "claude", gitBranch: null });
+    const other = base.upsertProject({ name: "beta", path: "/tmp/beta", defaultAgent: "claude", gitBranch: null });
+    const session = (title: string, projectId: string | null, cwd: string) =>
+      base.createSession({ projectId, projectName: "alpha", agentType: "claude", cwd, title });
+    const one = session("One", project.id, "/tmp/alpha");
+    db.setSessionSpecialistId(one.id, specialist.id);
+    db.updateSession(one.id, { lastActivityAt: "2099-01-01T08:00:00.000Z" });
+    const two = session("Two", project.id, "/tmp/alpha");
+    db.setSessionSpecialistId(two.id, specialist.id);
+    // A session of the project that keeps no specialist counts for none.
+    session("Three", project.id, "/tmp/alpha");
+    // A session of another project stays out of the counts of this one.
+    const elsewhere = session("Elsewhere", other.id, "/tmp/beta");
+    db.setSessionSpecialistId(elsewhere.id, specialist.id);
+    // Two sessions handed to it, the latest of their dates: the activity one, later than any write.
+    expect(db.specialistUseOf(project.id)).toEqual([
+      { specialistId: specialist.id, sessions: 2, lastAt: "2099-01-01T08:00:00.000Z" },
+    ]);
+    expect(db.specialistUseOf(other.id)).toEqual([{ specialistId: specialist.id, sessions: 1, lastAt: expect.any(String) }]);
+    expect(db.specialistUseOf("no-such-project")).toEqual([]);
+  });
+
   test("search fallback snippets come without their Markdown marks", () => {
     db = new ThinnyDatabase(":memory:");
     const session = db.createSession({

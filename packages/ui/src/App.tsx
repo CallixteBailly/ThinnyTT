@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   DEFAULT_SETTINGS,
   buildSlimeState,
+  stageHintOf,
   type AgentAvailability,
   type AgentType,
   type ApprovalRequest,
@@ -38,7 +39,6 @@ import {
   getInitialSessionIdFromUrl,
   initSessionTokenFromUrl,
   isNativeShellAvailable,
-  speakInBrowser,
   type CreateSessionInput,
   type ResumeMissionOptions,
   type SessionCommandDescriptor,
@@ -47,10 +47,12 @@ import {
 } from "./api";
 import { buildProjectGroups } from "./projectUtils";
 import { worksOutside } from "./simpleBoard";
+import { useConsoleTheme } from "./theme";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
 import { ntr } from "./nodStrings";
 import type { HeadView } from "./headSubtitle";
 import { webSpeaksJarvisReplies } from "./voice-speak";
+import { speakReplyInBrowser } from "./tts-client";
 import { ConsoleShell } from "./components/ConsoleShell";
 import { JarvisThread } from "./components/JarvisThread";
 import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
@@ -162,6 +164,8 @@ export const App: React.FC = () => {
     journalRefreshKey
   );
   const [settings, setSettings] = useState<ThinnySettings>(DEFAULT_SETTINGS);
+  // The console is painted with the theme of its settings; nothing moves before they arrive.
+  useConsoleTheme(settings);
   const [slimeState, setSlimeState] = useState<SlimeStatePayload>(INITIAL_SLIME_STATE);
   const [agents, setAgents] = useState<AgentAvailability[]>([]);
   const [computerUseSteps, setComputerUseSteps] = useState<ComputerUseStepEvent[]>([]);
@@ -350,6 +354,11 @@ export const App: React.FC = () => {
           case "project.deleted":
             setProjects((prev) => prev.filter((p) => p.id !== event.payload.id));
             break;
+          case "project_action.updated":
+          case "project_action.deleted":
+            // The journal counts the actions; the open board reads again through its refresh key.
+            refreshJournal();
+            break;
           case "session.updated": {
             const updated = event.payload as UiSession;
             setSessions((prev) => upsertById(prev, updated, true));
@@ -416,7 +425,11 @@ export const App: React.FC = () => {
             // speaks in a plain browser, where it is the only listener.
             const current = settingsRef.current;
             if (webSpeaksJarvisReplies(current, isNativeShellAvailable())) {
-              speakInBrowser(event.payload.speechText || event.payload.text, event.payload.language);
+              void speakReplyInBrowser(
+                event.payload.speechText || event.payload.text,
+                event.payload.language,
+                current.voiceMode,
+              );
             }
             break;
           }
@@ -596,6 +609,23 @@ export const App: React.FC = () => {
   const handleSelectProject = (projectKey: string) => {
     setSelectedProjectKey(projectKey);
     showCentreView("project");
+  };
+
+  /** Replaces a project in the list: the tab of the team draws it again with the scope the daemon answered. */
+  const handleUpsertProject = (project: ProjectRecord) => {
+    setProjects((prev) => upsertById(prev, project));
+  };
+
+  /** Opens the settings on a tab, in the shell of the mode the owner works in. */
+  const openSettingsOn = (tab: SettingsTab) => {
+    setSettingsTab(tab);
+    if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+      setSelectedSessionId(null);
+      setSelectedRunAt(null);
+      setSimpleSection("settings");
+    } else {
+      showCentreView("settings");
+    }
   };
 
   const handleOpenNewSession = (projectId?: string, initialCwd?: string) => {
@@ -1053,6 +1083,7 @@ export const App: React.FC = () => {
       projects={projects}
       sessions={sessions}
       openProjectId={simpleSection === "projects" ? simpleProjectId : null}
+      refreshKey={journalRefreshKey}
       journal={simpleJournal.journal}
       error={simpleJournal.error}
       onOpenProject={setSimpleProjectId}
@@ -1062,6 +1093,10 @@ export const App: React.FC = () => {
         setSelectedRunAt(null);
         void fetchSessionDetail(sessionId);
       }}
+      onProject={handleUpsertProject}
+      agents={agents}
+      agentModels={settings.agentModels}
+      onOpenSettings={openSettingsOn}
     />
   );
 
@@ -1136,6 +1171,10 @@ export const App: React.FC = () => {
         onArchiveSession={handleArchiveSession}
         onReopenSession={handleReopenSession}
         onDeleteProject={handleDeleteProject}
+        onProject={handleUpsertProject}
+        agents={agents}
+        agentModels={settings.agentModels}
+        onOpenSettings={openSettingsOn}
       />
     ) : selectedView === "jarvis" ? (
       <JarvisThread
@@ -1213,6 +1252,20 @@ export const App: React.FC = () => {
           (schedule) => schedule.lastSessionId === selectedSession.id || schedule.sessionId === selectedSession.id
         ) ?? null)
       : null;
+
+  // What the composer shows while an order is typed: the stage it names and the model it will run with.
+  const stageOf = useMemo(() => {
+    const session = selectedSession;
+    if (!session) return undefined;
+    const project = session.projectId ? (projects.find((item) => item.id === session.projectId) ?? null) : null;
+    return (order: string) =>
+      stageHintOf(order, {
+        agentType: session.agentType,
+        sessionModel: session.model ?? null,
+        toolModel: settings.agentModels[session.agentType],
+        stageModels: project?.stageModels ?? null,
+      });
+  }, [selectedSession, projects, settings]);
 
   const bannerNode =
     (errorBanner || wsStatus === "disconnected") && (
@@ -1292,6 +1345,7 @@ export const App: React.FC = () => {
       gitBranch={branchBySession[selectedSession.id] ?? null}
       commands={commands}
       skills={sessionSkillsProp}
+      stageOf={stageOf}
       commandReply={commandReply && commandReply.sessionId === selectedSessionId ? commandReply.text : null}
       goalBusy={goalBusy}
       onLoadSpill={handleLoadSpill}
@@ -1423,6 +1477,7 @@ export const App: React.FC = () => {
           selectedUsage={selectedSession ? usageBySession[selectedSession.id] : undefined}
           commands={commands}
           skills={sessionSkillsProp}
+          stageOf={stageOf}
           commandReply={commandReply && commandReply.sessionId === selectedSessionId ? commandReply.text : null}
           goalBusy={goalBusy}
           onLoadSpill={handleLoadSpill}

@@ -33,7 +33,7 @@ import { FicheBoard } from "./FicheBoard";
 import { ComputerUseFeed } from "./ComputerUseFeed";
 import { SessionPage, type GoalAction } from "./SessionPage";
 import { SimpleBoard } from "./SimpleBoard";
-import type { ComposerSkills } from "./chat/FollowUpComposer";
+import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
 import { JarvisBand } from "./JarvisBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
 
@@ -124,6 +124,8 @@ export interface ConsoleShellProps {
   commands?: readonly SessionCommandDescriptor[];
   /** Skills of the base, briefed with the orders of the selected session. */
   skills?: Omit<ComposerSkills, "pinned">;
+  /** The stage of the order being typed, and the model it will run with. Null while nothing is typed. */
+  stageOf?: (order: string) => ComposerStage | null;
   /** Short outcome of the last command typed in the composer. */
   commandReply?: string | null;
   goalBusy?: boolean;
@@ -235,6 +237,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   selectedUsage,
   commands,
   skills,
+  stageOf,
   commandReply = null,
   goalBusy = false,
   onLoadSpill,
@@ -661,6 +664,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               gitBranch={selectedSession ? gitBranchBySession[selectedSession.id] ?? null : null}
               commands={commands}
               skills={skills}
+              stageOf={stageOf}
               commandReply={commandReply}
               goalBusy={goalBusy}
               onLoadSpill={onLoadSpill}

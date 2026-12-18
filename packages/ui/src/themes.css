@@ -1,0 +1,547 @@
+/*
+ * The themes of the console.
+ *
+ * The first :root of console.css is the theme "dark" (the warm charcoal of the client), and the
+ * default when the page element carries no data-theme. Each block here is one other theme: the
+ * same nine surfaces, the same three inks and the same four signals, on another ground. A theme
+ * changes the tone and never the grammar: every rule of the console reads the tokens.
+ *
+ * The --mark-* tokens are the signals as a mark, a glyph or a word on the surfaces of the theme:
+ * equal to the fills on a dark ground, darker on a light one, where a bright dot or a yellow word
+ * could not be read.
+ *
+ * The steps of a ladder were laid in OKLCH (one lightness profile per family, one hue and one
+ * chroma per theme). A dark ladder climbs from the modal ground to the raised chip; on a light
+ * one the centre is the lightest surface and what comes forward takes more shade. Every ink reads
+ * at 4.5:1 or more on every surface it is painted on; design-system.test.ts holds the same
+ * measures on this sheet.
+ */
+
+/* Nuit: a deep navy ground, a cool ivory ink */
+[data-theme="night"] {
+  color-scheme: dark;
+  --console-modal-ground: #11151c;
+  --console-well: #131925;
+  --console-ground: #181e2a;
+  --console-surface: #1c2535;
+  --console-strip: #212d42;
+  --console-strip-hover: #25344e;
+  --console-strip-active: #2c3a54;
+  --console-raise: #334463;
+  --console-raise-hover: #3a4f73;
+  --console-line: #2b3953;
+  --console-line-strong: #374969;
+  --console-text: #eef1f7;
+  --console-text-muted: #b2b6be;
+  --console-text-faint: #9ca0a8;
+  --signal-yellow: #f2b705;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #f4a3a6;
+  --signal-yellow-text: #f2d27a;
+  --signal-yellow-pale: #f2d27a;
+  --signal-green-text: #8fd9b6;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #3f3208;
+  --signal-green-dim: #16352a;
+  --signal-red-dim: #3c1a1d;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #f2b705;
+  --mark-green: #4cc38a;
+  --mark-red: #f06a6f;
+  --mark-grey: #827f76;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Ardoise: a grey-blue ground, the quietest of the dark ones */
+[data-theme="slate"] {
+  color-scheme: dark;
+  --console-modal-ground: #121619;
+  --console-well: #141a1f;
+  --console-ground: #191f24;
+  --console-surface: #1e262d;
+  --console-strip: #242e38;
+  --console-strip-hover: #283541;
+  --console-strip-active: #2f3c47;
+  --console-raise: #364653;
+  --console-raise-hover: #3f5161;
+  --console-line: #2e3b46;
+  --console-line-strong: #3b4b58;
+  --console-text: #eef1f4;
+  --console-text-muted: #b2b7bb;
+  --console-text-faint: #9ca1a5;
+  --signal-yellow: #f2b705;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #f4a3a6;
+  --signal-yellow-text: #f2d27a;
+  --signal-yellow-pale: #f2d27a;
+  --signal-green-text: #8fd9b6;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #3f3208;
+  --signal-green-dim: #16352a;
+  --signal-red-dim: #3c1a1d;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #f2b705;
+  --mark-green: #4cc38a;
+  --mark-red: #f06a6f;
+  --mark-grey: #827f76;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Forêt: a green-grey ground */
+[data-theme="forest"] {
+  color-scheme: dark;
+  --console-modal-ground: #121614;
+  --console-well: #141b17;
+  --console-ground: #19201c;
+  --console-surface: #1e2822;
+  --console-strip: #23312a;
+  --console-strip-hover: #283830;
+  --console-strip-active: #2e3e36;
+  --console-raise: #31453b;
+  --console-raise-hover: #395045;
+  --console-line: #2d3d35;
+  --console-line-strong: #3a4e44;
+  --console-text: #eef2f0;
+  --console-text-muted: #b2b8b4;
+  --console-text-faint: #9ca29e;
+  --signal-yellow: #f2b705;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #f4a3a6;
+  --signal-yellow-text: #f2d27a;
+  --signal-yellow-pale: #f2d27a;
+  --signal-green-text: #8fd9b6;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #3f3208;
+  --signal-green-dim: #16352a;
+  --signal-red-dim: #3c1a1d;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #f2b705;
+  --mark-green: #4cc38a;
+  --mark-red: #f06a6f;
+  --mark-grey: #827f76;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Prune: a violet-grey ground */
+[data-theme="plum"] {
+  color-scheme: dark;
+  --console-modal-ground: #171418;
+  --console-well: #1d171e;
+  --console-ground: #221c23;
+  --console-surface: #2a212c;
+  --console-strip: #342837;
+  --console-strip-hover: #3c2e40;
+  --console-strip-active: #423446;
+  --console-raise: #4e3d52;
+  --console-raise-hover: #5a465f;
+  --console-line: #413345;
+  --console-line-strong: #534257;
+  --console-text: #f4eff4;
+  --console-text-muted: #bab4bb;
+  --console-text-faint: #a39ea5;
+  --signal-yellow: #f2b705;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #f4a3a6;
+  --signal-yellow-text: #f2d27a;
+  --signal-yellow-pale: #f2d27a;
+  --signal-green-text: #8fd9b6;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #3f3208;
+  --signal-green-dim: #16352a;
+  --signal-red-dim: #3c1a1d;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #f2b705;
+  --mark-green: #4cc38a;
+  --mark-red: #f06a6f;
+  --mark-grey: #827f76;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/*
+ * The light themes. The centre is the lightest surface and what comes forward takes more shade: a
+ * fiche, a hovered row, a selected row, a chip on a card. The fills keep the yellow, the green and
+ * the red of the console; the marks and the words on the dim tones go dark to be read.
+ */
+
+/* Clair: the twin of Sombre, a warm ivory paper and the ink of its dark ground */
+[data-theme="light"] {
+  color-scheme: light;
+  --console-modal-ground: #a6a4a0;
+  --console-raise-hover: #b9b7b0;
+  --console-raise: #c6c4bd;
+  --console-strip-active: #d4d1c9;
+  --console-strip-hover: #dfdbd3;
+  --console-well: #e4e2db;
+  --console-strip: #edeae2;
+  --console-ground: #f2efe7;
+  --console-surface: #faf7f1;
+  --console-line: #c0bdb7;
+  --console-line-strong: #a09e99;
+  --console-text: #22221f;
+  --console-text-muted: #4f4d48;
+  --console-text-faint: #62605c;
+  --signal-yellow: #f2b705;
+  --signal-yellow-hover: #dda100;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #860f23;
+  --signal-yellow-text: #5f4200;
+  --signal-yellow-pale: #f3d37c;
+  --signal-green-text: #00502b;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #fae6bb;
+  --signal-green-dim: #cff2da;
+  --signal-red-dim: #fbd7d6;
+  --signal-red-hover: #f3c8ca;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #5f4200;
+  --mark-green: #00572f;
+  --mark-red: #860f23;
+  --mark-grey: #66635c;
+  --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
+  --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
+  --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+}
+
+/* Sépia: a tan paper */
+[data-theme="sepia"] {
+  color-scheme: light;
+  --console-modal-ground: #ada397;
+  --console-raise-hover: #c1b5a5;
+  --console-raise: #d0c2b0;
+  --console-strip-active: #dfcfbb;
+  --console-strip-hover: #ead9c4;
+  --console-well: #eedfcf;
+  --console-strip: #f9e7d2;
+  --console-ground: #fcecd9;
+  --console-surface: #fff6eb;
+  --console-line: #c9bbab;
+  --console-line-strong: #a79d91;
+  --console-text: #25211b;
+  --console-text-muted: #544c41;
+  --console-text-faint: #675f55;
+  --signal-yellow: #f2b705;
+  --signal-yellow-hover: #dda100;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #860f23;
+  --signal-yellow-text: #5f4200;
+  --signal-yellow-pale: #f3d37c;
+  --signal-green-text: #00502b;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #fae6bb;
+  --signal-green-dim: #cff2da;
+  --signal-red-dim: #fbd7d6;
+  --signal-red-hover: #f3c8ca;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #5f4200;
+  --mark-green: #00572f;
+  --mark-red: #860f23;
+  --mark-grey: #66635c;
+  --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
+  --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
+  --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+}
+
+/* Glacier: a cool near-white, barely blue */
+[data-theme="glacier"] {
+  color-scheme: light;
+  --console-modal-ground: #a1a5aa;
+  --console-raise-hover: #b2b7bd;
+  --console-raise: #bec5cc;
+  --console-strip-active: #cbd2da;
+  --console-strip-hover: #d5dde5;
+  --console-well: #dde3e9;
+  --console-strip: #e4ebf4;
+  --console-ground: #e9f0f8;
+  --console-surface: #f2f8fe;
+  --console-line: #b8bec5;
+  --console-line-strong: #9b9fa4;
+  --console-text: #202224;
+  --console-text-muted: #4a4d51;
+  --console-text-faint: #5d6164;
+  --signal-yellow: #f2b705;
+  --signal-yellow-hover: #dda100;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #860f23;
+  --signal-yellow-text: #5f4200;
+  --signal-yellow-pale: #f3d37c;
+  --signal-green-text: #00502b;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #fae6bb;
+  --signal-green-dim: #cff2da;
+  --signal-red-dim: #fbd7d6;
+  --signal-red-hover: #f3c8ca;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #5f4200;
+  --mark-green: #00572f;
+  --mark-red: #860f23;
+  --mark-grey: #66635c;
+  --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
+  --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
+  --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+}
+
+/* Menthe: a pale sage */
+[data-theme="mint"] {
+  color-scheme: light;
+  --console-modal-ground: #9ea7a3;
+  --console-raise-hover: #aebab4;
+  --console-raise: #bbc8c1;
+  --console-strip-active: #c7d6ce;
+  --console-strip-hover: #d0e0d8;
+  --console-well: #d9e5df;
+  --console-strip: #dfefe7;
+  --console-ground: #e5f3ec;
+  --console-surface: #effbf5;
+  --console-line: #b5c1bb;
+  --console-line-strong: #98a19c;
+  --console-text: #1f2321;
+  --console-text-muted: #484f4c;
+  --console-text-faint: #5c625f;
+  --signal-yellow: #f2b705;
+  --signal-yellow-hover: #dda100;
+  --signal-green: #4cc38a;
+  --signal-red: #f06a6f;
+  --signal-red-text: #860f23;
+  --signal-yellow-text: #5f4200;
+  --signal-yellow-pale: #f3d37c;
+  --signal-green-text: #00502b;
+  --signal-grey: #827f76;
+  --signal-yellow-dim: #fae6bb;
+  --signal-green-dim: #cff2da;
+  --signal-red-dim: #fbd7d6;
+  --signal-red-hover: #f3c8ca;
+  --on-yellow: #1b1d21;
+  --mark-yellow: #5f4200;
+  --mark-green: #00572f;
+  --mark-red: #860f23;
+  --mark-grey: #66635c;
+  --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
+  --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
+  --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+}
+
+/*
+ * On a light ground one step of shade is too little to see a hover under the pointer: the rows and
+ * the buttons that sit on the ground tone take two. The same list of light themes is read from the
+ * blocks above by the test of the design system.
+ */
+:is([data-theme="light"], [data-theme="sepia"], [data-theme="glacier"], [data-theme="mint"]) :is(
+    .rail-btn,
+    .session-row,
+    .search-row,
+    .seg-btn
+  ):hover {
+  background: var(--console-strip-hover);
+}
+
+/* ============ The galleries of the settings ============ */
+
+/* A row whose control is a gallery: its text above, the gallery under it, on the whole width of the column. */
+.set-row.is-gallery {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.theme-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--console-text-muted);
+  font: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--speed) var(--ease);
+}
+
+/* The frame belongs to the page and the picture to the theme it shows: every card is framed alike. */
+.theme-card-frame {
+  display: block;
+  margin-bottom: var(--sp-1);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  transition: border-color var(--speed) var(--ease), box-shadow var(--speed) var(--ease);
+}
+
+.theme-card:hover {
+  color: var(--console-text);
+}
+
+.theme-card:hover .theme-card-frame {
+  border-color: var(--console-line-strong);
+}
+
+/* The chosen theme wears a ring in the ink of the page. */
+.theme-card[aria-checked="true"] {
+  color: var(--console-text);
+}
+
+.theme-card[aria-checked="true"] .theme-card-frame {
+  border-color: var(--console-text);
+  box-shadow: 0 0 0 1px var(--console-text);
+}
+
+/* A line of its own under every name: the cards of a row keep one height, marked or not. */
+.theme-card-state {
+  min-height: 1.5em;
+  color: var(--console-text-faint);
+}
+
+/*
+ * The picture is the console at the scale of a stamp: a strip of keys, two rows, the field of a
+ * message. Every colour is a token of the theme the element carries.
+ */
+.theme-card-picture {
+  position: relative;
+  display: block;
+  width: 128px;
+  height: 80px;
+  background: var(--console-surface);
+}
+
+.tp-strip {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 16px;
+  border-right: 1px solid var(--console-line);
+  background: var(--console-strip);
+}
+
+.tp-key {
+  position: absolute;
+  left: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--console-line-strong);
+}
+
+.tp-key:nth-child(1) {
+  top: 8px;
+}
+
+.tp-key:nth-child(2) {
+  top: 20px;
+}
+
+.tp-key:nth-child(3) {
+  top: 32px;
+}
+
+.tp-key.is-live {
+  background: var(--signal-yellow);
+}
+
+.tp-main {
+  position: absolute;
+  inset: 0 0 0 16px;
+}
+
+.tp-title {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 24px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--console-text);
+}
+
+.tp-row {
+  position: absolute;
+  left: 8px;
+  width: 88px;
+  height: 12px;
+  border: 1px solid var(--console-line);
+  background: var(--console-ground);
+}
+
+.tp-row.is-first {
+  top: 24px;
+}
+
+.tp-row.is-second {
+  top: 40px;
+}
+
+.tp-dot {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+
+.tp-dot.is-running {
+  background: var(--signal-yellow);
+}
+
+.tp-dot.is-done {
+  background: var(--signal-green);
+}
+
+.tp-bar {
+  position: absolute;
+  left: 12px;
+  top: 4px;
+  width: 40px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--console-text-muted);
+}
+
+.tp-bar.is-short {
+  left: 56px;
+  top: 5px;
+  width: 24px;
+  height: 2px;
+  background: var(--console-text-faint);
+}
+
+.tp-composer {
+  position: absolute;
+  left: 8px;
+  top: 60px;
+  width: 88px;
+  height: 12px;
+  border: 1px solid var(--console-line-strong);
+  background: var(--console-well);
+}
+
+.tp-send {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--signal-yellow);
+}

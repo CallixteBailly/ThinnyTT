@@ -143,7 +143,7 @@ export function triggersOf(design: SpecialistDesign, order: string): string[] {
   return normalizeTriggers([...design.triggers, ...words(design.name), ...words(order)]);
 }
 
-/** The slug of a profile: the words of its name, joined, short enough to be unique and readable. */
+/** The slug of a profile: the words of its name, joined, short enough to be unique and readable. A specialist written by hand is named the same way, so a later order of its line of work meets it instead of writing a twin. */
 export function slugOf(name: string): string {
   const slug = name
     .normalize("NFD")

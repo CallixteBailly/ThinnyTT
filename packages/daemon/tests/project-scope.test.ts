@@ -7,13 +7,18 @@ import { SkillBase } from "../src/skill-base";
 import {
   EMPTY_PROJECT_SKILLS,
   PROJECT_FACT_PROMPT,
+  PROJECT_INSTRUCTIONS_MAX,
   PROJECT_MEMORY_NOTE_PREFIX,
+  buildProjectInstructionsBrief,
   buildProjectMemoryBrief,
+  heldOut,
+  mergeProjectSkills,
   normalizeProjectSkills,
   projectExtractionRequest,
   scopeIsOpen,
   shouldReadTurn,
   skillInScope,
+  skillNote,
   turnExchange,
 } from "../src/project-scope";
 
@@ -84,6 +89,53 @@ describe("the skills a project works with", () => {
   test("a skill without a source belongs to a closed scope only when it is one of its single skills", () => {
     expect(skillInScope({ name: "archify", named: false }, { sources: ["ecc"], skills: [] })).toBe(false);
     expect(skillInScope({ name: "archify", named: false }, { sources: [], skills: ["archify"] })).toBe(true);
+  });
+});
+
+describe("the scope of a project: set aside and notes", () => {
+  test("keeps what was set aside and the notes, within their caps, and leaves them out when there are none", () => {
+    expect(normalizeProjectSkills({ sources: ["ecc"], skills: ["tdd-workflow"], excluded: [" redis-caching ", "redis-caching", 7], notes: { "react-testing": "  Test the hooks first. ", "": "x", "tdd-workflow": 5 } })).toEqual({
+      sources: ["ecc"],
+      skills: ["tdd-workflow"],
+      excluded: ["redis-caching"],
+      notes: { "react-testing": "Test the hooks first." },
+    });
+    expect(normalizeProjectSkills({ sources: ["ecc"], skills: [] })).toEqual({ sources: ["ecc"], skills: [] });
+    expect(normalizeProjectSkills({ skills: [], notes: { a: "x".repeat(600) } })!.notes!.a).toHaveLength(500);
+    const thirteen = Object.fromEntries(
+      Array.from({ length: 13 }, (_, index) => [`note-${String(index + 1).padStart(2, "0")}`, `Text ${index + 1}.`]),
+    );
+    expect(Object.keys(normalizeProjectSkills({ skills: [], notes: thirteen })!.notes!)).toEqual(
+      Array.from({ length: 12 }, (_, index) => `note-${String(index + 1).padStart(2, "0")}`),
+    );
+    expect(normalizeProjectSkills({ skills: [], excluded: Array.from({ length: 41 }, (_, index) => `skip-${index + 1}`) })!.excluded).toEqual(
+      Array.from({ length: 40 }, (_, index) => `skip-${index + 1}`),
+    );
+    expect(normalizeProjectSkills("not json")).toEqual({ sources: [], skills: [] });
+  });
+
+  test("sets a skill aside for the words of the orders, never for a skill named in full nor a pinned one", () => {
+    const open = { sources: [], skills: [], excluded: ["redis-caching"] };
+    expect(heldOut({ name: "redis-caching" }, open)).toBe(true);
+    expect(heldOut({ name: "redis-caching", named: true }, open)).toBe(false);
+    expect(heldOut({ name: "react-testing" }, open)).toBe(false);
+    expect(skillInScope({ name: "redis-caching", source: "beta" }, open)).toBe(false);
+    expect(skillInScope({ name: "redis-caching", source: "beta", named: true }, open)).toBe(true);
+    const closed = { sources: ["beta"], skills: ["redis-caching"], excluded: ["react-testing"] };
+    expect(skillInScope({ name: "react-testing", source: "beta" }, closed)).toBe(false);
+    expect(skillInScope({ name: "redis-caching", source: "beta" }, closed)).toBe(true);
+    expect(skillNote(closed, "react-testing")).toBeNull();
+    expect(skillNote({ ...closed, notes: { "redis-caching": "Use it for the sessions." } }, "redis-caching")).toBe("Use it for the sessions.");
+  });
+
+  test("merges a partial change: each key present is replaced, a key left out is left as it is", () => {
+    const current = { sources: ["ecc"], skills: ["tdd-workflow"], excluded: ["redis-caching"], notes: { "react-testing": "Hooks first." } };
+    expect(mergeProjectSkills(current, { sources: ["beta"], skills: [] })).toEqual({ sources: ["beta"], skills: [], excluded: ["redis-caching"], notes: { "react-testing": "Hooks first." } });
+    expect(mergeProjectSkills(current, { excluded: [] })).toEqual({ sources: ["ecc"], skills: ["tdd-workflow"], notes: { "react-testing": "Hooks first." } });
+    expect(mergeProjectSkills(current, { notes: { "tdd-workflow": "Red, green, refactor." } })).toEqual({ sources: ["ecc"], skills: ["tdd-workflow"], excluded: ["redis-caching"], notes: { "tdd-workflow": "Red, green, refactor." } });
+    expect(mergeProjectSkills(current, { notes: {} })).toEqual({ sources: ["ecc"], skills: ["tdd-workflow"], excluded: ["redis-caching"] });
+    expect(mergeProjectSkills(current, { unrelated: true })).toEqual(current);
+    expect(mergeProjectSkills(current, { skills: "not a list" })).toEqual({ sources: ["ecc"], skills: [], excluded: ["redis-caching"], notes: { "react-testing": "Hooks first." } });
   });
 });
 
@@ -160,6 +212,44 @@ describe("the notes of a project, briefed with its orders", () => {
     const longNotes = longBrief.split("\n").filter((line) => line.startsWith("- "));
     expect(longNotes.join("\n").length).toBeLessThanOrEqual(MEMORY_NOTES_MAX_CHARS + MEMORY_NOTES_MAX_FACTS * 2);
     expect(longNotes.length).toBeLessThan(40);
+  });
+});
+
+describe("the instructions of a project", () => {
+  test("go before the order in a block of their own, and change nothing when there are none", () => {
+    const brief = buildProjectInstructionsBrief("  Lance les tests avant de committer.\nReste sur ta branche.  ", "Ajoute un bouton.");
+    expect(brief).toBe(
+      ["[ThinnyTT project instructions]", "How to work in this project, as its owner wrote it.", "Lance les tests avant de committer.\nReste sur ta branche.", "[/ThinnyTT project instructions]", "", "Ajoute un bouton."].join("\n"),
+    );
+    expect(buildProjectInstructionsBrief("", "Ajoute un bouton.")).toBe("Ajoute un bouton.");
+    expect(buildProjectInstructionsBrief("   ", "Ajoute un bouton.")).toBe("Ajoute un bouton.");
+    expect(PROJECT_INSTRUCTIONS_MAX).toBe(4000);
+  });
+
+  test("stand inside the block of the memory, which stays the first thing the agent reads", () => {
+    const withInstructions = buildProjectInstructionsBrief("Lance les tests.", "Ajoute un bouton.");
+    const brief = buildProjectMemoryBrief(["Le port est 47321."], withInstructions);
+    expect(brief.startsWith(PROJECT_MEMORY_NOTE_PREFIX)).toBe(true);
+    expect(brief.indexOf("Lance les tests.")).toBeGreaterThan(brief.indexOf("Le port est 47321."));
+    expect(brief.endsWith("Ajoute un bouton.")).toBe(true);
+  });
+
+  test("cuts the instructions at four thousand code points, without halving a character", () => {
+    // The letters here are astral (one letter, two UTF-16 units): plain ASCII letters would fill
+    // a UTF-16 window of 4000 whole before the emoji starts, and the cut would not show.
+    const astral = "𐐀".repeat(4000);
+    const block = buildProjectInstructionsBrief(`${astral}🚀${"𐐀".repeat(10)}`, "Ajoute un bouton.");
+    const cut = block.split("\n")[2]!;
+    expect(Array.from(cut)).toHaveLength(PROJECT_INSTRUCTIONS_MAX);
+    expect(Array.from(cut).at(-1)).toBe("𐐀");
+
+    const halved = buildProjectInstructionsBrief(`${"a".repeat(3999)}🚀`, "Ajoute un bouton.");
+    const kept = halved.split("\n")[2]!;
+    expect(Array.from(kept)).toHaveLength(PROJECT_INSTRUCTIONS_MAX);
+    expect(kept.endsWith("🚀")).toBe(true);
+
+    const exact = "a".repeat(PROJECT_INSTRUCTIONS_MAX);
+    expect(buildProjectInstructionsBrief(exact, "Ajoute un bouton.").split("\n")[2]).toBe(exact);
   });
 });
 

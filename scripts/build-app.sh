@@ -128,6 +128,9 @@ else
   echo "[ThinnyTT] Warning: zcode-acp-server not found in node_modules, ZCode will use legacy CLI mode."
 fi
 
+echo "[ThinnyTT] Writing the stamp of the build..."
+(cd "$ROOT_DIR" && bun scripts/build-stamp.ts "$RESOURCES_DIR/build.json" 0.1.0)
+
 echo "[ThinnyTT] Writing Contents/Info.plist..."
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

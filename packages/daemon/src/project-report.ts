@@ -14,10 +14,17 @@ import type {
   ProjectReportResult,
   ProjectReportStatus,
   ProjectSkillScope,
+  ReportEntity,
+  ReportRelation,
+  ReportStack,
+  ReportStackItem,
+  ReportTreeNode,
   SkillSourceInfo,
   SkillSummary,
 } from "@thinnytt/shared";
 import { scopeIsOpen, skillInScope } from "./project-scope";
+
+export type { ReportEntity, ReportRelation, ReportStack, ReportStackItem };
 
 /** The folder of the project the report is written to, from its root. */
 export const PROJECT_REPORT_DIR = "docs/architecture";
@@ -109,30 +116,6 @@ const MARKER_TOOLS: ReadonlyArray<{ file: string; label: string; kind: string }>
 /** The Python packages read as the frameworks they are. */
 const PYTHON_FRAMEWORKS = ["fastapi", "django", "flask", "pydantic", "streamlit"];
 
-export interface ReportStackItem {
-  name: string;
-  kind: string;
-}
-
-export interface ReportStack {
-  /** Languages of the source files, the ones with the most files first. */
-  languages: Array<{ language: string; files: number }>;
-  /** Frameworks read from the dependencies, then the marker files. */
-  tools: ReportStackItem[];
-}
-
-export interface ReportEntity {
-  name: string;
-  kind: "class" | "interface" | "type" | "enum" | "struct" | "protocol" | "table";
-  file: string;
-}
-
-export interface ReportRelation {
-  from: string;
-  to: string;
-  kind: "extends" | "implements" | "reference";
-}
-
 export interface ProjectReportBuild {
   markdown: string;
   stack: ReportStack;
@@ -141,6 +124,9 @@ export interface ProjectReportBuild {
   edges: Array<{ from: string; to: string; weight: number }>;
   entities: ReportEntity[];
   relations: ReportRelation[];
+  /** Files the walk read, and whether it stopped at its cap. */
+  scannedFiles: number;
+  capped: boolean;
 }
 
 export interface ProjectReportInput {
@@ -176,6 +162,11 @@ function isIgnoredDir(name: string): boolean {
   return IGNORED_DIRS.has(name) || (name.startsWith(".") && !VISIBLE_DOT_DIRS.has(name));
 }
 
+/** Files the system drops in a folder (the view of the Finder, its copies on another disk): no report reads them. */
+function isSystemFile(name: string): boolean {
+  return name === ".DS_Store" || name.startsWith("._");
+}
+
 /** Whether a file is worth reading: its extension says what language it is, or it is a manifest. */
 function isReadableFile(name: string): boolean {
   const ext = extname(name).slice(1).toLowerCase();
@@ -205,7 +196,7 @@ export function walkProjectFiles(projectPath: string, maxFiles = SCAN_MAX_FILES)
         dirs.push(full);
         continue;
       }
-      if (!entry.isFile() || !isReadableFile(entry.name)) continue;
+      if (!entry.isFile() || isSystemFile(entry.name) || !isReadableFile(entry.name)) continue;
       if (found.length >= maxFiles) return;
       found.push(full);
     }
@@ -215,38 +206,98 @@ export function walkProjectFiles(projectPath: string, maxFiles = SCAN_MAX_FILES)
   return found;
 }
 
-/** The tree of the report, as the text block draws it. A full folder is cut at its cap. */
-export function buildProjectTree(projectPath: string): string {
-  const lines: string[] = ["."];
-  const walk = (dir: string, prefix: string, depth: number): void => {
-    if (depth > TREE_MAX_DEPTH || lines.length >= TREE_MAX_LINES) return;
+/** Depth the tree is known to, and entries kept per folder, for the console. The file shows less. */
+export const TREE_VIEW_MAX_DEPTH = 5;
+export const TREE_VIEW_MAX_ENTRIES = 40;
+
+/**
+ * The tree of the folder as nodes: the hidden folders of the tools and the dependencies are
+ * passed over. A folder says in `more` how many of its entries the cap left out.
+ */
+export function buildProjectTreeNodes(projectPath: string): ReportTreeNode {
+  const walk = (dir: string, depth: number): { nodes: ReportTreeNode[]; total: number } => {
     let entries: Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      return;
+      return { nodes: [], total: 0 };
     }
     const visible = entries
       .filter((entry) =>
         entry.isDirectory()
           ? !isIgnoredDir(entry.name) && relative(projectPath, join(dir, entry.name)) !== PROJECT_REPORT_DIR
-          : true,
+          : !isSystemFile(entry.name),
       )
       .sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
-    const shown = visible.slice(0, TREE_MAX_ENTRIES);
-    shown.forEach((entry, index) => {
+    const nodes = visible.slice(0, TREE_VIEW_MAX_ENTRIES).map((entry): ReportTreeNode => {
+      if (!entry.isDirectory()) return { name: entry.name, kind: "file" };
+      const node: ReportTreeNode = { name: entry.name, kind: "dir" };
+      if (depth < TREE_VIEW_MAX_DEPTH) {
+        const inner = walk(join(dir, entry.name), depth + 1);
+        node.children = inner.nodes;
+        if (inner.total > TREE_VIEW_MAX_ENTRIES) node.more = inner.total - TREE_VIEW_MAX_ENTRIES;
+      } else {
+        // A folder at the last depth: its entries are counted without walking it, so it does not open empty.
+        let held = 0;
+        try {
+          held = readdirSync(join(dir, entry.name), { withFileTypes: true }).filter((inner) =>
+            inner.isDirectory()
+              ? !isIgnoredDir(inner.name) && relative(projectPath, join(dir, entry.name, inner.name)) !== PROJECT_REPORT_DIR
+              : !isSystemFile(inner.name),
+          ).length;
+        } catch {
+          held = 0;
+        }
+        if (held > 0) node.more = held;
+      }
+      return node;
+    });
+    return { nodes, total: visible.length };
+  };
+  const root = walk(projectPath, 0);
+  return root.total > TREE_VIEW_MAX_ENTRIES ? { name: ".", kind: "dir", children: root.nodes, more: root.total - TREE_VIEW_MAX_ENTRIES } : { name: ".", kind: "dir", children: root.nodes };
+}
+
+/** The tree of the report as text: the same lines as before, read from the nodes. */
+export function buildProjectTree(projectPath: string): string {
+  return renderProjectTree(buildProjectTreeNodes(projectPath));
+}
+
+export function renderProjectTree(root: ReportTreeNode): string {
+  const lines: string[] = ["."];
+  const walk = (node: ReportTreeNode, prefix: string, depth: number): void => {
+    if (depth > TREE_MAX_DEPTH || lines.length >= TREE_MAX_LINES) return;
+    const all = node.children ?? [];
+    const shown = all.slice(0, TREE_MAX_ENTRIES);
+    shown.forEach((child, index) => {
       if (lines.length >= TREE_MAX_LINES) return;
       const last = index === shown.length - 1;
-      const branch = last ? "└── " : "├── ";
-      lines.push(`${prefix}${branch}${entry.name}${entry.isDirectory() ? "/" : ""}`);
-      if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${last ? "    " : "│   "}`, depth + 1);
+      lines.push(`${prefix}${last ? "└── " : "├── "}${child.name}${child.kind === "dir" ? "/" : ""}`);
+      if (child.kind === "dir") walk(child, `${prefix}${last ? "    " : "│   "}`, depth + 1);
     });
-    if (visible.length > TREE_MAX_ENTRIES && lines.length < TREE_MAX_LINES) {
-      lines.push(`${prefix}└── … (${visible.length - TREE_MAX_ENTRIES} autres)`);
-    }
+    const hidden = all.length - shown.length + (node.more ?? 0);
+    if (hidden > 0 && lines.length < TREE_MAX_LINES) lines.push(`${prefix}└── … (${hidden} autres)`);
   };
-  walk(projectPath, "", 0);
+  walk(root, "", 0);
   return lines.join("\n");
+}
+
+/** The line the architecture starts at. Before it stands the summary, which moves with the sessions. */
+const ARCHITECTURE_HEAD = "## Stack détectée";
+
+/** The architecture alone of a report: what tells whether the file on disk still matches the folder. */
+export function reportSignature(markdown: string): string {
+  const at = markdown.indexOf(ARCHITECTURE_HEAD);
+  return at < 0 ? markdown : markdown.slice(at);
+}
+
+/** The architecture of the report on disk. Empty when there is none. */
+export function readReportSignatureOnDisk(projectPath: string): string {
+  try {
+    return reportSignature(readFileSync(projectReportPath(projectPath), "utf8"));
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -356,10 +407,11 @@ function importTarget(importer: string, spec: string): string {
 
 /** One import of a TypeScript or a JavaScript file, as its line names it: by a relative path, or by the name of a package. */
 const IMPORT_PATTERNS: RegExp[] = [
-  /(?:import|export)[^'"`]*from\s+['"]([^'"]+)['"]/g,
+  // A statement starts a line: an import written inside a text (the fixture of a test) is not one.
+  /^[ \t]*(?:import|export)\b[^'"`]*from\s+['"]([^'"]+)['"]/gm,
   /import\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   /require\(\s*['"]([^'"]+)['"]\s*\)/g,
-  /import\s+['"]([^'"]+)['"]/g,
+  /^[ \t]*import\s+['"]([^'"]+)['"]/gm,
 ];
 
 /** The package an import names: a scoped one keeps its scope, and a path below it is dropped. */
@@ -756,7 +808,7 @@ export function buildProjectReport(input: ProjectReportInput): ProjectReportBuil
     ...skillsSection,
   ].join("\n");
 
-  return { markdown, stack, modules, edges, entities, relations };
+  return { markdown, stack, modules, edges, entities, relations, scannedFiles: files.length, capped: files.length >= SCAN_MAX_FILES };
 }
 
 /**
@@ -769,9 +821,10 @@ export function writeProjectReport(input: ProjectReportInput): ProjectReportResu
     return { file: null, error: "Project folder does not exist" };
   }
   try {
-    const { markdown } = buildProjectReport(input);
+    // The folder is created before the build: the tree of the report shows the folder the report lives in, as every later build does.
     const dir = join(projectPath, PROJECT_REPORT_DIR);
     mkdirSync(dir, { recursive: true });
+    const { markdown } = buildProjectReport(input);
     const file = join(dir, PROJECT_REPORT_FILE);
     writeFileSync(file, markdown, "utf8");
     return { file, error: null };

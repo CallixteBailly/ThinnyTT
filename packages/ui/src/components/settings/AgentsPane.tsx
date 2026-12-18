@@ -6,6 +6,7 @@ import {
   SelectRow,
   SettingBlock,
   SettingGroup,
+  SwitchRow,
   TextField,
   agentLabel,
   useSettings,
@@ -112,6 +113,13 @@ export const AgentsPane: React.FC = () => {
             })),
           ]}
           onChange={(value) => void change({ turnIdleTimeoutMinutes: Number(value) })}
+        />
+        <SwitchRow
+          id="set-auto-retry"
+          label={t("autoRetryLine")}
+          description={s("autoRetryDesc")}
+          checked={settings.autoRetryFailedTurns ?? DEFAULT_SETTINGS.autoRetryFailedTurns}
+          onChange={(enabled) => void change({ autoRetryFailedTurns: enabled })}
         />
       </SettingGroup>
 

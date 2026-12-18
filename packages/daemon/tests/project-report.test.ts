@@ -2,17 +2,21 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BaseSkill, ProjectRecord, SkillSourceInfo } from "@thinnytt/shared";
+import type { BaseSkill, ProjectRecord, ReportTreeNode, SkillSourceInfo } from "@thinnytt/shared";
 import {
   buildProjectReport,
   buildProjectTree,
+  buildProjectTreeNodes,
   detectStack,
   parseEntities,
   parseModuleEdges,
   projectReportPath,
   readProjectReportStatus,
+  readReportSignatureOnDisk,
   renderClassDiagram,
   renderModuleDiagram,
+  renderProjectTree,
+  reportSignature,
   skillsOfProject,
   walkProjectFiles,
   writeProjectReport,
@@ -40,6 +44,7 @@ function projectRecord(path: string, skills: ProjectRecord["skills"] = { sources
     defaultAgent: "claude",
     gitBranch: "main",
     skills,
+    instructions: "",
     createdAt: AT,
     updatedAt: AT,
   };
@@ -144,6 +149,21 @@ describe("what a folder of a project says", () => {
       { from: "packages/daemon", to: "packages/ui", weight: 1 },
       { from: "packages/ui", to: "packages/shared", weight: 1 },
     ]);
+  });
+
+  test("reads an import where a line of the file starts with it, never inside a text of the file", () => {
+    const dir = tempDir();
+    for (const name of ["daemon", "ui"]) mkdirSync(join(dir, "packages", name, "src"), { recursive: true });
+    // The first line holds an import inside a text (the fixture of a test does): it is not an import of the file.
+    writeFileSync(
+      join(dir, "packages", "daemon", "src", "fixture.ts"),
+      'const text = \'import { View } from "../../ui/src/view";\\n\';\nexport { a } from "./a";\nimport {\n  b,\n} from "../../ui/src/b";\n',
+    );
+    writeFileSync(join(dir, "packages", "daemon", "src", "a.ts"), "export const a = 1;\n");
+    writeFileSync(join(dir, "packages", "ui", "src", "view.ts"), "export const view = 1;\n");
+    writeFileSync(join(dir, "packages", "ui", "src", "b.ts"), "export const b = 1;\n");
+    const { edges } = parseModuleEdges(dir, walkProjectFiles(dir));
+    expect(edges).toEqual([{ from: "packages/daemon", to: "packages/ui", weight: 1 }]);
   });
 
   test("reads the frameworks of the packages of a monorepo, not only those of its root", () => {
@@ -330,5 +350,88 @@ describe("the report of architecture of a project", () => {
     expect(markdown).toContain("| Alpha | 1 | oui |");
     expect(markdown).toContain("redis-caching");
     expect(markdown).not.toContain("react-testing");
+  });
+});
+
+describe("the report as the console draws it", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A folder five levels deep, with a folder of dependencies the tree passes over. */
+  function sample(): string {
+    const dir = mkdtempSync(join(tmpdir(), "thinny-report-view-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, "src", "deep", "deeper", "deepest"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(dir, "src", "index.ts"), "export const a = 1;\n");
+    writeFileSync(join(dir, "src", "deep", "deeper", "deepest", "leaf.ts"), "export const b = 2;\n");
+    writeFileSync(join(dir, "node_modules", "pkg", "index.js"), "");
+    return dir;
+  }
+
+  const at = (nodes: ReportTreeNode[], path: string[]): ReportTreeNode | undefined =>
+    path.reduce<ReportTreeNode | undefined>((node, name) => node?.children?.find((child) => child.name === name), { name: ".", kind: "dir", children: nodes });
+
+  test("knows the tree five levels deep, and passes over the dependencies", () => {
+    const tree = buildProjectTreeNodes(sample());
+    expect(at(tree.children ?? [], ["src", "deep", "deeper", "deepest", "leaf.ts"])).toEqual({ name: "leaf.ts", kind: "file" });
+    expect(at(tree.children ?? [], ["node_modules"])).toBeUndefined();
+  });
+
+  test("passes over the files the system drops in a folder, in the tree and in the files read", () => {
+    const dir = sample();
+    writeFileSync(join(dir, ".DS_Store"), "");
+    writeFileSync(join(dir, "src", "._index.ts"), "export const junk = 1;\n");
+    const tree = buildProjectTreeNodes(dir);
+    expect(at(tree.children ?? [], [".DS_Store"])).toBeUndefined();
+    expect(at(tree.children ?? [], ["src", "._index.ts"])).toBeUndefined();
+    expect(walkProjectFiles(dir).map((file) => file.slice(dir.length))).toEqual(["/src/index.ts", "/src/deep/deeper/deepest/leaf.ts"]);
+  });
+
+  test("counts what a folder holds beyond its cap, and cuts nothing before it", () => {
+    const dir = sample();
+    // 43 more files: the folder then holds 45 entries, 5 beyond the 40 kept.
+    for (let index = 0; index < 43; index += 1) writeFileSync(join(dir, "src", `file-${String(index).padStart(2, "0")}.ts`), "");
+    const src = at(buildProjectTreeNodes(dir).children ?? [], ["src"]);
+    expect(src?.children?.length).toBe(40);
+    expect(src?.more).toBe(5);
+  });
+
+  test("says what a folder at the last depth holds, instead of opening it empty", () => {
+    const dir = sample();
+    mkdirSync(join(dir, "src", "deep", "deeper", "deepest", "inner", "sub"), { recursive: true });
+    writeFileSync(join(dir, "src", "deep", "deeper", "deepest", "inner", "sub", "leaf.ts"), "export const c = 3;\n");
+    const tree = buildProjectTreeNodes(dir);
+    const inner = at(tree.children ?? [], ["src", "deep", "deeper", "deepest", "inner"]);
+    expect(inner?.children?.map((child) => child.name)).toEqual(["sub"]);
+    const sub = at(tree.children ?? [], ["src", "deep", "deeper", "deepest", "inner", "sub"]);
+    expect(sub).toEqual({ name: "sub", kind: "dir", more: 1 });
+  });
+
+  test("draws the same text as before: four levels of entries, dependencies left out", () => {
+    // The file of today stops at the fourth level of entries (`TREE_MAX_DEPTH`): `leaf.ts` is not drawn.
+    expect(renderProjectTree(buildProjectTreeNodes(sample()))).toBe(
+      [".", "└── src/", "    ├── deep/", "    │   └── deeper/", "    │       └── deepest/", "    └── index.ts"].join("\n"),
+    );
+  });
+
+  test("compares the architecture alone: the summary and its dates are left out", () => {
+    const old = "# Rapport\n\nRapport généré par ThinnyTT le 2026-12-01T10:00:00.000Z.\n\n## Résumé du projet\n\n| 5 |\n\n## Stack détectée\n\nTypeScript";
+    const fresh = "# Rapport\n\nRapport généré par ThinnyTT le 2026-12-16T10:00:00.000Z.\n\n## Résumé du projet\n\n| 9 |\n\n## Stack détectée\n\nTypeScript";
+    expect(reportSignature(old)).toBe(reportSignature(fresh));
+    expect(reportSignature("no head here")).toBe("no head here");
+  });
+
+  test("says how many files the walk read, whether it stopped at its cap, and reads the signature on disk", () => {
+    const dir = sample();
+    const built = buildProjectReport({ project: { id: "p", name: "p", path: dir, defaultAgent: "claude", gitBranch: null, createdAt: "", updatedAt: "" } as ProjectRecord });
+    expect(built.scannedFiles).toBe(2);
+    expect(built.capped).toBe(false);
+    expect(readReportSignatureOnDisk(dir)).toBe("");
+    mkdirSync(join(dir, "docs", "architecture"), { recursive: true });
+    writeFileSync(join(dir, "docs", "architecture", "REPORT.md"), built.markdown);
+    expect(readReportSignatureOnDisk(dir)).toBe(reportSignature(built.markdown));
   });
 });

@@ -6,6 +6,7 @@ import {
   type BaseSkill,
   type ProjectRecord,
   type ProjectSkillScope,
+  type SkillSourceInfo,
   type ThinnySettings,
 } from "@thinnytt/shared";
 import { ProjectsPane } from "../src/components/settings/ProjectsPane";
@@ -19,10 +20,22 @@ const NO_PICTOGRAPH = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{
 const EM_DASH = String.fromCharCode(0x2014);
 const CURLY_APOSTROPHE = String.fromCharCode(0x2019);
 
-const sources = [
-  { id: "ecc", name: "Everything Claude Code", count: 2 },
-  { id: "rea", name: "REA", count: 1 },
-];
+const sourceInfo = (id: string, name: string, count: number): SkillSourceInfo => ({
+  id,
+  name,
+  repository: "",
+  license: "",
+  version: null,
+  tag: null,
+  commit: null,
+  count,
+  description: null,
+  requirement: null,
+  mcp: null,
+  ready: true,
+});
+
+const sources: SkillSourceInfo[] = [sourceInfo("ecc", "Everything Claude Code", 2), sourceInfo("rea", "REA", 1)];
 
 const base: BaseSkill[] = [
   {
@@ -71,7 +84,7 @@ const beta = project("beta", "Beta", { sources: [], skills: [] });
 interface RenderOptions {
   projects?: ProjectRecord[];
   skillBase?: BaseSkill[];
-  skillSources?: readonly { id: string; name: string; count: number }[];
+  skillSources?: readonly SkillSourceInfo[];
   settings?: Partial<ThinnySettings>;
   lang?: UiLang;
 }
@@ -117,25 +130,28 @@ describe("the tab Projets of the settings", () => {
     expect(html).toMatch(/<span class="cselect-label">Alpha<\/span>/);
     expect(html).toContain("Dossier du projet");
     expect(html).toContain("/Users/me/alpha");
-    expect(html).toContain('id="set-project-source-ecc"');
-    expect(html).toMatch(/<input[^>]*id="set-project-source-ecc"[^>]*checked=""/);
-    expect(html).not.toMatch(/id="set-project-source-rea"[^>]*checked=""/);
-    // Each source says how many skills it holds, in the plural it needs.
+    // Each source carries a switch of the editor: a label holding the box and the name of the source.
+    expect(html).toMatch(/<label class="skse-switch"><input type="checkbox"[^>]*checked=""[^>]*><span>Everything Claude Code<\/span><\/label>/);
+    expect(html).toMatch(/<label class="skse-switch"><input type="checkbox"[^>]*><span>REA<\/span><\/label>/);
+    expect(html).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*><span>REA<\/span>/);
     expect(html).toContain("Everything Claude Code");
+    // Each source says again how many skills it holds, in the plural it needs.
     expect(html).toContain("2 compétences");
     expect(html).toContain("1 compétence");
+    // The project pins one skill: the head of the pinned says it with its count.
+    expect(html).toMatch(/Épinglées<span class="journal-count">1<\/span>/);
     expect(html).toContain("Rien de coché : toute la base");
   });
 
-  test("shows the single skills of the project as chips, each with its own remove button", () => {
+  test("shows the skills pinned of the project as rows, each with its own unpin button", () => {
     const html = withBase([alpha]);
-    expect(html.match(/class="skill-chip is-pinned"/g)).toHaveLength(1);
-    expect(html).toContain('class="skill-chip-name">redis-caching<');
-    expect(html).toContain('aria-label="Retirer redis-caching du projet"');
-    expect(html).not.toContain("Aucune pour l'instant");
-    // A project with no single skill says so, and draws no chip.
+    expect(html.match(/class="brs-name">redis-caching</g)).toHaveLength(1);
+    expect(html.match(/>Désépingler<\/button>/g)).toHaveLength(1);
+    expect(html).not.toMatch(/Épinglées<span class="journal-count">0<\/span><\/h3><p class="journal-empty">Aucune compétence épinglée\.<\/p>/);
+    // A project that pins nothing says so under the head of the pinned, and draws no row there.
     const none = withBase([beta]);
-    expect(none).toContain("Aucune pour l'instant");
+    expect(none).toMatch(/Épinglées<span class="journal-count">0<\/span><\/h3><p class="journal-empty">Aucune compétence épinglée\.<\/p>/);
+    expect(none).not.toContain("Désépingler");
     expect(none).not.toContain("skill-chip");
   });
 
@@ -166,8 +182,8 @@ describe("the tab Projets of the settings", () => {
   test("says the base is not installed, and offers no search then", () => {
     const html = render({ projects: [beta] });
     expect(html).toContain("La base de compétences n'est pas installée.");
-    expect(html).not.toContain('id="set-project-skill-search"');
-    expect(html).not.toContain('id="set-project-source-');
+    expect(html).not.toContain('placeholder="Chercher dans la base"');
+    expect(html).not.toContain('class="skse-switch"');
     expect(html).not.toContain("Rien de coché");
   });
 
@@ -191,8 +207,11 @@ describe("the tab Projets of the settings", () => {
     const html = withBase([alpha], {}, "en");
     expect(html).toContain("Skills of the project");
     expect(html).toContain("Nothing ticked: the whole base");
-    expect(html).toContain("Single skills");
-    expect(html).toContain('aria-label="Remove redis-caching from the project"');
+    // The skill pinned shows as a row of the editor, with its own unpin command.
+    expect(html).toMatch(/Pinned<span class="journal-count">1<\/span>/);
+    expect(html).toContain('class="brs-name">redis-caching<');
+    expect(html).toContain(">Unpin</button>");
+    expect(html).toContain("2 skills");
     expect(html).toContain("Memory of the project");
     expect(html).toContain("Learn after each order");
     expect(html).toContain("Keep a note for this project");

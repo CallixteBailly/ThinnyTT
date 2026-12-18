@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)mainWindowDidRequestStopVoice:(MainWindowController *)controller;
 - (void)mainWindowDidRequestStopSpeaking:(MainWindowController *)controller;
 - (void)mainWindow:(MainWindowController *)controller didRequestSpeakText:(NSString *)text language:(nullable NSString *)language;
+- (void)mainWindow:(MainWindowController *)controller didRequestPlayAudioAtPath:(NSString *)path;
 - (void)mainWindow:(MainWindowController *)controller didRequestSetLanguage:(NSString *)language;
 @end
 

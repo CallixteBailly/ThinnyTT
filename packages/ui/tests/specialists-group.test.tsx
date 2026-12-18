@@ -94,9 +94,11 @@ describe("The group of the specialists", () => {
   test("says so when no specialist was written yet", () => {
     const html = renderGroup(overview([]));
     expect(html).toContain("Aucun spécialiste pour l'instant. Le premier ordre d'un domaine écrit le sien.");
-    // No select, no button: nothing is there to change.
+    // No select, no small action on a line: nothing is there to change. The form stays closed,
+    // and the button that opens it empty is there from the start.
     expect(html).not.toContain('role="combobox"');
     expect(html).not.toContain("mini-btn");
+    expect(html).toContain("Nouvel agent");
   });
 
   test("shows a specialist on standby, with its facts, its tier and the model by tier", () => {

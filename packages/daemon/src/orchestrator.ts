@@ -1,19 +1,46 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
+  ACTION_STATUSES,
+  ACTIONS_DONE_SHOWN,
+  CONTEXT_FILE_NAMES,
+  STAGE_NOTE_PREFIX,
+  WORK_STAGES,
+  actionOrder,
+  alignActions,
+  countActions,
+  detectStage,
+  isValidBranchName,
+  normalizeStageModels,
+  branchBusySessions,
   buildSlimeState,
+  parseStageTag,
+  pickTurnModel,
+  placeAction,
+  PROJECT_INSTRUCTIONS_MAX,
+  stageModelsFor,
+  type ActionStatus,
   type AgentAvailability,
   type AgentType,
   type ApprovalRequest,
   type BaseSkill,
   type ComputerUseStepEvent,
+  type ContextFileName,
   type DaemonSnapshot,
+  type OrderPreview,
+  type ProjectAction,
+  type ProjectActionsView,
+  type ProjectBranches,
+  type ProjectChangelog,
+  type ProjectContextFile,
   type ProjectInspection,
   type ProjectInspectionSession,
   type ProjectRecord,
   type ProjectReportResult,
+  type ProjectReportView,
   type ProjectSkillScope,
+  type ProjectSkillUsage,
   type ScheduleRecord,
   type ServerEvent,
   type SessionGoal,
@@ -25,6 +52,7 @@ import {
   type SpecialistAgent,
   type StreamChannel,
   type ThinnySettings,
+  type WorkStage,
 } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "./adapters/acp-client";
 import { ClaudeAdapter } from "./adapters/claude";
@@ -41,7 +69,8 @@ import {
   withTurnActivity,
 } from "./adapters/types";
 import { ZCodeAdapter } from "./adapters/zcode";
-import { buildComputerUseBrief, COMPUTER_USE_NOTE } from "./computer-use-brief";
+import { readBuildStamp, type BuildStamp } from "./build-stamp";
+import { COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
 import { parseCommand, SESSION_COMMANDS } from "./commands";
 import { getDefaultDbPath, holdsOnlyImportedMessages, ThinnyDatabase, type SessionListFilters, type UpsertDiscoveredSessionInput } from "./db";
@@ -54,32 +83,67 @@ import {
   summarizeUsage,
 } from "./harness";
 import {
+  createGitBranch,
   createGitWorktree,
+  deleteGitBranch,
+  fetchGitRemote,
   getGitBranch,
   getGitDiff,
   getGitRepoRoot,
   getGitStatus,
+  pushGitBranch,
+  readGitBranches,
+  readGitChangelog,
   readGitJournal,
+  readGitRefs,
+  switchGitBranch,
+  trackGitBranch,
   type GitStatusInfo,
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
+import { AWAKE_BEAT_MS, AwakeWatch, readMacPower, type PowerProbe } from "./machine-awake";
+import {
+  buildRecoveryOrder,
+  classifyFailure,
+  FAILURE_TEXT,
+  readFailure,
+  recoveryPlan,
+  RECOVERY_PROMISE,
+  RECOVERY_RESET_GRACE_MS,
+  RECOVERY_SOON_MS,
+  type FailureKind,
+  type FailureReading,
+  type RecoveryPlan,
+} from "./turn-recovery";
 import { SCHEDULE_DENIED_TOOLS, SCHEDULED_BROWSER_NOTE } from "./schedule-policy";
 import { chosenSkills } from "./skill-choice";
-import { SKILL_NOTE_PREFIX, SkillBase, buildSkillsBrief, type SkillCandidate } from "./skill-base";
+import { SKILL_NOTE_PREFIX, SkillBase, type SkillCandidate } from "./skill-base";
 import {
-  buildSpecialistBrief,
   mergeSpecialistSkills,
   modelForSpecialist,
+  slugOf,
   type SpecialistDesign,
 } from "./specialist-design";
 import { SpecialistRegistry } from "./specialists";
-import { MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
+import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 import { ProjectMemory } from "./project-memory";
-import { buildProjectMemoryBrief, scopeIsOpen, skillInScope } from "./project-scope";
+import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
+import { MAX_SELECTED } from "./skill-match";
 import { readProjectJournal } from "./project-journal";
-import { projectReportPath, readProjectReportStatus, skillsOfProject, writeProjectReport } from "./project-report";
+import {
+  buildProjectReport,
+  buildProjectTreeNodes,
+  projectReportPath,
+  readProjectReportStatus,
+  readReportSignatureOnDisk,
+  reportSignature,
+  skillsOfProject,
+  writeProjectReport,
+} from "./project-report";
 import { listSkills } from "./skills";
-import { closesWithReport, withClosingNote } from "./task-recap";
+import { skillUsageOf as computeSkillUsage } from "./skill-usage";
+import { closesWithReport } from "./task-recap";
+import { buildOrder } from "./order-brief";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
@@ -145,6 +209,10 @@ export interface OrchestratorOptions {
   skillBase?: SkillBase;
   /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
   turnIdleTimeoutMs?: number;
+  /** For a test: what the hardware answers of the lid and the power. The real Mac is asked otherwise. */
+  powerProbe?: PowerProbe;
+  /** What the app in service was built from. Read beside the binary when not given. */
+  buildStamp?: BuildStamp | null;
 }
 
 export interface CreateSessionInput {
@@ -167,6 +235,57 @@ export interface SessionDetail {
   archiveSnapshot: { snapshotJson: string; archivedAt: string } | null;
   goal: SessionGoal | null;
   usage: SessionUsageSummary;
+}
+
+/** How a write on the branches of a project answers: the branches, or its code and reason. */
+export type BranchOutcome = { ok: true; branches: ProjectBranches } | { ok: false; status: 400 | 404 | 409 | 502; error: string };
+
+/** An order the daemon promised to run again, and when. */
+interface PendingRecovery {
+  plan: RecoveryPlan;
+  order: string;
+}
+
+/** A session cannot be deleted while its turn runs: its agent is alive and would write into a session that is no more. */
+export class SessionBusyError extends Error {
+  public readonly code = "session_running";
+
+  constructor() {
+    super("The session is at work. Stop its turn before deleting it.");
+  }
+}
+
+/** What is answered of a folder that holds no repository. */
+function emptyChangelog(): ProjectChangelog {
+  return { isRepo: false, branch: null, head: null, production: null, upstream: null, toShip: null, behind: null, unpushed: null, diff: null, total: 0, commits: [], readError: null };
+}
+
+/** What is answered of a folder that holds no repository. */
+function emptyBranches(): Omit<ProjectBranches, "canSwitch"> {
+  return {
+    isRepo: false,
+    current: null,
+    dirty: null,
+    production: { ref: null, source: null, explicit: false, head: null },
+    local: [],
+    remote: [],
+    merged: [],
+    remoteUrl: null,
+    pullRequestUrl: null,
+    inService: null,
+    toShip: null,
+    behind: null,
+    readError: null,
+  };
+}
+
+/** Whether two paths name the same folder, through the links of the file system. */
+function sameFolder(a: string, b: string): boolean {
+  try {
+    return realpathSync(resolve(a)) === realpathSync(resolve(b));
+  } catch {
+    return a === b;
+  }
 }
 
 export class ThinnyOrchestrator {
@@ -194,11 +313,16 @@ export class ThinnyOrchestrator {
     | null = null;
   /** The memory of the projects: reads the turns that end and keeps, per project, what stays true. */
   public readonly projectMemory: ProjectMemory;
+  /** Whether the Mac is awake for good, from its heartbeat: a scheduled run waits for a wake that lasts. */
+  public readonly awake: AwakeWatch;
+  private awakeTimer: ReturnType<typeof setInterval> | null = null;
   /** Called when a scheduled task starts a turn in a session, so a channel can send its recap once it finishes. */
   public onScheduledTurn: ((session: SessionRecord, schedule: ScheduleRecord) => void) | null = null;
   private readonly adapters: Record<AgentType, AgentAdapter>;
   private readonly listeners = new Set<(event: ServerEvent) => void>();
   private readonly activeTurns = new Map<string, TurnHandle>();
+  /** Actions whose launch is under way, from the refusal checks to the order sent: one session per card. */
+  private readonly launching = new Set<string>();
   private readonly pendingApprovalResolvers = new Map<string, (decision: "allow" | "deny") => void>();
   private readonly progressTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly turnTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -208,6 +332,8 @@ export class ThinnyOrchestrator {
   private readonly now: () => number;
   private readonly turnIdleTimeoutMs: number | null;
   private readonly discoverIntervalMs: number;
+  /** What the app in service was built from. Null in a test and in a binary built alone. */
+  private readonly buildStamp: BuildStamp | null;
   private discoverTimer: ReturnType<typeof setInterval> | null = null;
   private discovering = false;
   private agentsCache: AgentAvailability[] = [];
@@ -227,6 +353,13 @@ export class ThinnyOrchestrator {
   private readonly unchangedScheduledSessions = new Set<string>();
   /** When the running turn of a session started, to measure its duration when it ends. */
   private readonly turnStartedAt = new Map<string, number>();
+  /** When the running turn of a session opened, on the clock of the heartbeat: whether the Mac slept across it. */
+  private readonly turnOpenedAt = new Map<string, number>();
+  /** The automatic retries waiting for their moment, by session id. */
+  private readonly recoveries = new Map<string, PendingRecovery>();
+  /** The sessions whose last order the daemon already ran again: one automatic retry per order. */
+  private readonly autoRetried = new Set<string>();
+  private settling = false;
 
   constructor(options: OrchestratorOptions) {
     this.db = options.db;
@@ -237,7 +370,9 @@ export class ThinnyOrchestrator {
     this.turnIdleTimeoutMs = options.turnIdleTimeoutMs ?? null;
     this.skillBase = options.skillBase ?? new SkillBase(options.skillBaseDir ?? "");
     this.specialists = new SpecialistRegistry(this.db, { now: () => this.now() });
+    this.buildStamp = options.buildStamp === undefined ? readBuildStamp() : options.buildStamp;
     this.projectMemory = new ProjectMemory(this.db, { now: () => this.now() });
+    this.awake = new AwakeWatch(options.powerProbe ?? readMacPower, 60, () => this.now());
     // The model that writes a profile is the one the daemon gives; it may come after this build.
     this.specialists.designer = (order, candidates) =>
       this.specialistDesigner ? this.specialistDesigner(order, candidates) : Promise.resolve(null);
@@ -285,6 +420,7 @@ export class ThinnyOrchestrator {
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
       deliver: (schedule) => this.deliverSchedule(schedule),
+      mayStart: () => this.awake.mayStart(this.now()),
       onError: (error) => {
         // A check that lands after the database closed, at shutdown, has nothing left to do.
         if (error instanceof RangeError && error.message.includes("closed database")) return;
@@ -311,12 +447,21 @@ export class ThinnyOrchestrator {
   }
 
   public async init(): Promise<void> {
+    // The heartbeat of the Mac starts first: a wake lasts two minutes before a scheduled run trusts it.
+    // It also keeps the promises to run a cut order again.
+    this.awake.beat();
+    this.awakeTimer = setInterval(() => {
+      this.awake.beat();
+      void this.settleRecoveries();
+    }, AWAKE_BEAT_MS);
+    this.awakeTimer.unref?.();
     await this.listAgents(true);
     if (this.autoDiscoverOnInit) {
       await this.discoverExternalSessions();
       this.startDiscoveryRefresh();
     }
     this.closeStrandedSessions();
+    this.pickUpFailures();
     if (this.schedulerEnabled) {
       this.schedules.start();
     }
@@ -342,6 +487,13 @@ export class ThinnyOrchestrator {
       this.addSessionNote(
         session.id,
         "Turn interrupted: ThinnyTT was restarted while the agent was working. Send the order again, or use /retry.",
+      );
+      // The order is run again by the daemon once the Mac is awake for good, unless the owner gets there first.
+      this.queueRecovery(
+        session.id,
+        { kind: "restart", resetAt: null },
+        { mission: session.missionId !== null, scheduled: this.belongsToSchedule(session.id) },
+        this.now(),
       );
     }
     if (stranded.length > 0) this.emitSlimeState();
@@ -461,6 +613,7 @@ export class ThinnyOrchestrator {
       db: this.db,
       routines: () => this.schedules.slimeRoutines(),
       git: readGitJournal,
+      actions: () => countActions(this.alignedActions(project.id)),
       now: new Date(this.now()),
     });
   }
@@ -591,6 +744,529 @@ export class ThinnyOrchestrator {
     if (!project) return null;
     const sessions = this.db.listSessions({ projectId });
     return writeProjectReport(this.projectReportInput(await this.onItsBranchNow(project), sessions.length));
+  }
+
+  /**
+   * The report of a project as the console draws it: built from the folder now, beside the file
+   * on disk. Null when the project is not there; no build when its folder is gone.
+   */
+  public async projectReportOf(projectId: string): Promise<ProjectReportView | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const status = readProjectReportStatus(project.path);
+    if (!existsSync(project.path)) return { status, stale: false, build: null };
+    const sessions = this.db.listSessions({ projectId });
+    const built = buildProjectReport(this.projectReportInput(await this.onItsBranchNow(project), sessions.length));
+    return {
+      status,
+      stale: readReportSignatureOnDisk(project.path) !== reportSignature(built.markdown),
+      build: {
+        stack: built.stack,
+        tree: buildProjectTreeNodes(project.path),
+        modules: built.modules,
+        edges: built.edges,
+        entities: built.entities,
+        relations: built.relations,
+        scannedFiles: built.scannedFiles,
+        capped: built.capped,
+      },
+    };
+  }
+
+  /** Sessions of a project whose transcripts are read for what it made of the skills. */
+  private static readonly SKILL_USAGE_SESSIONS_MAX = 40;
+
+  /**
+   * What a project made of the skills: offered and opened, read from the transcripts of its last
+   * sessions. Nothing is recorded: the history exists from the first day. Null when the project
+   * is not there.
+   */
+  public skillUsageOf(projectId: string): ProjectSkillUsage | null {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const messages = this.db
+      .listSessions({ projectId })
+      .slice(0, ThinnyOrchestrator.SKILL_USAGE_SESSIONS_MAX)
+      .flatMap((session) =>
+        // The tail of a long session is where the latest orders are; listMessages still serves the transcript.
+        this.db.listLastMessages(session.id).map((message) => ({
+          sessionId: session.id,
+          role: message.role,
+          content: message.content,
+          filePaths: message.filePaths,
+          createdAt: message.createdAt,
+        })),
+      );
+    return computeSkillUsage({
+      messages,
+      base: this.skillBase.list().map((skill) => ({ name: skill.name, source: skill.source, dir: skill.dir })),
+      // The skills of the folder alone: a null home reads none of the user's folders.
+      local: listSkills(project.path, null).filter((skill) => skill.origin === "project").map((skill) => ({ name: skill.name, path: skill.path })),
+      projectDir: project.path,
+    });
+  }
+
+  /** Characters of a skill the console reads, at the most. */
+  public static readonly SKILL_CONTENT_MAX = 262144;
+
+  /**
+   * The text of a skill for the owner: from the base by its name, or from the folder of the
+   * project by a path the daemon listed. Never another path of the disk: the reasons are the
+   * allow-list, and the route answers 404 with the one it gets. A folder of the skills of the
+   * project that is a link is read through its link: a root of skills placed elsewhere is a
+   * common setup, and planting a link takes a write access to the folder of the project that
+   * the agents of the owner already have.
+   */
+  public skillContentOf(
+    projectId: string,
+    query: { name?: string; path?: string },
+  ): { ok: true; skill: { name: string; source: string | null; path: string; content: string } } | { ok: false; reason: "Unknown skill" | "Unlisted path" | "Unreadable skill" } | null {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const read = (target: string): string | null => {
+      try {
+        const file = statSync(target).isDirectory() ? join(target, "SKILL.md") : target;
+        const text = readFileSync(file, "utf8");
+        // Longer than the room the console reads: cut short, and said at the end.
+        if (text.length <= ThinnyOrchestrator.SKILL_CONTENT_MAX) return text;
+        return `${text.slice(0, ThinnyOrchestrator.SKILL_CONTENT_MAX)}\n\n[Cut by ThinnyTT at ${ThinnyOrchestrator.SKILL_CONTENT_MAX} characters: the file is longer.]`;
+      } catch {
+        return null;
+      }
+    };
+    if (query.name) {
+      const skill = this.skillBase.find(query.name);
+      if (!skill) return { ok: false, reason: "Unknown skill" };
+      const content = read(skill.file);
+      return content === null ? { ok: false, reason: "Unreadable skill" } : { ok: true, skill: { name: skill.name, source: skill.source, path: skill.file, content } };
+    }
+    if (query.path) {
+      // The home is not read (the second argument is null); the filter on the origin stays, in
+      // case a home is given to listSkills again.
+      const listed = listSkills(project.path, null).find((skill) => skill.origin === "project" && skill.path === query.path);
+      if (!listed) return { ok: false, reason: "Unlisted path" };
+      const content = read(listed.path);
+      return content === null ? { ok: false, reason: "Unreadable skill" } : { ok: true, skill: { name: listed.name, source: null, path: listed.path, content } };
+    }
+    return { ok: false, reason: "Unknown skill" };
+  }
+
+  /** Characters of a context file the console reads, at the most. */
+  public static readonly CONTEXT_FILE_MAX = 65536;
+
+  /**
+   * An order as the agent will read it on this project. Nothing is sent, created or written: the
+   * same function dresses it as the turn. Null when the project is not there.
+   */
+  public previewOrder(
+    projectId: string,
+    input: { order: string; sessionId?: string; agentType?: AgentType },
+  ): OrderPreview | null {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    // A session of another project is not this order's: its specialist, its skills and its notes
+    // would mix two projects. Without it, the preview answers as without a session.
+    const found = input.sessionId ? this.db.getSession(input.sessionId) : null;
+    const session = found && found.projectId === projectId ? found : null;
+    const agentType = session?.agentType ?? input.agentType ?? project.defaultAgent;
+    const settings = this.db.getSettings();
+    const tagged = parseStageTag(input.order);
+    const stage = tagged.stage ?? detectStage(tagged.order);
+    // The specialist the session keeps, as the turn reads it.
+    const specialist =
+      settings.specialistAgents && session?.specialistId ? this.db.getSpecialist(session.specialistId) ?? null : null;
+    const chosen = this.lexicalSkillsForOrder(session?.pinnedSkills ?? [], tagged.order, true, [], project.skills);
+    const attached =
+      specialist && settings.skillAutoSelect
+        ? mergeSpecialistSkills(specialist, chosen, (name) => this.skillBase.find(name) ?? undefined, [])
+        : chosen;
+    const specialistModel = specialist ? this.specialistModelFor(specialist, agentType, session?.model, settings) : null;
+    const projectNotes = session
+      ? this.projectNotesOf(session)
+      : this.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS, { projectId }).map((fact) => fact.text);
+    // A session the daemon marked scheduled ends its turn with a recap, as its turns do: the
+    // preview shows the same block. A session that is not there is not scheduled.
+    const scheduled = session !== null && this.scheduledSessions.has(session.id);
+    const built = buildOrder({
+      order: tagged.order,
+      specialist,
+      skills: attached,
+      missing: this.skillBase.missingTools(attached),
+      skillNotes: project.skills?.notes ?? {},
+      projectNotes,
+      instructions: project.instructions ?? "",
+      computerUse: this.computerUseFor(agentType) !== null,
+      scheduled,
+      taskRecap: scheduled,
+    });
+    const model = pickTurnModel({
+      stageModel: stageModelsFor(project)[agentType]?.[stage] ?? null,
+      specialistModel,
+      sessionModel: session?.model,
+      toolModel: settings.agentModels[agentType],
+    });
+    const folded = tagged.order.toLowerCase();
+    return {
+      order: tagged.order,
+      stage,
+      model,
+      specialist: specialist ? { name: specialist.name, domain: specialist.domain } : null,
+      skills: attached.map((skill) => ({
+        name: skill.name,
+        reason: specialist?.skills.includes(skill.name)
+          ? "specialist"
+          : session?.pinnedSkills?.includes(skill.name)
+            ? "session"
+            : project.skills?.skills.includes(skill.name)
+              ? "project"
+              : folded.includes(skill.name.toLowerCase())
+                ? "named"
+                : "words",
+      })),
+      blocks: built.blocks,
+      prompt: built.prompt,
+    };
+  }
+
+  /** The context files of the folder of a project, each with its size and its date. Null without the project. */
+  public contextFilesOf(projectId: string): ProjectContextFile[] | null {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    return CONTEXT_FILE_NAMES.map((name) => {
+      const path = join(project.path, name);
+      try {
+        const stat = statSync(path);
+        return { name, present: true, path, size: stat.size, modifiedAt: stat.mtime.toISOString() };
+      } catch {
+        return { name, present: false, path, size: null, modifiedAt: null };
+      }
+    });
+  }
+
+  /**
+   * The text of a context file of a project. The name is one of the three: no other file of the
+   * disk is read. Null without the project, or without the file.
+   */
+  public contextFileContentOf(projectId: string, name: string): { name: ContextFileName; content: string } | null {
+    const project = this.db.getProject(projectId);
+    const known = CONTEXT_FILE_NAMES.find((candidate) => candidate === name);
+    if (!project || !known) return null;
+    try {
+      // The cap cuts in UTF-16 units: when it falls between the halves of an astral character,
+      // the last unit kept is a lone high surrogate, seen as a broken glyph. Drop that unit, so
+      // the cut never leaves half a character (cheaper than counting code points over 64 KB).
+      const text = readFileSync(join(project.path, known), "utf8").slice(0, ThinnyOrchestrator.CONTEXT_FILE_MAX);
+      const last = text.charCodeAt(text.length - 1);
+      return { name: known, content: last >= 0xd800 && last <= 0xdbff ? text.slice(0, -1) : text };
+    } catch {
+      return null;
+    }
+  }
+
+  /** The sessions that keep the folder of a project on its branch. */
+  private busySessionsOf(project: ProjectRecord): SessionRecord[] {
+    return branchBusySessions(this.db.listSessions({ activeOnly: true }), project);
+  }
+
+  /** The commits of the branch of a project as a changelog; an empty one for a folder without git. Null when the project is not there. */
+  public async changelogOf(projectId: string): Promise<ProjectChangelog | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    return (await readGitChangelog(project.path, project.productionBranch ?? null)) ?? emptyChangelog();
+  }
+
+  /** The branches of a project, with what may be done with them. Null when the project is not there. */
+  public async branchesOf(projectId: string): Promise<ProjectBranches | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const busy = this.busySessionsOf(project);
+    // The titles of the sessions at work, five at the most, for the console to name them.
+    const canSwitch = { ok: busy.length === 0, busySessions: busy.length, busy: busy.slice(0, 5).map((session) => session.title) };
+    const stamp = this.buildStamp;
+    const mine = Boolean(stamp?.commit && stamp.sourcePath && sameFolder(stamp.sourcePath, project.path));
+    const branches = await readGitBranches(project.path, project.productionBranch ?? null, mine ? (stamp?.commit ?? null) : null);
+    if (!branches) return { ...emptyBranches(), canSwitch };
+    const inService =
+      branches.inService && mine && stamp
+        ? { ...branches.inService, commitAt: stamp.commitAt, builtAt: stamp.builtAt, dirty: stamp.dirty }
+        : null;
+    return { ...branches, inService, canSwitch };
+  }
+
+  /** The branches after a write, and the branch of the project told to the console when it moved. */
+  private async branchDone(project: ProjectRecord, movedTo: string | null): Promise<BranchOutcome> {
+    if (movedTo) this.emit({ type: "project.updated", payload: { ...project, gitBranch: movedTo } });
+    const branches = await this.branchesOf(project.id);
+    return branches ? { ok: true, branches } : { ok: false, status: 404, error: "Project not found" };
+  }
+
+  /** Creates a branch and moves the folder on it. Null when the project is not there. */
+  public async createProjectBranch(projectId: string, input: { name: string; from?: string }): Promise<BranchOutcome | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const name = input.name.trim();
+    if (!isValidBranchName(name)) return { ok: false, status: 400, error: "Not a valid branch name" };
+    // A local branch named like one of the remote could never be shown: the lists keep `origin/` for the remote.
+    if (name.startsWith("origin/")) return { ok: false, status: 400, error: "Not a valid branch name" };
+    if (this.busySessionsOf(project).length > 0) return { ok: false, status: 409, error: "Sessions are at work in this folder" };
+    if (input.from) {
+      const read = await readGitRefs(project.path);
+      if (!read) return { ok: false, status: 400, error: "Not a git repository" };
+      if (!read.refs.some((ref) => !ref.name.startsWith("origin/") && ref.name === input.from)) {
+        return { ok: false, status: 400, error: "Unknown starting branch" };
+      }
+    }
+    const done = await createGitBranch(project.path, name, input.from);
+    if (!done.ok) return { ok: false, status: 502, error: done.error ?? "git refused" };
+    return this.branchDone(project, name);
+  }
+
+  /** Moves the folder on a branch; a branch of the remote is followed, its local twin created. */
+  public async switchProjectBranch(projectId: string, name: string): Promise<BranchOutcome | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    if (!isValidBranchName(name.replace(/^origin\//, ""))) return { ok: false, status: 400, error: "Not a valid branch name" };
+    if (this.busySessionsOf(project).length > 0) return { ok: false, status: 409, error: "Sessions are at work in this folder" };
+    const read = await readGitRefs(project.path);
+    if (!read) return { ok: false, status: 400, error: "Not a git repository" };
+    const onRemote = read.refs.some((ref) => ref.name === name && ref.name.startsWith("origin/"));
+    // A name of the remote that is not one of its branches (`origin/HEAD`) would make a local branch nobody lists.
+    if (name.startsWith("origin/") && !onRemote) return { ok: false, status: 400, error: "Not a valid branch name" };
+    const done = onRemote ? await trackGitBranch(project.path, name) : await switchGitBranch(project.path, name);
+    if (!done.ok) return { ok: false, status: 502, error: done.error ?? "git refused" };
+    return this.branchDone(project, onRemote ? name.replace(/^origin\//, "") : name);
+  }
+
+  /** Pushes a branch to `origin`, which then becomes the one it follows. */
+  public async pushProjectBranch(projectId: string, name: string): Promise<BranchOutcome | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    if (!isValidBranchName(name)) return { ok: false, status: 400, error: "Not a valid branch name" };
+    const done = await pushGitBranch(project.path, name);
+    if (!done.ok) return { ok: false, status: 502, error: done.error ?? "git refused" };
+    return this.branchDone(project, null);
+  }
+
+  /** Deletes a local branch production already holds. The current one and the production one are protected. */
+  public async deleteProjectBranch(projectId: string, name: string): Promise<BranchOutcome | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    if (!isValidBranchName(name)) return { ok: false, status: 400, error: "Not a valid branch name" };
+    const branches = await this.branchesOf(projectId);
+    if (!branches) return null;
+    if (!branches.isRepo) return { ok: false, status: 400, error: "Not a git repository" };
+    // The reference of production is often the remote of the branch: the local row wears the mark.
+    const row = branches.local.find((branch) => branch.name === name);
+    if (name === branches.current || row?.isProduction) return { ok: false, status: 409, error: "This branch is protected" };
+    if (!branches.merged.includes(name)) return { ok: false, status: 409, error: "Branch not merged into production" };
+    const done = await deleteGitBranch(project.path, name);
+    if (!done.ok) return { ok: false, status: 502, error: done.error ?? "git refused" };
+    return this.branchDone(project, null);
+  }
+
+  /** Reads the remote again: its branches are then those of now. */
+  public async fetchProjectBranches(projectId: string): Promise<BranchOutcome | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const done = await fetchGitRemote(project.path);
+    if (!done.ok) return { ok: false, status: 502, error: done.error ?? "git refused" };
+    return this.branchDone(project, null);
+  }
+
+  /**
+   * What the owner sets on a project itself. Each key present is written; a value refused names
+   * its key. Null when the project is not there.
+   */
+  public patchProject(
+    projectId: string,
+    patch: Record<string, unknown>,
+  ): { ok: true; project: ProjectRecord } | { ok: false; error: string } | null {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    let updated: ProjectRecord | null = project;
+    if ("productionBranch" in patch) {
+      const value = patch.productionBranch;
+      // A reference is a name or nothing: any other value is refused, never read as "nothing".
+      const name = typeof value === "string" ? value.trim() : "";
+      const valid = value === null || (typeof value === "string" && (name === "" || isValidBranchName(name)));
+      if (!valid) return { ok: false, error: "productionBranch is not a branch name" };
+      updated = this.db.setProjectProductionBranch(projectId, name || null);
+      if (!updated) return null;
+    }
+    if ("instructions" in patch) {
+      if (typeof patch.instructions !== "string") return { ok: false, error: "instructions must be a text" };
+      // A slice in UTF-16 units can halve a character: the ceiling counts code points instead.
+      const text = Array.from(patch.instructions.trim()).slice(0, PROJECT_INSTRUCTIONS_MAX).join("");
+      if (text && givesAwaySecret(text)) return { ok: false, error: "The instructions are refused: they give away a key" };
+      updated = this.db.setProjectInstructions(projectId, text);
+      if (!updated) return null;
+    }
+    if ("stageModels" in patch) {
+      updated = this.db.setProjectStageModels(projectId, normalizeStageModels(patch.stageModels));
+      if (!updated) return null;
+    }
+    return { ok: true, project: updated };
+  }
+
+  private actionEvent(action: ProjectAction): void {
+    this.emit({ type: "project_action.updated", payload: action });
+  }
+
+  /**
+   * The stamp of a hand move. The alignment moves an En cours card when its session came at rest
+   * at or after the card stamp, so a move in the same millisecond as that rest would be undone at
+   * once; the stamp is then one millisecond past the rest, and the hand wins.
+   */
+  private moveStamp(action: ProjectAction): string {
+    const now = new Date(this.now()).toISOString();
+    const session = action.sessionId ? this.db.getSession(action.sessionId) : null;
+    const since = session?.statusSince ?? session?.lastActivityAt ?? null;
+    return since !== null && now <= since ? new Date(Date.parse(since) + 1).toISOString() : now;
+  }
+
+  /**
+   * The actions of a project, each aligned on its session and written back. Given as stored when
+   * the project holds none: an empty board reads no session. No event is emitted here.
+   */
+  private alignedActions(projectId: string): ProjectAction[] {
+    const all = this.db.listProjectActions(projectId);
+    if (all.length === 0) return all;
+    // A launch links a card to a session of its own project alone, and no other write changes that link.
+    const changed = alignActions(all, this.db.listSessions({ projectId }), new Date(this.now()).toISOString());
+    if (changed.length > 0) this.db.saveProjectActions(changed);
+    return changed.length > 0 ? this.db.listProjectActions(projectId) : all;
+  }
+
+  /** The actions of a project, each aligned on its session first. Null when the project is not there. */
+  public async actionsOf(projectId: string): Promise<ProjectActionsView | null> {
+    if (!this.db.getProject(projectId)) return null;
+    const actions = this.alignedActions(projectId);
+    const done = actions.filter((item) => item.status === "done").sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+    return {
+      actions: [...actions.filter((item) => item.status !== "done"), ...done.slice(0, ACTIONS_DONE_SHOWN)],
+      doneMore: Math.max(0, done.length - ACTIONS_DONE_SHOWN),
+      sessions: this.db
+        .listSessions({ projectId })
+        .map((session) => ({ id: session.id, status: session.status, lastActivityAt: session.lastActivityAt ?? null })),
+    };
+  }
+
+  /** Creates an action, by hand or by voice. Nothing is launched. Null when the project is not there. */
+  public createAction(
+    projectId: string,
+    input: { title: string; details?: string; stage?: WorkStage | null; branch?: string | null },
+  ): { ok: true; action: ProjectAction } | { ok: false; error: string } | null {
+    if (!this.db.getProject(projectId)) return null;
+    const title = input.title.trim();
+    if (!title) return { ok: false, error: "A title is needed" };
+    // A stage that is nothing, trimmed or not, is written as nothing; one that names no stage is refused.
+    const stage = input.stage?.trim() || null;
+    if (stage !== null && !(WORK_STAGES as readonly string[]).includes(stage)) return { ok: false, error: "Unknown stage" };
+    const action = this.db.createProjectAction({
+      projectId,
+      title,
+      details: input.details?.trim() ?? "",
+      stage: stage as WorkStage | null,
+      branch: input.branch?.trim() || null,
+    });
+    this.actionEvent(action);
+    return { ok: true, action };
+  }
+
+  /** Changes what an action is: its title, its details, its stage, its branch. Null when it is not there. */
+  public updateAction(
+    actionId: string,
+    patch: { title?: string; details?: string; stage?: WorkStage | null; branch?: string | null },
+  ): { ok: true; action: ProjectAction } | { ok: false; error: string } | null {
+    const current = this.db.getProjectAction(actionId);
+    if (!current) return null;
+    // A stage that is nothing, trimmed or not, is written as nothing; one that names no stage is refused.
+    const stage = patch.stage === undefined ? undefined : patch.stage?.trim() || null;
+    if (stage !== undefined && stage !== null && !(WORK_STAGES as readonly string[]).includes(stage)) {
+      return { ok: false, error: "Unknown stage" };
+    }
+    if (patch.title !== undefined && !patch.title.trim()) return { ok: false, error: "A title is needed" };
+    const action = this.db.updateProjectAction(actionId, {
+      title: patch.title?.trim(),
+      details: patch.details?.trim(),
+      stage: stage as WorkStage | null | undefined,
+      branch: patch.branch === undefined ? undefined : patch.branch?.trim() || null,
+    });
+    if (!action) return null;
+    this.actionEvent(action);
+    return { ok: true, action };
+  }
+
+  /** Moves a card by hand: its column, and its place in it (`null`: the end). The move is stamped. */
+  public async moveAction(
+    actionId: string,
+    status: string,
+    position: number | null,
+  ): Promise<{ ok: true; view: ProjectActionsView } | { ok: false; error: string } | null> {
+    const action = this.db.getProjectAction(actionId);
+    if (!action) return null;
+    if (!(ACTION_STATUSES as readonly string[]).includes(status)) return { ok: false, error: "Unknown status" };
+    const changed = placeAction(this.db.listProjectActions(action.projectId), actionId, status as ActionStatus, position, this.moveStamp(action));
+    this.db.saveProjectActions(changed);
+    for (const item of changed) this.actionEvent(item);
+    return { ok: true, view: (await this.actionsOf(action.projectId))! };
+  }
+
+  public deleteAction(actionId: string): boolean {
+    const action = this.db.getProjectAction(actionId);
+    if (!action) return false;
+    const deleted = this.db.deleteProjectAction(actionId);
+    if (deleted) this.emit({ type: "project_action.deleted", payload: { id: actionId, projectId: action.projectId } });
+    return deleted;
+  }
+
+  /**
+   * Launches an action: its session is reused, or opened in its project; its order is sent; it
+   * passes to En cours. A session at work is refused (409), as an action that is not there (404).
+   */
+  public async launchAction(
+    actionId: string,
+  ): Promise<{ ok: true; action: ProjectAction; session: SessionRecord } | { ok: false; status: 404 | 409; error: string }> {
+    if (this.launching.has(actionId)) return { ok: false, status: 409, error: "Already launching" };
+    const action = this.db.getProjectAction(actionId);
+    if (!action) return { ok: false, status: 404, error: "Action not found" };
+    const project = this.db.getProject(action.projectId);
+    if (!project) return { ok: false, status: 404, error: "Project not found" };
+    const kept = action.sessionId ? this.db.getSession(action.sessionId) : null;
+    const live = kept && kept.closedAt === null && kept.archivedAt === null && kept.status !== "archived" ? kept : null;
+    if (live && (live.status === "running" || live.status === "waiting_approval")) {
+      return { ok: false, status: 409, error: "The session is at work" };
+    }
+    // Opening a session runs past its first await: without this set, a second launch of the same
+    // card would read it before its stamp and open a second session with a second paying order.
+    this.launching.add(actionId);
+    try {
+      const opened = live ? null : await this.createSession({ projectId: project.id, cwd: project.path, agentType: project.defaultAgent, title: action.title.slice(0, 80) });
+      const session = live ?? opened!.session;
+
+      // The card is stamped and placed before the order goes: the turn that ends must be this one.
+      // The whole list is kept: the move renumbers the cards of both columns, and a failed send
+      // restores all of them, or two cards would keep the same position.
+      const before = this.db.listProjectActions(project.id);
+      const moved = placeAction(before, actionId, "doing", null, new Date(this.now()).toISOString()).map((item) =>
+        item.id === actionId ? { ...item, sessionId: session.id } : item,
+      );
+      this.db.saveProjectActions(moved);
+      try {
+        this.sendMessageToSession(session.id, actionOrder(action));
+      } catch (error) {
+        this.db.saveProjectActions(before);
+        // A launch that opened its own session leaves it empty behind the failure: close it.
+        // A reused session is never closed by a failure.
+        if (opened) await this.closeSession(opened.session.id);
+        return { ok: false, status: 409, error: error instanceof Error ? error.message : String(error) };
+      }
+      const launched = this.db.getProjectAction(actionId)!;
+      this.actionEvent(launched);
+      return { ok: true, action: launched, session };
+    } finally {
+      this.launching.delete(actionId);
+    }
   }
 
   /** One session of a project, as the inspection of the project reads it. */
@@ -788,6 +1464,8 @@ export class ThinnyOrchestrator {
     for (const group of discoveredGroups) {
       for (const item of group) {
         const absCwd = resolve(item.cwd);
+        // A session the owner deleted stays deleted, though its agent still holds it.
+        if (this.db.isSessionTombstoned(item.agentType, item.nativeSessionId)) continue;
 
         // Sessions whose working directory is the home folder, the filesystem root or the
         // workspace of ThinnyTT are not tied to a project (general conversations, messaging, tasks
@@ -978,12 +1656,16 @@ export class ThinnyOrchestrator {
     specialist: SpecialistAgent | null;
     specialistNote?: "written" | "invoked";
   }> {
-    const routed = await this.specialistForOrder(session, prompt);
+    // The tag of a stage at the head of the order is taken off before anything reads the order:
+    // the specialist and the skills are chosen on the order without it. The transcript and the
+    // summary keep the order as typed.
+    const bare = parseStageTag(prompt).order;
+    const routed = await this.specialistForOrder(session, bare);
     // A specialist the model just wrote comes with the skills it chose for this very order: the
     // choice of the skills is not asked of it a second time.
     const skills = await this.skillsForOrder(
       session.pinnedSkills ?? [],
-      prompt,
+      bare,
       !routed.designed,
       options.skipSkills ?? [],
       this.scopeOf(session),
@@ -993,6 +1675,54 @@ export class ThinnyOrchestrator {
       specialist: routed.specialist,
       specialistNote: routed.changed ? (routed.created ? "written" : "invoked") : undefined,
     };
+  }
+
+  /**
+   * A specialist written by hand: a name and at least one trigger are needed, and its skills
+   * must be in the base. It is created on standby, with the tier and the model by default.
+   */
+  public createSpecialistByHand(input: {
+    name: string;
+    domain?: string;
+    mission?: string;
+    instructions?: string;
+    triggers?: readonly string[];
+    skills?: readonly string[];
+  }): { ok: true; specialist: SpecialistAgent } | { ok: false; error: string } {
+    const name = input.name.trim().slice(0, 80);
+    if (!name) return { ok: false, error: "A name is needed" };
+    const triggers = Array.from(new Set((input.triggers ?? []).map((trigger) => trigger.trim().slice(0, 80)).filter(Boolean)));
+    if (triggers.length === 0) return { ok: false, error: "At least one trigger is needed" };
+    const skills: string[] = [];
+    for (const raw of input.skills ?? []) {
+      const skill = this.skillBase.find(raw.trim());
+      if (!skill) return { ok: false, error: `Unknown skill: ${raw.trim()}` };
+      if (!skills.includes(skill.name)) skills.push(skill.name);
+    }
+    const base = slugOf(name);
+    let slug = base;
+    for (let attempt = 2; attempt < 20; attempt += 1) {
+      try {
+        const specialist = this.db.createSpecialist({
+          slug,
+          name,
+          domain: input.domain?.trim().slice(0, 80) || name,
+          mission: input.mission?.trim().slice(0, 2000),
+          instructions: input.instructions?.trim().slice(0, 8000),
+          triggers,
+          skills,
+          runtime: null,
+          tier: "balanced",
+          createdFrom: "by hand",
+        });
+        return { ok: true, specialist };
+      } catch (error) {
+        // The slug is taken: the next one is tried. Any other failure of the base is not a name to change.
+        if (!(error instanceof Error) || !error.message.includes("UNIQUE constraint failed: specialists.slug")) throw error;
+        slug = `${base}-${attempt}`;
+      }
+    }
+    return { ok: false, error: "The specialist could not be created" };
   }
 
   /**
@@ -1013,9 +1743,12 @@ export class ThinnyOrchestrator {
   }> {
     const none = { specialist: null, changed: false, created: false, designed: false };
     if (!this.db.getSettings().specialistAgents) return none;
+    // A specialist designed here is built on what the project of the session works with: a skill it
+    // set aside is not offered, as skillsForOrder does. One already known keeps its own skills.
+    const scope = this.scopeOf(session);
     const { specialist, created, designed } = await this.specialists.resolve(
       order,
-      this.skillBase.candidates(order),
+      this.skillBase.candidates(order).filter((entry) => !scope || !heldOut(entry, scope)),
     );
     // The session may have ended while the profile was being written.
     if (!this.db.getSession(session.id)) return { ...none, created, designed };
@@ -1030,12 +1763,13 @@ export class ThinnyOrchestrator {
    */
   private specialistModelFor(
     specialist: SpecialistAgent,
-    session: SessionRecord,
+    agentType: AgentType,
+    sessionModel: string | null | undefined,
     settings: ThinnySettings,
   ): string | null {
     if (!settings.specialistModelChoice) return null;
-    if (session.model?.trim() || settings.agentModels[session.agentType]?.trim()) return null;
-    return modelForSpecialist(specialist, session.agentType);
+    if (sessionModel?.trim() || settings.agentModels[agentType]?.trim()) return null;
+    return modelForSpecialist(specialist, agentType);
   }
 
   /**
@@ -1055,6 +1789,11 @@ export class ThinnyOrchestrator {
       specialist?: SpecialistAgent | null;
       /** Leaves in the transcript that this order hands the session over, to a specialist just written or one known. */
       specialistNote?: "written" | "invoked";
+      /**
+       * Set when the daemon itself runs a cut order again, with its cause: the agent is told why the
+       * order comes back, while the transcript keeps the order as the owner gave it.
+       */
+      recovery?: FailureKind;
     } = {},
   ): { session: SessionRecord; turnPromise: Promise<TurnResult> } {
     const existing = this.db.getSession(sessionId);
@@ -1063,6 +1802,12 @@ export class ThinnyOrchestrator {
     }
     if (this.activeTurns.has(sessionId)) {
       throw new Error(`Session ${sessionId} already has an active turn running`);
+    }
+    // An order that is not the daemon running a cut one again starts afresh: a promise made for
+    // the order before is dropped, and this one may be run again once.
+    if (!options.recovery) {
+      this.recoveries.delete(sessionId);
+      this.autoRetried.delete(sessionId);
     }
 
     // Reopen automatically when sending a new order to a closed or archived session
@@ -1081,12 +1826,18 @@ export class ThinnyOrchestrator {
         : session.specialistId
           ? this.db.getSpecialist(session.specialistId)
           : null;
-    const withSpecialist = specialist ? buildSpecialistBrief(specialist, prompt) : prompt;
+    // The tag of a stage at the head of the order is taken off before anything reads the order:
+    // the agent never sees it. The transcript keeps the order as it was typed. Everything that
+    // reads the words of the order reads `bare`; an order the daemon runs again after a failure is
+    // told why it comes back, and that line travels inside the order block of the prompt.
+    const tagged = parseStageTag(prompt);
+    const bare = tagged.order;
+    const order = options.recovery ? buildRecoveryOrder(bare, options.recovery) : bare;
     const chosen =
       options.skills ??
       this.lexicalSkillsForOrder(
         session.pinnedSkills ?? [],
-        prompt,
+        bare,
         options.autoSkills ?? true,
         options.skipSkills ?? [],
         this.scopeOf(session),
@@ -1102,13 +1853,10 @@ export class ThinnyOrchestrator {
             options.skipSkills ?? [],
           )
         : chosen;
-    const withSkills =
-      attached.length > 0
-        ? buildSkillsBrief(attached, withSpecialist, this.skillBase.missingTools(attached))
-        : withSpecialist;
-    // Every order in a project is briefed with what is kept about that project, before all the rest.
+    // Every order in a project is briefed with what is kept about that project and with what its
+    // owner wrote on how to work in it, before all the rest.
     const projectNotes = this.projectNotesOf(session);
-    const withMemory = buildProjectMemoryBrief(projectNotes, withSkills);
+    const project = session.projectId ? this.db.getProject(session.projectId) : null;
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. Jarvis
     // keeps its own access either way.
     const adapter = this.adapters[session.agentType];
@@ -1117,9 +1865,19 @@ export class ThinnyOrchestrator {
     // sessions. Its session keeps that rule on every turn, and the browser MCP servers stay refused
     // even when the agent got no tools to replace them.
     const scheduled = this.scheduledSessions.has(sessionId);
-    const brief = computerUseMcp ? buildComputerUseBrief(withMemory, { scheduled }) : withMemory;
     // An order launched without the user ends with a recap for someone who was away.
-    const effectivePrompt = options.taskRecap ? withClosingNote(brief) : brief;
+    const { prompt: effectivePrompt } = buildOrder({
+      order,
+      specialist,
+      skills: attached,
+      missing: this.skillBase.missingTools(attached),
+      skillNotes: project?.skills?.notes ?? {},
+      projectNotes,
+      instructions: project?.instructions ?? "",
+      computerUse: computerUseMcp !== null,
+      scheduled,
+      taskRecap: options.taskRecap ?? false,
+    });
     const userMsg = this.db.addMessage({
       sessionId,
       role: "user",
@@ -1145,6 +1903,7 @@ export class ThinnyOrchestrator {
     }
 
     this.turnStartedAt.set(sessionId, Date.now());
+    this.turnOpenedAt.set(sessionId, this.now());
     this.clearProgressThrottle(sessionId);
     // The run of the specialist is counted from here; how it ended and what it cost, when the turn ends.
     const invokedSpecialistId = specialist?.id ?? null;
@@ -1258,9 +2017,24 @@ export class ThinnyOrchestrator {
 
     // A specialist chooses the model of the tool it starts with, unless the owner chose one: for
     // the session, or for that tool in the settings.
-    const specialistModel = specialist ? this.specialistModelFor(specialist, session, settings) : null;
-    const effectiveModel =
-      specialistModel || session.model?.trim() || settings.agentModels[session.agentType]?.trim() || null;
+    const specialistModel = specialist
+      ? this.specialistModelFor(specialist, session.agentType, session.model, settings)
+      : null;
+    // The stage of the order may have chosen a model for this tool on this project: it goes first.
+    // The stage is read on `bare`, the order as the owner typed it: the brief of a recovered order
+    // speaks of the plan that was cut, and its words name no stage of this one.
+    const stage = tagged.stage ?? detectStage(bare);
+    const stageModel = stageModelsFor(project)[session.agentType]?.[stage] ?? null;
+    const effective = pickTurnModel({
+      stageModel,
+      specialistModel,
+      sessionModel: session.model,
+      toolModel: settings.agentModels[session.agentType],
+    });
+    const effectiveModel = effective.model;
+    if (effective.from === "stage") {
+      this.addSessionNote(sessionId, `${STAGE_NOTE_PREFIX}${stage}, model: ${effectiveModel}`);
+    }
 
     let handle: TurnHandle;
     let resultPromise: Promise<TurnResult>;
@@ -1556,6 +2330,7 @@ export class ThinnyOrchestrator {
         // When the safety timeout already failed this turn, keep that clear, retryable error:
         // the cancelled turn resolves afterwards and must not overwrite it with "idle".
         if (timedOut) {
+          this.offerRecovery(sessionId, result, true, session);
           this.emitSlimeState();
           return result;
         }
@@ -1574,6 +2349,9 @@ export class ThinnyOrchestrator {
           if (updated) {
             this.emit({ type: "session.updated", payload: updated });
           }
+          // A turn that ended before its work was done may be run again by the daemon, once, when
+          // its cause can pass. One the owner cut is left alone.
+          this.offerRecovery(sessionId, result, false, session);
         }
         if (invokedSpecialistId && !timedOut) {
           const costAfterTurn = this.db.getSession(sessionId)?.costUsd ?? costBeforeTurn;
@@ -1682,6 +2460,159 @@ export class ThinnyOrchestrator {
   }
 
   /**
+   * Reads why a turn ended before its work was done, and promises to run its order again when
+   * the cause can pass. A turn the owner cut is not a failure to mend.
+   */
+  private offerRecovery(sessionId: string, result: TurnResult, silent: boolean, session: SessionRecord): void {
+    if (result.ok || (!silent && result.cancelled)) {
+      this.turnOpenedAt.delete(sessionId);
+      return;
+    }
+    const now = this.now();
+    const startedAt = this.turnOpenedAt.get(sessionId) ?? now;
+    this.turnOpenedAt.delete(sessionId);
+    const reading = classifyFailure({
+      error: result.error ?? "",
+      silent,
+      sleptDuringTurn: this.awake.sleptBetween(startedAt, now) !== null,
+    });
+    this.queueRecovery(
+      sessionId,
+      reading,
+      { mission: session.missionId !== null, scheduled: this.scheduledSessions.has(sessionId) },
+      now,
+    );
+  }
+
+  /**
+   * Promises to run the last order of a session again, when its cause can pass and nothing stands
+   * in the way. The session must have ended in error: one the owner already set right again is
+   * left alone. One promise at the most per order, said in the transcript.
+   */
+  private queueRecovery(
+    sessionId: string,
+    reading: FailureReading,
+    context: { mission: boolean; scheduled: boolean },
+    now: number,
+  ): void {
+    const existing = this.db.getSession(sessionId);
+    if (!existing || existing.status !== "error") return;
+    const plan = recoveryPlan({
+      reading,
+      scheduled: context.scheduled,
+      mission: context.mission,
+      alreadyRetried: this.autoRetried.has(sessionId),
+      enabled: this.db.getSettings().autoRetryFailedTurns !== false,
+      now,
+    });
+    // The cause is kept on the session, with the promise when there is one: the console says them
+    // in the words of its reader. A cause the daemon cannot read leaves the words of the agent.
+    if (reading.kind !== "other") {
+      const updated = this.db.setSessionDiagnosis(sessionId, {
+        kind: reading.kind,
+        resetAt: reading.resetAt,
+        retry: plan?.when ?? null,
+      });
+      if (updated) this.emit({ type: "session.updated", payload: updated });
+    }
+    const order = this.db.lastUserOrder(sessionId)?.trim() ?? "";
+    if (!plan || order.length === 0) return;
+    this.autoRetried.add(sessionId);
+    this.recoveries.set(sessionId, { plan, order });
+    this.addSessionNote(sessionId, `Turn cut: ${FAILURE_TEXT[plan.kind]}. ${RECOVERY_PROMISE[plan.when]}`);
+  }
+
+  /**
+   * When the daemon starts, the sessions already in error get their cause when they have none:
+   * read from the words they were left with, since the daemon was not there to see their turn.
+   * And a promise to run an order again, made by the daemon that stopped, is kept: the promise
+   * the transcript holds still stands.
+   */
+  private pickUpFailures(): void {
+    for (const session of this.db.listSessions()) {
+      if (session.status !== "error" || session.archivedAt !== null) continue;
+      const diagnosis = session.diagnosis ?? readFailure(session.lastSummary);
+      if (!diagnosis) continue;
+      if (!session.diagnosis) this.db.setSessionDiagnosis(session.id, diagnosis);
+      const order = this.db.lastUserOrder(session.id)?.trim() ?? "";
+      if (!diagnosis.retry || order.length === 0 || session.missionId !== null || this.belongsToSchedule(session.id)) {
+        continue;
+      }
+      // A limit that came back long ago, or whose hour was never known, is not waited for any more.
+      const resetAt = diagnosis.resetAt ?? 0;
+      if (diagnosis.retry === "reset" && (diagnosis.resetAt === null || resetAt + RECOVERY_RESET_GRACE_MS < this.now())) {
+        continue;
+      }
+      this.autoRetried.add(session.id);
+      this.recoveries.set(session.id, {
+        plan: {
+          when: diagnosis.retry,
+          at:
+            diagnosis.retry === "awake"
+              ? null
+              : diagnosis.retry === "reset"
+                ? resetAt + RECOVERY_RESET_GRACE_MS
+                : this.now() + RECOVERY_SOON_MS,
+          kind: diagnosis.kind,
+        },
+        order,
+      });
+    }
+  }
+
+  /**
+   * Runs again the orders the daemon promised to run again, when their time has come and the Mac
+   * is awake for good. Called by the heartbeat. Returns how many were started.
+   */
+  public async settleRecoveries(): Promise<number> {
+    if (this.settling) return 0;
+    this.settling = true;
+    try {
+      const now = this.now();
+      let started = 0;
+      for (const [sessionId, pending] of this.recoveries) {
+        const session = this.db.getSession(sessionId);
+        // The owner got there first, or the session is at work: the promise is dropped.
+        if (!session || session.status !== "error" || this.activeTurns.has(sessionId)) {
+          this.recoveries.delete(sessionId);
+          continue;
+        }
+        if (pending.plan.at !== null && now < pending.plan.at) continue;
+        if (!(await this.awake.mayStart(now)).ok) return started;
+        this.recoveries.delete(sessionId);
+        this.resetFailedSession(sessionId);
+        this.addSessionNote(sessionId, `Order run again by ThinnyTT: ${FAILURE_TEXT[pending.plan.kind]}.`);
+        try {
+          this.sendMessageToSession(sessionId, pending.order, { recovery: pending.plan.kind });
+          started += 1;
+        } catch (error) {
+          this.addSessionNote(
+            sessionId,
+            `The order could not be run again: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+      return started;
+    } finally {
+      this.settling = false;
+    }
+  }
+
+  /**
+   * Whether a session is the one of a scheduled task: its own when the task reuses a session, or
+   * the one of one of its runs. Such a session is left to the next run of its task.
+   */
+  private belongsToSchedule(sessionId: string): boolean {
+    return this.db
+      .listSchedules()
+      .some(
+        (schedule) =>
+          schedule.sessionId === sessionId ||
+          this.db.listScheduleRuns(schedule.id).some((run) => run.sessionId === sessionId),
+      );
+  }
+
+  /**
    * Runs a failed session again: with the prompt it is given, else with the last order of the
    * session, which is what the Retry action promises. A session that holds no order only goes
    * back at rest.
@@ -1786,6 +2717,38 @@ export class ThinnyOrchestrator {
     this.emit({ type: "session.updated", payload: updated });
     this.emitSlimeState();
     return updated;
+  }
+
+  /**
+   * Deletes a session at the request of its owner. The agent that ran it is not touched: its own
+   * transcript stays where its agent keeps it. Throws `SessionBusyError` while a turn runs. Null
+   * when the session is not there; answers the session as it was.
+   */
+  public deleteSession(sessionId: string): SessionRecord | null {
+    const existing = this.db.getSession(sessionId);
+    if (!existing) return null;
+    if (existing.status === "running" || existing.status === "waiting_approval" || this.activeTurns.has(sessionId)) {
+      throw new SessionBusyError();
+    }
+    this.clearProgressThrottle(sessionId);
+    this.recoveries.delete(sessionId);
+    this.autoRetried.delete(sessionId);
+    const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId === sessionId);
+    const actions = this.db.listActionsOfSession(sessionId);
+    if (!this.db.deleteSession(sessionId)) return null;
+
+    // The tasks and the actions it carried are told again, unlinked.
+    for (const { id } of schedules) {
+      const unlinked = this.db.getSchedule(id);
+      if (unlinked) this.emit({ type: "schedule.updated", payload: this.schedules.presented(unlinked) });
+    }
+    for (const { id } of actions) {
+      const unlinked = this.db.getProjectAction(id);
+      if (unlinked) this.actionEvent(unlinked);
+    }
+    this.emit({ type: "session.deleted", payload: { id: sessionId } });
+    this.emitSlimeState();
+    return existing;
   }
 
   // Approvals
@@ -2071,7 +3034,8 @@ export class ThinnyOrchestrator {
     if (!(autoSelect && settings.skillAutoSelect)) return Array.from(attached.values());
 
     // With the scope of a project, the words of the order call on that scope alone.
-    const candidates = this.skillBase.candidates(order, project);
+    // A skill set aside is as if absent for the words of an order, and the next candidate takes its place.
+    const candidates = this.skillBase.candidates(order, project).filter((entry) => !project || !heldOut(entry, project));
     let chosen: string[] | null = null;
     // One candidate, or none, is not a choice to ask.
     if (settings.skillModelChoice && this.skillChooser && candidates.length > 1) {
@@ -2121,7 +3085,10 @@ export class ThinnyOrchestrator {
       if (skill) attached.set(skill.name, skill);
     }
     if (autoSelect && this.db.getSettings().skillAutoSelect) {
-      for (const selected of this.skillBase.select(order, undefined, project)) {
+      // A skill the owner set aside for a project is never called on by the words of an order; named in full, it still goes.
+      // The candidates are read, not the selection: alone they say whether the order named the skill. The set-aside ones
+      // leave before the cap, so this preview and the real path in skillsForOrder offer the same skills, slot for slot.
+      for (const selected of this.skillBase.candidates(order, project).filter((entry) => !project || !heldOut(entry, project)).slice(0, MAX_SELECTED)) {
         const skill = this.skillBase.find(selected.name);
         if (skill && !skipped.includes(skill.name)) attached.set(skill.name, skill);
       }
@@ -2603,6 +3570,10 @@ export class ThinnyOrchestrator {
   public async shutdown(): Promise<void> {
     this.schedules.stop();
     this.projectMemory.stop();
+    if (this.awakeTimer) {
+      clearInterval(this.awakeTimer);
+      this.awakeTimer = null;
+    }
     if (this.discoverTimer) {
       clearInterval(this.discoverTimer);
       this.discoverTimer = null;

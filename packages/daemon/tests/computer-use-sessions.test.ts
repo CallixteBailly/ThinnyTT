@@ -26,6 +26,7 @@ import { ThinnyOrchestrator, workspacePathOf } from "../src/orchestrator";
 import { createDaemonServer } from "../src/server";
 import { CLOSING_NOTE, withClosingNote } from "../src/task-recap";
 import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
+import { makeTtsEngine } from "./support/ttsEngine";
 
 const MCP_SERVER = {
   name: "thinnytt",
@@ -645,7 +646,9 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
       autoDiscoverOnInit: false,
       adapters: { claude, zcode: new RecordingAdapter("zcode"), hermes: new RecordingAdapter("hermes") },
     });
-    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own });
+    // The engine of the voice of the test, so the daemon never touches the home of the owner.
+    const ttsMade = makeTtsEngine();
+    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own, tts: ttsMade.engine });
     try {
       const path = computerUseSocketPath(dbPath);
       expect(existsSync(path)).toBe(true);
@@ -667,6 +670,8 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     } finally {
       await handle.stop();
       await own.shutdown();
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
     }
     expect(existsSync(computerUseSocketPath(dbPath))).toBe(false);
     expect(readdirSync(dir).filter((name) => name.startsWith("computer-use"))).toEqual([]);

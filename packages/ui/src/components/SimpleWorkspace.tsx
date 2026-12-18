@@ -24,6 +24,7 @@ import {
   type VoiceSessionController,
 } from "../api";
 import { AGENT_LABELS, statusLabel, formatRelativeTime } from "../projectUtils";
+import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { slimeBlobClass } from "../slimeBlob";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
@@ -722,8 +723,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                             <b>{session.title || session.projectName}</b>
                             <span className="nod-chip">{AGENT_LABELS[session.agentType]}</span>
                           </div>
-                          {session.lastSummary && (
-                            <p className="nod-item-text">{session.lastSummary}</p>
+                          {(session.lastSummary || failureLine(session, lang)) && (
+                            <p className="nod-item-text">{failureLine(session, lang) ?? session.lastSummary}</p>
                           )}
                           <div className="nod-item-meta">
                             <span>{statusLabel(lang, session.status)}</span>

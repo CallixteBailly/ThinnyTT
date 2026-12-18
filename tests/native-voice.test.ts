@@ -57,7 +57,7 @@ suite("native voice recogniser requests", () => {
     if (workDir) rmSync(workDir, { recursive: true, force: true });
   });
 
-  test("each recogniser request stays open and is fed, a reply keeps the microphone closed, and the level is passed on in standby", () => {
+  test("each recogniser request stays open and is fed, a reply keeps the microphone closed, no emoji reaches the synthesizer, and the level is passed on in standby", () => {
     if (!binary) throw new Error("driver not compiled");
     // The driver takes no argument. The voice log of the controller follows the home directory:
     // it goes to the work directory, not to the log of the installed app.
@@ -78,7 +78,15 @@ suite("native voice recogniser requests", () => {
       "level at rest\t0",
       "reply holds the microphone\tok",
       "interrupted reply stops\tok",
+      "reply without emoji\tok",
       "called by name\tok",
+      "preview path refused\tok",
+      "preview sample plays\tok",
+      "preview yields to speech\tok",
+      "qwen sentences in order\tok",
+      "qwen cut reply falls\tok",
+      "qwen fallback to mac voice\tok",
+      "qwen skips a failed sentence\tok",
     ]);
   });
 });

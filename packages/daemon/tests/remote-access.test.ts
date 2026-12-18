@@ -192,6 +192,39 @@ describe("The rules of the second ear", () => {
     }
   });
 
+  test("refuses the branches and the project itself from a phone, and leaves the other writes to it", () => {
+    expect(isRemotePathAllowed("POST", "/api/projects/p1/branches")).toBe(false);
+    expect(isRemotePathAllowed("POST", "/api/projects/p1/branches/switch")).toBe(false);
+    expect(isRemotePathAllowed("DELETE", "/api/projects/p1/branches/feat%2Fx")).toBe(false);
+    expect(isRemotePathAllowed("PATCH", "/api/projects/p1")).toBe(false);
+    expect(isRemotePathAllowed("GET", "/api/projects/p1/branches")).toBe(true);
+    expect(isRemotePathAllowed("POST", "/api/projects/p1/report")).toBe(true);
+  });
+
+  test("lets a phone write the actions, and nothing else of a project", () => {
+    expect(isRemotePathAllowed("POST", "/api/projects/p1/actions")).toBe(true);
+    expect(isRemotePathAllowed("POST", "/api/actions/a1/move")).toBe(true);
+    expect(isRemotePathAllowed("POST", "/api/actions/a1/launch")).toBe(true);
+    expect(isRemotePathAllowed("PATCH", "/api/projects/p1")).toBe(false);
+  });
+
+  test("refuses the scope of the skills and the specialists from a phone", () => {
+    expect(isRemotePathAllowed("PATCH", "/api/projects/p1/skills")).toBe(false);
+    expect(isRemotePathAllowed("PATCH", "/api/projects/p1/skills/")).toBe(false);
+    expect(isRemotePathAllowed("PUT", "/api/projects/p1/skills/notes")).toBe(false);
+    expect(isRemotePathAllowed("POST", "/api/specialists")).toBe(false);
+    expect(isRemotePathAllowed("PATCH", "/api/specialists/s1")).toBe(false);
+    expect(isRemotePathAllowed("GET", "/api/specialists")).toBe(true);
+    expect(isRemotePathAllowed("GET", "/api/projects/p1/skills/content?name=tdd-workflow")).toBe(true);
+    expect(isRemotePathAllowed("GET", "/api/projects/p1/skills/usage")).toBe(true);
+  });
+
+  test("lets a phone preview an order and read the context files, and never write the instructions", () => {
+    expect(isRemotePathAllowed("POST", "/api/projects/p1/preview-order")).toBe(true);
+    expect(isRemotePathAllowed("GET", "/api/projects/p1/context-files")).toBe(true);
+    expect(isRemotePathAllowed("PATCH", "/api/projects/p1")).toBe(false);
+  });
+
   test("write a code of six digits, each as likely as the other", () => {
     expect(generatePairingCode(() => 0)).toBe("000000");
     expect(generatePairingCode(() => 0.999999)).toBe("999999");

@@ -9,6 +9,7 @@ import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import type { Fetcher } from "../src/telegram";
+import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 
 // An invented token, written in two parts so that it reads as none: it opens nothing.
 const TOKEN = ["123456789", "fake-telegram-bot-token-for-tests-only-0000"].join(":");
@@ -123,11 +124,17 @@ describe("the Telegram channel of the daemon", () => {
   let orchestrator: ThinnyOrchestrator | null = null;
   let handle: DaemonServerHandle | null = null;
   let dir = "";
+  let ttsMade: TtsEngineFixture | null = null;
 
   afterEach(async () => {
     if (handle) {
       await handle.stop();
       handle = null;
+    }
+    if (ttsMade) {
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
+      ttsMade = null;
     }
     if (orchestrator) {
       await orchestrator.shutdown();
@@ -187,12 +194,14 @@ describe("the Telegram channel of the daemon", () => {
     options.prepare?.(db, orchestrator);
     if (options.token) process.env[TELEGRAM_TOKEN_VAR] = options.token;
     const api = botApi([...(options.inbox ?? [])]);
+    ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
       port: 0,
       writeDaemonJson: false,
       orchestrator,
       connectorsFetch: api.fetcher,
       connectorsIdleMs: 5,
+      tts: ttsMade.engine,
     });
     await Bun.sleep(60);
     return { db, adapter, api };
@@ -366,12 +375,14 @@ describe("the Telegram channel of the daemon", () => {
       },
     });
     await orchestrator.init();
+    ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
       port: 0,
       writeDaemonJson: false,
       orchestrator,
       connectorsFetch: fetcher,
       connectorsIdleMs: 5,
+      tts: ttsMade.engine,
     });
 
     // Not configured yet: status shows disconnected, inbox returns 409, signin returns 400.

@@ -42,6 +42,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)restartStandby;
 - (void)speakText:(NSString *)text language:(nullable NSString *)language;
 - (void)stopSpeaking;
+// Plays the audio the daemon serves at `path` (a draft, the sample of a kept voice), fetched by
+// the bridge with the token in a header. The path is checked here, before any request.
+- (void)playPreviewFromPath:(NSString *)path;
 - (void)primeSynthesizerForLanguage:(nullable NSString *)language;
 // Says the wake phrase through the speakers and waits for the controller to hear itself.
 // `heard` is what the standby recogniser made of the phrase; `woke` tells whether it triggered.

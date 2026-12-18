@@ -1,6 +1,6 @@
 # Rapport d'architecture : ThinnyTT
 
-Rapport généré par ThinnyTT le 2026-12-16T14:49:32.672Z.
+Rapport généré par ThinnyTT le 2026-12-16T22:51:46.065Z.
 Régénération : bouton « Régénérer le rapport » de l'inspection du projet, ou `POST /api/projects/4fc98275-7934-42d6-b06c-0121ef9e11c1/report`.
 
 ## Résumé du projet
@@ -13,7 +13,7 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 | Créé le | 2026-12-02T07:39:04.942Z |
 | Dernière mise à jour | 2026-12-15T22:09:59.030Z |
 | Dossier présent | oui |
-| Sessions enregistrées | 185 |
+| Sessions enregistrées | 220 |
 
 ## Stack détectée
 
@@ -22,7 +22,7 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 | Langage | Fichiers |
 | --- | --- |
 | JavaScript | 290 |
-| TypeScript | 253 |
+| TypeScript | 285 |
 | Objective-C | 20 |
 | C | 13 |
 | CSS | 6 |
@@ -55,11 +55,16 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   └── 2026-12-13-suite-openjarvis.md
 │   └── superpowers/
 │       ├── plans/
-│       │   └── 2026-12-05-recap-and-dashboard-themes.md
+│       │   ├── 2026-12-05-recap-and-dashboard-themes.md
+│       │   ├── 2026-12-16-project-steering-1-rapport.md
+│       │   ├── 2026-12-16-project-steering-2-actions.md
+│       │   ├── 2026-12-16-project-steering-3-skills-agents.md
+│       │   └── 2026-12-16-project-steering-4-context.md
 │       └── specs/
 │           ├── 2026-12-01-thinnytt-design.md
 │           ├── 2026-12-05-recap-and-dashboard-themes-design.md
-│           └── 2026-12-05-session-page-design.md
+│           ├── 2026-12-05-session-page-design.md
+│           └── 2026-12-16-project-steering-design.md
 ├── macos/
 │   ├── ThinnyCUA/
 │   │   └── main.m
@@ -97,6 +102,7 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   │   ├── adapters/
 │   │   │   ├── assistant-confirmation.ts
 │   │   │   ├── assistant-memory.ts
+│   │   │   ├── build-stamp.ts
 │   │   │   ├── commands.ts
 │   │   │   ├── composio-connector.ts
 │   │   │   ├── computer-use-brief.ts
@@ -112,9 +118,8 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   │   ├── index.ts
 │   │   │   ├── integrations.ts
 │   │   │   ├── isolated-browser.ts
-│   │   │   ├── jarvis.ts
-│   │   │   └── linear-connector.ts
-│   │   │   └── … (38 autres)
+│   │   │   └── jarvis.ts
+│   │   │   └── … (41 autres)
 │   │   ├── tests/
 │   │   │   ├── support/
 │   │   │   ├── acp-client.test.ts
@@ -122,6 +127,7 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   │   ├── agent-environment.test.ts
 │   │   │   ├── assistant-confirmation.test.ts
 │   │   │   ├── assistant-memory.test.ts
+│   │   │   ├── build-stamp.test.ts
 │   │   │   ├── chat-transcript.test.ts
 │   │   │   ├── compaction.test.ts
 │   │   │   ├── composio-connector.test.ts
@@ -130,59 +136,53 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   │   ├── connectors.test.ts
 │   │   │   ├── db.test.ts
 │   │   │   ├── discovery-refresh.test.ts
+│   │   │   ├── git-branches.test.ts
 │   │   │   ├── harness-commands-schedules.test.ts
 │   │   │   ├── harness-features.test.ts
 │   │   │   ├── integrations-routes.test.ts
-│   │   │   ├── integrations.test.ts
-│   │   │   ├── isolated-browser.test.ts
-│   │   │   └── jarvis.test.ts
-│   │   │   └── … (42 autres)
+│   │   │   └── integrations.test.ts
+│   │   │   └── … (48 autres)
 │   │   ├── package.json
 │   │   └── tsconfig.json
 │   ├── shared/
 │   │   ├── src/
+│   │   │   ├── branches.ts
+│   │   │   ├── changelog.ts
 │   │   │   ├── index.ts
 │   │   │   └── report.ts
 │   │   ├── tests/
+│   │   │   ├── branches.test.ts
+│   │   │   ├── changelog.test.ts
 │   │   │   ├── protocol.test.ts
 │   │   │   ├── recap.test.ts
 │   │   │   └── report.test.ts
 │   │   ├── package.json
 │   │   └── tsconfig.json
-│   ├── ui/
-│   │   ├── public/
-│   │   │   ├── apple-touch-icon.png
-│   │   │   ├── icon-192.png
-│   │   │   ├── icon-512.png
-│   │   │   └── manifest.webmanifest
-│   │   ├── scripts/
-│   │   │   └── make-icons.ts
-│   │   ├── src/
-│   │   │   ├── components/
-│   │   │   ├── api.ts
-│   │   │   ├── App.tsx
-│   │   │   ├── console.css
-│   │   │   ├── headSubtitle.ts
-│   │   │   ├── i18n.ts
-│   │   │   ├── integrationsStrings.ts
-│   │   │   ├── journalRefresh.ts
-│   │   │   ├── main.tsx
-│   │   │   ├── nodStrings.ts
-│   │   │   ├── projectUtils.ts
-│   │   │   ├── scheduleForm.ts
-│   │   │   ├── scheduleLabels.ts
-│   │   │   ├── searchHighlight.ts
-│   │   │   ├── session-page.css
-│   │   │   ├── settingsStrings.ts
-│   │   │   ├── simpleBoard.ts
-│   │   │   ├── skillTools.ts
-│   │   │   ├── slimeBlob.ts
-│   │   │   └── useProjectInspection.ts
-│   │   │   └── … (2 autres)
-│   │   ├── tests/
-│   │   │   ├── api-url.test.ts
-│   │   │   ├── app-language.test.ts
-│   │   │   ├── chat-helpers.test.ts
+│   └── ui/
+│       ├── public/
+│       │   ├── apple-touch-icon.png
+│       │   ├── icon-192.png
+│       │   ├── icon-512.png
+│       │   └── manifest.webmanifest
+│       ├── scripts/
+│       │   └── make-icons.ts
+│       ├── src/
+│       │   ├── components/
+│       │   ├── api.ts
+│       │   ├── App.tsx
+│       │   ├── console.css
+│       │   ├── headSubtitle.ts
+│       │   ├── i18n.ts
+│       │   ├── integrationsStrings.ts
+│       │   ├── journalRefresh.ts
+│       │   ├── main.tsx
+│       │   ├── nodStrings.ts
+│       │   ├── projectTabs.ts
+│       │   ├── projectUtils.ts
+│       │   ├── reportGraph.ts
+│       │   ├── reportRules.ts
+│       │   ├── scheduleForm.ts
+│       │   ├── scheduleLabels.ts
 ```
 
 ## Dépendances entre modules
@@ -196,7 +196,6 @@ graph LR
   packages_ui["packages/ui"]
   packages_ui --> packages_shared
   packages_daemon --> packages_shared
-  packages_daemon --> packages_ui
 ```
 
 ## Entités principales
@@ -211,6 +210,7 @@ graph LR
 | Agreement | type | `packages/daemon/src/assistant-confirmation.ts` |
 | ChatTurn | interface | `packages/daemon/src/assistant-memory.ts` |
 | FactUpdate | interface | `packages/daemon/src/assistant-memory.ts` |
+| BuildStamp | interface | `packages/daemon/src/build-stamp.ts` |
 | CommandDescriptor | interface | `packages/daemon/src/commands.ts` |
 | ParsedCommand | interface | `packages/daemon/src/commands.ts` |
 | SessionCommandResult | interface | `packages/daemon/src/commands.ts` |
@@ -242,7 +242,6 @@ graph LR
 | SessionListFilters | interface | `packages/daemon/src/db.ts` |
 | UpsertDiscoveredSessionInput | interface | `packages/daemon/src/db.ts` |
 | ProjectRow | interface | `packages/daemon/src/db.ts` |
-| SessionRow | interface | `packages/daemon/src/db.ts` |
 
 ## Diagramme de classes
 
@@ -270,6 +269,9 @@ classDiagram
     <<interface>>
   }
   class FactUpdate {
+    <<interface>>
+  }
+  class BuildStamp {
     <<interface>>
   }
   class CommandDescriptor {
@@ -353,9 +355,6 @@ classDiagram
   class ProjectRow {
     <<interface>>
   }
-  class SessionRow {
-    <<interface>>
-  }
   ThinnyWeakScriptHandler --|> NSObject : extends
   ThinnyDrawerPanel --|> NSPanel : extends
   ThinnyFlippedView --|> NSView : extends
@@ -371,6 +370,7 @@ classDiagram
   ClaudeAdapter ..|> AgentAdapter : implements
   HermesAdapter ..|> AgentAdapter : implements
   ZCodeAdapter ..|> AgentAdapter : implements
+  BranchInfo --|> BranchRef : extends
   SkillSourceInfo --|> SkillBaseInfo : extends
   UiSession --|> SessionRecord : extends
   UiDaemonSnapshot --|> Omit : extends
@@ -410,6 +410,7 @@ classDiagram
 | ClaudeAdapter | implements | AgentAdapter |
 | HermesAdapter | implements | AgentAdapter |
 | ZCodeAdapter | implements | AgentAdapter |
+| BranchInfo | extends | BranchRef |
 | SkillSourceInfo | extends | SkillBaseInfo |
 | UiSession | extends | SessionRecord |
 | UiDaemonSnapshot | extends | Omit |

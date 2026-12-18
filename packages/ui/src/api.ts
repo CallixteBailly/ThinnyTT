@@ -1,4 +1,5 @@
 import type {
+  ActionStatus,
   AgentAvailability,
   AgentTier,
   AgentType,
@@ -18,12 +19,22 @@ import type {
   MemoryArea,
   MemoryStage,
   ModelsCatalogPayload,
+  ByokProvidersPayload,
+  ByokKeyTestResult,
+  OrderPreview,
   PendingProposal,
+  ProjectAction,
+  ProjectActionsView,
+  ProjectBranches,
+  ProjectChangelog,
+  ProjectContextFile,
   ProjectInspection,
   ProjectJournal,
   ProjectRecord,
   ProjectReportResult,
+  ProjectReportView,
   ProjectSkillScope,
+  ProjectSkillUsage,
   RemoteAccessPayload,
   ResolvedLanguage,
   RuleCategory,
@@ -41,13 +52,19 @@ import type {
   SkillSummary,
   BaseSkill,
   SkillSourceInfo,
+  StageModels,
   SpecialistAgent,
   SpecialistsOverview,
+  TtsDesignedVoice,
+  TtsStatus,
   ThinnySettings,
   UsageReport,
+  WorkStage,
   VaultEntry,
 } from "@thinnytt/shared";
 import { resolveUiLang, tr, type TKey } from "./i18n";
+// tts-client imports this file as well: the cycle is safe, every binding is read at run time.
+import { stopEngineReply, stopPreviewInBrowser } from "./tts-client";
 
 const TOKEN_STORAGE_KEY = "thinnytt_auth_token";
 /** The token of a paired phone. It lives in the local storage: a session of the browser ends when the app is closed. */
@@ -237,14 +254,20 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
     // links phones, instead of reading errors on every line.
     if (response.status === 401 && token.startsWith(DEVICE_TOKEN_PREFIX)) returnToPairingPage();
     let message = `HTTP ${response.status}`;
+    let code: string | undefined;
     try {
-      const errBody = (await response.json()) as { error?: string; message?: string };
+      const errBody = (await response.json()) as { error?: string; message?: string; code?: unknown };
       if (errBody.error) message = errBody.error;
       else if (errBody.message) message = errBody.message;
+      if (typeof errBody.code === "string") code = errBody.code;
     } catch {
       // Fall back to status code
     }
-    throw new Error(message);
+    const failure = new Error(message) as Error & { status?: number; code?: string };
+    failure.status = response.status;
+    // The code the daemon gave, when it gave one: the tab Voix says its refusals in its own words by it.
+    if (code) failure.code = code;
+    throw failure;
   }
 
   if (response.status === 204) {
@@ -484,6 +507,14 @@ export interface MemoryImportProjects {
   unknown: { name: string; path: string | null; notes: number }[];
 }
 
+/** What POST /api/tts/design answers: an attempt not kept yet, and how it went. */
+export interface TtsDesignResult {
+  draft: string;
+  seed: number;
+  durationMs: number;
+  elapsedMs: number;
+}
+
 export const api = {
   async getState(): Promise<UiDaemonSnapshot> {
     return requestJson<UiDaemonSnapshot>("/api/state");
@@ -516,6 +547,20 @@ export const api = {
     });
   },
 
+  /** What one project made of the skills: offered with its orders, opened by its agents. */
+  async getProjectSkillUsage(id: string): Promise<{ usage: ProjectSkillUsage }> {
+    return requestJson<{ usage: ProjectSkillUsage }>(`/api/projects/${encodeURIComponent(id)}/skills/usage`);
+  },
+
+  /** The text of a skill: from the base by its name, from the folder of the project by a listed path. */
+  async readProjectSkill(
+    id: string,
+    query: { name?: string; path?: string },
+  ): Promise<{ skill: { name: string; source: string | null; path: string; content: string } }> {
+    const qs = query.name ? `name=${encodeURIComponent(query.name)}` : `path=${encodeURIComponent(query.path ?? "")}`;
+    return requestJson(`/api/projects/${encodeURIComponent(id)}/skills/content?${qs}`);
+  },
+
   /** What is kept about one project, apart from the other projects and from the user. */
   async getProjectMemory(id: string): Promise<{ facts: AssistantFact[] }> {
     return requestJson<{ facts: AssistantFact[] }>(`/api/projects/${encodeURIComponent(id)}/memory`);
@@ -536,6 +581,124 @@ export const api = {
     return requestJson<{ report: ProjectReportResult }>(`/api/projects/${encodeURIComponent(id)}/report`, {
       method: "POST",
     });
+  },
+
+  /** The report of one project as the console draws it: built from its folder now. */
+  async getProjectReport(id: string): Promise<{ report: ProjectReportView }> {
+    return requestJson<{ report: ProjectReportView }>(`/api/projects/${encodeURIComponent(id)}/report`);
+  },
+
+  /** The commits of the branch of one project, as a changelog. */
+  async getProjectChangelog(id: string): Promise<{ changelog: ProjectChangelog }> {
+    return requestJson<{ changelog: ProjectChangelog }>(`/api/projects/${encodeURIComponent(id)}/changelog`);
+  },
+
+  /** The branches of one project, the reference of production, and what may be done. */
+  async getProjectBranches(id: string): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches`);
+  },
+
+  async createProjectBranch(id: string, input: { name: string; from?: string }): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async switchProjectBranch(id: string, name: string): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches/switch`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  async pushProjectBranch(id: string, name: string): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches/push`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  async deleteProjectBranch(id: string, name: string): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async fetchProjectBranches(id: string): Promise<{ branches: ProjectBranches }> {
+    return requestJson<{ branches: ProjectBranches }>(`/api/projects/${encodeURIComponent(id)}/branches/fetch`, {
+      method: "POST",
+    });
+  },
+
+  /** Changes what the owner sets on a project itself. */
+  async updateProject(id: string, patch: { productionBranch?: string | null; instructions?: string; stageModels?: StageModels }): Promise<{ project: ProjectRecord }> {
+    return requestJson<{ project: ProjectRecord }>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** An order as the agent will read it on the project: computed by the daemon, never sent. */
+  async previewOrder(id: string, input: { order: string; sessionId?: string; agentType?: string }): Promise<OrderPreview> {
+    return requestJson<OrderPreview>(`/api/projects/${encodeURIComponent(id)}/preview-order`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  /** The context files of the folder of a project. */
+  async getProjectContextFiles(id: string): Promise<{ files: ProjectContextFile[] }> {
+    return requestJson<{ files: ProjectContextFile[] }>(`/api/projects/${encodeURIComponent(id)}/context-files`);
+  },
+
+  /** The text of one context file of a project. */
+  async readProjectContextFile(id: string, name: string): Promise<{ file: { name: string; content: string } }> {
+    return requestJson(`/api/projects/${encodeURIComponent(id)}/context-files/${encodeURIComponent(name)}`);
+  },
+
+  /** The actions of one project, each aligned on its session by the daemon. */
+  async getProjectActions(id: string): Promise<ProjectActionsView> {
+    return requestJson<ProjectActionsView>(`/api/projects/${encodeURIComponent(id)}/actions`);
+  },
+
+  async createProjectAction(
+    id: string,
+    input: { title: string; details?: string; stage?: WorkStage | null; branch?: string | null },
+  ): Promise<{ action: ProjectAction }> {
+    return requestJson<{ action: ProjectAction }>(`/api/projects/${encodeURIComponent(id)}/actions`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async updateAction(
+    actionId: string,
+    patch: { title?: string; details?: string; stage?: WorkStage | null; branch?: string | null },
+  ): Promise<{ action: ProjectAction }> {
+    return requestJson<{ action: ProjectAction }>(`/api/actions/${encodeURIComponent(actionId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** Moves a card: its column, and its place in it (`null`: the end). Answers the actions as they are now. */
+  async moveAction(actionId: string, status: ActionStatus, position: number | null): Promise<ProjectActionsView> {
+    return requestJson<ProjectActionsView>(`/api/actions/${encodeURIComponent(actionId)}/move`, {
+      method: "POST",
+      body: JSON.stringify({ status, position }),
+    });
+  },
+
+  /** Launches an action: its session is reused or opened, and its order is sent. */
+  async launchAction(actionId: string): Promise<{ action: ProjectAction; session: SessionRecord }> {
+    return requestJson<{ action: ProjectAction; session: SessionRecord }>(`/api/actions/${encodeURIComponent(actionId)}/launch`, {
+      method: "POST",
+    });
+  },
+
+  async deleteAction(actionId: string): Promise<{ ok: true }> {
+    return requestJson<{ ok: true }>(`/api/actions/${encodeURIComponent(actionId)}`, { method: "DELETE" });
   },
 
   async addProjectFact(id: string, text: string): Promise<{ fact: AssistantFact }> {
@@ -933,6 +1096,36 @@ export const api = {
     return "settings" in res ? res : { settings: res };
   },
 
+  async getTtsStatus(): Promise<TtsStatus> {
+    // The route answers { status }: the state of the engine under one key.
+    return (await requestJson<{ status: TtsStatus }>("/api/tts")).status;
+  },
+  async installTtsEngine(): Promise<void> {
+    await requestJson("/api/tts/install", { method: "POST" });
+  },
+  async cancelTtsInstall(): Promise<void> {
+    await requestJson("/api/tts/install", { method: "DELETE" });
+  },
+  async designTtsVoice(description: string, language: ResolvedLanguage): Promise<TtsDesignResult> {
+    return requestJson<TtsDesignResult>("/api/tts/design", {
+      method: "POST",
+      body: JSON.stringify({ description, language }),
+    });
+  },
+  async keepTtsVoice(name: string, draft: string): Promise<TtsDesignedVoice> {
+    const kept = await requestJson<{ voice: TtsDesignedVoice }>("/api/tts/voices", {
+      method: "POST",
+      body: JSON.stringify({ name, draft }),
+    });
+    return kept.voice;
+  },
+  async deleteTtsVoice(id: string): Promise<TtsDesignedVoice[]> {
+    const forgotten = await requestJson<{ voices: TtsDesignedVoice[] }>(`/api/tts/voices/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return forgotten.voices;
+  },
+
   /** The second ear of the daemon: whether phones are accepted, its addresses, the phones linked. */
   async getRemoteAccess(): Promise<RemoteAccessPayload> {
     const res = await requestJson<RemoteAccessPayload | { remote: RemoteAccessPayload }>("/api/remote");
@@ -960,15 +1153,40 @@ export const api = {
     return requestJson<ModelsCatalogPayload>("/api/models");
   },
 
-  /** The specialists the daemon wrote for the lines of work met so far, and what each tool starts with. */
-  async getSpecialists(): Promise<SpecialistsOverview> {
-    return requestJson<SpecialistsOverview>("/api/specialists");
+  /** The specialists the daemon wrote for the lines of work met so far, and what each tool starts with. With a project, also who its sessions invited, and how much each worked. */
+  async getSpecialists(projectId?: string): Promise<SpecialistsOverview> {
+    return requestJson<SpecialistsOverview>(`/api/specialists${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`);
   },
 
-  /** Changes a specialist by hand: its tier, its model, its name. `retired` forgets it, or wakes it. */
+  /** Writes a specialist by hand: it starts on standby. */
+  async createSpecialist(input: {
+    name: string;
+    domain?: string;
+    mission?: string;
+    instructions?: string;
+    triggers?: string[];
+    skills?: string[];
+  }): Promise<{ specialist: SpecialistAgent }> {
+    return requestJson<{ specialist: SpecialistAgent }>("/api/specialists", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  /** Changes a specialist by hand: its tier, its model, its name, what it is. `retired` forgets it, or wakes it. */
   async updateSpecialist(
     id: string,
-    patch: { tier?: AgentTier; model?: string; name?: string; retired?: boolean },
+    patch: {
+      tier?: AgentTier;
+      model?: string;
+      name?: string;
+      retired?: boolean;
+      domain?: string;
+      mission?: string;
+      instructions?: string;
+      triggers?: string[];
+      skills?: string[];
+    },
   ): Promise<{ specialist: SpecialistAgent }> {
     return requestJson<{ specialist: SpecialistAgent }>(`/api/specialists/${encodeURIComponent(id)}`, {
       method: "PATCH",
@@ -993,6 +1211,36 @@ export const api = {
 
   async clearAssistantKey(): Promise<{ saved: boolean }> {
     return requestJson<{ saved: boolean }>("/api/assistant-key", { method: "DELETE" });
+  },
+
+  /** The keys BYOK: one per provider. Each is sent once and never returned by the daemon. */
+  async getByokProviders(): Promise<ByokProvidersPayload> {
+    return requestJson<ByokProvidersPayload>("/api/byok/providers");
+  },
+
+  async saveByokKey(providerId: string, value: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>(`/api/byok/keys/${encodeURIComponent(providerId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ value }),
+    });
+  },
+
+  async clearByokKey(providerId: string): Promise<{ saved: boolean }> {
+    return requestJson<{ saved: boolean }>(`/api/byok/keys/${encodeURIComponent(providerId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Asks the provider itself whether the key answers: the one typed, or the saved one. */
+  async testByokKey(
+    providerId: string,
+    value?: string,
+    model?: string
+  ): Promise<ByokKeyTestResult> {
+    return requestJson<ByokKeyTestResult>(`/api/byok/keys/${encodeURIComponent(providerId)}/test`, {
+      method: "POST",
+      body: JSON.stringify({ ...(value ? { value } : {}), ...(model ? { model } : {}) }),
+    });
   },
 
   /** What the assistant keeps: the facts about the user and the conversation it recalls. */
@@ -1554,6 +1802,10 @@ export function speakInBrowser(text: string, language: ResolvedLanguage): void {
 }
 
 export function stopSpeakingViaShellOrBrowser(): void {
+  // A reply the engine was playing in the page ends here too (no engine audio inside the shell),
+  // and so does a preview of the tab Voix playing in the page (the shell stops its own).
+  stopEngineReply();
+  stopPreviewInBrowser();
   if (postNativeCommand({ action: "stopSpeaking" })) {
     return;
   }

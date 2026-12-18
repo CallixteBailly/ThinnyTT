@@ -55,6 +55,42 @@ static NSString *ThinnyBareWords(NSString *text) {
     return [[parts componentsJoinedByString:@""] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+// The text without its emoji, taken whole with what completes one (skin tone, joiner, keycap,
+// selector) and the flags. The synthesizer reads an emoji as its long name: 2.6 s for a smiley
+// (measured on macOS 26.3.1). The signs ©, ® and ™ are pictographs too and are read as words:
+// they stay. A digit, # or * counts only as the base of a keycap, so a number is never touched.
+static NSString *ThinnyWithoutEmoji(NSString *text) {
+    static NSRegularExpression *emoji = nil;
+    static NSCharacterSet *spokenSigns = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        emoji = [NSRegularExpression regularExpressionWithPattern:@"[0-9#*]\\uFE0F?\\u20E3|[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{Regional_Indicator}\\u200D\\u20E3\\uFE0F]+"
+                                                           options:0
+                                                             error:nil];
+        spokenSigns = [NSCharacterSet characterSetWithCharactersInString:@"\u00A9\u00AE\u2122\uFE0F"];
+    });
+    if (!emoji) {
+        return text;
+    }
+    NSMutableString *out = [NSMutableString string];
+    NSUInteger kept = 0;
+    for (NSTextCheckingResult *match in [emoji matchesInString:text options:0 range:NSMakeRange(0, text.length)]) {
+        if (match.range.location > kept) {
+            [out appendString:[text substringWithRange:NSMakeRange(kept, match.range.location - kept)]];
+        }
+        NSString *found = [text substringWithRange:match.range];
+        if ([found rangeOfCharacterFromSet:spokenSigns.invertedSet].location == NSNotFound) {
+            [out appendString:[found stringByReplacingOccurrencesOfString:@"\uFE0F" withString:@""]];
+        }
+        kept = NSMaxRange(match.range);
+    }
+    [out appendString:[text substringFromIndex:kept]];
+    // Where an emoji stood is now a double space.
+    while ([out replaceOccurrencesOfString:@"  " withString:@" " options:0 range:NSMakeRange(0, out.length)] > 0) {
+    }
+    return out;
+}
+
 // A WAV file header around 16-bit mono PCM.
 static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     uint32_t dataSize = (uint32_t)pcmData.length;
@@ -157,9 +193,39 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 // The sentences of the reply being spoken that are not over yet. The synthesizer says it is not
 // speaking between two of them (measured on macOS 26.3.1), so they are counted here.
 @property (nonatomic, copy) NSArray<AVSpeechUtterance *> *replyUtterances;
+// The reply being spoken through Qwen3-TTS in the daemon, sentence by sentence. The next
+// sentence is asked while the current one sounds, so the first sound comes after one sentence
+// and the rest follows without a gap.
+@property (nonatomic, copy) NSArray<NSString *> *qwenSentences;   // the sentences not asked yet
+@property (nonatomic, copy) NSString *qwenWholeText;              // the reply, for the fallback
+@property (nonatomic, copy) NSString *qwenSpeechLanguage;         // "fr" or "en"
+@property (nonatomic, assign) BOOL qwenActive;                    // a Qwen reply is under way
+@property (nonatomic, assign) BOOL qwenInFlight;                  // one request at the daemon
+@property (nonatomic, assign) BOOL qwenPlayedSomething;           // a sentence already sounded
+@property (nonatomic, strong, nullable) NSData *qwenPending;      // the sentence fetched, not playing yet
+@property (nonatomic, assign) NSInteger qwenGeneration;           // bumped by stopSpeaking: a late answer falls
 @property (nonatomic, strong, nullable) AVAudioPlayer *audioPlayer;
 @property (nonatomic, strong, nullable) AVAudioPlayer *chimePlayer;
+// A preview of the tab Voix (a draft, the sample of a kept voice). It follows the rule of
+// speakText towards the microphone and holds the state "speaking" while it sounds, so a
+// re-arm of the microphone already scheduled is held back.
+@property (nonatomic, strong, nullable) AVAudioPlayer *previewPlayer;
 @property (nonatomic, strong, nullable) AVAudioPlayer *selfTestPlayer;
+// Bumped every time the preview slot is torn down (endPreview): a fetch that lands after a
+// stop, a teardown or a newer click carries an older number and its audio falls.
+@property (nonatomic, assign) NSInteger previewGeneration;
+
+// The preview keeps its player and its end to itself.
+- (void)playPreviewAudio:(NSData *)audio;
+- (void)endPreview;
+// The Qwen pipeline keeps its steps to itself (see the pragma mark of the same name).
+- (void)speakWithQwen:(NSString *)text language:(nullable NSString *)language;
+- (void)pumpQwen;
+- (void)playQwenAudio:(NSData *)audio;
+- (void)qwenContinueAfterPlayback;
+- (void)giveUpQwenPipeline;
+- (void)finishQwenIfDone;
+- (NSString *)resolvedSpeechLanguageCode:(nullable NSString *)language;
 
 @property (nonatomic, strong, nullable) NSMutableData *recordedPCM;
 @property (nonatomic, assign) uint32_t recordedSampleRate;
@@ -181,6 +247,9 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 @property (nonatomic, copy) NSString *selfTestHeard;
 // The test phrase being rendered to memory, kept until the render is done.
 @property (nonatomic, strong, nullable) ThinnyRenderJob *renderJob;
+// YES from the top of dealloc: the teardown paths (stopSpeaking now ends the preview) must
+// not re-arm the microphone, which would form a weak self on a deallocating object.
+@property (nonatomic, assign) BOOL isTearingDown;
 @end
 
 @implementation VoiceController
@@ -204,6 +273,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 }
 
 - (void)dealloc {
+    self.isTearingDown = YES;
     [self stopListeningAndCommit:NO];
     [self stopSpeaking];
 }
@@ -1053,7 +1123,9 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     if (!self.ttsEnabled) {
         return;
     }
-    NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    // An emoji never reaches the synthesizer, whatever the text: a reply kept before the daemon
+    // left them out is read again from its button.
+    NSString *trimmed = [ThinnyWithoutEmoji(text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0) {
         return;
     }
@@ -1093,7 +1165,156 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
         return;
     }
 
+    if ([self.voiceMode isEqualToString:@"qwen"] && self.daemonBridge) {
+        [self speakWithQwen:trimmed language:(language ?: self.language)];
+        return;
+    }
+
     [self speakLocally:trimmed language:language];
+}
+
+#pragma mark - Qwen3-TTS (the engine of the daemon, sentence by sentence)
+
+// "auto" and anything unknown are resolved here: the route of the daemon takes "fr" or "en",
+// and answers with its own language when nothing valid comes.
+- (NSString *)resolvedSpeechLanguageCode:(nullable NSString *)language {
+    NSString *target = (language.length > 0 ? language : self.language).lowercaseString;
+    if ([target hasPrefix:@"en"]) return @"en";
+    return @"fr";
+}
+
+- (void)speakWithQwen:(NSString *)text language:(nullable NSString *)language {
+    NSArray<NSString *> *sentences = [self splitIntoSpeakableSentences:text];
+    if (sentences.count == 0) {
+        return;
+    }
+    self.qwenSentences = sentences;
+    self.qwenWholeText = text;
+    self.qwenSpeechLanguage = [self resolvedSpeechLanguageCode:language];
+    self.qwenActive = YES;
+    self.qwenInFlight = NO;
+    self.qwenPlayedSomething = NO;
+    self.qwenPending = nil;
+    self.qwenGeneration += 1;
+    // The state is "speaking" from the first request to the last note, so an armed microphone
+    // stays down while a request waits, not only while audio sounds.
+    [self updateState:@"speaking"];
+    [self pumpQwen];
+}
+
+// One request to the daemon at a time. Called when a reply starts, when a sentence starts
+// playing (the next one is then fetched while this one sounds), and after a sentence skipped.
+- (void)pumpQwen {
+    if (!self.qwenActive || self.qwenInFlight) {
+        return;
+    }
+    if (self.qwenSentences.count == 0) {
+        [self finishQwenIfDone];
+        return;
+    }
+    NSString *sentence = self.qwenSentences.firstObject;
+    NSMutableArray<NSString *> *rest = [self.qwenSentences mutableCopy];
+    [rest removeObjectAtIndex:0];
+    self.qwenSentences = rest;
+    NSInteger generation = self.qwenGeneration;
+    self.qwenInFlight = YES;
+    __weak typeof(self) weakSelf = self;
+    [self.daemonBridge synthesizeQwenSpeech:sentence language:self.qwenSpeechLanguage completion:^(NSData * _Nullable audioData, NSError * _Nullable error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        strongSelf.qwenInFlight = NO;
+        if (generation != strongSelf.qwenGeneration) {
+            return;   // stopSpeaking came by: the answer falls
+        }
+        if (audioData.length > 0) {
+            if (strongSelf.audioPlayer == nil) {
+                [strongSelf playQwenAudio:audioData];
+                [strongSelf pumpQwen];   // the next one is fetched while this one sounds
+            } else {
+                strongSelf.qwenPending = audioData;
+            }
+            return;
+        }
+        if (!strongSelf.qwenPlayedSomething) {
+            // Nothing sounded yet and the first sentence failed, whatever the code (the engine
+            // or its model gone, a worker that failed, a timeout, a queue full): a reply that
+            // stays silent is the worst outcome, so the whole reply is spoken with the voice
+            // of macOS, once per reply. The generation is bumped so a request already out
+            // cannot come back into the pipeline. The text and the language are read before
+            // giveUpQwenPipeline, which clears them.
+            strongSelf.qwenGeneration += 1;
+            NSString *whole = strongSelf.qwenWholeText ?: @"";
+            NSString *language = strongSelf.qwenSpeechLanguage;
+            [strongSelf giveUpQwenPipeline];
+            [strongSelf speakLocally:whole language:language];
+            return;
+        }
+        (void)error;
+        [strongSelf pumpQwen];   // the sentence is skipped, the reply goes on
+    }];
+}
+
+- (void)playQwenAudio:(NSData *)audio {
+    NSError *error = nil;
+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:audio error:&error];
+    if (!player || error) {
+        [self pumpQwen];   // a sentence the player cannot decode is skipped
+        return;
+    }
+    player.delegate = self;
+    self.audioPlayer = player;
+    self.qwenPlayedSomething = YES;
+    [self updateState:@"speaking"];
+    [player play];
+}
+
+// A sentence is over. The one fetched while it played goes out at once; otherwise the next one
+// is asked; with nothing left, the reply ends and the microphone comes back. The state stays
+// "speaking" while a request waits, so the armed microphone stays down to the last note.
+- (void)qwenContinueAfterPlayback {
+    if (!self.qwenActive) {
+        return;   // the single audio of the cloud path closes its own state in the delegate
+    }
+    NSData *pending = self.qwenPending;
+    self.qwenPending = nil;
+    if (pending.length > 0) {
+        [self playQwenAudio:pending];
+        [self pumpQwen];
+        return;
+    }
+    if (self.qwenSentences.count > 0 || self.qwenInFlight) {
+        [self pumpQwen];
+        return;
+    }
+    [self finishQwenIfDone];
+}
+
+// The reply leaves the Qwen pipeline (a fallback, or the reply is over). What is still out
+// falls: a completion that answers later carries a generation the pipeline no longer has.
+// It only moves flags and slots: no weak self is formed and no block is scheduled, so the
+// teardown of a deallocating controller can call it.
+- (void)giveUpQwenPipeline {
+    self.qwenGeneration += 1;
+    self.qwenActive = NO;
+    self.qwenInFlight = NO;
+    self.qwenPlayedSomething = NO;
+    self.qwenPending = nil;
+    self.qwenSentences = @[];
+    self.qwenWholeText = nil;
+    self.qwenSpeechLanguage = nil;
+}
+
+- (void)finishQwenIfDone {
+    if (self.qwenInFlight || self.audioPlayer || self.qwenPending.length > 0 || self.qwenSentences.count > 0) {
+        return;
+    }
+    [self giveUpQwenPipeline];
+    if ([self.state isEqualToString:@"speaking"]) {
+        [self updateState:@"idle"];
+    }
+    [self resumeListeningIfContinuous];
 }
 
 - (nullable AVSpeechSynthesisVoice *)bestVoiceForLocale:(NSString *)localeId {
@@ -1255,6 +1476,9 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 // Re-arms the microphone after Jarvis finished speaking, only when it stays armed. In wake mode
 // a follow-up is taken for a while, then the standby comes back; otherwise the mic stays open.
 - (void)resumeListeningIfContinuous {
+    if (self.isTearingDown) {
+        return;
+    }
     if (!self.continuousListening || ![self.state isEqualToString:@"idle"]) {
         return;
     }
@@ -1279,6 +1503,13 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 }
 
 - (void)stopSpeaking {
+    // A Qwen reply under way leaves the pipeline first: the generation moves, so every
+    // completion already out falls and nothing answers into a reply that is over.
+    BOOL qwenWasActive = self.qwenActive;
+    [self giveUpQwenPipeline];
+    // The preview of the tab Voix ends here as well: a stop tells no delegate, so the
+    // microphone paused for the preview comes back in endPreview and nowhere else.
+    [self endPreview];
     if (self.audioPlayer) {
         [self.audioPlayer stop];
         self.audioPlayer.delegate = nil;
@@ -1293,6 +1524,12 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     }
     if ([self.state isEqualToString:@"speaking"]) {
         [self updateState:@"idle"];
+    }
+    // A cut reply re-arms the microphone as a finished one does: a stop tells the player no
+    // delegate, nothing else would call it. resumeListeningIfContinuous stands down when the
+    // controller is being deallocated (isTearingDown) or the microphone is not to come back.
+    if (qwenWasActive) {
+        [self resumeListeningIfContinuous];
     }
 }
 
@@ -1443,6 +1680,113 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     });
 }
 
+#pragma mark - Preview (the tab Voix)
+
+// The paths a preview may ask: the audio of an attempt not kept yet, or the kept sample of a
+// created voice. Anything else is refused before any request: no path is built from the page
+// beyond these two shapes.
+static NSRegularExpression *ThinnyPreviewPathRegex(void) {
+    static NSRegularExpression *regex = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        regex = [NSRegularExpression regularExpressionWithPattern:
+                 @"^/api/tts/(drafts/[1-9][0-9]{0,9}-(fr|en)\\.wav|voices/[A-Za-z0-9-]{1,64}/sample\\.wav)$"
+                 options:0 error:nil];
+    });
+    return regex;
+}
+
+- (void)playPreviewFromPath:(NSString *)path {
+    NSString *trimmed = [path stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSUInteger matches = [ThinnyPreviewPathRegex() numberOfMatchesInString:trimmed options:0 range:NSMakeRange(0, trimmed.length)];
+    if (matches != 1) {
+        ThinnyVoiceLog(@"preview: path refused (%@)", trimmed.length > 80 ? [trimmed substringToIndex:80] : trimmed);
+        return;
+    }
+    // A reply being spoken wins: two sounds never mix, and a sample never cuts a reply.
+    if ([self.state isEqualToString:@"speaking"]) {
+        ThinnyVoiceLog(@"preview: refused, a reply is being spoken");
+        return;
+    }
+    // The rule of speakText: Jarvis must never hear a sample. With the microphone armed, a
+    // preview is refused when listening is not continuous (the order being taken wins), and
+    // pauses it otherwise; the pause is torn down, the state "speaking" holds the re-arms back.
+    if ([self.state isEqualToString:@"listening"] || [self.state isEqualToString:@"standby"]) {
+        if (!self.continuousListening) {
+            ThinnyVoiceLog(@"preview: refused, the microphone is armed");
+            return;
+        }
+        [self pauseListeningForSpeech];
+    }
+    [self endPreview];
+    // The generation of this click: a stop, a teardown or a newer click tears the preview slot
+    // down meanwhile (endPreview bumps), and this answer then falls instead of playing late.
+    NSInteger generation = self.previewGeneration;
+    __weak typeof(self) weakSelf = self;
+    [self.daemonBridge fetchDaemonAudioAtPath:trimmed completion:^(NSData * _Nullable audioData, NSError * _Nullable error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        if (generation != strongSelf.previewGeneration) {
+            return;   // the slot was torn down meanwhile: the audio falls
+        }
+        if (audioData.length == 0) {
+            ThinnyVoiceLog(@"preview: the daemon gave no audio (%@)", error.localizedDescription ?: @"empty");
+            [strongSelf endPreview];
+            return;
+        }
+        // The state is read again when the answer lands: a reply that started meanwhile keeps
+        // the speakers, the state and the microphone machinery (the slot was torn down by its
+        // stopSpeaking, so the generation above already refused this answer).
+        if ([strongSelf.state isEqualToString:@"speaking"]) {
+            return;
+        }
+        if ([strongSelf.state isEqualToString:@"listening"] || [strongSelf.state isEqualToString:@"standby"]) {
+            ThinnyVoiceLog(@"preview: the answer landed under an order, it falls");
+            return;
+        }
+        [strongSelf playPreviewAudio:audioData];
+    }];
+}
+
+- (void)playPreviewAudio:(NSData *)audio {
+    NSError *error = nil;
+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:audio error:&error];
+    if (!player || error) {
+        [self endPreview];
+        return;
+    }
+    // A newer preview replaces the one that sounds: two samples never overlap, and the state
+    // "speaking" holds from the first note of one to the last note of the other.
+    if (self.previewPlayer) {
+        [self.previewPlayer stop];
+        self.previewPlayer.delegate = nil;
+    }
+    player.delegate = self;
+    player.volume = 1.0f;
+    self.previewPlayer = player;
+    // The state "speaking" from the first note to the last: a re-arm of the microphone already
+    // scheduled (resumeListeningIfContinuous waits a guard) sees it and stands down.
+    [self updateState:@"speaking"];
+    [player play];
+}
+
+// The preview is over, refused or cut: the player goes, the state comes back, and the
+// microphone re-arms when it stays armed. A stop tells no delegate: everything ends here.
+- (void)endPreview {
+    self.previewGeneration += 1;
+    if (self.previewPlayer) {
+        [self.previewPlayer stop];
+        self.previewPlayer.delegate = nil;
+        self.previewPlayer = nil;
+    }
+    if ([self.state isEqualToString:@"speaking"]) {
+        [self updateState:@"idle"];
+    }
+    [self resumeListeningIfContinuous];
+}
+
 #pragma mark - AVSpeechSynthesizerDelegate & AVAudioPlayerDelegate
 
 // Called once the whole queue is drained (not after every sentence), so the spoken
@@ -1521,10 +1865,18 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
     if (player == self.audioPlayer) {
         self.audioPlayer = nil;
-        if ([self.state isEqualToString:@"speaking"]) {
-            [self updateState:@"idle"];
+        // A reply of the pipeline closes its own state and its microphone when it ends
+        // (finishQwenIfDone); the single audio of the cloud path closes them here.
+        BOOL qwenWasActive = self.qwenActive;
+        [self qwenContinueAfterPlayback];
+        if (!qwenWasActive) {
+            if ([self.state isEqualToString:@"speaking"]) {
+                [self updateState:@"idle"];
+            }
+            [self resumeListeningIfContinuous];
         }
-        [self resumeListeningIfContinuous];
+    } else if (player == self.previewPlayer) {
+        [self endPreview];
     } else if (player == self.chimePlayer) {
         self.chimePlayer = nil;
     }
@@ -1533,8 +1885,11 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 - (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer *)player error:(NSError * _Nullable)error {
     if (player == self.audioPlayer) {
         self.audioPlayer = nil;
-        if ([self.state isEqualToString:@"speaking"]) {
-            [self updateState:@"idle"];
+        [self qwenContinueAfterPlayback];
+        if (!self.qwenActive) {
+            if ([self.state isEqualToString:@"speaking"]) {
+                [self updateState:@"idle"];
+            }
         }
     }
 }

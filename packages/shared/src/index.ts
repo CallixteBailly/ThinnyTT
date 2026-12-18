@@ -1,5 +1,10 @@
 import { splitTaskOutput } from "./report";
 
+import type { StageModels, TurnModel } from "./stages";
+import type { WorkStage } from "./actions";
+
+import { DEFAULT_TTS_VOICE } from "./tts";
+
 // The report page of a task and its recap live in their own module.
 export {
   REPORT_MAX_CHARS,
@@ -13,6 +18,55 @@ export {
   splitTaskOutput,
 } from "./report";
 export type { TaskOutput } from "./report";
+
+export * from "./changelog";
+
+export * from "./branches";
+
+export * from "./actions";
+
+/** What is put around an order before the agent reads it. */
+export type OrderBlockName = "specialist" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note";
+
+/** One block of the prompt of an order: its name, the side of the order it stands on, and its size. */
+export interface OrderBlock {
+  name: OrderBlockName;
+  side: "before" | "after" | "alone";
+  chars: number;
+}
+
+/** Why a skill goes with an order. */
+export type SkillReason = "specialist" | "session" | "project" | "named" | "words";
+
+/** An order as the agent will read it, computed and never sent. */
+export interface OrderPreview {
+  /** The order without its tag of stage. */
+  order: string;
+  stage: WorkStage;
+  model: TurnModel;
+  specialist: { name: string; domain: string } | null;
+  skills: Array<{ name: string; reason: SkillReason }>;
+  blocks: OrderBlock[];
+  /** The whole prompt, as it leaves. */
+  prompt: string;
+}
+
+/** The files the agents read at every launch, at the root of a project. */
+export const CONTEXT_FILE_NAMES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md"] as const;
+export type ContextFileName = (typeof CONTEXT_FILE_NAMES)[number];
+
+/** One context file of a project: there or not, with its size and its date. */
+export interface ProjectContextFile {
+  name: ContextFileName;
+  present: boolean;
+  path: string;
+  size: number | null;
+  modifiedAt: string | null;
+}
+
+export * from "./stages";
+
+export * from "./tts";
 
 export type AgentType = "claude" | "zcode" | "hermes" | "acp";
 
@@ -38,7 +92,8 @@ export type SlimeMood =
 
 export type LanguageCode = "fr" | "en" | "auto";
 export type ResolvedLanguage = "fr" | "en";
-export type VoiceMode = "local" | "cloud";
+/** `local`: the voice of macOS. `qwen`: the local engine Qwen3-TTS. `cloud`: a synthesis by key API. */
+export type VoiceMode = "local" | "qwen" | "cloud";
 export type JarvisProvider =
   | "auto"
   | "anthropic"
@@ -63,7 +118,34 @@ export interface ProjectSkillScope {
   sources: string[];
   /** Skills briefed with every order of the project, whatever its words. */
   skills: string[];
+  /** Skills its orders never call on by their words, though their source is chosen or the scope is open. */
+  excluded?: string[];
+  /** A note by skill name, briefed with the skill for this project. */
+  notes?: Record<string, string>;
 }
+
+/** How much a project used one skill. */
+export interface SkillUseStat {
+  name: string;
+  /** Null for a skill of the folder of the project. */
+  source: string | null;
+  /** Where the skill of the folder stands. Absent for a skill of the base. */
+  path?: string;
+  count: number;
+  sessions: number;
+  lastUsedAt: string | null;
+}
+
+/** What a project made of the skills, read from its transcripts when the tab is shown. */
+export interface ProjectSkillUsage {
+  /** The skills briefed with its orders. */
+  offered: SkillUseStat[];
+  /** The skills whose files its agents opened. */
+  opened: SkillUseStat[];
+}
+
+/** Characters of instructions on a project, at the most. */
+export const PROJECT_INSTRUCTIONS_MAX = 4000;
 
 export interface ProjectRecord {
   id: string;
@@ -73,8 +155,29 @@ export interface ProjectRecord {
   gitBranch: string | null;
   /** Skills of the base the project works with. Absent on a record read before the column existed. */
   skills?: ProjectSkillScope;
+  /** The reference of production fixed by hand (a branch, or origin/<branch>). Null or empty: found by itself. */
+  productionBranch?: string | null;
+  /** How to work in this project, as its owner wrote it. Empty: none was written. */
+  instructions: string;
+  /** The model each tool starts with for each stage on this project. Absent when none was chosen. */
+  stageModels?: StageModels;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Why a turn ended before its work was done, as the daemon read it. */
+export type SessionFailureKind = "sleep" | "network" | "quota" | "model" | "protocol" | "silent" | "restart";
+
+/** When ThinnyTT runs a cut order again: soon, at the first wake that lasts, or when the limit of the plan comes back. */
+export type SessionRetry = "soon" | "awake" | "reset";
+
+/** Why a session is in error, and what ThinnyTT does about it. */
+export interface SessionDiagnosis {
+  kind: SessionFailureKind;
+  /** When the limit of the plan comes back, for a quota. Null otherwise. Milliseconds since the epoch. */
+  resetAt: number | null;
+  /** How ThinnyTT runs the order again by itself. Null when it leaves the order to the owner. */
+  retry: SessionRetry | null;
 }
 
 export interface SessionRecord {
@@ -101,6 +204,8 @@ export interface SessionRecord {
   /** When the last recap of a task was received. Null when the last turn carried none. */
   recapAt?: string | null;
   missionId: string | null;
+  /** Why the session is in error, when the daemon could read it. It leaves with the error. */
+  diagnosis?: SessionDiagnosis | null;
   closedAt: string | null;
   archivedAt: string | null;
   /** Skills of the base pinned on the session: every order sent here is briefed with them. */
@@ -184,6 +289,62 @@ export interface ProjectReportResult {
   file: string | null;
   /** Why nothing was written. Null when the report is on disk. */
   error: string | null;
+}
+
+export interface ReportStackItem {
+  name: string;
+  kind: string;
+}
+
+export interface ReportStack {
+  /** Languages of the source files, the ones with the most files first. */
+  languages: Array<{ language: string; files: number }>;
+  /** Frameworks read from the dependencies, then the marker files. */
+  tools: ReportStackItem[];
+}
+
+export interface ReportEntity {
+  name: string;
+  kind: "class" | "interface" | "type" | "enum" | "struct" | "protocol" | "table";
+  file: string;
+}
+
+export interface ReportRelation {
+  from: string;
+  to: string;
+  kind: "extends" | "implements" | "reference";
+}
+
+/** A folder or a file of a project, as the tree of the report holds it. */
+export interface ReportTreeNode {
+  name: string;
+  kind: "dir" | "file";
+  children?: ReportTreeNode[];
+  /** Entries of this folder the cap left out. */
+  more?: number;
+}
+
+/** The report of a project in shape: everything the file holds, as the console draws it. */
+export interface ProjectReportBuildView {
+  stack: ReportStack;
+  /** The root of the folder, named ".". */
+  tree: ReportTreeNode;
+  modules: Array<{ name: string }>;
+  edges: Array<{ from: string; to: string; weight: number }>;
+  entities: ReportEntity[];
+  relations: ReportRelation[];
+  /** Files the walk read, and whether it stopped at its cap. */
+  scannedFiles: number;
+  capped: boolean;
+}
+
+/** The report of a project as the console reads it: built from the folder now, beside the file on disk. */
+export interface ProjectReportView {
+  status: ProjectReportStatus;
+  /** True when the file on disk no longer matches what the folder gives. */
+  stale: boolean;
+  /** Null when the folder of the project is gone. */
+  build: ProjectReportBuildView | null;
 }
 
 export type MessageRole = "user" | "assistant" | "system" | "tool";
@@ -675,6 +836,8 @@ export interface ProjectJournal {
   moreDone: number;
   /** Notes kept in the memory of the project. */
   memoryNotes: number;
+  /** How many actions the project holds in each column. Absent on a journal written before. */
+  actions?: import("./actions").ActionCounts;
   /** True when the folder of the project is a git repository the journal could read. */
   git: boolean;
 }
@@ -766,12 +929,27 @@ export interface ThinnySettings {
   voiceMode: VoiceMode;
   ttsEnabled: boolean;
   autoSpeakReplies: boolean;
+  /** The current voice of Qwen3-TTS: `preset:<speaker>` or `designed:<id>`. */
+  ttsVoice: string;
+  /** An instruction of style for the preset voices of Qwen3-TTS (at most 200 characters, often empty). */
+  ttsInstruct: string;
   defaultAgent: AgentType;
   jarvisAutonomousEnabled: boolean;
   jarvisMaxRetries: number;
   jarvisProvider: JarvisProvider;
   jarvisBaseUrl: string;
   jarvisModel: string;
+  /**
+   * When true, each lane of the routing reads its provider and its model from the keys BYOK below,
+   * and falls back on another provider configured when a key is missing or an API fails.
+   */
+  byokEnabled: boolean;
+  /** The provider and the model that answer the short orders. */
+  byokFlash: RouteSlotBinding;
+  /** The provider and the model that answer the reasonings. */
+  byokDeep: RouteSlotBinding;
+  /** Canonical origin of the OpenAI-compatible endpoint typed by hand (Ollama, LM Studio). */
+  byokCustomBaseUrl: string;
   agentModels: AgentModelMap;
   acpCommand: string;
   computerUseEnabled: boolean;
@@ -823,10 +1001,21 @@ export interface ThinnySettings {
    * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
    */
   turnIdleTimeoutMinutes: number;
+  /**
+   * Whether ThinnyTT runs again by itself, once, an order whose turn ended before its work was
+   * done for a cause that can pass: the Mac went to sleep, the network failed, the limit of the
+   * plan was reached. Never for a scheduled task or a mission.
+   */
+  autoRetryFailedTurns: boolean;
   /** Layout of the dashboard centre in Expert mode. */
   dashboardTheme: DashboardTheme;
   /** Workspace experience mode: playful chat-first Simple mode, or full Expert orchestrator console. */
   experienceMode: ExperienceMode;
+  /** Colours of the console: "auto" follows the appearance of the Mac. */
+  colorScheme: ColorScheme;
+  /** The theme of the console on a dark appearance, and the one on a light appearance. */
+  themeDark: ConsoleTheme;
+  themeLight: ConsoleTheme;
   /** Optional monthly spending cap in USD. Null means no monthly cap. */
   monthlyBudgetUsd: number | null;
   /** Optional per-task cost check-in threshold in USD. Null means no check-in cap. */
@@ -883,6 +1072,62 @@ export interface ModelsCatalogPayload {
   };
   /** Whether a key of the assistant is saved in the Keychain. Says nothing of the key. */
   assistantKeySaved: boolean;
+}
+
+/**
+ * The two lanes of the assistant carry a key of their own (BYOK): one provider and one model per
+ * lane, whatever provider it comes from.
+ */
+export type RouteSlot = "flash" | "deep";
+
+/** The provider and the model a lane of the routing reads. */
+export interface RouteSlotBinding {
+  /**
+   * An id of the BYOK providers, or "auto": the provider the chat settings picked answers both
+   * lanes, as it did before the keys BYOK existed.
+   */
+  providerId: string;
+  /** The exact id of the model. Empty: the light or the strong default of the provider. */
+  model: string;
+}
+
+/** What a test of a key says. It never says the key, and never quotes it. */
+export interface ByokKeyTestResult {
+  /** True when the provider answered a minimal request with 200. */
+  ok: boolean;
+  /** The status the provider answered with, or null when the request never reached it. */
+  status: number | null;
+  /** What the call took, in milliseconds. */
+  latencyMs: number;
+  /** A sentence on the failure, in the words of the daemon: no body of the provider quoted whole. */
+  error: string | null;
+}
+
+/** One provider of the BYOK page, with the state of its key and never the key itself. */
+export interface ByokProviderStatus {
+  id: string;
+  label: string;
+  /** How the daemon speaks to this provider. */
+  apiStyle: "openai-chat" | "anthropic-messages" | "google-gemini";
+  /** The variables of the environment read before the key saved in the app, in order. */
+  keyEnvVars: string[];
+  /** True when one of those variables holds a key in the environment of the daemon. */
+  envKey: boolean;
+  /** True when a key is saved in the Keychain for this provider. Says nothing of the key. */
+  keySaved: boolean;
+  /** The models offered by the settings, presets of the daemon first. */
+  models: string[];
+  /** The model of each lane when none was written down. */
+  defaultModels: { flash: string; deep: string };
+}
+
+/** The whole BYOK page in one answer of the daemon. */
+export interface ByokProvidersPayload {
+  providers: ByokProviderStatus[];
+  /** The endpoint typed by hand for the custom provider. Never a secret. */
+  customBaseUrl: string;
+  /** True when at least one provider of the list has a key. */
+  anyKeyConfigured: boolean;
 }
 
 export interface ComputerUseStatus {
@@ -1088,6 +1333,18 @@ export interface JarvisSpeakPayload {
   messageId: string;
 }
 
+/**
+ * A piece of a Jarvis reply as it leaves the model, before the whole reply exists. The pieces of
+ * one reply come in order, in the language of the reply; the `jarvis.speak` event that follows
+ * carries the whole speech text and stays the one the voice reads in full. `reset` says the
+ * pieces sent before were the model talking to its tools, not the reply: the buffer starts over.
+ */
+export interface JarvisReplyDelta {
+  delta: string;
+  language: ResolvedLanguage;
+  reset?: boolean;
+}
+
 export type StreamChannel = "text" | "thinking";
 
 export interface SessionStreamDelta {
@@ -1105,7 +1362,12 @@ export type ServerEvent =
   | { type: "snapshot"; payload: DaemonSnapshot }
   | { type: "project.updated"; payload: ProjectRecord }
   | { type: "project.deleted"; payload: { id: string } }
+  /** An action of a project was created, changed, moved or launched. */
+  | { type: "project_action.updated"; payload: import("./actions").ProjectAction }
+  | { type: "project_action.deleted"; payload: { id: string; projectId: string } }
   | { type: "session.updated"; payload: SessionRecord }
+  /** The owner deleted a session: it is gone from the base, and every list drops it. */
+  | { type: "session.deleted"; payload: { id: string } }
   | { type: "session.message"; payload: SessionMessage }
   | { type: "session.stream_delta"; payload: SessionStreamDelta }
   /** The goal of a session changed, or was cleared (`goal` is then null). */
@@ -1123,6 +1385,7 @@ export type ServerEvent =
       type: "jarvis.speak";
       payload: JarvisSpeakPayload;
     }
+  | { type: "jarvis.reply_delta"; payload: JarvisReplyDelta }
   | { type: "slime.state"; payload: SlimeStatePayload }
   | { type: "settings.updated"; payload: ThinnySettings }
   | { type: "computer_use.step"; payload: ComputerUseStepEvent }
@@ -1366,6 +1629,8 @@ export interface SpecialistsOverview {
   modelChoice: boolean;
   /** The models each tool can start with, as the settings of the console know them. */
   models: Record<AgentType, string[]>;
+  /** How much the project named in the request used each specialist. Absent without a project. */
+  use?: Array<{ specialistId: string; sessions: number; lastAt: string | null }>;
 }
 
 /** A phone paired with the daemon: it talks to its second ear with a token of its own, kept hashed. */
@@ -1445,6 +1710,38 @@ export type ExperienceMode = "simple" | "expert";
 /** Normalizes any unknown mode value back to "simple". */
 export function normalizeExperienceMode(value: unknown): ExperienceMode {
   return value === "expert" ? "expert" : "simple";
+}
+
+/** Colours of the console: follow the appearance of the Mac, or stay light, or stay dark. */
+export type ColorScheme = "auto" | "light" | "dark";
+
+/** Normalizes any unknown scheme value back to "auto". */
+export function normalizeColorScheme(value: unknown): ColorScheme {
+  return value === "light" || value === "dark" ? value : "auto";
+}
+
+/** Every theme of the console (themes.css), the same tokens on another ground: dark ones first. */
+export const CONSOLE_THEMES = [
+  "dark",
+  "night",
+  "slate",
+  "forest",
+  "plum",
+  "light",
+  "sepia",
+  "glacier",
+  "mint",
+] as const;
+export type ConsoleTheme = (typeof CONSOLE_THEMES)[number];
+
+/** Normalizes an unknown theme back to the one given, which belongs to the same scheme. */
+export function normalizeConsoleTheme(value: unknown, fallback: ConsoleTheme): ConsoleTheme {
+  return (CONSOLE_THEMES as readonly unknown[]).includes(value) ? (value as ConsoleTheme) : fallback;
+}
+
+/** The ground a theme is painted for: the appearance its windows, its scrolls and its fields take. */
+export function consoleThemeMode(theme: ConsoleTheme): "light" | "dark" {
+  return theme === "light" || theme === "sepia" || theme === "glacier" || theme === "mint" ? "light" : "dark";
 }
 
 const VALID_MEMORY_AREAS: readonly MemoryArea[] = ["about", "preferences", "people", "routines", "lessons"];
@@ -1533,6 +1830,46 @@ export function normalizeN8nBaseUrlSetting(value: unknown): string {
 }
 
 /** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
+/**
+ * The endpoint of the custom provider, kept canonical: `http` only for the loopback of the machine
+ * (Ollama, LM Studio), `https` anywhere else, never a credential, never a space. Anything else
+ * comes back empty.
+ */
+export function normalizeByokCustomBaseUrl(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "";
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  if (parsed.protocol === "https:" && !loopback) {
+    if (parsed.username || parsed.password) return "";
+    return trimmed.replace(/\/+$/, "");
+  }
+  if (parsed.protocol === "http:" && loopback) {
+    if (parsed.username || parsed.password) return "";
+    return trimmed.replace(/\/+$/, "");
+  }
+  return "";
+}
+
+/** The binding of a lane: a known provider id, an empty model, and nothing else kept. */
+export function normalizeRouteSlotBinding(value: unknown, fallback: RouteSlotBinding): RouteSlotBinding {
+  const raw = (value ?? {}) as Partial<RouteSlotBinding>;
+  const providerId = typeof raw.providerId === "string" ? raw.providerId.trim().toLowerCase() : "";
+  const model = typeof raw.model === "string" ? raw.model.trim().slice(0, 200) : "";
+  return {
+    providerId: providerId || fallback.providerId,
+    model,
+  };
+}
+
+/** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
 export function normalizeAutoCompactPercent(value: unknown): number {
   if (value === 0) return 0;
   const percent = typeof value === "number" ? value : Number(value);
@@ -1556,12 +1893,18 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   voiceMode: "local",
   ttsEnabled: true,
   autoSpeakReplies: true,
+  ttsVoice: DEFAULT_TTS_VOICE,
+  ttsInstruct: "",
   defaultAgent: "claude",
   jarvisAutonomousEnabled: true,
   jarvisMaxRetries: 2,
   jarvisProvider: "auto",
   jarvisBaseUrl: "",
   jarvisModel: "claude-sonnet-4-6",
+  byokEnabled: false,
+  byokFlash: { providerId: "auto", model: "" },
+  byokDeep: { providerId: "auto", model: "" },
+  byokCustomBaseUrl: "",
   agentModels: {
     claude: "",
     zcode: "",
@@ -1586,8 +1929,12 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   projectMemory: true,
   autoCompactPercent: 50,
   turnIdleTimeoutMinutes: 15,
+  autoRetryFailedTurns: true,
   dashboardTheme: "simple",
   experienceMode: "simple",
+  colorScheme: "auto",
+  themeDark: "dark",
+  themeLight: "light",
   monthlyBudgetUsd: null,
   taskCheckInUsd: null,
   quietHoursEnabled: false,

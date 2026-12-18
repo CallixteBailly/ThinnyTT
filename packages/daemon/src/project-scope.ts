@@ -5,13 +5,19 @@
  * functions only: the base keeps the scope and the facts, the orchestrator briefs the orders, and
  * the project memory reads the turns that end.
  */
-import type { ProjectSkillScope } from "@thinnytt/shared";
+import { PROJECT_INSTRUCTIONS_MAX, type ProjectSkillScope } from "@thinnytt/shared";
 import { EXCHANGE_MAX_CHARS, MEMORY_NOTES_MAX_CHARS, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 
 /** Sources of the base a project may call on, at the most. */
 export const PROJECT_SOURCES_MAX = 16;
 /** Single skills briefed with every order of a project, at the most. */
 export const PROJECT_SKILLS_MAX = 12;
+/** Skills a project may set aside for the words of its orders, at the most. */
+export const PROJECT_EXCLUDED_MAX = 40;
+/** Notes a project may keep on its skills, at the most. */
+export const PROJECT_NOTE_MAX = 12;
+/** Characters kept from the note of a project on one skill. */
+export const PROJECT_NOTE_CHARS = 500;
 /** Characters kept from the id of a source or the name of a skill. */
 const NAME_MAX = 200;
 /** Characters kept from how a turn ended, as the model reads it. */
@@ -34,6 +40,26 @@ function cleanNames(raw: unknown, max: number): string[] {
   return names;
 }
 
+/** The key of a note as it is kept: trimmed and cut short, the same in the scope and in the guard. */
+export function noteKey(name: string): string {
+  return name.trim().slice(0, NAME_MAX);
+}
+
+/** The notes as they are kept: a text by skill name, both cut short, the empty ones left out. */
+function cleanNotes(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const notes: Record<string, string> = {};
+  // Two keys that collapse into one once trimmed keep the last text: the later entry overwrites the earlier.
+  // A key named "__proto__" is dropped by the assignment into this plain object: it never reaches its prototype.
+  for (const [name, text] of Object.entries(raw as Record<string, unknown>)) {
+    const key = noteKey(name);
+    const value = typeof text === "string" ? text.trim().slice(0, PROJECT_NOTE_CHARS) : "";
+    if (key && value) notes[key] = value;
+    if (Object.keys(notes).length >= PROJECT_NOTE_MAX) break;
+  }
+  return Object.keys(notes).length > 0 ? notes : undefined;
+}
+
 /** The scope as it is kept, from whatever was stored or sent: strings only, trimmed, without doubles. */
 export function normalizeProjectSkills(raw: unknown): ProjectSkillScope {
   let value: unknown = raw;
@@ -46,15 +72,42 @@ export function normalizeProjectSkills(raw: unknown): ProjectSkillScope {
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { sources: [], skills: [] };
   const record = value as Record<string, unknown>;
+  const excluded = cleanNames(record.excluded, PROJECT_EXCLUDED_MAX);
+  const notes = cleanNotes(record.notes);
   return {
     sources: cleanNames(record.sources, PROJECT_SOURCES_MAX),
     skills: cleanNames(record.skills, PROJECT_SKILLS_MAX),
+    ...(excluded.length > 0 ? { excluded } : {}),
+    ...(notes ? { notes } : {}),
   };
 }
 
 /** True when a project works with the whole base: it chose neither a source nor a skill. */
 export function scopeIsOpen(scope: ProjectSkillScope): boolean {
   return scope.sources.length === 0 && scope.skills.length === 0;
+}
+
+/**
+ * Whether a skill was set aside for a project: its orders never call on it by their words. A
+ * skill named in full in an order still goes, and a pinned one too: the hand of the owner wins.
+ */
+export function heldOut(skill: { name: string; named?: boolean }, scope: ProjectSkillScope): boolean {
+  return !skill.named && Boolean(scope.excluded?.includes(skill.name));
+}
+
+/** The note of the owner on a skill for a project. Null when there is none. */
+export function skillNote(scope: ProjectSkillScope, name: string): string | null {
+  return scope.notes?.[name] || null;
+}
+
+/** The scope after a partial change: each key present is replaced, a key left out is left as it is. */
+export function mergeProjectSkills(current: ProjectSkillScope, patch: Record<string, unknown>): ProjectSkillScope {
+  return normalizeProjectSkills({
+    sources: "sources" in patch ? patch.sources : current.sources,
+    skills: "skills" in patch ? patch.skills : current.skills,
+    excluded: "excluded" in patch ? patch.excluded : (current.excluded ?? []),
+    notes: "notes" in patch ? patch.notes : (current.notes ?? {}),
+  });
 }
 
 /**
@@ -66,6 +119,7 @@ export function skillInScope(
   skill: { name: string; source?: string | null; named?: boolean },
   scope: ProjectSkillScope,
 ): boolean {
+  if (heldOut(skill, scope)) return false;
   if (scopeIsOpen(scope)) return true;
   if (skill.named) return true;
   if (skill.source !== undefined && skill.source !== null && scope.sources.includes(skill.source)) return true;
@@ -101,6 +155,19 @@ export function buildProjectMemoryBrief(facts: readonly string[], order: string)
     "",
     order,
   ].join("\n");
+}
+
+export { PROJECT_INSTRUCTIONS_MAX } from "@thinnytt/shared";
+
+/** Start of the block of the instructions the owner wrote for a project. */
+export const PROJECT_INSTRUCTIONS_PREFIX = "[ThinnyTT project instructions]";
+
+/** The order, preceded by what the owner wrote on how to work in the project. Without text, the order goes as it is. */
+export function buildProjectInstructionsBrief(instructions: string, order: string): string {
+  // A slice in UTF-16 units can halve a character: the ceiling counts code points instead.
+  const text = Array.from(instructions.trim()).slice(0, PROJECT_INSTRUCTIONS_MAX).join("");
+  if (!text) return order;
+  return [PROJECT_INSTRUCTIONS_PREFIX, "How to work in this project, as its owner wrote it.", text, "[/ThinnyTT project instructions]", "", order].join("\n");
 }
 
 /**

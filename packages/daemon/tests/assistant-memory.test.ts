@@ -23,6 +23,7 @@ import {
   buildStablePrompt,
   factExchange,
   extractionRequest,
+  givesAwaySecret,
   parseFactUpdate,
   parseFacts,
 } from "../src/assistant-memory";
@@ -176,6 +177,40 @@ describe("conversation history of the assistant", () => {
   test("gives nothing when nothing was said", () => {
     expect(buildConversationHistory([], null)).toEqual([]);
     expect(buildConversationHistory([message("user", "   ")], null)).toEqual([]);
+  });
+});
+
+describe("the token rule of a secret", () => {
+  /** A dummy built from a repeat: it holds a letter and a digit and opens nothing. */
+  const dummy = (letters: number, digits: number): string => "k".repeat(letters) + "7".repeat(digits);
+
+  test("a long text without a digit is read in a blink", () => {
+    const text = "a".repeat(4000);
+    const started = performance.now();
+    expect(givesAwaySecret(text)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("letters then digits, or digits then letters, gives a secret away from twenty units", () => {
+    expect(givesAwaySecret(dummy(10, 10))).toBe(true);
+    expect(givesAwaySecret(dummy(10, 10).split("").reverse().join(""))).toBe(true);
+    // Nineteen units: no token, and the words name no credential.
+    expect(givesAwaySecret(dummy(10, 9))).toBe(false);
+  });
+
+  test("underscores and dashes count inside a run", () => {
+    expect(givesAwaySecret("a_b-c" + dummy(5, 10))).toBe(true);
+  });
+
+  test("a space, a dot or an accented letter cuts the run: each side is judged alone", () => {
+    expect(givesAwaySecret("abcdefghij 1234567890")).toBe(false);
+    expect(givesAwaySecret("abcdefghij.1234567890")).toBe(false);
+    expect(givesAwaySecret("abcdefghijé1234567890")).toBe(false);
+  });
+
+  test("twenty units with one kind of character only is no token", () => {
+    expect(givesAwaySecret("k".repeat(20))).toBe(false);
+    expect(givesAwaySecret("7".repeat(20))).toBe(false);
   });
 });
 

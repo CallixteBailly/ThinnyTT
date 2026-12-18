@@ -163,7 +163,7 @@ describe("The journal of a project", () => {
 
     // Git says its own, in the words of the page.
     expect(html).toContain("Modifications non enregistrées");
-    expect(html).toContain("61 modifié(s), 53 ajouté(s), 3 supprimé(s) sur la branche feat/journal");
+    expect(html).toContain("Changements git : modifiés 61, ajoutés 53, supprimés 3 sur la branche feat/journal");
     // The folder says "Git", a commit says "Commit".
     expect(html).toContain(">Git</div>");
     expect(html).toContain("Planifiée · Git");
@@ -180,7 +180,10 @@ describe("The journal of a project", () => {
     const html = renderJournal("fr");
     expect(html).toContain('<ul class="jrow-notes"><li>The project tests with Bun.</li><li>The owner wants short recaps.</li></ul>');
     expect(html).toContain("+ 12 autres");
-    expect(html).toContain("Mémoire du projet : 2 note(s)");
+    // The whole span of the foot, so the old "(s)" form would fail here.
+    expect(html).toContain("<span>Mémoire du projet : 2 notes</span>");
+    // One note in memory is said in the singular.
+    expect(renderJournal("fr", { ...JOURNAL, memoryNotes: 1 })).toContain("<span>Mémoire du projet : 1 note</span>");
     expect(html).toContain(">Sessions</button>");
     // Without a way to every session, the foot says what it knows and offers nothing.
     const bare = renderJournal("fr", JOURNAL, false);
@@ -197,9 +200,9 @@ describe("The journal of a project", () => {
     expect(html).toContain("Planned · Scheduled task · Next: ");
     expect(html).toContain("Failed · Scheduled task");
     expect(html).toContain("Uncommitted changes");
-    expect(html).toContain("61 changed, 53 added, 3 deleted on branch feat/journal");
+    expect(html).toContain("Git changes: changed 61, added 53, deleted 3 on branch feat/journal");
     expect(html).toContain("Commits to push: 3");
-    expect(html).toContain("Project memory: 2 note(s)");
+    expect(html).toContain("Project memory: 2 notes");
     expect(html).toContain("+ 12 more");
     expect(html).not.toContain("Prochaine");
   });
@@ -234,10 +237,10 @@ describe("The journal of a project", () => {
     );
     expect(journalDetail(entry("a", { detail: "Une réponse." }), t)).toBe("Une réponse.");
     expect(journalDetail(entry("a"), t)).toBeNull();
-    // A working tree without a branch says its counts alone.
+    // A working tree without a branch says its label then its counts, behind the colon of the page.
     expect(
-      journalDetail(entry("a", { git: { type: "changes", modified: 1, added: 0, deleted: 2, branch: null } }), t),
-    ).toBe("1 modifié(s), 0 ajouté(s), 2 supprimé(s)");
+      journalDetail(entry("a", { git: { type: "changes", modified: 1, added: 0, deleted: 2, branch: null } }), t, " : "),
+    ).toBe("Changements git : modifiés 1, ajoutés 0, supprimés 2");
   });
 });
 
@@ -277,6 +280,7 @@ function renderProjects(lang: "fr" | "en", overrides: Partial<ProjectsProps> = {
     projects: [THINNY, ATELIER],
     sessions: SESSIONS,
     openProjectId: null,
+    refreshKey: 0,
     journal: null,
     error: null,
     onOpenProject: () => undefined,
@@ -316,7 +320,8 @@ describe("The projects of the Simple", () => {
 
   test("say when the journal could not be read, and when there is no project", () => {
     const failed = renderProjects("fr", { openProjectId: "p-thinny", error: "offline" });
-    expect(failed).toContain("Le journal n'a pas pu être lu : offline");
+    expect(failed).toContain("Le journal n'a pas pu être lu.");
+    expect(failed).toContain(">offline</span>");
 
     const none = renderProjects("fr", { projects: [] });
     expect(none).toContain("Aucun projet pour le moment. Tu en crées dans Réglages, onglet Projets.");
@@ -446,5 +451,41 @@ describe("The reading of an open journal", () => {
     // Nothing else came: nothing else runs.
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(fired).toBe(2);
+  });
+});
+
+describe("the head of the journal", () => {
+  const journal = {
+    projectId: "p",
+    generatedAt: "2026-12-16T10:00:00.000Z",
+    running: [],
+    waiting: [],
+    done: [],
+    moreDone: 0,
+    memoryNotes: 0,
+    git: false,
+    actions: { todo: 2, doing: 1, review: 1, done: 4 },
+  };
+  const draw = (data: typeof journal, handlers: { onOpenActions?: () => void }) =>
+    renderToStaticMarkup(
+      createElement(LangProvider, { lang: "fr" }, createElement(JournalLists, { journal: data, onSelectSession: () => undefined, ...handlers })),
+    );
+
+  test("counts the actions and opens the board on a click", () => {
+    const html = draw(journal, { onOpenActions: () => undefined });
+    expect(html).toContain("Actions : 2 à faire, 1 en cours, 1 en revue");
+    expect(html).toContain("Ouvrir le tableau");
+  });
+
+  test("says nothing of the actions without their counts, nor without where to open them", () => {
+    const { actions, ...plain } = journal;
+    expect(draw(plain, { onOpenActions: () => undefined })).not.toContain("Ouvrir le tableau");
+    expect(draw(journal, {})).not.toContain("Ouvrir le tableau");
+  });
+
+  test("says nothing of the actions while none is open: an empty board is reached by its tab", () => {
+    expect(draw({ ...journal, actions: { todo: 0, doing: 0, review: 0, done: 0 } }, { onOpenActions: () => undefined })).not.toContain("Ouvrir le tableau");
+    expect(draw({ ...journal, actions: { todo: 0, doing: 0, review: 0, done: 4 } }, { onOpenActions: () => undefined })).not.toContain("Actions :");
+    expect(draw({ ...journal, actions: { todo: 0, doing: 1, review: 0, done: 0 } }, { onOpenActions: () => undefined })).toContain("Actions : 0 à faire, 1 en cours, 0 en revue");
   });
 });

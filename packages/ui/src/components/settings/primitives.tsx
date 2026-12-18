@@ -12,6 +12,7 @@ import React, {
 import type {
   AgentAvailability,
   AgentType,
+  ByokProvidersPayload,
   ComputerUseStatus,
   JarvisProvider,
   LanguageCode,
@@ -40,6 +41,8 @@ export interface SettingsStatus {
   assistantKeySaved: boolean;
   /** The permissions of the Mac for Computer Use; null until the daemon answered. */
   computerUse: ComputerUseStatus | null;
+  /** The keys BYOK, one per provider, and never the keys themselves; null until the daemon answered. */
+  byok: ByokProvidersPayload | null;
 }
 
 export interface SettingsBag {
@@ -55,6 +58,8 @@ export interface SettingsBag {
   status: SettingsStatus;
   setAssistantKeySaved: (saved: boolean) => void;
   setComputerUse: (status: ComputerUseStatus) => void;
+  /** Says again what the keys BYOK are, once one was saved or cleared. */
+  setByok: (payload: ByokProvidersPayload) => void;
 }
 
 const SettingsContext = createContext<SettingsBag | null>(null);
@@ -355,6 +360,7 @@ export const LANGUAGE_OPTIONS: ReadonlyArray<{ code: LanguageCode; labelKey: TKe
 
 export const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey }> = [
   { mode: "local", labelKey: "localVoice" },
+  { mode: "qwen", labelKey: "qwenVoice" },
   { mode: "cloud", labelKey: "cloudVoice" },
 ];
 
