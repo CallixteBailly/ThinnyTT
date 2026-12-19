@@ -386,6 +386,32 @@ const dict = {
     journalEmpty: "Rien pour le moment.",
     journalEmptyProject: "Rien pour le moment. Ce qui se fait dans ce projet apparaîtra ici.",
     journalUnavailable: "Le journal n'a pas pu être lu.",
+    // The local servers of a project: what listens, what ThinnyTT launches
+    serversTitle: "Serveurs locaux",
+    serversReading: "Lecture des ports en cours…",
+    serversNone: "Aucun serveur local ne tourne.",
+    serversUnreadable: "Les ports locaux n'ont pas pu être lus.",
+    serversLaunch: "Lancer",
+    serversStarting: "Démarrage de {label} en cours…",
+    serversStop: "Arrêter",
+    serversStopping: "Arrêt en cours…",
+    serversExited: "Le serveur s'est arrêté (code {code}).",
+    // The same, when the server was killed and left no exit code
+    serversEnded: "Le serveur s'est arrêté.",
+    // A server ThinnyTT launched that serves no port it can read (a watch, Docker Compose)
+    serversNoPort: "ThinnyTT a lancé {label} : aucun port n'est lu.",
+    // The ports of tools of the owner at work in the folder (helpers of its editor): not servers of the project. One note for all of them.
+    serversHelperNote: "Écartés : {list}, un outil et non un serveur du projet.",
+    serversHelperOne: "1 port de {process}",
+    serversHelperMany: "{count} ports de {process}",
+    serversOutput: "Voir la sortie",
+    serversNoPlan: "Aucune commande de lancement reconnue pour ce projet.",
+    serversScript: "Script à lancer",
+    serversElsewhere: "Démarré hors de ThinnyTT",
+    serversRefusalNoPlan: "Rien à lancer pour ce projet.",
+    serversRefusalUnknownScript: "Ce script n'est pas dans le projet.",
+    serversRefusalAlreadyRunning: "Un serveur lancé par ThinnyTT tourne déjà.",
+    serversRefusalNotManaged: "ThinnyTT n'a lancé aucun serveur pour ce projet.",
     reportDependsOn: "Dépend de : {names}",
     reportUsedBy: "Utilisé par : {names}",
     reportTreeCountOne: "1 élément",
@@ -1593,6 +1619,29 @@ const dict = {
     journalEmpty: "Nothing yet.",
     journalEmptyProject: "Nothing yet. What is done in this project will show up here.",
     journalUnavailable: "The journal could not be read.",
+    // The local servers of a project: what listens, what ThinnyTT launches
+    serversTitle: "Local servers",
+    serversReading: "Reading the ports…",
+    serversNone: "No local server is running.",
+    serversUnreadable: "The local ports could not be read.",
+    serversLaunch: "Launch",
+    serversStarting: "Starting {label}…",
+    serversStop: "Stop",
+    serversStopping: "Stopping…",
+    serversExited: "The server stopped (code {code}).",
+    serversEnded: "The server stopped.",
+    serversNoPort: "ThinnyTT launched {label}: no port is read.",
+    serversHelperNote: "Left out: {list}, a tool and not a server of the project.",
+    serversHelperOne: "1 port of {process}",
+    serversHelperMany: "{count} ports of {process}",
+    serversOutput: "See the output",
+    serversNoPlan: "No launch command was recognised for this project.",
+    serversScript: "Script to launch",
+    serversElsewhere: "Started outside ThinnyTT",
+    serversRefusalNoPlan: "Nothing to launch for this project.",
+    serversRefusalUnknownScript: "This script is not in the project.",
+    serversRefusalAlreadyRunning: "A server ThinnyTT launched already runs.",
+    serversRefusalNotManaged: "ThinnyTT launched no server for this project.",
     reportDependsOn: "Depends on: {names}",
     reportUsedBy: "Used by: {names}",
     reportTreeCountOne: "1 item",
@@ -2479,7 +2528,8 @@ export function useT(): Translate {
     let s: string = dict[lang][key] ?? dict.en[key] ?? key;
     if (vars) {
       for (const [k, v] of Object.entries(vars)) {
-        s = s.replace(`{${k}}`, String(v));
+        // A function, so that a value holding `$&` or `$'` is written as it is, not read as a sign of the replace.
+        s = s.replace(`{${k}}`, () => String(v));
       }
     }
     return s;
@@ -2492,7 +2542,8 @@ export function tr(lang: UiLang, key: TKey, vars?: Record<string, string | numbe
   let s: string = dict[lang][key] ?? dict.en[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      s = s.replace(`{${k}}`, String(v));
+      // A function, so that a value holding `$&` or `$'` is written as it is, not read as a sign of the replace.
+      s = s.replace(`{${k}}`, () => String(v));
     }
   }
   return s;

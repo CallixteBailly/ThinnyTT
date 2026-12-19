@@ -59,6 +59,7 @@ import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
 import { toolModels } from "./specialist-design";
 import { RemoteAccess } from "./remote-access";
+import { ProjectServers, ProjectServerError } from "./project-servers";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
 import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
@@ -102,6 +103,8 @@ export interface DaemonServerOptions {
   remoteHostname?: string;
   /** The engine of the voice. Built on the home of the owner when absent. */
   tts?: TtsEngine;
+  /** The local servers of the projects. Built for real when omitted. */
+  projectServers?: ProjectServers;
 }
 
 export interface DaemonServerHandle {
@@ -368,6 +371,8 @@ export async function createDaemonServer(
     idleMs: options.connectorsIdleMs,
   });
   connectors.start();
+  // What listens from the folders of the projects, and what the daemon launches there.
+  const projectServers = options.projectServers ?? new ProjectServers();
 
   const clients = new Set<ServerWebSocket<WsClientData>>();
 
@@ -506,7 +511,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, byokKeys, connectors, remote, tts);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, byokKeys, connectors, remote, tts, projectServers);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -635,6 +640,8 @@ export async function createDaemonServer(
       clients.clear();
       // The extractions of facts still waiting are given up: nothing may call a model after this.
       jarvis.stopMemory();
+      // What ThinnyTT launched for the projects ends with it.
+      await projectServers.stopAll();
       await connectors.stop();
       computerUseSocket?.stop();
       await remote.stop();
@@ -717,6 +724,7 @@ async function handleApiRequest(
   connectors: ConnectorsService,
   remote: RemoteAccess,
   tts: TtsEngine,
+  projectServers: ProjectServers,
 ): Promise<Response> {
   // Keys BYOK: one per provider, in the Keychain of the machine. The daemon says which are there,
   // never what they are, and answers a test with the verdict of the provider alone.
@@ -856,6 +864,8 @@ async function handleApiRequest(
   const projectDeleteMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
   if (method === "DELETE" && projectDeleteMatch) {
     const id = decodeURIComponent(projectDeleteMatch[1]!);
+    // What ThinnyTT launched for the project ends with it.
+    await projectServers.release(id);
     const deleted = orchestrator.deleteProject(id);
     if (!deleted) {
       return jsonResponse(req, { error: "Project not found" }, 404);
@@ -916,6 +926,30 @@ async function handleApiRequest(
     }
     orchestrator.emit({ type: "project.updated", payload: outcome.project });
     return jsonResponse(req, { project: outcome.project });
+  }
+
+  // The local servers of a project: what listens from its folder and what ThinnyTT launched
+  // there (read), a server launched (created), or the one ThinnyTT launched stopped (deleted)
+  const projectServersMatch = pathname.match(/^\/api\/projects\/([^/]+)\/servers$/);
+  if (projectServersMatch && (method === "GET" || method === "POST" || method === "DELETE")) {
+    const project = orchestrator.db.getProject(decodeURIComponent(projectServersMatch[1]!));
+    if (!project) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    try {
+      if (method === "GET") return jsonResponse(req, { view: await projectServers.view(project) });
+      if (method === "POST") {
+        const body = await parseJsonBody(req);
+        return jsonResponse(req, { view: await projectServers.launch(project, typeof body.script === "string" ? body.script : null) });
+      }
+      return jsonResponse(req, { view: await projectServers.stop(project) });
+      } catch (err) {
+        if (err instanceof ProjectServerError) {
+          const status = err.code === "unknown_script" ? 400 : err.code === "unreadable" ? 503 : 409;
+          return jsonResponse(req, { error: err.message, code: err.code }, status);
+        }
+        throw err;
+      }
   }
 
   // The commits of the branch of a project, as a changelog

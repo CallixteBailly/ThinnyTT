@@ -1754,6 +1754,28 @@ export function normalizeExperienceMode(value: unknown): ExperienceMode {
   return value === "expert" ? "expert" : "simple";
 }
 
+/**
+ * False: the Expert console is closed and the Simple is the whole experience. Its code stays in
+ * place, and the stored choice of the owner with it: `true` opens it again.
+ */
+export const EXPERT_MODE_AVAILABLE = false;
+
+/**
+ * The experience the console works in. While the Expert is closed it is the Simple, whatever was
+ * stored; `available` says whether the Expert is open (the flag, by default).
+ */
+export function resolveExperienceMode(stored: unknown, available: boolean = EXPERT_MODE_AVAILABLE): ExperienceMode {
+  return available && stored === "expert" ? "expert" : "simple";
+}
+
+/**
+ * The other experience, for Cmd+Shift+E. Null while the Expert is closed: the key then leads nowhere.
+ */
+export function nextExperienceMode(current: ExperienceMode, available: boolean = EXPERT_MODE_AVAILABLE): ExperienceMode | null {
+  if (!available) return null;
+  return current === "simple" ? "expert" : "simple";
+}
+
 /** Colours of the console: follow the appearance of the Mac, or stay light, or stay dark. */
 export type ColorScheme = "auto" | "light" | "dark";
 
@@ -2042,3 +2064,77 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
     node: "node",
   },
 };
+
+/** A process listening on TCP from the folder of a project, or from below it. */
+export interface ProjectLocalServer {
+  port: number;
+  /** What it listens on: "*" for every interface, or the one address it chose. */
+  address: string;
+  pid: number;
+  /** The name of the process that listens. */
+  process: string;
+  /** True when ThinnyTT launched it during this run of the daemon: alone this one can stop it. */
+  managed: boolean;
+}
+
+/** The ports a helper of a host application listens on from the folder of a project. A part of its application, never a server of the project: left out of its servers and said apart. */
+export interface ProjectHostHelper {
+  /** The name of the helper process, as `lsof` tells it. */
+  process: string;
+  /** How many ports it listens on from the folder. */
+  portCount: number;
+}
+
+/** The tools ThinnyTT launches a project with. Nothing else is ever run. */
+export const LAUNCH_TOOLS = ["bun", "pnpm", "yarn", "npm", "python3", "docker"] as const;
+export type LaunchTool = (typeof LAUNCH_TOOLS)[number];
+
+/** A command ThinnyTT may run in the folder of a project. `script` is its name in package.json; null for a command of its own. */
+export interface ProjectLaunchOption {
+  script: string | null;
+  /** One of `LAUNCH_TOOLS`: the daemon writes it in full, and only what follows it varies. */
+  tool: LaunchTool;
+  /** What the tool is given after its name: "run" and the script, or a fixed line of its own. */
+  args: string[];
+  /** The command as the owner reads it: "pnpm run dev". */
+  label: string;
+}
+
+/**
+ * What ThinnyTT knows of launching a project. `main` is the command it proposes (the script `dev`,
+ * else `start`, else `serve`); `others` are the scripts whose name begins with `dev`, to launch by
+ * their name. A script is never taken by its prefix alone.
+ */
+export interface ProjectLaunchPlan {
+  main: ProjectLaunchOption | null;
+  others: ProjectLaunchOption[];
+}
+
+/** What became of the last server ThinnyTT launched for a project. */
+export interface ProjectLaunchState {
+  label: string;
+  /** starting: nothing of it listens yet. running: a process of its group listens. exited: it ended by itself. */
+  status: "starting" | "running" | "exited";
+  startedAt: string;
+  /** The code it ended with. Null while it runs, and when a signal ended it. */
+  exitCode: number | null;
+  /** The last lines it wrote. */
+  output: string[];
+}
+
+/** What the page of a project shows of its local servers. */
+export interface ProjectServersView {
+  servers: ProjectLocalServer[];
+  plan: ProjectLaunchPlan;
+  /** Null when ThinnyTT launched nothing for this project that is worth telling. */
+  launch: ProjectLaunchState | null;
+  /** The helpers of a host application that listen from the folder, by their name. Absent from a daemon older than this field. */
+  helpers?: ProjectHostHelper[];
+}
+
+/** Where a browser opens a local server: on localhost when it listens on every interface or on the loopback. */
+export function localServerUrl(address: string, port: number): string {
+  const onThisMachine = address === "*" || address === "0.0.0.0" || address === "127.0.0.1" || address === "::1";
+  const host = onThisMachine ? "localhost" : address.includes(":") ? `[${address}]` : address;
+  return `http://${host}:${port}`;
+}

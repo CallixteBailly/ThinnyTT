@@ -6,6 +6,7 @@ import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, Tur
 import { ThinnyDatabase } from "../../src/db";
 import { JarvisSupervisor } from "../../src/jarvis";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
+import { ProjectServers } from "../../src/project-servers";
 import { TtsEngine, TtsError } from "../../src/tts";
 import { createDaemonServer, type DaemonServerHandle } from "../../src/server";
 import { FakeWorker, makeTtsEngine, type TtsEngineFixture } from "./ttsEngine";
@@ -65,6 +66,8 @@ export async function startQuietServer(
     skillBaseDir?: string;
     /** The daemon builds its own assistant, as in production, and wires what it needs behind it. */
     ownAssistant?: boolean;
+    /** The local servers of the projects, on the machine of a test. Built for real when omitted. */
+    projectServers?: ProjectServers;
   } = {},
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
@@ -124,6 +127,7 @@ export async function startQuietServer(
     orchestrator,
     // An assistant handed over is taken as it is: the daemon builds one only when asked.
     ...(options.ownAssistant ? {} : { jarvis }),
+    ...(options.projectServers ? { projectServers: options.projectServers } : {}),
     computerUseSocket: false,
     tts: ttsFixture.engine,
   });

@@ -6,7 +6,9 @@ import type { ProjectGroup } from "../projectUtils";
 import { ProjectTable } from "./ProjectTable";
 import { ProjectTabBar } from "./report/ProjectTabBar";
 import { ProjectTabBody } from "./report/ProjectTabBody";
+import { ProjectServersBar } from "./ProjectServersBar";
 import { useProjectJournal } from "../useProjectJournal";
+import { useProjectServers } from "../useProjectServers";
 import { tabForProject, type ProjectTab } from "../projectTabs";
 
 export interface ProjectViewProps {
@@ -52,6 +54,9 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
     if (project) setLast({ id: project.id, tab: next });
   };
   const { journal, error } = useProjectJournal(project?.id ?? null, refreshKey);
+  // What listens from the folder of the project, read again while the page stays open (not on the
+  // tab of its sessions, which draws no bar).
+  const servers = useProjectServers(project?.id ?? "", tab !== "sessions");
 
   const tabs = project ? <ProjectTabBar tab={tab} onChange={chooseTab} /> : null;
 
@@ -112,6 +117,9 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
             {t("deleteProject")}
           </button>
         </div>
+
+        {/* A row of its own under the title: it spans the whole width of the head */}
+        <ProjectServersBar read={servers} onLaunch={servers.launch} onStop={servers.stop} />
       </header>
 
       <ProjectTabBody

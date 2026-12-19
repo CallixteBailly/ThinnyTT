@@ -34,6 +34,7 @@ import type {
   ProjectRecord,
   ProjectReportResult,
   ProjectReportView,
+  ProjectServersView,
   ProjectSkillScope,
   ProjectSkillUsage,
   RemoteAccessPayload,
@@ -691,6 +692,24 @@ export const api = {
   /** The report of one project as the console draws it: built from its folder now. */
   async getProjectReport(id: string): Promise<{ report: ProjectReportView }> {
     return requestJson<{ report: ProjectReportView }>(`/api/projects/${encodeURIComponent(id)}/report`);
+  },
+
+  /** What listens from the folder of a project, what ThinnyTT could launch there, and what it launched. */
+  async getProjectServers(id: string): Promise<{ view: ProjectServersView }> {
+    return requestJson<{ view: ProjectServersView }>(`/api/projects/${encodeURIComponent(id)}/servers`);
+  },
+
+  /** Launches the server of a project: the one ThinnyTT proposes, or the script named by its name. */
+  async launchProjectServer(id: string, script?: string): Promise<{ view: ProjectServersView }> {
+    return requestJson<{ view: ProjectServersView }>(`/api/projects/${encodeURIComponent(id)}/servers`, {
+      method: "POST",
+      body: JSON.stringify({ script: script ?? null }),
+    });
+  },
+
+  /** Stops the server ThinnyTT launched for a project. */
+  async stopProjectServer(id: string): Promise<{ view: ProjectServersView }> {
+    return requestJson<{ view: ProjectServersView }>(`/api/projects/${encodeURIComponent(id)}/servers`, { method: "DELETE" });
   },
 
   /** The commits of the branch of one project, as a changelog. */

@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SETTINGS,
+  EXPERT_MODE_AVAILABLE,
   buildSlimeState,
+  nextExperienceMode,
+  resolveExperienceMode,
   stageHintOf,
   type AgentAvailability,
   type AgentType,
@@ -60,6 +63,7 @@ import { ProjectView } from "./components/ProjectView";
 import { SimpleProjects } from "./components/SimpleProjects";
 import { createThrottle } from "./journalRefresh";
 import { useProjectJournal } from "./useProjectJournal";
+import { useProjectServers } from "./useProjectServers";
 import { NewSessionPanel } from "./components/NewSessionPanel";
 import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
 import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
@@ -163,6 +167,8 @@ export const App: React.FC = () => {
     simpleSection === "projects" ? simpleProjectId : null,
     journalRefreshKey
   );
+  // What listens from the folder of the project the Simple has open, read again while it stays open.
+  const simpleServers = useProjectServers(simpleSection === "projects" ? (simpleProjectId ?? "") : "");
   const [settings, setSettings] = useState<ThinnySettings>(DEFAULT_SETTINGS);
   // The console is painted with the theme of its settings; nothing moves before they arrive.
   useConsoleTheme(settings);
@@ -529,20 +535,22 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         setNewSessionOpen(false);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "e") {
-        e.preventDefault();
-        const nextMode: ExperienceMode =
-          (settingsRef.current.experienceMode ?? "simple") === "simple" ? "expert" : "simple";
-        setSettings((prev) => ({ ...prev, experienceMode: nextMode }));
-        void api.updateSettings({ experienceMode: nextMode }).then(
-          (res) => setSettings(res.settings),
-          () => undefined
-        );
+        // Null while the Expert is closed: the key then leads nowhere.
+        const nextMode = nextExperienceMode(resolveExperienceMode(settingsRef.current.experienceMode));
+        if (nextMode) {
+          e.preventDefault();
+          setSettings((prev) => ({ ...prev, experienceMode: nextMode }));
+          void api.updateSettings({ experienceMode: nextMode }).then(
+            (res) => setSettings(res.settings),
+            () => undefined
+          );
+        }
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
         // The settings, the shortcut of the macOS applications, in both shells. This handler is
         // the only one for that key: a second one on the same key would be skipped whenever
         // this one redraws the page between two listeners.
         e.preventDefault();
-        if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+        if (resolveExperienceMode(settingsRef.current.experienceMode) === "simple") {
           setSelectedSessionId(null);
           setSelectedRunAt(null);
           setSimpleSection("settings");
@@ -627,7 +635,7 @@ export const App: React.FC = () => {
   /** Opens the settings on a tab, in the shell of the mode the owner works in. */
   const openSettingsOn = (tab: SettingsTab) => {
     setSettingsTab(tab);
-    if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+    if (resolveExperienceMode(settingsRef.current.experienceMode) === "simple") {
       setSelectedSessionId(null);
       setSelectedRunAt(null);
       setSimpleSection("settings");
@@ -930,6 +938,8 @@ export const App: React.FC = () => {
   };
 
   const handleChangeExperienceMode = (mode: ExperienceMode) => {
+    // The Expert is closed: no other experience is asked for.
+    if (!EXPERT_MODE_AVAILABLE) return;
     setSettings((prev) => ({ ...prev, experienceMode: mode }));
     void handleUpdateSettings({ experienceMode: mode });
   };
@@ -947,7 +957,7 @@ export const App: React.FC = () => {
       timing: { kind: "daily", time: "09:00" },
       target: "reuse",
     });
-    if ((settingsRef.current.experienceMode ?? "simple") === "simple") {
+    if (resolveExperienceMode(settingsRef.current.experienceMode) === "simple") {
       setSelectedSessionId(null);
       setSimpleSection("tasks");
     } else {
@@ -1115,6 +1125,7 @@ export const App: React.FC = () => {
       refreshKey={journalRefreshKey}
       journal={simpleJournal.journal}
       error={simpleJournal.error}
+      servers={simpleServers}
       onOpenProject={setSimpleProjectId}
       onBack={() => setSimpleProjectId(null)}
       onSelectSession={(sessionId) => {
@@ -1351,7 +1362,8 @@ export const App: React.FC = () => {
         }
       : undefined;
 
-  const experienceMode: ExperienceMode = settings.experienceMode ?? "simple";
+  // The Simple alone while the Expert is closed, whatever was stored.
+  const experienceMode: ExperienceMode = resolveExperienceMode(settings.experienceMode);
 
   const simpleSessionContent = selectedSession ? (
     <SessionPage
@@ -1464,7 +1476,7 @@ export const App: React.FC = () => {
           dashboardTheme={settings.dashboardTheme ?? "simple"}
           onDashboardTheme={(dashboardTheme) => void handleUpdateSettings({ dashboardTheme })}
           experienceMode={experienceMode}
-          onExperienceMode={handleChangeExperienceMode}
+          onExperienceMode={EXPERT_MODE_AVAILABLE ? handleChangeExperienceMode : undefined}
           syncing={syncing}
           lastJarvisReply={lastJarvisReply}
           voiceLanguage={settings.language}
