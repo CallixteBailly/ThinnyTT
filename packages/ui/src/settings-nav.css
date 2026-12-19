@@ -1,0 +1,179 @@
+/**
+ * The column of the settings: a search at its top, then the pages in four groups, as T3 Code
+ * and Paseo draw theirs. The column stands at the left of the view; the pages scroll on its
+ * right. Loaded after console.css, whose rules of the former row of tabs it turns.
+ */
+
+/* The view is two columns: the column of the pages, then the pages themselves. */
+.settings {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+/* The column keeps the room it needs, and scrolls alone when the window is short. */
+.settings-tabs {
+  flex: none;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  width: 208px;
+  padding: var(--sp-4) var(--sp-2) var(--sp-4) var(--sp-4);
+  border-bottom: 0;
+  border-right: 1px solid var(--console-line);
+  overflow-y: auto;
+}
+
+/* The search of the settings, at the top of the column */
+.settings-nav-search {
+  flex: none;
+  width: 100%;
+  margin: 0 0 var(--sp-2);
+}
+
+/* The name of a group: faint, above its pages */
+.settings-nav-heading {
+  margin: var(--sp-4) 0 var(--sp-1);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+/* A page of the column: a row, its dot then its name. The open one fills with the strip tone. */
+.settings-tab {
+  justify-content: flex-start;
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  text-align: left;
+}
+
+/* The room of the dot is kept on a page that wears none, so the names line up. */
+.settings-tab > span:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--sp-2);
+}
+
+/* The words of the page that answered the request, under its name while the column is narrowed */
+.settings-nav-words {
+  flex: 1 0 100%;
+  max-width: 100%;
+  padding: 0 var(--sp-2) var(--sp-1) 24px;
+  font-size: var(--fs-11);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--console-text-faint);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* While a request narrows the column, a page is its name, then the words that answered */
+.settings-tabs.is-searching .settings-tab {
+  flex-wrap: wrap;
+}
+
+.settings-nav-empty {
+  margin: var(--sp-2);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+/* The pages: a column that takes the rest of the room; a pane scrolls alone in it. */
+.settings-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Two blocks of one page stand apart as two groups */
+.settings-pane > .settings-column + .settings-column {
+  margin-top: var(--sp-6);
+}
+
+/* In the Simple workspace, the column and the pages take the room of the view: the rows keep
+   their own column, and the column of the pages stands at its left. */
+.nod-section-settings > .settings {
+  max-width: none;
+}
+
+/* A long text of a setting: a text kept when the field is left */
+.field.set-area {
+  height: auto;
+  min-height: 84px;
+  padding: var(--sp-2);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* The two ends of a range of hours, side by side at the right of the row */
+.set-time-range {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.set-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.set-time .field {
+  flex: none;
+  width: auto;
+  min-width: 0;
+}
+
+/* A narrow view sets the column back above the pages, as a row of pages without its groups. The
+   query reads the area of the section of the Simple workspace, the container around the view. */
+@container settings (max-width: 879px) {
+  .settings {
+    flex-direction: column;
+  }
+
+  .settings-tabs {
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--console-line);
+    overflow: visible;
+  }
+
+  .settings-nav-search {
+    width: 100%;
+    margin: 0 0 var(--sp-1);
+  }
+
+  .settings-nav-heading,
+  .settings-nav-words {
+    display: none;
+  }
+
+  .settings-tab {
+    width: auto;
+    font-size: var(--fs-12);
+  }
+
+  /* A row of pages keeps no room for a dot: the page that wears one shows it. */
+  .settings-tab > span:first-child::before {
+    display: none;
+  }
+}

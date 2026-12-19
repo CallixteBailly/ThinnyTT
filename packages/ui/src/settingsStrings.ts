@@ -10,18 +10,30 @@ import type { UiLang } from "./i18n";
 
 export const SETTINGS_STRINGS = {
   fr: {
-    tabsLabel: "Catégories de réglages",
+    navLabel: "Pages des réglages",
+    navSearchLabel: "Rechercher un réglage",
+    navSearchEmpty: "Aucun réglage trouvé",
+    // The groups of the column, and its pages
+    groupPreferences: "Préférences",
+    groupAgents: "Agents",
+    groupConnections: "Connexions",
+    groupMore: "Plus",
     tabGeneral: "Général",
-    tabAssistant: "Assistant",
+    tabAppearance: "Apparence",
     tabVoice: "Voix",
+    tabNotifications: "Notifications",
+    tabProviders: "Fournisseurs",
+    tabAssistant: "Assistant",
     tabAgents: "Agents",
     tabSkills: "Compétences",
-    tabMac: "Contrôle du Mac",
-    tabMessages: "Messages",
-    tabServices: "Services externes",
-    tabByok: "Clés API",
     tabProjects: "Projets",
-    // Why a tab wears a dot; read aloud, never shown
+    tabPlugins: "Plugins",
+    tabMac: "Contrôle du Mac",
+    tabBrowser: "Navigateur",
+    tabVault: "Coffre-fort",
+    tabDevices: "Appareils",
+    tabUsage: "Usage",
+    // Why a page wears a dot; read aloud, never shown
     attentionKey: "clé API de l'assistant manquante",
     attentionPermission: "autorisation macOS requise",
     attentionAgent: "agent introuvable",
@@ -44,7 +56,8 @@ export const SETTINGS_STRINGS = {
     themeInUse: "En usage",
     // Assistant
     groupIdentity: "Identité",
-    groupModel: "Modèle et accès",
+    groupModel: "Assistant",
+    groupModelHint: "Le modèle qui répond à l'assistant, et la clé qui l'ouvre.",
     groupBehaviour: "Comportement",
     providerDesc: "Qui fournit le modèle qui répond à l'assistant.",
     modelDesc: "Le modèle que l'assistant utilise pour te répondre.",
@@ -62,14 +75,18 @@ export const SETTINGS_STRINGS = {
       "Une demande de cinq mots et plus est proposée comme une mission. Elle part seulement après ton accord.",
     retriesDesc:
       "Nouveaux essais d'une étape de mission en échec, avant que la mission ne se mette en pause.",
-    // Clés API (BYOK) : une clé par fournisseur, et les deux lanes du routage
+    // Assistant : les consignes qu'il suit toujours
+    rulesSection: "Consignes",
+    rulesHint:
+      "Ce que l'assistant suit à chaque échange. La liste de toutes tes règles reste dans Mémoire et règles.",
+    // Clés API (BYOK) : une clé par fournisseur, et les deux voies du routage
     attentionByok: "aucune clé API configurée",
     byokIntro:
       "Tes propres clés, gardées dans le Trousseau de ce Mac. Le démon les envoie au fournisseur du moment, et à personne d'autre.",
     byokEnabledLabel: "Utiliser mes clés (BYOK)",
     byokEnabledDesc:
-      "Chaque lane du routage prend son fournisseur et son modèle ici, et reprend un autre fournisseur configuré quand une clé manque ou qu'une API échoue.",
-    byokGroupKeys: "Fournisseurs",
+      "Chaque voie du routage prend son fournisseur et son modèle ici, et reprend un autre fournisseur configuré quand une clé manque ou qu'une API échoue.",
+    byokGroupKeys: "Clés API",
     byokGroupRouting: "Routage",
     byokStatusEnv: "clé dans l'environnement ({env})",
     byokStatusSaved: "clé enregistrée dans le Trousseau",
@@ -94,12 +111,12 @@ export const SETTINGS_STRINGS = {
     byokFlashDesc: "Le fournisseur et le modèle des demandes simples et des commandes.",
     byokDeepLabel: "Modèle de raisonnement",
     byokDeepDesc: "Le fournisseur et le modèle du code, des analyses et des raisonnements.",
-    byokSlotAuto: "Comme l'onglet Assistant",
+    byokSlotAuto: "Comme l'assistant",
     byokSlotModelLabel: "Modèle exact",
     byokSlotModelDesc: "Laisse vide pour le modèle par défaut du fournisseur ({model}).",
     // Voix
     voiceModeDesc:
-      "Voix du Mac garde la voix sur ce Mac : reconnaissance et synthèse du système. Qwen3-TTS fait parler une voix locale du démon, installée depuis l'onglet. En ligne envoie l'audio de tes ordres et le texte des réponses au démon, qui les fait transcrire et synthétiser en ligne.",
+      "Voix du Mac garde la voix sur ce Mac : reconnaissance et synthèse du système. Qwen3-TTS fait parler une voix locale du démon, installée depuis cette page. En ligne envoie l'audio de tes ordres et le texte des réponses au démon, qui les fait transcrire et synthétiser en ligne.",
     ttsDesc:
       "Laisse l'assistant parler. Éteinte, aucune réponse n'est lue, même avec la lecture des réponses activée.",
     autoSpeakDesc:
@@ -136,7 +153,7 @@ export const SETTINGS_STRINGS = {
     ttsDesignAction: "Créer un essai",
     ttsDesignWorking: "Création de l'essai...",
     ttsDesignFailed: "L'essai a échoué : {detail}",
-    ttsRefusedEngineMissing: "Le moteur Qwen3-TTS n'est pas installé. Installe-le depuis cet onglet.",
+    ttsRefusedEngineMissing: "Le moteur Qwen3-TTS n'est pas installé. Installe-le depuis cette page.",
     ttsRefusedModelMissing: "Un modèle manque sur le disque. Relance l'installation.",
     ttsRefusedWorkerFailed: "Le moteur s'est arrêté. Réessaie dans un instant.",
     ttsRefusedTimeout: "Le moteur n'a pas répondu à temps. Réessaie.",
@@ -157,6 +174,13 @@ export const SETTINGS_STRINGS = {
     ttsDeleteConfirm: "Confirmer la suppression",
     // Agents
     agentModelDesc: "Modèle d'une nouvelle session avec cet agent, quand le formulaire n'en donne pas.",
+    agentDefaultSection: "Nouvelle session",
+    agentProgramsSection: "Programmes",
+    agentProgramsHint:
+      "Ce qui lance chaque agent : un nom cherché dans le PATH de ce Mac, ou le chemin complet d'un fichier. Le tableau dit ce que la détection en a fait.",
+    agentProgramLabel: "Programme de {agent}",
+    agentNodeProgram: "Programme Node.js",
+    agentNodeProgramDesc: "Le programme Node.js qui lance ZCode.",
     acpCommandDesc: "La commande qui lance l'agent ACP personnalisé. Sans commande, il reste non configuré.",
     compactionDesc:
       "Part de la fenêtre de contexte à partir de laquelle une session est compactée une fois son tour fini. Claude Code et ZCode suivent cette ligne ; Hermes garde la sienne.",
@@ -191,6 +215,17 @@ export const SETTINGS_STRINGS = {
     projectMemoryAddPlaceholder: "ex. Les tests se lancent avec bun test",
     projectMemoryForgetAll: "Oublier la mémoire de ce projet",
     projectMemoryUnread: "Le démon n'a pas répondu : la mémoire de ce projet n'a pas pu être lue.",
+    // Usage : ce qui peut être dépensé, et les heures où les routines attendent
+    usageLimitsSection: "Limites de dépense",
+    usageLimitsHint:
+      "Les mêmes limites que dans Activité et budget, où leur ligne se dessine sur la courbe du mois.",
+    usageLimitDesc: "La dépense du mois au-delà de laquelle ThinnyTT le signale.",
+    usageCheckInDesc:
+      "Quand une session qui poursuit un objectif a dépensé ce montant, son objectif se met en pause et attend ton accord pour continuer.",
+    usageSaved: "Limite enregistrée.",
+    usageSaveFailed: "Le démon n'a pas gardé cette limite.",
+    quietHoursRange: "Plage",
+    quietHoursRangeDesc: "Le début et la fin des heures calmes, à la minute.",
     // Said by a row while the daemon reads what it will show
     reading: "Lecture en cours…",
     // Général : the phone that commands this Mac
@@ -247,17 +282,29 @@ export const SETTINGS_STRINGS = {
     specialistMoreForgotten: "autres spécialistes oubliés : {count}",
   },
   en: {
-    tabsLabel: "Setting categories",
+    navLabel: "Settings pages",
+    navSearchLabel: "Search settings",
+    navSearchEmpty: "No settings found",
+    // The groups of the column, and its pages
+    groupPreferences: "Preferences",
+    groupAgents: "Agents",
+    groupConnections: "Connections",
+    groupMore: "More",
     tabGeneral: "General",
-    tabAssistant: "Assistant",
+    tabAppearance: "Appearance",
     tabVoice: "Voice",
+    tabNotifications: "Notifications",
+    tabProviders: "Providers",
+    tabAssistant: "Assistant",
     tabAgents: "Agents",
     tabSkills: "Skills",
-    tabMac: "Mac control",
-    tabMessages: "Messages",
-    tabServices: "Outside services",
-    tabByok: "API keys",
     tabProjects: "Projects",
+    tabPlugins: "Plugins",
+    tabMac: "Mac control",
+    tabBrowser: "Browser",
+    tabVault: "Secrets",
+    tabDevices: "Devices",
+    tabUsage: "Usage",
     attentionKey: "assistant API key missing",
     attentionPermission: "a macOS permission is required",
     attentionAgent: "an agent is missing",
@@ -277,7 +324,8 @@ export const SETTINGS_STRINGS = {
     themeDarkDesc: "The theme of the console when it is dark.",
     themeInUse: "In use",
     groupIdentity: "Identity",
-    groupModel: "Model and access",
+    groupModel: "Assistant",
+    groupModelHint: "The model that answers the assistant, and the key that opens it.",
     groupBehaviour: "Behaviour",
     providerDesc: "Who provides the model that answers to the assistant.",
     modelDesc: "The model the assistant uses to answer you.",
@@ -293,6 +341,10 @@ export const SETTINGS_STRINGS = {
     autonomousDesc:
       "A request of five words or more is proposed as a mission. It starts only after you agree.",
     retriesDesc: "New tries of a failed mission step, before the mission pauses.",
+    // Assistant: the instructions it always follows
+    rulesSection: "Instructions",
+    rulesHint:
+      "What the assistant follows on every exchange. The list of all your rules stays in Memory & Rules.",
     // API keys (BYOK): one key per provider, and the two lanes of the routing
     attentionByok: "no API key configured",
     byokIntro:
@@ -300,7 +352,7 @@ export const SETTINGS_STRINGS = {
     byokEnabledLabel: "Use my keys (BYOK)",
     byokEnabledDesc:
       "Each lane of the routing takes its provider and its model here, and falls back on another provider configured when a key is missing or an API fails.",
-    byokGroupKeys: "Providers",
+    byokGroupKeys: "API keys",
     byokGroupRouting: "Routing",
     byokStatusEnv: "key in the environment ({env})",
     byokStatusSaved: "key saved in the Keychain",
@@ -325,11 +377,11 @@ export const SETTINGS_STRINGS = {
     byokFlashDesc: "The provider and the model of the simple asks and the commands.",
     byokDeepLabel: "Reasoning model",
     byokDeepDesc: "The provider and the model of code, analysis and reasonings.",
-    byokSlotAuto: "As the Assistant tab",
+    byokSlotAuto: "As the assistant",
     byokSlotModelLabel: "Exact model",
     byokSlotModelDesc: "Leave empty for the default model of the provider ({model}).",
     voiceModeDesc:
-      "Mac voice keeps the voice on this Mac: system recognition and synthesis. Qwen3-TTS has a local voice of the daemon speak, installed from the tab. Cloud sends the audio of your orders and the text of the replies to the daemon, which has them transcribed and synthesized online.",
+      "Mac voice keeps the voice on this Mac: system recognition and synthesis. Qwen3-TTS has a local voice of the daemon speak, installed from this page. Cloud sends the audio of your orders and the text of the replies to the daemon, which has them transcribed and synthesized online.",
     ttsDesc: "Lets the assistant speak. Off, no reply is read, even with the reading of the replies on.",
     autoSpeakDesc: "Each reply of the assistant is read as it arrives. Asks for the voice output too.",
     alwaysOnDesc: "The microphone stays armed between orders: no shortcut to press.",
@@ -364,7 +416,7 @@ export const SETTINGS_STRINGS = {
     ttsDesignAction: "Create a try",
     ttsDesignWorking: "Creating the try...",
     ttsDesignFailed: "The try failed: {detail}",
-    ttsRefusedEngineMissing: "The Qwen3-TTS engine is not installed. Install it from this tab.",
+    ttsRefusedEngineMissing: "The Qwen3-TTS engine is not installed. Install it from this page.",
     ttsRefusedModelMissing: "A model is missing on the disk. Start the installation again.",
     ttsRefusedWorkerFailed: "The engine stopped. Try again in a moment.",
     ttsRefusedTimeout: "The engine did not answer in time. Try again.",
@@ -384,6 +436,13 @@ export const SETTINGS_STRINGS = {
     ttsDeleteAction: "Delete",
     ttsDeleteConfirm: "Confirm deletion",
     agentModelDesc: "Model of a new session with this agent, when the form gives none.",
+    agentDefaultSection: "New session",
+    agentProgramsSection: "Programs",
+    agentProgramsHint:
+      "What launches each agent: a name looked up in the PATH of this Mac, or the full path of a file. The table says what the detection made of it.",
+    agentProgramLabel: "Program of {agent}",
+    agentNodeProgram: "Node.js program",
+    agentNodeProgramDesc: "The Node.js program that launches ZCode.",
     acpCommandDesc: "The command that launches the custom ACP agent. Without a command, it stays unconfigured.",
     compactionDesc:
       "Share of the context window from which a session is compacted once its turn ended. Claude Code and ZCode follow this line; Hermes keeps its own.",
@@ -418,6 +477,17 @@ export const SETTINGS_STRINGS = {
     projectMemoryForgetAll: "Forget the memory of this project",
     projectMemoryUnread: "The daemon did not answer: the memory of this project could not be read.",
     reading: "Reading…",
+    // Usage: what may be spent, and the hours when the routines wait
+    usageLimitsSection: "Spending limits",
+    usageLimitsHint:
+      "The same limits as in Usage & Budget, where their line is drawn on the curve of the month.",
+    usageLimitDesc: "The spending of the month past which ThinnyTT says so.",
+    usageCheckInDesc:
+      "When a session working toward an objective has spent this amount, its objective pauses and waits for your word to go on.",
+    usageSaved: "Limit saved.",
+    usageSaveFailed: "The daemon did not keep this limit.",
+    quietHoursRange: "Window",
+    quietHoursRangeDesc: "The start and the end of the quiet hours, to the minute.",
     // Général: the phone that commands this Mac
     groupPhone: "From your phone",
     phoneHint:

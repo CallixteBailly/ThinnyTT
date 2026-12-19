@@ -200,7 +200,7 @@ export const ServicesPane: React.FC = () => {
   return <ServicesPaneBody services={services} setServices={setServices} reload={reload} />;
 };
 
-/** The rows of the tab Services, with the status of the services given from outside. */
+/** The rows of the services outside, on the page Plugins, with the status of the services given from outside. */
 export const ServicesPaneBody: React.FC<{
   services: ServicesStatusPayload | null;
   setServices: Dispatch<SetStateAction<ServicesStatusPayload | null>>;

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OPEN_CONNECTOR_DESTRUCTIVE_TEXT, OPEN_CONNECTOR_GATE_TEXT, type PendingProposal } from "@thinnytt/shared";
+import {
+  OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
+  OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS,
+  OPEN_CONNECTOR_GATE_TEXT,
+  OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS,
+  type PendingProposal,
+} from "@thinnytt/shared";
 import { ProposalCard, proposalRuleText } from "../src/components/ProposalCard";
 import { OPEN_CONNECTOR_INPUT_CHARS, openConnectorCallHasInput, openConnectorCallLines } from "../src/openConnectorCall";
 
@@ -29,14 +35,23 @@ const proposal = (patch: Partial<PendingProposal>): PendingProposal => ({
 describe("the card of a confirmation for an action of OpenConnector", () => {
   test("says the rule of ThinnyTT in the language of the console, and a rule of the owner as written", () => {
     expect(proposalRuleText("fr", OPEN_CONNECTOR_GATE_TEXT)).toBe(
-      "ThinnyTT demande avant chaque action OpenConnector qui modifie (Réglages, Services, OpenConnector)"
+      "ThinnyTT demande avant chaque action OpenConnector qui modifie (Réglages, Plugins, OpenConnector)"
     );
     expect(proposalRuleText("en", OPEN_CONNECTOR_GATE_TEXT)).toBe(OPEN_CONNECTOR_GATE_TEXT);
     expect(proposalRuleText("fr", OPEN_CONNECTOR_DESTRUCTIVE_TEXT)).toBe(
-      "ThinnyTT demande avant chaque action OpenConnector qui détruit des données (Réglages, Services, OpenConnector)"
+      "ThinnyTT demande avant chaque action OpenConnector qui détruit des données (Réglages, Plugins, OpenConnector)"
     );
     expect(proposalRuleText("en", OPEN_CONNECTOR_DESTRUCTIVE_TEXT)).toBe(OPEN_CONNECTOR_DESTRUCTIVE_TEXT);
     expect(proposalRuleText("fr", "Demande avant d'envoyer un message")).toBe("Demande avant d'envoyer un message");
+  });
+
+  test("reads in French a card that waits since before the services outside took the page Plugins", () => {
+    expect(proposalRuleText("fr", OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS)).toBe(
+      "ThinnyTT demande avant chaque action OpenConnector qui modifie (Réglages, Plugins, OpenConnector)"
+    );
+    expect(proposalRuleText("fr", OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS)).toBe(
+      "ThinnyTT demande avant chaque action OpenConnector qui détruit des données (Réglages, Plugins, OpenConnector)"
+    );
   });
 
   test("shows the account the action runs on, and its input as it will be sent", () => {

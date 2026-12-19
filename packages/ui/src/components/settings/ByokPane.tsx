@@ -16,13 +16,13 @@ import {
 const CUSTOM_MODEL_SENTINEL = "__custom__";
 const AUTO_PROVIDER = "auto";
 
-/** The tab Clés API: one key per provider, the endpoint of the custom one, and the two lanes of the routing. */
+/** The keys of the providers, on the page Fournisseurs: one key per provider, the endpoint of the custom one, and the two lanes of the routing. */
 export const ByokPane: React.FC = () => {
   const t = useT();
   const s = useStr();
   const { settings, change, status, setByok } = useSettings();
-  // What the daemon says of the keys: the console brought it, and this tab says it again when one
-  // is saved, cleared, or judged, so the row of the tab follows at once.
+  // What the daemon says of the keys: the console brought it, and this block says it again when one
+  // is saved, cleared, or judged, so the page in the column follows at once.
   const payload = status.byok;
   // The key typed for each provider, before it is saved. The page keeps nothing else of a key.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -44,7 +44,7 @@ export const ByokPane: React.FC = () => {
     };
   }, [status.byok, setByok]);
 
-  /** Reads the keys again, and says it to the tab row, which wears a dot while no key is there. */
+  /** Reads the keys again, and says it to the column, which wears a dot on the page while no key is there. */
   const readAgain = async () => {
     setByok(await api.getByokProviders());
   };

@@ -324,7 +324,7 @@ describe("The projects of the Simple", () => {
     expect(failed).toContain(">offline</span>");
 
     const none = renderProjects("fr", { projects: [] });
-    expect(none).toContain("Aucun projet pour le moment. Tu en crées dans Réglages, onglet Projets.");
+    expect(none).toContain("Aucun projet pour le moment. Tu en crées dans Réglages, Projets.");
     expect(none).not.toContain("nod-item-card");
 
     const english = renderProjects("en");

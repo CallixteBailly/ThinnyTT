@@ -24,11 +24,18 @@ import {
 import { useServicesStatus } from "./useServicesStatus";
 
 /**
- * The tab Messages: the channels that reach the assistant and the work it does on its own.
- * Telegram and Outlook are the channels (the daemon answers them); WhatsApp sends the recaps;
- * the automatic preparation reads the inbox. Each change saves at once, and the row it came
- * from says how it ended.
+ * The channels that reach the assistant and the work it does on its own. Telegram and Outlook are
+ * the channels (the daemon answers them); WhatsApp sends the recaps; the automatic preparation
+ * reads the inbox. Each change saves at once, and the row it came from says how it ended.
+ *
+ * Two pages of the settings hold them: Notifications shows Telegram and WhatsApp, Plugins shows
+ * Outlook and the automatic preparation.
  */
+
+/** A block of these rows. The page names the blocks it shows. */
+export type MessagesPart = "telegram" | "outlook" | "whatsapp" | "nudges";
+
+const EVERY_PART: readonly MessagesPart[] = ["telegram", "outlook", "whatsapp", "nudges"];
 
 /** A number of WhatsApp: digits (a leading +, spaces and dots accepted), saved when the field is left. */
 const NumberField: React.FC<{
@@ -85,8 +92,8 @@ const NumberField: React.FC<{
   );
 };
 
-/** The tab Messages: reads its channels from the daemon when it opens, then shows the rows. */
-export const MessagesPane: React.FC = () => {
+/** Reads the channels from the daemon when the page opens, then shows the blocks the page holds. */
+export const MessagesPane: React.FC<{ parts?: readonly MessagesPart[] }> = ({ parts = EVERY_PART }) => {
   const { services, reload } = useServicesStatus();
   const [telegram, setTelegram] = useState<TelegramStatusPayload | null>(null);
   const [outlook, setOutlook] = useState<OutlookStatusPayload | null>(null);
@@ -146,12 +153,15 @@ export const MessagesPane: React.FC = () => {
       readTelegram={readTelegram}
       readOutlook={readOutlook}
       reloadServices={reload}
+      parts={parts}
     />
   );
 };
 
-/** The rows of the tab Messages, with the states of the channels given from outside. */
+/** The rows of these channels, with the states of the channels given from outside. */
 export const MessagesPaneBody: React.FC<{
+  /** The blocks the page shows: all of them unless the page names them. */
+  parts?: readonly MessagesPart[];
   telegram: TelegramStatusPayload | null;
   outlook: OutlookStatusPayload | null;
   whatsapp: WhatsAppStatusPayload | null;
@@ -159,10 +169,11 @@ export const MessagesPaneBody: React.FC<{
   readTelegram: () => Promise<void>;
   readOutlook: () => Promise<void>;
   reloadServices: () => Promise<void>;
-}> = ({ telegram, outlook, whatsapp, nudges, readTelegram, readOutlook, reloadServices }) => {
+}> = ({ parts = EVERY_PART, telegram, outlook, whatsapp, nudges, readTelegram, readOutlook, reloadServices }) => {
   const lang = useLang();
   const t = useT();
   const { settings, change } = useSettings();
+  const shows = (part: MessagesPart): boolean => parts.includes(part);
 
   const [telegramToken, setTelegramToken] = useState("");
   const [telegramBusy, setTelegramBusy] = useState(false);
@@ -275,6 +286,7 @@ export const MessagesPaneBody: React.FC<{
 
   return (
     <div className="settings-column">
+      {shows("telegram") && (
       <SettingGroup title={t("telegramSection")}>
         <SettingRow
           label={t("telegramTokenLabel")}
@@ -406,7 +418,9 @@ export const MessagesPaneBody: React.FC<{
           </>
         )}
       </SettingGroup>
+      )}
 
+      {shows("outlook") && (
       <SettingGroup title={t("outlookSection")} hint={t("outlookHint")}>
         <SettingRow
           label={t("outlookClientIdLabel")}
@@ -553,7 +567,9 @@ export const MessagesPaneBody: React.FC<{
           </details>
         </SettingBlock>
       </SettingGroup>
+      )}
 
+      {shows("whatsapp") && (
       <SettingGroup title="WhatsApp" hint={itr(lang, "whatsappHint")}>
         <KeyField
           name="whatsapp"
@@ -587,7 +603,9 @@ export const MessagesPaneBody: React.FC<{
           onChange={(enabled) => void change({ whatsappRecaps: enabled })}
         />
       </SettingGroup>
+      )}
 
+      {shows("nudges") && (
       <SettingGroup title={itr(lang, "nudgesTitle")} hint={itr(lang, "nudgesHint")}>
         <SwitchRow
           id="set-automatic-preparation"
@@ -598,6 +616,7 @@ export const MessagesPaneBody: React.FC<{
           onChange={(enabled) => void change({ automaticPreparation: enabled })}
         />
       </SettingGroup>
+      )}
     </div>
   );
 };

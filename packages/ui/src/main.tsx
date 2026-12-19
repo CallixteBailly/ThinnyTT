@@ -5,6 +5,8 @@ import "./session-page.css";
 import "./project-tabs.css";
 // After console.css: a theme block has the same weight as the :root it overrides.
 import "./themes.css";
+// After console.css too: the column of the settings turns the rules of its former row of tabs.
+import "./settings-nav.css";
 import { App } from "./App";
 import { installActiveSlide } from "./elementMotion";
 import { installSystemAppearanceBridge } from "./theme";

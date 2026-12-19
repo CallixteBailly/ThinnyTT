@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import type { ComputerUseStatus } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
-import { IsolatedBrowserGroup, VaultGroup } from "./MacTools";
 import {
   SettingBlock,
   SettingGroup,
@@ -14,8 +13,9 @@ import {
 } from "./primitives";
 
 /**
- * The tab Contrôle du Mac: Computer Use, the isolated browser and the vault, everything through
- * which the assistant acts on this Mac.
+ * The page Contrôle du Mac: Computer Use, through which the assistant acts on the screen of this
+ * Mac. The isolated browser and the passwords have their own pages (Navigateur, Coffre-fort), as
+ * T3 Code sets Browser and Secrets apart.
  */
 export const MacControlPane: React.FC = () => {
   const t = useT();
@@ -129,10 +129,6 @@ export const MacControlPane: React.FC = () => {
           <SettingNote live>{message}</SettingNote>
         </SettingBlock>
       </SettingGroup>
-
-      <IsolatedBrowserGroup />
-
-      <VaultGroup />
     </div>
   );
 };

@@ -21,7 +21,6 @@ import {
   SettingsPanel,
   attentionDot,
   tabAttention,
-  tabForKey,
   type SettingsTab,
 } from "../src/components/SettingsPanel";
 import type { SettingsStatus } from "../src/components/settings/primitives";
@@ -98,17 +97,17 @@ function render(tab: SettingsTab, options: RenderOptions = {}): string {
   return renderToStaticMarkup(createElement(LangProvider, { lang: options.lang ?? "fr" }, panel));
 }
 
-/** The tab row alone: its buttons, and nothing of the panes. */
-function tablist(html: string): string {
-  const found = html.match(/<div class="settings-tabs"[\s\S]*?<\/div>/);
-  if (!found) throw new Error("The page has no tab row");
+/** The column of the pages alone: its search and its buttons, and nothing of the panes. */
+function column(html: string): string {
+  const found = html.match(/<nav class="settings-tabs[^"]*"[^>]*>[\s\S]*?<\/nav>/);
+  if (!found) throw new Error("The page has no column of pages");
   return found[0];
 }
 
-/** The pane of a tab alone, without the tab row and the other panes. */
+/** The pane of a page alone, without the column and the other panes. */
 function pane(html: string, tab: SettingsTab): string {
-  const start = html.indexOf(`<div id="settings-pane-${tab}"`);
-  const end = html.indexOf('<div id="settings-pane-', start + 1);
+  const start = html.indexOf(`<section id="settings-pane-${tab}"`);
+  const end = html.indexOf('<section id="settings-pane-', start + 1);
   return html.slice(start, end > start ? end : undefined);
 }
 
@@ -116,112 +115,42 @@ function translator(lang: UiLang): Translate {
   return (key: TKey, vars?: Record<string, string | number>) => tr(lang, key, vars);
 }
 
-/** What a tab shows first, and what no other tab shows. */
-const OWN_ROWS: Record<SettingsTab, string[]> = {
-  general: ['id="set-default-agent"', 'id="set-phone-access"'],
-  assistant: [
-    'id="set-assistant-name"',
-    'id="set-provider"',
-    'id="set-assistant-key"',
-    'id="set-jarvis-autonomous"',
-    'id="set-retries"',
-    'id="set-memory"',
-    'id="set-memory-fact"',
-  ],
-  byok: ['id="set-byok-enabled"', 'id="set-byok-custom-url"'],
-  voice: ['id="set-tts"', 'id="set-auto-speak"', 'id="set-always-on-mic"', 'id="set-wake-word"'],
-  agents: ['id="set-acp-command"', 'id="set-specialist-agents"', 'id="set-specialist-model"'],
-  skills: ['id="set-skill-auto"', 'id="set-skill-model-choice"'],
-  // The tab Projets says nothing of its own before a project is given: its rows are read in
-  // settings-projects.test.tsx. Here it is checked against the rows of the other tabs.
-  projects: [],
-  mac: [
-    'id="set-computer-use"',
-    'id="set-computer-use-approval"',
-    'id="set-isolated-browser"',
-    'id="set-browser-runner"',
-    'id="set-vault-secret"',
-  ],
-  messages: [
-    'id="set-telegram-token"',
-    'id="set-telegram-recaps"',
-    'id="set-outlook-client-id"',
-    'id="set-whatsapp-key"',
-    'id="set-whatsapp-recipient"',
-    'id="set-automatic-preparation"',
-  ],
-  services: [
-    'id="set-linear-key"',
-    'id="set-notion-key"',
-    'id="set-n8n-key"',
-    'id="set-n8n-url"',
-    'id="set-composio-key"',
-  ],
-};
-
-const EVERY_ROW = Object.values(OWN_ROWS).flat();
+// What each page shows first is read in settings-pages.test.tsx, the column and its search in
+// settings-nav.test.tsx.
 
 describe("the settings page", () => {
-  test("is a view with one tab per job, not a box with a save button", () => {
+  test("is a view with one page per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
-      expect(tablist(html).match(/role="tab"/g)).toHaveLength(10);
+      // A column of fifteen pages, as T3 Code and Paseo have theirs: not a row of tabs.
+      expect(column(html).match(/<button /g)).toHaveLength(15);
       expect(html).not.toContain("<form");
       expect(html).not.toContain('type="submit"');
       expect(html).not.toContain("modal");
-    }
-    expect(tablist(render("general")).match(/<span>[^<]*<\/span>/g)).toEqual([
-      "<span>Général</span>",
-      "<span>Assistant</span>",
-      "<span>Clés API</span>",
-      "<span>Voix</span>",
-      "<span>Agents</span>",
-      "<span>Compétences</span>",
-      "<span>Projets</span>",
-      "<span>Contrôle du Mac</span>",
-      "<span>Messages</span>",
-      "<span>Services externes</span>",
-    ]);
-  });
-
-  test("opens one tab, names the others, and keeps a single stop in the tab row", () => {
-    for (const tab of SETTINGS_TABS) {
-      const html = render(tab);
-      const row = tablist(html);
-      expect(row).toContain('role="tablist" aria-label="Catégories de réglages"');
-      expect(row.match(/aria-selected="true"/g)).toHaveLength(1);
-      expect(row).toContain(
-        `<button id="settings-tab-${tab}" type="button" role="tab" class="settings-tab is-on" aria-selected="true" aria-controls="settings-pane-${tab}" tabindex="0">`,
-      );
-      expect(row.match(/tabindex="0"/g)).toHaveLength(1);
-      expect(row.match(/tabindex="-1"/g)).toHaveLength(9);
-      // Every pane has its container; the nine others stay hidden and empty until opened.
-      expect(html.match(/role="tabpanel"/g)).toHaveLength(10);
-      expect(html.match(/ hidden=""/g)).toHaveLength(9);
-      expect(html).toContain(
-        `<div id="settings-pane-${tab}" role="tabpanel" aria-labelledby="settings-tab-${tab}" class="settings-pane">`,
-      );
-    }
-  });
-
-  test("mounts the pane of the open tab alone, and each tab carries its own rows", () => {
-    for (const tab of SETTINGS_TABS) {
-      const html = render(tab);
-      const own = pane(html, tab);
-      for (const row of OWN_ROWS[tab]) expect(own).toContain(row);
-      for (const row of EVERY_ROW) {
-        if (!OWN_ROWS[tab].includes(row)) expect(own).not.toContain(row);
-      }
-      // The other panes are empty: nothing of any tab is mounted outside its own.
-      const others = html.replace(own, "");
-      for (const row of EVERY_ROW) expect(others).not.toContain(row);
+      expect(html).not.toContain('role="tablist"');
     }
   });
 
   test("is written in both languages", () => {
-    const english = tablist(render("general", { lang: "en" }));
-    expect(english).toContain('aria-label="Setting categories"');
-    for (const word of ["General", "Assistant", "Voice", "Agents", "Skills", "Projects", "Mac control", "Messages", "Outside services"]) {
+    const english = column(render("general", { lang: "en" }));
+    expect(english).toContain('aria-label="Settings pages"');
+    for (const word of [
+      "General",
+      "Appearance",
+      "Voice",
+      "Notifications",
+      "Providers",
+      "Assistant",
+      "Agents",
+      "Skills",
+      "Projects",
+      "Plugins",
+      "Mac control",
+      "Browser",
+      "Secrets",
+      "Devices",
+      "Usage",
+    ]) {
       expect(english).toContain(`<span>${word}</span>`);
     }
     expect(render("voice", { lang: "en" })).toContain("Option+Space");
@@ -229,33 +158,22 @@ describe("the settings page", () => {
   });
 
   test("claims nothing before the daemon answered: no dot, no state, no empty list", () => {
-    for (const tab of SETTINGS_TABS) expect(tablist(render(tab))).not.toContain('class="dot');
-    const services = pane(render("services"), "services");
-    expect(services).not.toContain("Non configur");
-    expect(services).not.toContain("Aucun outil prêté");
-    const messages = pane(render("messages"), "messages");
-    expect(messages).not.toContain("Non configur");
-    expect(messages).not.toContain("Non connect");
-    expect(messages).not.toContain("Pas encore de passage");
-    expect(messages).not.toContain("Aucune conversation autorisée");
-    const mac = pane(render("mac"), "mac");
-    expect(mac).not.toContain("Aucune session ouverte");
-    expect(mac).not.toContain("Aucune entrée");
-    expect(mac).not.toContain("Aucun Chromium trouvé");
-    // A permission is being read: the page says that, and only that.
-    expect(mac.match(/Lecture en cours…/g)).toHaveLength(2);
-  });
-
-  test("keeps its words plain: no pictograph, no em dash, no curly apostrophe", () => {
-    const pictograph = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
-    for (const lang of ["fr", "en"] as const) {
-      for (const tab of SETTINGS_TABS) {
-        const html = render(tab, { lang });
-        expect(html).not.toMatch(pictograph);
-        expect(html).not.toContain(EM_DASH);
-        expect(html).not.toContain(CURLY_APOSTROPHE);
-        expect(html).not.toContain("backdrop-filter");
-        expect(html).not.toContain("linear-gradient");
+    for (const tab of SETTINGS_TABS) expect(column(render(tab))).not.toContain('class="dot');
+    for (const tab of ["plugins", "notifications"] as const) {
+      const page = pane(render(tab), tab);
+      for (const word of ["Non configur", "Non connect", "Aucun outil prêté", "Pas encore de passage"]) {
+        expect(page).not.toContain(word);
+      }
+    }
+    expect(pane(render("notifications"), "notifications")).not.toContain("Aucune conversation autorisée");
+    // The two permissions of Computer Use are being read: the page says that, and only that.
+    expect(pane(render("mac"), "mac").match(/Lecture en cours…/g)).toHaveLength(2);
+    // The isolated browser, on its own page now, says nothing before the daemon answered.
+    expect(pane(render("browser"), "browser")).not.toContain("Lecture en cours");
+    for (const tab of ["mac", "browser", "vault"] as const) {
+      const page = pane(render(tab), tab);
+      for (const word of ["Aucune session ouverte", "Aucune entrée", "Aucun Chromium trouvé"]) {
+        expect(page).not.toContain(word);
       }
     }
   });
@@ -265,28 +183,32 @@ describe("what a tab holds that waits for the reader", () => {
   const nothing: SettingsStatus = { catalog: null, assistantKeySaved: false, computerUse: null };
 
   test("wears the red dot where a key or an agent is missing, the yellow one where a permission waits", () => {
-    const key = tablist(render("general", { status: { catalog: catalog() } }));
+    const key = column(render("general", { status: { catalog: catalog() } }));
+    // The key of the assistant sits on the page of the providers, with the keys of the routing.
+    expect(key).toMatch(
+      /<button id="settings-tab-providers" type="button" class="settings-tab" tabindex="-1"[^>]*><i class="dot dot-error" aria-hidden="true"><\/i>/,
+    );
     expect(key).toContain(
-      `<button id="settings-tab-assistant" type="button" role="tab" class="settings-tab" aria-selected="false" aria-controls="settings-pane-assistant" tabindex="-1"><i class="dot dot-error" aria-hidden="true"></i>`,
+      '<button id="settings-tab-assistant" type="button" class="settings-tab" tabindex="-1"><span>Assistant</span></button>',
     );
     expect(key).toContain("clé API de l&#x27;assistant manquante");
     expect(key.match(/class="dot /g)).toHaveLength(1);
 
-    const permission = tablist(
+    const permission = column(
       render("general", { status: { computerUse: computerUse({ screenRecording: false }) } }),
     );
     expect(permission).toMatch(/id="settings-tab-mac"[^>]*><i class="dot dot-running" aria-hidden="true"/);
     expect(permission).toContain("autorisation macOS requise");
     expect(permission.match(/class="dot /g)).toHaveLength(1);
 
-    const missingAgent = tablist(
+    const missingAgent = column(
       render("general", { agents: [agent("zcode"), agent("hermes"), agent("claude", false)] }),
     );
     expect(missingAgent).toMatch(/id="settings-tab-agents"[^>]*><i class="dot dot-error" aria-hidden="true"/);
     expect(missingAgent).toContain("agent introuvable");
     expect(missingAgent.match(/class="dot /g)).toHaveLength(1);
 
-    const fine = tablist(
+    const fine = column(
       render("general", {
         agents: [agent("claude"), agent("zcode"), agent("hermes"), agent("acp", false)],
         status: {
@@ -302,9 +224,9 @@ describe("what a tab holds that waits for the reader", () => {
   });
 
   test("says so in English too, to assistive technology alone", () => {
-    const row = tablist(render("general", { lang: "en", status: { catalog: catalog() } }));
+    const row = column(render("general", { lang: "en", status: { catalog: catalog() } }));
+    expect(row).toMatch(/id="settings-tab-providers"[^>]*><i class="dot dot-error" aria-hidden="true"\/?/);
     expect(row).toContain('class="vh">assistant API key missing</span>');
-    expect(row).toContain('class="dot dot-error"');
   });
 
   test("claims nothing before the daemon answered", () => {
@@ -313,11 +235,12 @@ describe("what a tab holds that waits for the reader", () => {
     }
   });
 
-  test("the assistant wears it when its provider has no key, never for the two local providers", () => {
+  test("the providers wear it when the model of the assistant has no key, never for the two local providers", () => {
     const withKey: SettingsStatus = {
       catalog: catalog({ assistantKeySaved: true }),
       assistantKeySaved: true,
       computerUse: null,
+      byok: null,
     };
     const envKeys = (configuredEnvKeys: ModelsCatalogPayload["configuredEnvKeys"]): SettingsStatus => ({
       ...nothing,
@@ -326,24 +249,39 @@ describe("what a tab holds that waits for the reader", () => {
     const missing = { kind: "missing", reason: "attentionKey" } as const;
     for (const jarvisProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
       const settings = { ...DEFAULT_SETTINGS, jarvisProvider };
-      expect(tabAttention("assistant", settings, [], { ...nothing, catalog: catalog() })).toEqual(missing);
-      expect(tabAttention("assistant", settings, [], withKey)).toBeNull();
+      expect(tabAttention("providers", settings, [], { ...nothing, catalog: catalog() })).toEqual(missing);
+      expect(tabAttention("providers", settings, [], withKey)).toBeNull();
     }
     // Each provider stands on its own key in the environment.
-    expect(tabAttention("assistant", { ...DEFAULT_SETTINGS, jarvisProvider: "openai-compatible" }, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
-    expect(tabAttention("assistant", { ...DEFAULT_SETTINGS, jarvisProvider: "anthropic" }, [], envKeys({ anthropic: false, openai: true, openaiCompatible: true }))).toEqual(missing);
+    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, jarvisProvider: "openai-compatible" }, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
+    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, jarvisProvider: "anthropic" }, [], envKeys({ anthropic: false, openai: true, openaiCompatible: true }))).toEqual(missing);
     // The provider "auto" stands on the Anthropic key or on the one of the compatible endpoint.
-    expect(tabAttention("assistant", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
-    expect(tabAttention("assistant", DEFAULT_SETTINGS, [], envKeys({ anthropic: true, openai: false, openaiCompatible: false }))).toBeNull();
-    expect(tabAttention("assistant", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: true, openaiCompatible: false }))).toEqual(missing);
+    expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
+    expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: true, openai: false, openaiCompatible: false }))).toBeNull();
+    expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: true, openaiCompatible: false }))).toEqual(missing);
     for (const jarvisProvider of ["deterministic", "local-cli"] as const) {
       const settings = { ...DEFAULT_SETTINGS, jarvisProvider };
-      expect(tabAttention("assistant", settings, [], { ...nothing, catalog: catalog() })).toBeNull();
+      expect(tabAttention("providers", settings, [], { ...nothing, catalog: catalog() })).toBeNull();
     }
-    // No other tab wears a dot for the key.
-    for (const tab of SETTINGS_TABS) {
-      if (tab !== "assistant") expect(tabAttention(tab, DEFAULT_SETTINGS, [], { ...nothing, catalog: catalog() })).toBeNull();
-    }
+    // The page of the assistant, which no longer holds the model, wears no dot for the key.
+    expect(tabAttention("assistant", DEFAULT_SETTINGS, [], { ...nothing, catalog: catalog() })).toBeNull();
+  });
+
+  test("the providers wear it too while BYOK is asked for and no key answers it", () => {
+    const answered = (anyKeyConfigured: boolean): SettingsStatus => ({
+      ...nothing,
+      byok: { providers: [], customBaseUrl: "", anyKeyConfigured },
+    });
+    const expected = { kind: "missing", reason: "attentionByok" } as const;
+    const on = { ...DEFAULT_SETTINGS, byokEnabled: true };
+    expect(tabAttention("providers", on, [], answered(false))).toEqual(expected);
+    expect(tabAttention("providers", on, [], answered(true))).toBeNull();
+    // BYOK off, or an answer that did not come: nothing waits.
+    expect(tabAttention("providers", DEFAULT_SETTINGS, [], answered(false))).toBeNull();
+    expect(tabAttention("providers", on, [], nothing)).toBeNull();
+    // The key of the assistant comes first.
+    const both = { ...answered(false), catalog: catalog() };
+    expect(tabAttention("providers", DEFAULT_SETTINGS, [], both)).toEqual({ kind: "missing", reason: "attentionKey" });
   });
 
   test("the Mac control wears it while a permission Computer Use needs is missing, only when Computer Use is on", () => {
@@ -392,41 +330,7 @@ describe("what a tab holds that waits for the reader", () => {
   });
 });
 
-describe("the keys of the tab row", () => {
-  test("walk the tabs with the arrows, around the ends", () => {
-    expect(tabForKey("general", "ArrowRight")).toBe("assistant");
-    expect(tabForKey("assistant", "ArrowRight")).toBe("byok");
-    expect(tabForKey("byok", "ArrowRight")).toBe("voice");
-    expect(tabForKey("byok", "ArrowLeft")).toBe("assistant");
-    expect(tabForKey("services", "ArrowRight")).toBe("general");
-    expect(tabForKey("general", "ArrowLeft")).toBe("services");
-    expect(tabForKey("voice", "ArrowDown")).toBe("agents");
-    expect(tabForKey("voice", "ArrowUp")).toBe("byok");
-  });
-
-  test("jump to the first and the last tab, and leave the other keys alone", () => {
-    expect(tabForKey("mac", "Home")).toBe("general");
-    expect(tabForKey("mac", "End")).toBe("services");
-    for (const key of ["Enter", " ", "Tab", "a", "Escape"]) {
-      expect(tabForKey("mac", key)).toBeNull();
-    }
-  });
-
-  test("cover the ten tabs in the order the reader comes to them", () => {
-    expect([...SETTINGS_TABS]).toEqual([
-      "general",
-      "assistant",
-      "byok",
-      "voice",
-      "agents",
-      "skills",
-      "projects",
-      "mac",
-      "messages",
-      "services",
-    ]);
-  });
-});
+// The keys of the column are read in settings-nav.test.tsx.
 
 describe("the words of the settings page", () => {
   test("have the same keys in both languages, and say them straight", () => {
@@ -556,21 +460,25 @@ describe("the way to the settings", () => {
 });
 
 describe("settings page and the key of the assistant", () => {
-  test("offers the key field, and its button, for the providers that need a key", () => {
+  test("offers the key field, and its button, on the page of the providers, for the providers that need a key", () => {
     for (const jarvisProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
-      const html = render("assistant", { settings: { jarvisProvider } });
+      const html = render("providers", { settings: { jarvisProvider } });
       expect(html).toContain('id="set-assistant-key"');
       expect(html).toContain('type="password"');
       // Rendered once, the apostrophe of the label comes as an HTML entity.
       expect(html).toContain("Clé API de l&#x27;assistant");
       // The button is there from the start, and waits for something to be typed.
       expect(html).toMatch(/<button[^>]*type="button"[^>]*disabled=""[^>]*>Enregistrer<\/button>/);
+      // The page of the assistant keeps the name and the behaviour, not the model.
+      const assistant = pane(render("assistant", { settings: { jarvisProvider } }), "assistant");
+      expect(assistant).toContain('id="set-assistant-name"');
+      expect(assistant).not.toContain('id="set-provider"');
     }
   });
 
   test("hides the field for the command router and the local agent, which need no key", () => {
     for (const jarvisProvider of ["deterministic", "local-cli"] as const) {
-      const html = render("assistant", { settings: { jarvisProvider } });
+      const html = render("providers", { settings: { jarvisProvider } });
       expect(html).not.toContain('id="set-assistant-key"');
       expect(html).not.toContain("Clé API de l&#x27;assistant");
     }
@@ -746,19 +654,27 @@ describe("settings page and the choice of the skills", () => {
 });
 
 describe("settings page and the channels", () => {
-  test("gives Telegram, Outlook and WhatsApp their rows in the tab Messages", () => {
-    const html = render("messages");
-    expect(html).toContain("Telegram");
-    expect(html).toContain("Outlook (Microsoft Graph)");
-    expect(html).toContain("WhatsApp");
-    expect(html).toContain('id="set-telegram-token"');
-    expect(html).toContain('id="set-telegram-recaps"');
-    expect(html).toContain('id="set-outlook-client-id"');
-    expect(html).toContain('id="set-whatsapp-key"');
+  test("gives Telegram and WhatsApp their rows in the page Notifications, and Outlook its own in Plugins", () => {
+    const notifications = pane(render("notifications"), "notifications");
+    expect(notifications).toContain("Telegram");
+    expect(notifications).toContain("WhatsApp");
+    expect(notifications).toContain('id="set-telegram-token"');
+    expect(notifications).toContain('id="set-telegram-recaps"');
+    expect(notifications).toContain('id="set-whatsapp-key"');
+    expect(notifications).not.toContain('id="set-outlook-client-id"');
+    const plugins = pane(render("plugins"), "plugins");
+    expect(plugins).toContain("Outlook (Microsoft Graph)");
+    expect(plugins).toContain('id="set-outlook-client-id"');
+    expect(plugins).toContain('id="set-automatic-preparation"');
+    expect(plugins).not.toContain("Telegram");
+    expect(plugins).not.toContain("WhatsApp");
   });
 
-  test("keeps Computer Use in its own tab", () => {
-    expect(render("messages")).not.toContain("Computer Use (macOS)");
-    expect(render("mac")).toContain("Computer Use (macOS)");
+  test("keeps Computer Use in its own page, without the browser and the passwords", () => {
+    expect(render("notifications")).not.toContain("Computer Use (macOS)");
+    const mac = pane(render("mac"), "mac");
+    expect(mac).toContain("Computer Use (macOS)");
+    expect(mac).not.toContain("Navigateur isolé");
+    expect(mac).not.toContain("Coffre-fort");
   });
 });

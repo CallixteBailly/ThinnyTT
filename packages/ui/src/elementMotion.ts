@@ -20,9 +20,11 @@ interface Box {
 const boxOf = (element: HTMLElement, scope: HTMLElement): Box => {
   const rect = element.getBoundingClientRect();
   const origin = scope.getBoundingClientRect();
+  // A copy is placed in the content of its group, so a group that scrolls counts its scroll:
+  // the column of the settings, alone, scrolls.
   return {
-    left: rect.left - origin.left - scope.clientLeft,
-    top: rect.top - origin.top - scope.clientTop,
+    left: rect.left - origin.left - scope.clientLeft + scope.scrollLeft,
+    top: rect.top - origin.top - scope.clientTop + scope.scrollTop,
     width: rect.width,
     height: rect.height,
   };
