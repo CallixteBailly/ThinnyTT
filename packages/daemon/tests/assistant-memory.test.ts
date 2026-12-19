@@ -383,6 +383,17 @@ describe("prompts of the assistant", () => {
     expect(buildStablePrompt("Thinny", "en", [])).toContain("Reply concisely in English.");
   });
 
+  test("tells the assistant to see a request through, and never to end on a bare acknowledgement", () => {
+    const prompt = buildStablePrompt("Thinny", "fr", []);
+    // On 2026-12-18 a command was typed in Terminal and its result was never read.
+    expect(prompt).toContain("computer_run_command");
+    expect(prompt).toContain("never leave its result unread");
+    // What outlives the reply is reported when it ends.
+    expect(prompt).toContain("will be reported");
+    expect(prompt).toContain("Never end a reply on a bare acknowledgement");
+    expect(prompt).not.toContain("\u2014");
+  });
+
   test("gives the local date and time in the language of the reply", () => {
     // A local time on Sunday 13 December 2026.
     const now = new Date(2026, 11, 13, 16, 50, 0);

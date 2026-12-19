@@ -523,6 +523,23 @@ export interface LearnedSkill {
   updatedAt: string;
 }
 
+/** What ThinnyTT says on the card that asks before an action of OpenConnector that modifies. */
+export const OPEN_CONNECTOR_GATE_TEXT =
+  "ThinnyTT asks before each OpenConnector action that modifies (Settings, Services, OpenConnector)";
+/** The same for an action the catalog of the runtime says destroys data: not the same yes to give. */
+export const OPEN_CONNECTOR_DESTRUCTIVE_TEXT =
+  "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Services, OpenConnector)";
+
+/** What a waiting call of OpenConnector carries: the owner says yes to exactly this, and no less. */
+export interface PendingOpenConnectorCall {
+  /** The action of the catalog, as it will be run. Null when the call names none in a known shape. */
+  actionId: string | null;
+  /** The account the action runs on, when the assistant named one. Null runs the account by default. */
+  connectionName: string | null;
+  /** The input of the action, as it will be sent. */
+  input: unknown;
+}
+
 /** A live action proposed by the assistant waiting for an interactive confirm/decline. */
 export interface PendingProposal {
   id: string;
@@ -534,6 +551,8 @@ export interface PendingProposal {
   agentType?: AgentType;
   /** Owner rule that triggered server-side confirmation, when applicable. */
   ruleText?: string | null;
+  /** For a waiting call of OpenConnector: the action, the account and the input, shown on the card. */
+  openConnectorCall?: PendingOpenConnectorCall | null;
   proposedAt: number;
   expiresAt: number;
 }
@@ -1042,6 +1061,10 @@ export interface ThinnySettings {
   whatsappRecipient: string;
   /** Canonical origin of the n8n instance. Only n8n Cloud from the settings; another public host only through the environment. */
   n8nBaseUrl: string;
+  /** Canonical origin of the OpenConnector runtime, a public https origin. Empty means the gateway hosted by OOMOL. */
+  openConnectorOrigin: string;
+  /** When true, the assistant runs an action of OpenConnector that modifies without asking first. Off unless the owner allows it. */
+  openConnectorMutatingAllowed: boolean;
   /** When true, the assistant gets an isolated browser (a throwaway profile) in addition to Computer Use. */
   isolatedBrowserEnabled: boolean;
   /** What runs the isolated browser: a Chromium of the machine, or a container. */
@@ -1204,6 +1227,8 @@ export interface ComputerUseActionRequest {
   text?: string;
   clear?: boolean;
   pressEnter?: boolean;
+  /** The text is typed as it is, a space first included: the line of a command starts with one. */
+  keepSpaces?: boolean;
   combo?: string;
   delayMs?: number;
   maxDepth?: number;
@@ -1829,6 +1854,22 @@ export function normalizeN8nBaseUrlSetting(value: unknown): string {
   return `https://${trimmed.slice(8).replace(/\/+$/, "")}`.toLowerCase();
 }
 
+/**
+ * The origin of an OpenConnector runtime as the settings keep it: an `https` origin, written as a
+ * name with at least two labels, without a path, a query, credentials or a port. `localhost`, an IP
+ * address and another scheme are refused here. Whether the name resolves to a public machine is
+ * checked by the daemon before each request.
+ */
+export function normalizeOpenConnectorOriginSetting(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  const match = trimmed.match(/^(https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9])\/?$/i);
+  if (!match) return "";
+  const origin = match[1]!.toLowerCase();
+  if (origin.endsWith(".localhost")) return "";
+  return origin;
+}
+
 /** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
 /**
  * The endpoint of the custom provider, kept canonical: `http` only for the loopback of the machine
@@ -1948,6 +1989,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   whatsappPhoneNumberId: "",
   whatsappRecipient: "",
   n8nBaseUrl: "",
+  openConnectorOrigin: "",
+  openConnectorMutatingAllowed: false,
   isolatedBrowserEnabled: false,
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,

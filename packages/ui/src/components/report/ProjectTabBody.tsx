@@ -1,5 +1,6 @@
 import React from "react";
 import type { AgentAvailability, AgentModelMap, ProjectJournal, ProjectRecord } from "@thinnytt/shared";
+import type { UiSession } from "../../api";
 import { useT } from "../../i18n";
 import type { ProjectTab } from "../../projectTabs";
 import type { SettingsTab } from "../SettingsPanel";
@@ -33,12 +34,32 @@ export interface ProjectTabBodyProps {
   agentModels?: AgentModelMap;
   /** Opens the settings of the shell on a tab. */
   onOpenSettings?: (tab: SettingsTab) => void;
+  /** The sessions of the project, as the shell holds them: the section Sessions of the tab Actions reads them. */
+  sessions?: readonly UiSession[];
+  /** The sessions whose last order runs again. */
+  retryingSessions?: Readonly<Record<string, boolean>>;
+  /** Runs the last order of a session in error again. */
+  onResumeSession?: (sessionId: string) => Promise<void>;
+  /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
+  onDeleteSession?: (sessionId: string) => Promise<void>;
 }
 
 /** What the tab shown holds. The journal comes from the shell; every other tab reads its own data, and only while it is shown. */
 export const ProjectTabBody: React.FC<ProjectTabBodyProps> = (props) => {
   if (props.tab === "report") return <ReportTab key={props.project.id} project={props.project} refreshKey={props.refreshKey} />;
-  if (props.tab === "actions") return <ActionsTab key={props.project.id} project={props.project} refreshKey={props.refreshKey} onSelectSession={props.onSelectSession} />;
+  if (props.tab === "actions")
+    return (
+      <ActionsTab
+        key={props.project.id}
+        project={props.project}
+        refreshKey={props.refreshKey}
+        sessions={props.sessions ?? []}
+        retryingSessions={props.retryingSessions ?? {}}
+        onSelectSession={props.onSelectSession}
+        onResumeSession={props.onResumeSession}
+        onDeleteSession={props.onDeleteSession}
+      />
+    );
   if (props.tab === "team")
     return (
       <TeamTab

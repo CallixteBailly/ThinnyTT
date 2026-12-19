@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { ScheduleRecord, ServerEvent, SessionRecord, SessionStatus, UsageReport } from "@thinnytt/shared";
 import type { DiscoveredSession } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
+import type { RecoveryPlan } from "../src/turn-recovery";
 import { startQuietServer, type QuietServer } from "./support/quietServer";
 
 const AT = "2026-12-18T10:00:00.000Z";
@@ -35,6 +36,19 @@ describe("deleting a session", () => {
     server.db.addMessage({ sessionId: session.id, role: "user", content: "Do the thing" });
     return { recordId: record.id, path, session };
   };
+
+  /** What the agent says again of the session the base holds, under the folder given. */
+  const seenAgain = (cwd: string): DiscoveredSession => ({
+    agentType: "claude",
+    nativeSessionId: "native-1",
+    cwd,
+    title: "Seen in the agent",
+    status: "idle",
+    lastSummary: "",
+    createdAt: AT,
+    updatedAt: AT,
+    archivedAt: null,
+  });
 
   /** A scheduled task that reuses the session given. */
   const scheduleReusing = (recordId: string, sessionId: string): ScheduleRecord => ({
@@ -67,18 +81,7 @@ describe("deleting a session", () => {
 
   test("keeps a session its agent still holds out of a new reading", async () => {
     const { session, path } = await make();
-    const item: DiscoveredSession = {
-      agentType: "claude",
-      nativeSessionId: "native-1",
-      cwd: path,
-      title: "Seen in the agent",
-      status: "idle",
-      lastSummary: "",
-      createdAt: AT,
-      updatedAt: AT,
-      archivedAt: null,
-    };
-    server!.adapters.claude!.discoverSessions = async () => [item];
+    server!.adapters.claude!.discoverSessions = async () => [seenAgain(path)];
 
     await server!.orchestrator.discoverExternalSessions();
     // A reading keeps the title ThinnyTT already holds: it says the session is the one of the agent.
@@ -88,6 +91,59 @@ describe("deleting a session", () => {
     expect((await server!.call("DELETE", `/api/sessions/${seen!.id}`)).status).toBe(200);
     await server!.orchestrator.discoverExternalSessions();
     expect(server!.db.getSessionByNativeId("claude", "native-1")).toBeNull();
+  });
+
+  test("keeps a session the owner deleted while a reading was waiting out of that reading", async () => {
+    const { session } = await make();
+    // The agent holds the session under a folder no project claims yet: the reading asks git before it writes.
+    const folder = mkdtempSync(join(tmpdir(), "thinny-delete-reading-"));
+    try {
+      server!.adapters.claude!.discoverSessions = async () => [seenAgain(folder)];
+      const db = server!.db;
+      const upsertProject = db.upsertProject.bind(db);
+      // The owner deletes the session while the reading waits: right before the reading writes.
+      db.upsertProject = ((input: Parameters<ThinnyDatabase["upsertProject"]>[0]) => {
+        void server!.orchestrator.deleteSession(session.id);
+        return upsertProject(input);
+      }) as ThinnyDatabase["upsertProject"];
+
+      await server!.orchestrator.discoverExternalSessions();
+      expect(db.getSessionByNativeId("claude", "native-1")).toBeNull();
+      // The reading wrote nothing of the agent: the default adapter of ZCode may read the real Mac.
+      expect(db.listSessions({ agentType: "claude" })).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test("ignores what the agent still says of a session the owner deleted", async () => {
+    const { session, path } = await make();
+    await server!.call("DELETE", `/api/sessions/${session.id}`);
+    // The conversation is opened again in the agent, which tells the daemon its turn is over.
+    const res = await server!.call("POST", "/hooks/agent", { agentType: "claude", session_id: "native-1", cwd: path, event: "stop", message: "Done" });
+
+    // The agent is answered, so it does not repeat itself, but nothing is written.
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, ignored: "session_deleted" });
+    expect(server!.db.getSessionByNativeId("claude", "native-1")).toBeNull();
+    expect(server!.db.listSessions({})).toEqual([]);
+  });
+
+  test("drops the promise to run a cut order again when its session is deleted meanwhile", async () => {
+    const { session } = await make();
+    const orchestrator = server!.orchestrator;
+    // The promise the daemon keeps for an order the network cut, due as soon as the Mac is awake.
+    const recoveries = (orchestrator as unknown as { recoveries: Map<string, { order: string; plan: RecoveryPlan }> }).recoveries;
+    recoveries.set(session.id, { order: "Do the thing", plan: { when: "awake", at: null, kind: "network" } });
+    // The Mac is asked whether a run may start: the owner deletes the session at that very moment.
+    orchestrator.awake.mayStart = async () => {
+      void orchestrator.deleteSession(session.id);
+      return { ok: true, reason: null };
+    };
+
+    await expect(orchestrator.settleRecoveries()).resolves.toBe(0);
+    expect(recoveries.size).toBe(0);
+    expect(server!.db.listSessions({})).toEqual([]);
   });
 
   test.each(["running", "waiting_approval"] as const)("refuses a session that is %s, and keeps it", async (status) => {

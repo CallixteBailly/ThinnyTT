@@ -60,6 +60,18 @@ interface GalleryProps {
 }
 
 /**
+ * The theme the arrows of a gallery reach: the next one, the previous one, the first or the last.
+ * Null for a key that moves nothing. The list wraps at both ends, as a group of radios does.
+ */
+export function galleryStep(key: string, index: number, length: number): number | null {
+  if (key === "ArrowRight" || key === "ArrowDown") return (index + 1) % length;
+  if (key === "ArrowLeft" || key === "ArrowUp") return (index - 1 + length) % length;
+  if (key === "Home") return 0;
+  if (key === "End") return length - 1;
+  return null;
+}
+
+/**
  * The themes of one appearance, one card each. The cards are radios: the arrows move the choice
  * and the focus together, as in a group of native radios, and Tab reaches the chosen card alone.
  */
@@ -70,15 +82,10 @@ const ThemeGallery: React.FC<GalleryProps> = ({ label, description, themes, valu
   const groupId = useId();
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const index = themes.indexOf(value);
-    let next = index;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % themes.length;
-    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + themes.length) % themes.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = themes.length - 1;
-    else return;
+    const next = galleryStep(event.key, themes.indexOf(value), themes.length);
+    if (next === null) return;
     event.preventDefault();
-    onPick(themes[next]);
+    onPick(themes[next]!);
     document.getElementById(`${groupId}-${themes[next]}`)?.focus();
   };
 

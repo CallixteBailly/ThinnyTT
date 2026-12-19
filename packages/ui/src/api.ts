@@ -445,6 +445,61 @@ export interface ComposioAccountPayload {
   createdAt: string | null;
 }
 
+/** An account the OpenConnector runtime holds: its service, and the name that selects it. */
+export interface OpenConnectorAccountPayload {
+  id: string;
+  service: string;
+  alias: string | null;
+  status: string;
+  displayName: string;
+  authType: string;
+  isDefault: boolean;
+}
+
+/** A service of the OpenConnector catalog, as a search of the settings lists it. */
+export interface OpenConnectorServicePayload {
+  service: string;
+  displayName: string;
+  categories: string[];
+  authTypes: string[];
+}
+
+/** The accounts here are those of the OpenConnector runtime, not those of Composio: the key is replaced. */
+export interface OpenConnectorStatusPayload extends Omit<KeyServiceStatusPayload, "accounts"> {
+  /**
+   * The origin the connector talks to, as it was written and held: the hosted gateway, or the one
+   * that was saved. Kept when the runtime cannot be reached, null when none could be held.
+   */
+  origin: string | null;
+  serviceCount: number | null;
+  originSaved: boolean;
+  originFromEnv: boolean;
+  savedOrigin: string;
+  /** An administrator token is in place: a runtime the owner hosts asks for it to manage accounts. */
+  adminKeySaved: boolean;
+  adminKeyFromEnv: boolean;
+  mutatingAllowed: boolean;
+  /** Null when the accounts could not be read, or no token is in place. */
+  accounts: OpenConnectorAccountPayload[] | null;
+  accountError: string | null;
+}
+
+/** What the OpenConnector runtime answers when a sign-in is started. */
+export interface OpenConnectorSignInPayload {
+  authorizationUrl: string;
+  connectionRequestId: string;
+  expiresAt: string | null;
+}
+
+/** Where a request of sign-in stands on the side of the runtime: initiated, connected, failed or expired. */
+export interface OpenConnectorConnectionRequestPayload {
+  status: string;
+  service: string;
+  appId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
 export interface WhatsAppStatusPayload extends KeyServiceStatusPayload {
   phoneNumberId: string;
   recipient: string;
@@ -473,6 +528,7 @@ export interface ServicesStatusPayload {
   notion: KeyServiceStatusPayload;
   n8n: KeyServiceStatusPayload;
   composio: KeyServiceStatusPayload;
+  openconnector: OpenConnectorStatusPayload;
   whatsapp: WhatsAppStatusPayload;
   browser: IsolatedBrowserStatusPayload;
   nudges: { enabled: boolean; lastRun: NudgeRunPayload | null };
@@ -499,7 +555,8 @@ export interface VaultStatePayload {
   lastFill: VaultFillReportPayload | null;
 }
 
-export type ServiceKeyName = "linear" | "notion" | "n8n" | "composio" | "whatsapp";
+/** The services whose key is saved on a row of the tab Services. The administrator token of a hosted runtime has its own. */
+export type ServiceKeyName = "linear" | "notion" | "n8n" | "composio" | "openconnector" | "openconnector-admin" | "whatsapp";
 
 /** What an import of the memory put back on the projects of this machine, and what it left out. */
 export interface MemoryImportProjects {
@@ -1005,6 +1062,17 @@ export const api = {
     );
   },
 
+  /**
+   * Deletes a session of ThinnyTT and what it holds. The agent that ran it is not touched. Refused
+   * while a turn of the session runs: the failure then carries `code: "session_running"`.
+   */
+  async deleteSession(id: string): Promise<{ ok: boolean; id: string }> {
+    return requestJson<{ ok: boolean; id: string }>(
+      `/api/sessions/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  },
+
   /** Shows a file linked in a session transcript in Finder (daemon checks it sits inside the session folder). */
   async revealSessionPath(
     id: string,
@@ -1402,6 +1470,56 @@ export const api = {
       `/api/connectors/composio/connections/${encodeURIComponent(connectedAccountId)}`,
       { method: "DELETE" }
     );
+  },
+
+  /** The address of an OpenConnector runtime of the owner: a public https origin. The hosted one when forgotten. */
+  async saveOpenConnectorOrigin(url: string): Promise<OpenConnectorStatusPayload> {
+    return requestJson<OpenConnectorStatusPayload>("/api/connectors/openconnector/origin", {
+      method: "PUT",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  async clearOpenConnectorOrigin(): Promise<OpenConnectorStatusPayload> {
+    return requestJson<OpenConnectorStatusPayload>("/api/connectors/openconnector/origin", { method: "DELETE" });
+  },
+
+  /** Whether the assistant runs an OpenConnector action that modifies without asking first. */
+  async allowOpenConnectorMutating(allowed: boolean): Promise<OpenConnectorStatusPayload> {
+    return requestJson<OpenConnectorStatusPayload>("/api/connectors/openconnector/mutating", {
+      method: "PUT",
+      body: JSON.stringify({ allowed }),
+    });
+  },
+
+  /** Searches the catalog of the OpenConnector runtime by a word of a service name or category. */
+  async findOpenConnectorServices(query: string): Promise<{ services: OpenConnectorServicePayload[] }> {
+    return requestJson<{ services: OpenConnectorServicePayload[] }>(
+      `/api/connectors/openconnector/providers?q=${encodeURIComponent(query)}`
+    );
+  },
+
+  /** Asks the runtime for its sign-in page: the owner opens it in their own browser. */
+  async startOpenConnectorSignIn(service: string): Promise<OpenConnectorSignInPayload> {
+    return requestJson<OpenConnectorSignInPayload>("/api/connectors/openconnector/connections", {
+      method: "POST",
+      body: JSON.stringify({ service }),
+    });
+  },
+
+  /** Reads where a sign-in stands. The settings ask again until it ends. */
+  async readOpenConnectorSignIn(connectionRequestId: string): Promise<OpenConnectorConnectionRequestPayload> {
+    return requestJson<OpenConnectorConnectionRequestPayload>(
+      `/api/connectors/openconnector/connections/requests/${encodeURIComponent(connectionRequestId)}`
+    );
+  },
+
+  /** The key of a provider goes to the runtime once, through the daemon: nothing here keeps it. */
+  async connectOpenConnectorWithKey(service: string, apiKey: string): Promise<{ connection: OpenConnectorAccountPayload }> {
+    return requestJson<{ connection: OpenConnectorAccountPayload }>("/api/connectors/openconnector/connections", {
+      method: "POST",
+      body: JSON.stringify({ service, authType: "api_key", apiKey }),
+    });
   },
 
   /** Reads the emails the owner sent and proposes their writing style; saved only when asked. */

@@ -34,6 +34,13 @@ import {
   type ChatTurn,
 } from "./assistant-memory";
 import {
+  FOLLOW_UP_MAX_TOKENS,
+  followUpRequest,
+  followUpSystemPrompt,
+  type AssistantFollowUps,
+} from "./assistant-followups";
+import { shownCommand } from "./computer-use-command";
+import {
   CONFIRMATION_TTL_MS,
   agreementAtStart,
   describeTimingWords,
@@ -41,7 +48,13 @@ import {
   isConfirmationExpired,
 } from "./assistant-confirmation";
 import { buildUsageReport, monthRange } from "./usage-report";
-import { evaluateOwnerPolicy } from "./policy-guard";
+import {
+  builtInToolGate,
+  evaluateOwnerPolicy,
+  OPEN_CONNECTOR_RUN_TOOL,
+  openConnectorCallOf,
+  type OpenConnectorOperation,
+} from "./policy-guard";
 import type { IntegrationTools } from "./integrations";
 import { computerBatchFromTool, computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
 import { getGitDiff } from "./git";
@@ -50,7 +63,21 @@ import { LLM_PROVIDERS } from "./llm-providers";
 import { buildByokPlan, MemoryByokKeyStore, type ByokKeyStore, type ByokPlan, type ByokRouteCandidate } from "./byok";
 import { createLlmClient, type LlmChatMessage, type LlmToolSpec } from "./llm-client";
 import { resolveModels, resolveReplyPath, type LlmClassifyFallback, type RouteDecision } from "./model-router";
-import { readAnthropicContent, readOpenAiAssistantMessage, type ReplyDeltaSink } from "./model-stream";
+import {
+  CHAT_TURN_MAX_TOKENS,
+  answerIsCut,
+  answerIsEmpty,
+  closingInstruction,
+  closingReport,
+  cutArgumentsError,
+  readToolArguments,
+} from "./assistant-closing";
+import {
+  readAnthropicContent,
+  readOpenAiAssistantMessage,
+  type OpenAiAssistantMessage,
+  type ReplyDeltaSink,
+} from "./model-stream";
 import type { ThinnyOrchestrator } from "./orchestrator";
 import type { OutlookMessage } from "./outlook-connector";
 import { normalizeScheduleTiming, type ScheduleInput } from "./schedule";
@@ -135,6 +162,8 @@ type ProposedAction =
       ruleText: string;
       what: string;
       title: string;
+      /** What the catalog of OpenConnector said the action does when it was proposed, for its replay. */
+      openConnectorOperation?: OpenConnectorOperation;
     };
 
 type PendingAction = ProposedAction & {
@@ -506,6 +535,14 @@ export class JarvisSupervisor {
         { ok: true; messages: OutlookMessage[] } | { ok: false; error: string }
       >)
     | null = null;
+  /**
+   * Tells, when it ends, the work a turn of the conversation launched: a session at work, a
+   * command still running. Wired by the daemon; an assistant built bare lets a turn end with the
+   * reply, as before 2026-12-19.
+   */
+  public followUps: AssistantFollowUps | null = null;
+  /** What the current turn answers: a follow-up says what came of it. */
+  private currentQuestion: { text: string; language: ResolvedLanguage } | null = null;
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
@@ -667,6 +704,9 @@ export class JarvisSupervisor {
     if (input.source === "voice" && this.spoken.echoes(input.text)) {
       return this.ignoreEcho(input.text, language);
     }
+    // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
+    // the question stays the one of that request.
+    if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
 
     // Read before the message is stored, so the history holds what came before it. What nothing
     // said again for ninety days goes first: it is neither recalled nor sent to the model.
@@ -947,6 +987,7 @@ export class JarvisSupervisor {
         what: p.what,
         detail: p.ruleText,
         ruleText: p.ruleText,
+        openConnectorCall: openConnectorCallOf(p.toolName, p.args),
         proposedAt: p.proposedAt,
         expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
       };
@@ -1167,7 +1208,11 @@ export class JarvisSupervisor {
     action: JarvisActionResult;
   }> {
     if (pending.kind === "tool") {
-      return this.executeTool(pending.toolName, pending.args, { skipConfirmPolicy: true });
+      // The replay is judged as its card was: with what the catalog said when the owner said yes.
+      return this.executeTool(pending.toolName, pending.args, {
+        skipConfirmPolicy: true,
+        confirmedOperation: pending.openConnectorOperation,
+      });
     }
     if (pending.kind === "create") {
       try {
@@ -1291,7 +1336,7 @@ export class JarvisSupervisor {
   public async executeTool(
     toolName: string,
     args: Record<string, unknown>,
-    options?: { skipConfirmPolicy?: boolean },
+    options?: { skipConfirmPolicy?: boolean; confirmedOperation?: OpenConnectorOperation },
   ): Promise<{ ok: boolean; result: unknown; action: JarvisActionResult }> {
     // A model that repeats an action is stopped before it acts again.
     // An explicitly confirmed replay bypasses the duplicate-call loop guard.
@@ -1306,17 +1351,37 @@ export class JarvisSupervisor {
       }
     }
     // Policy lives in the server, not only the prompt: owner rules are enforced deterministically.
+    const rules = this.orchestrator.db.listRules();
+    const settings = this.orchestrator.db.getSettings();
+    // What the catalog of OpenConnector says the action does, when one is named: read or write is
+    // its word before the words of the id. A runtime out of reach says nothing, and null is passed on.
+    // A confirmed replay is not asked again: it keeps the word its card was shown with.
+    const openConnectorOperation =
+      toolName !== OPEN_CONNECTOR_RUN_TOOL || typeof args.actionId !== "string" || !this.integrations?.openConnectorOperation
+        ? null
+        : options?.confirmedOperation !== undefined
+          ? options.confirmedOperation
+          : await this.integrations.openConnectorOperation(args.actionId);
     const policy = evaluateOwnerPolicy({
       toolName,
       args,
-      rules: this.orchestrator.db.listRules(),
-      standingInstruction: this.orchestrator.db.getSettings().standingInstruction,
+      rules,
+      standingInstruction: settings.standingInstruction,
+      openConnectorOperation,
     });
     if (policy.decision === "deny") {
       return refused(toolName, policy.reason);
     }
+    // Then what ThinnyTT asks by itself: an action of OpenConnector that modifies, until the owner allows it.
+    const gate =
+      policy.decision === "confirm"
+        ? { decision: "confirm" as const, text: policy.rule.text }
+        : builtInToolGate(toolName, args, {
+            openConnectorMutatingAllowed: settings.openConnectorMutatingAllowed,
+            openConnectorOperation,
+          });
     if (
-      policy.decision === "confirm" &&
+      gate.decision === "confirm" &&
       !options?.skipConfirmPolicy &&
       toolName !== "create_schedule" &&
       toolName !== "delete_schedule"
@@ -1330,18 +1395,21 @@ export class JarvisSupervisor {
               ? args.project.trim()
               : typeof args.prompt === "string" && args.prompt.trim()
                 ? args.prompt.trim().slice(0, 80)
-                : typeof args.url === "string" && args.url.trim()
-                  ? args.url.trim()
-                  : typeof args.app === "string" && args.app.trim()
-                    ? args.app.trim()
-                    : toolName;
+                : typeof args.actionId === "string" && args.actionId.trim()
+                  ? args.actionId.trim()
+                  : typeof args.url === "string" && args.url.trim()
+                    ? args.url.trim()
+                    : typeof args.app === "string" && args.app.trim()
+                      ? args.app.trim()
+                      : toolName;
       const pending = this.propose({
         kind: "tool",
         toolName,
         args,
-        ruleText: policy.rule.text,
+        ruleText: gate.text,
         title: `${toolName}: ${targetHint}`,
         what: `run ${toolName} (${targetHint})`,
+        openConnectorOperation,
       });
       return {
         ok: true,
@@ -1349,13 +1417,13 @@ export class JarvisSupervisor {
           waiting: true,
           id: pending.id,
           action: pending.what,
-          rule: policy.rule.text,
+          rule: gate.text,
           note: PROPOSAL_NOTE,
         },
         action: {
           tool: toolName,
           ok: true,
-          summary: `Confirmation required by rule: "${policy.rule.text}"`,
+          summary: `Confirmation required by rule: "${gate.text}"`,
         },
       };
     }
@@ -1412,6 +1480,8 @@ export class JarvisSupervisor {
             title,
             prompt,
           });
+          // A session that works is told when its turn ends: this reply does not wait for it.
+          if (prompt) this.watchLaunchedSession(session.id, prompt);
           return {
             ok: true,
             result: session,
@@ -1446,6 +1516,8 @@ export class JarvisSupervisor {
             };
           }
           const { session } = await this.orchestrator.dispatchOrder(target.id, prompt);
+          // The order is told when its turn ends: this reply does not wait for it.
+          this.watchLaunchedSession(session.id, prompt);
           return {
             ok: true,
             result: session,
@@ -1592,6 +1664,41 @@ export class JarvisSupervisor {
           };
         }
 
+        case "computer_run_command": {
+          // The assistant has no shell of its own: this is how it knows what a command printed.
+          const app = typeof args.app === "string" && args.app.trim() ? args.app.trim() : "Terminal";
+          const res = await this.orchestrator.computerUse.runCommand({
+            command: typeof args.command === "string" ? args.command : "",
+            app,
+            waitMs: typeof args.waitMs === "number" ? args.waitMs : undefined,
+          });
+          // A command that runs still is told when it ends: this reply does not wait for it.
+          if (res.ok && res.stillRunning && res.typed) this.watchRunningCommand(app, res.typed);
+          const firstLine = res.output.split("\n")[0] ?? "";
+          return {
+            ok: res.ok,
+            result: res.ok
+              ? {
+                  output: res.output,
+                  exitCode: res.exitCode,
+                  stillRunning: res.stillRunning,
+                  truncated: res.truncated,
+                  totalChars: res.totalChars,
+                  durationMs: res.durationMs,
+                }
+              : { error: res.error },
+            action: {
+              tool: toolName,
+              ok: res.ok,
+              summary: res.ok
+                ? res.stillRunning
+                  ? `still running after ${Math.round(res.durationMs / 1000)} s`
+                  : `exit ${res.exitCode ?? "?"}: ${truncateSummary(firstLine, 80) || "no output"}`
+                : (res.error ?? "Command not run"),
+            },
+          };
+        }
+
         case "computer_status": {
           const status = await this.orchestrator.computerUse.getStatus();
           return {
@@ -1610,7 +1717,8 @@ export class JarvisSupervisor {
           const res = await this.orchestrator.computerUse.executeBatch(req);
           return {
             ok: res.ok,
-            result: res,
+            // The steps that could not be read are named, so the model sees where it went wrong.
+            result: req.dropped.length > 0 ? { ...res, dropped: req.dropped } : res,
             action: {
               tool: toolName,
               ok: res.ok,
@@ -3118,6 +3226,8 @@ export class JarvisSupervisor {
               history,
               facts,
               onDelta,
+              // The light lane is for what the words say is simple: it answers without reasoning.
+              decision.path !== "fast",
             );
       this.logRoute(decision, model, startedAt, firstTokenMs, "ok", route!.providerId);
       return reply;
@@ -3236,23 +3346,29 @@ export class JarvisSupervisor {
         model: candidate.model,
         messages,
         tools,
-        maxTokens: 600,
+        maxTokens: CHAT_TURN_MAX_TOKENS,
         stream: true,
         onDelta,
       });
       if (reply.toolCalls.length === 0) {
-        const replyText = reply.content.trim() || "OK";
-        return { replyText, speechText: toSpeechText(replyText), actions };
+        return this.completeByokAnswer(client, candidate.model, messages, reply.content, actions, language, onDelta);
       }
       // What the model said before calling its tools is not the reply: the stream starts over.
       if (reply.content.trim()) onDelta?.("", true);
       messages.push({ role: "assistant", content: reply.content, toolCalls: reply.toolCalls });
       for (const call of reply.toolCalls) {
-        let parsedArgs: Record<string, unknown> = {};
-        try {
-          parsedArgs = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
-        } catch {
-          parsedArgs = {};
+        const parsedArgs = readToolArguments(call.function.arguments);
+        if (!parsedArgs) {
+          // A call whose arguments stopped on the budget would run on nothing: the model is told why.
+          const cut = cutArgumentsError();
+          actions.push({ tool: call.function.name, ok: false, summary: cut.summary });
+          messages.push({
+            role: "tool",
+            toolCallId: call.id,
+            toolName: call.function.name,
+            content: JSON.stringify({ error: cut.error }),
+          });
+          continue;
         }
         const exec = await this.executeTool(call.function.name, parsedArgs);
         actions.push(exec.action);
@@ -3265,8 +3381,65 @@ export class JarvisSupervisor {
       }
     }
 
-    const fallback = language === "en" ? "Actions executed." : "Actions executees.";
-    return { replyText: fallback, speechText: fallback, actions };
+    return this.closeByokTurn(client, candidate.model, messages, actions, language, onDelta);
+  }
+
+  /** One ask on a lane BYOK that leaves the tools out: the text of the answer, or null. */
+  private async askByokAnswer(
+    client: ReturnType<typeof createLlmClient>,
+    model: string,
+    messages: LlmChatMessage[],
+    onDelta?: ReplyDeltaSink,
+  ): Promise<string | null> {
+    try {
+      const reply = await client.chat({ model, messages, maxTokens: CHAT_TURN_MAX_TOKENS, stream: true, onDelta });
+      return reply.content.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The answer of a turn a lane BYOK ended without a tool. An empty one is asked for again;
+   * one that is still empty is replaced by what the daemon knows of the turn (before 2026-12-18
+   * it was given as "OK").
+   */
+  private async completeByokAnswer(
+    client: ReturnType<typeof createLlmClient>,
+    model: string,
+    messages: LlmChatMessage[],
+    content: string,
+    actions: JarvisActionResult[],
+    language: ResolvedLanguage,
+    onDelta?: ReplyDeltaSink,
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+    const whole = content.trim();
+    if (whole) return { replyText: whole, speechText: toSpeechText(whole), actions };
+    const again = await this.askByokAnswer(client, model, messages, onDelta);
+    if (again) return { replyText: again, speechText: toSpeechText(again), actions };
+    return { ...closingReport(actions, language, "model-silent"), actions };
+  }
+
+  /**
+   * The turns of tools ran out on a lane BYOK: one ask without tools, then what the daemon knows
+   * of the turn (before 2026-12-18 the reply was "Actions executed." whatever had been done).
+   */
+  private async closeByokTurn(
+    client: ReturnType<typeof createLlmClient>,
+    model: string,
+    messages: LlmChatMessage[],
+    actions: JarvisActionResult[],
+    language: ResolvedLanguage,
+    onDelta?: ReplyDeltaSink,
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+    const answer = await this.askByokAnswer(
+      client,
+      model,
+      [...messages, { role: "user", content: closingInstruction() }],
+      onDelta,
+    );
+    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
+    return { ...closingReport(actions, language, "turns-over"), actions };
   }
 
   /** One line per turn: what the order was read as, which model answered it, and what it cost. */
@@ -3729,8 +3902,12 @@ export class JarvisSupervisor {
           properties: { monthlyBudgetUsd: { type: ["number", "null"] } },
         },
       },
-      // Computer Use is offered to the model only while it is switched on in the settings.
-      ...(this.orchestrator.db.getSettings().computerUseEnabled ? computerUseToolSchemas() : []),
+      // Computer Use is offered to the model only while it is switched on in the settings. The
+      // assistant reads no image and has no shell: the screenshot says the first, the command
+      // tool lends the second.
+      ...(this.orchestrator.db.getSettings().computerUseEnabled
+        ? computerUseToolSchemas({ vision: false, command: true })
+        : []),
       // The outside services lend their tools only while they are configured.
       ...(this.integrations ? this.integrations.schemas() : []),
     ];
@@ -3878,7 +4055,7 @@ export class JarvisSupervisor {
         },
         body: JSON.stringify({
           model: model || "claude-sonnet-4-20250514",
-          max_tokens: 600,
+          max_tokens: CHAT_TURN_MAX_TOKENS,
           system: this.buildSystemPrompt(language, facts),
           tools,
           messages,
@@ -3899,8 +4076,13 @@ export class JarvisSupervisor {
         .map((b) => String(b.text));
 
       if (toolUses.length === 0) {
-        const replyText = textParts.join("\n").trim() || "OK";
-        return { replyText, speechText: toSpeechText(replyText), actions };
+        const whole = textParts.join("\n").trim();
+        if (whole) return { replyText: whole, speechText: toSpeechText(whole), actions };
+        // An empty answer is asked for again; one that is still empty is replaced by what the
+        // daemon knows of the turn (before 2026-12-18 it was given as "OK").
+        const again = await this.askAnthropicAnswer(apiKey, model, language, facts, messages, onDelta);
+        if (again) return { replyText: again, speechText: toSpeechText(again), actions };
+        return { ...closingReport(actions, language, "model-silent"), actions };
       }
       // What the model said before calling its tools is not the reply: the stream starts over.
       if (textParts.join("").trim()) onDelta?.("", true);
@@ -3921,8 +4103,51 @@ export class JarvisSupervisor {
       messages.push({ role: "user", content: toolResults });
     }
 
-    const fallback = language === "en" ? "Actions executed." : "Actions executees.";
-    return { replyText: fallback, speechText: fallback, actions };
+    // The turns of tools ran out: one ask without tools, then what the daemon knows of the turn.
+    const answer = await this.askAnthropicAnswer(apiKey, model, language, facts, [
+      ...messages,
+      { role: "user", content: closingInstruction() },
+    ], onDelta);
+    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
+    return { ...closingReport(actions, language, "turns-over"), actions };
+  }
+
+  /** One ask to Anthropic that leaves the tools out: the text of the answer, or null. */
+  private async askAnthropicAnswer(
+    apiKey: string,
+    model: string,
+    language: ResolvedLanguage,
+    facts: readonly string[],
+    messages: Array<{ role: "user" | "assistant"; content: unknown }>,
+    onDelta?: ReplyDeltaSink,
+  ): Promise<string | null> {
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: model || "claude-sonnet-4-20250514",
+          max_tokens: CHAT_TURN_MAX_TOKENS,
+          system: this.buildSystemPrompt(language, facts),
+          messages,
+          stream: true,
+        }),
+      });
+      if (!res.ok) return null;
+      return (
+        (await readAnthropicContent(res, onDelta))
+          .filter((b) => b.type === "text" && typeof b.text === "string")
+          .map((b) => String(b.text))
+          .join("\n")
+          .trim() || null
+      );
+    } catch {
+      return null;
+    }
   }
 
   private staticEndpointForProvider(providerId: keyof typeof LLM_PROVIDERS): string {
@@ -3958,8 +4183,13 @@ export class JarvisSupervisor {
     history: readonly ChatTurn[] = [],
     facts: readonly string[] = [],
     onDelta?: ReplyDeltaSink,
+    reasoning = true,
   ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
     const safeUrl = this.staticEndpointForProvider(providerId);
+    // Z.ai reasons before it answers, within the budget of tokens. The light lane leaves the
+    // reasoning out: on 2026-12-18 it used the whole budget of a short answer, which came back empty.
+    const zai = providerId === "zai" || providerId === "zai-coding-plan";
+    const reasoningField = zai && !reasoning ? { thinking: { type: "disabled" } } : {};
     // From here on, a failure is the model's: it is said so unless a reply comes back.
     this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
 
@@ -3991,8 +4221,9 @@ export class JarvisSupervisor {
           model,
           messages,
           tools,
-          max_tokens: 600,
+          max_tokens: CHAT_TURN_MAX_TOKENS,
           stream: true,
+          ...reasoningField,
         }),
       });
 
@@ -4006,19 +4237,21 @@ export class JarvisSupervisor {
       const toolCalls = msg.tool_calls ?? [];
 
       if (toolCalls.length === 0) {
-        const replyText = msg.content.trim() || "OK";
-        return { replyText, speechText: toSpeechText(replyText), actions };
+        return this.completeOpenAiAnswer({ url: safeUrl, key: apiKey, model, providerId, language }, msg, messages, actions, onDelta);
       }
       // What the model said before calling its tools is not the reply: the stream starts over.
       if (msg.content.trim()) onDelta?.("", true);
 
-      messages.push(msg as unknown as Record<string, unknown>);
+      // The reason the provider stopped is read here, and is not sent back to it.
+      messages.push({ role: "assistant", content: msg.content, ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) });
       for (const tc of toolCalls) {
-        let parsedArgs: Record<string, unknown> = {};
-        try {
-          parsedArgs = JSON.parse(tc.function.arguments || "{}") as Record<string, unknown>;
-        } catch {
-          parsedArgs = {};
+        const parsedArgs = readToolArguments(tc.function.arguments);
+        if (!parsedArgs) {
+          // A call whose arguments stopped on the budget would run on nothing: the model is told why.
+          const cut = cutArgumentsError();
+          actions.push({ tool: tc.function.name, ok: false, summary: cut.summary });
+          messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ error: cut.error }) });
+          continue;
         }
         const exec = await this.executeTool(tc.function.name, parsedArgs);
         actions.push(exec.action);
@@ -4030,8 +4263,83 @@ export class JarvisSupervisor {
       }
     }
 
-    const fallback = language === "en" ? "Actions executed." : "Actions executees.";
-    return { replyText: fallback, speechText: fallback, actions };
+    return this.closeOpenAiTurn({ url: safeUrl, key: apiKey, model, providerId, language }, messages, actions, onDelta);
+  }
+
+  /**
+   * One ask that leaves the tools out and, on Z.ai, the reasoning with them: the answer of a
+   * turn, or the second ask of one that came back empty or cut. Null when the provider refused.
+   */
+  private async askOpenAiAnswer(
+    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS },
+    messages: Array<Record<string, unknown>>,
+    onDelta?: ReplyDeltaSink,
+  ): Promise<OpenAiAssistantMessage | null> {
+    const safeUrl = this.staticEndpointForProvider(route.providerId);
+    const zai = route.providerId === "zai" || route.providerId === "zai-coding-plan";
+    try {
+      const res = await fetch(safeUrl, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${route.key}`,
+        },
+        body: JSON.stringify({
+          model: route.model,
+          messages,
+          max_tokens: CHAT_TURN_MAX_TOKENS,
+          stream: true,
+          ...(zai ? { thinking: { type: "disabled" } } : {}),
+        }),
+      });
+      if (!res.ok) return null;
+      return await readOpenAiAssistantMessage(res, onDelta);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The answer of a turn the model ended without a tool. One that is whole is the reply. One
+   * that is empty or cut by the budget of tokens is asked for again, without tools nor reasoning;
+   * one that is still missing is replaced by what the daemon knows of the turn. Before 2026-12-18
+   * an empty answer was given as "OK".
+   */
+  private async completeOpenAiAnswer(
+    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
+    msg: OpenAiAssistantMessage,
+    messages: Array<Record<string, unknown>>,
+    actions: JarvisActionResult[],
+    onDelta?: ReplyDeltaSink,
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+    const text = msg.content.trim();
+    if (text && !answerIsCut(msg.finish_reason)) {
+      return { replyText: text, speechText: toSpeechText(text), actions };
+    }
+    // What was said of a cut answer is not the reply: it is asked for again from its start.
+    if (text) onDelta?.("", true);
+    const answer = (await this.askOpenAiAnswer(route, messages, onDelta))?.content.trim() ?? "";
+    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
+    return { ...closingReport(actions, route.language, "model-silent"), actions };
+  }
+
+  /**
+   * The turns of tools ran out: the model is asked once more to answer, with no tool left to
+   * call. One that writes nothing is replaced by what the daemon knows of the turn. Before
+   * 2026-12-18 the reply was "Actions executed." whatever had been done.
+   */
+  private async closeOpenAiTurn(
+    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
+    messages: Array<Record<string, unknown>>,
+    actions: JarvisActionResult[],
+    onDelta?: ReplyDeltaSink,
+  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+    const answer = (
+      await this.askOpenAiAnswer(route, [...messages, { role: "user", content: closingInstruction() }], onDelta)
+    )?.content.trim();
+    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
+    return { ...closingReport(actions, route.language, "turns-over"), actions };
   }
 
   // Memory of the assistant, on the model of the memory service of OpenJarvis
@@ -4072,6 +4380,44 @@ export class JarvisSupervisor {
    */
   public askModelText(system: string, user: string, maxTokens: number): Promise<string | null> {
     return this.askModel(system, user, maxTokens);
+  }
+
+  /**
+   * What the assistant says when work it launched ends: written by its model from what the user
+   * asked and from what came of it, to be read aloud. Null when no model is configured or when
+   * the request failed: the words of the daemon are said then.
+   */
+  public followUpAnswer(question: string, outcome: string, language: ResolvedLanguage): Promise<string | null> {
+    return this.askModelText(
+      followUpSystemPrompt(this.assistantName(), language),
+      followUpRequest(question, outcome),
+      FOLLOW_UP_MAX_TOKENS,
+    );
+  }
+
+  /** Keeps a session this turn launched, to tell when its turn ends. Bookkeeping: it never fails the launch. */
+  private watchLaunchedSession(sessionId: string, order: string): void {
+    try {
+      this.followUps?.watchSession(sessionId, { ...this.questionOfTurn(order), orderSent: order });
+    } catch (error) {
+      console.error("[jarvis] the follow-up of a session could not be kept:", error);
+    }
+  }
+
+  /** Keeps a command this turn typed that runs still, to tell when it ends. Bookkeeping: it never fails the call. */
+  private watchRunningCommand(app: string, typed: string): void {
+    try {
+      this.followUps?.watchCommand({ ...this.questionOfTurn(shownCommand(typed)), app, typed });
+    } catch (error) {
+      console.error("[jarvis] the follow-up of a command could not be kept:", error);
+    }
+  }
+
+  /** The question a follow-up answers: the one of the turn, else the words of what was launched. */
+  private questionOfTurn(fallback: string): { question: string; language: ResolvedLanguage } {
+    if (this.currentQuestion) return { question: this.currentQuestion.text, language: this.currentQuestion.language };
+    const preferred = this.orchestrator.db.getSettings().language;
+    return { question: fallback, language: detectLanguage(fallback, preferred === "auto" ? undefined : preferred) };
   }
 
   /**

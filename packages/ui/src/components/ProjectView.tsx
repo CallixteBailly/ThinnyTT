@@ -21,6 +21,8 @@ export interface ProjectViewProps {
   onCloseSession: (sessionId: string) => Promise<void>;
   onArchiveSession: (sessionId: string) => Promise<void>;
   onReopenSession: (sessionId: string) => Promise<void>;
+  /** Deletes a session of ThinnyTT. The agent that ran it is not touched. Absent: the section Sessions does not delete. */
+  onDeleteSession?: (sessionId: string) => Promise<void>;
   /** Deletes the registered project (never offered for the no-project group). */
   onDeleteProject: (projectId: string) => void | Promise<void>;
   /** Replaces the project in the list of the shell, after a change of its scope. */
@@ -125,6 +127,10 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
         agents={props.agents}
         agentModels={props.agentModels}
         onOpenSettings={props.onOpenSettings}
+        sessions={group.allSessions}
+        retryingSessions={props.retryingSessions}
+        onResumeSession={props.onRetrySession}
+        onDeleteSession={props.onDeleteSession}
       />
     </div>
   );

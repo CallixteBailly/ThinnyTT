@@ -1,12 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { createElement, type ReactElement } from "react";
+import { createElement, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS } from "@thinnytt/shared";
-import type { KeyServiceStatusPayload, ServicesStatusPayload } from "../src/api";
-import { ServicesPaneBody } from "../src/components/settings/ServicesPane";
+import type { KeyServiceStatusPayload, OpenConnectorStatusPayload, ServicesStatusPayload } from "../src/api";
+import {
+  OC_RESULTS_SHOWN,
+  OpenConnectorServiceRow,
+  ServicesPaneBody,
+  openConnectorAccountLine,
+  openConnectorRuntimeLine,
+  openConnectorSearchNote,
+  openConnectorWays,
+} from "../src/components/settings/ServicesPane";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
-import { itr } from "../src/integrationsStrings";
+import { INT_DICT, itr } from "../src/integrationsStrings";
 
 // Rendered once, without a browser: the daemon is never asked, so what shows is what shows first.
 // No emoji, no pictograph, no arrow: the words carry the meaning alone.
@@ -30,12 +38,33 @@ const keyless: KeyServiceStatusPayload = {
   keyFromEnv: false,
 };
 
+const ocIdle: OpenConnectorStatusPayload = {
+  name: "openconnector",
+  configured: false,
+  connected: false,
+  lastError: null,
+  keySaved: false,
+  keyFromEnv: false,
+  envVar: "THINNY_OPENCONNECTOR_TOKEN",
+  origin: null,
+  serviceCount: null,
+  originSaved: false,
+  originFromEnv: false,
+  savedOrigin: "",
+  adminKeySaved: false,
+  adminKeyFromEnv: false,
+  mutatingAllowed: false,
+  accounts: null,
+  accountError: null,
+};
+
 function makeServices(patch: Partial<ServicesStatusPayload> = {}): ServicesStatusPayload {
   return {
     linear: keyless,
     notion: { ...keyless, name: "notion" },
     n8n: { ...keyless, name: "n8n" },
     composio: { ...keyless, name: "composio" },
+    openconnector: ocIdle,
     whatsapp: {
       ...keyless,
       name: "whatsapp",
@@ -82,8 +111,8 @@ describe("the outside services tab", () => {
     }
     expect(html).toContain('id="set-n8n-url"');
     expect(html).not.toMatch(/id="set-n8n-url"[^>]*disabled/);
-    // Four keys: never shown in clear.
-    expect(html.match(/type="password"/g)).toHaveLength(4);
+    // Five keys, the token of OpenConnector among them: never shown in clear.
+    expect(html.match(/type="password"/g)).toHaveLength(5);
     expect(html).not.toMatch(/type="text"[^>]*value="[^"]+"/);
     // The connect buttons wait for the key of Composio, in view.
     expect(html).toMatch(/disabled=""[^>]*>Connecter Gmail</);
@@ -96,7 +125,12 @@ describe("the outside services tab", () => {
     const html = renderBody(makeServices(), "en");
     expect(html).toContain("Each service lends its tools to the assistant");
     expect(html).toContain("No tool lent to the assistant yet.");
-    expect(html.match(/type="password"/g)).toHaveLength(4);
+    expect(html).toContain("OpenConnector lends the assistant the whole catalog of its runtime");
+    expect(html).toContain(
+      "Runtime declared: https://connector.oomol.com. Without an API token, nothing is asked for now."
+    );
+    expect(html).toContain("Run the actions that modify without asking");
+    expect(html.match(/type="password"/g)).toHaveLength(5);
   });
 
   test("keeps the words plain: no pictograph, no em dash, no gradient or blur", () => {
@@ -176,9 +210,237 @@ describe("the outside services tab", () => {
     // Every row of the group is a row of the group: no list item outside a list.
     expect(html).not.toContain("<li");
   });
+
+  test("gives OpenConnector its group: token, runtime in use, accounts, the search of its catalog, and a switch at rest", () => {
+    const html = renderBody(makeServices());
+    expect(html).toMatch(/set-group-title">OpenConnector</);
+    expect(html).toContain("OpenConnector prête à l'assistant le catalogue entier de son runtime");
+    for (const id of ["set-openconnector-key", "set-openconnector-origin", "set-openconnector-find", "set-openconnector-mutating"]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    // Without a token, the runtime is the gateway OOMOL hosts, nothing was asked of it, and its catalog cannot be searched yet.
+    expect(html).toContain(
+      "Runtime déclaré : https://connector.oomol.com. Sans jeton API, rien n'est demandé pour l'instant."
+    );
+    expect(html).toMatch(/id="set-openconnector-find"[\s\S]*?<button type="button" class="btn btn-sm" disabled=""/);
+    // The switch rests off: an action that modifies waits for the owner.
+    expect(html).toMatch(/id="set-openconnector-mutating"[^>]*role="switch"/);
+    expect(html).not.toMatch(/id="set-openconnector-mutating"[^>]*checked/);
+    expect(html).not.toContain("Oublier l'adresse");
+    // Without a token, nothing is said of accounts.
+    expect(html).not.toContain("Aucun compte connecté");
+    expect(html).not.toContain("Sans compte");
+  });
+
+  test("says of OpenConnector which runtime it goes to, the size of its catalog, and each account on a line", () => {
+    const html = renderBody(
+      makeServices({
+        openconnector: {
+          ...ocIdle,
+          configured: true,
+          connected: true,
+          keySaved: true,
+          origin: "https://runtime.example.org",
+          originSaved: true,
+          savedOrigin: "https://runtime.example.org",
+          serviceCount: 1791,
+          mutatingAllowed: true,
+          accounts: [
+            { id: "c1", service: "github", alias: "work", status: "active", displayName: "GitHub", authType: "oauth2", isDefault: true },
+            { id: "c2", service: "github", alias: "perso", status: "active", displayName: "GitHub", authType: "api_key", isDefault: false },
+            { id: "c3", service: "gmail", alias: null, status: "active", displayName: "Gmail", authType: "oauth2", isDefault: false },
+          ],
+        },
+      }),
+    );
+    expect(html).toContain("Runtime en cours : https://runtime.example.org");
+    expect(html).toContain("1791 services au catalogue");
+    expect(html).toContain("work (github), par défaut, perso (github), gmail");
+    // With accounts, the way to forget them is named.
+    expect(html).toContain("se fait dans la console du runtime : https://runtime.example.org");
+    expect(html).toContain("Oublier l'adresse");
+    // The switch says that the actions which modify go without asking.
+    expect(html).toMatch(/id="set-openconnector-mutating"[^>]*checked=""/);
+  });
+
+  test("keeps an address of OpenConnector read from the launch, and says when its accounts cannot be read", () => {
+    const fromEnv = renderBody(
+      makeServices({
+        openconnector: { ...ocIdle, originFromEnv: true, originSaved: true, savedOrigin: "https://env.example.org" },
+      }),
+    );
+    expect(fromEnv).toMatch(/id="set-openconnector-origin"[^>]*disabled/);
+    expect(fromEnv).not.toContain("Oublier l'adresse");
+    expect(fromEnv).toContain("(fournie au lancement)");
+    const unread = renderBody(
+      makeServices({ openconnector: { ...ocIdle, configured: true, keySaved: true, accountError: "The accounts were refused" } }),
+    );
+    expect(unread).toContain("Les comptes n'ont pas pu être lus.");
+    expect(unread).toContain("The accounts were refused");
+    expect(unread).not.toContain("Aucun compte connecté");
+    const empty = renderBody(
+      makeServices({ openconnector: { ...ocIdle, configured: true, keySaved: true, accounts: [] } }),
+    );
+    expect(empty).toContain("Aucun compte connecté pour l'instant.");
+    expect(empty).not.toContain("console du runtime");
+  });
+
+  test("gives the administrator token its row for a runtime of the owner only, and says whether it is there", () => {
+    // The gateway OOMOL hosts takes one key for everything: no row for a second one.
+    expect(renderBody(makeServices())).not.toContain('id="set-openconnector-admin-key"');
+    const hosted = makeServices({
+      openconnector: { ...ocIdle, originSaved: true, savedOrigin: "https://runtime.example.org", origin: "https://runtime.example.org" },
+    });
+    const none = renderBody(hosted);
+    expect(none).toContain('id="set-openconnector-admin-key"');
+    expect(none).toContain("Jeton administrateur");
+    expect(none).toContain("Seul un runtime hébergé chez toi le demande, pour connecter des comptes depuis ici.");
+    // Nothing is there, and nothing is claimed about a runtime that never tested it.
+    expect(none).toMatch(/t-idle">Non configuré<\/strong>/);
+    expect(none).not.toContain(">Oublier la clé<");
+    expect(none.match(/type="password"/g)).toHaveLength(6);
+
+    // Kept: the row says so, without saying that anything was reached, since nothing tests it from here.
+    const saved = renderBody({ ...hosted, openconnector: { ...hosted.openconnector, adminKeySaved: true } });
+    expect(saved).toMatch(/t-completed">Clé enregistrée\.<\/strong>/);
+    expect(saved.match(/>Oublier la clé</g)?.length).toBe(1);
+    expect(saved).not.toContain("injoignable");
+    // Read from the launch: said, and not forgotten from here.
+    const fromEnv = renderBody({ ...hosted, openconnector: { ...hosted.openconnector, adminKeySaved: true, adminKeyFromEnv: true } });
+    expect(fromEnv.match(/\(fournie au lancement\)/g)?.length).toBe(1);
+    expect(fromEnv).not.toContain(">Oublier la clé<");
+    // A key kept for the hosted gateway keeps its row, so that it can be forgotten.
+    expect(
+      renderBody(makeServices({ openconnector: { ...ocIdle, adminKeySaved: true } }))
+    ).toContain('id="set-openconnector-admin-key"');
+    // In English.
+    expect(renderBody(hosted, "en")).toContain("Administrator token");
+  });
+
+  test("names a runtime of OpenConnector by what the daemon could do with it", () => {
+    const url = "https://runtime.example.org";
+    expect(openConnectorRuntimeLine("fr", { connected: true, configured: true }, url)).toBe(`Runtime en cours : ${url}`);
+    expect(openConnectorRuntimeLine("fr", { connected: false, configured: true }, url)).toBe(
+      `Runtime déclaré : ${url}. Il ne répond pas pour l'instant.`
+    );
+    expect(openConnectorRuntimeLine("fr", { connected: false, configured: false }, url)).toBe(
+      `Runtime déclaré : ${url}. Sans jeton API, rien n'est demandé pour l'instant.`
+    );
+    expect(openConnectorRuntimeLine("en", { connected: false, configured: true }, url)).toBe(
+      `Runtime declared: ${url}. It does not answer for now.`
+    );
+    // A token is there and the runtime does not answer: the row still names the runtime it was told to talk to.
+    const down = renderBody(
+      makeServices({ openconnector: { ...ocIdle, configured: true, keySaved: true, origin: url, originSaved: true, savedOrigin: url, lastError: "refused" } })
+    );
+    expect(down).toContain(`Runtime déclaré : ${url}. Il ne répond pas pour l'instant.`);
+  });
+
+  test("says when a search of the catalog lists only part of what it found", () => {
+    const services = Array.from({ length: OC_RESULTS_SHOWN + 1 }, (_, index) => ({ service: `svc${index}` }));
+    expect(openConnectorSearchNote("fr", null)).toBe("");
+    expect(openConnectorSearchNote("fr", { services: [], query: "zzz" })).toBe("Aucun service ne répond à « zzz ».");
+    expect(openConnectorSearchNote("fr", { services: services.slice(0, OC_RESULTS_SHOWN), query: "git" })).toBe("");
+    expect(openConnectorSearchNote("fr", { services, query: "git" })).toBe(
+      "12 services affichés sur 13. Précise la recherche pour voir les autres."
+    );
+    expect(openConnectorSearchNote("en", { services, query: "git" })).toBe(
+      "12 of 13 services shown. Narrow the search to see the others."
+    );
+  });
+});
+
+describe("a service of the OpenConnector catalog", () => {
+  const GITHUB = { service: "github", displayName: "GitHub", categories: ["developer"], authTypes: ["oauth2", "api_key"] };
+  const NEWS = { service: "hackernews", displayName: "Hacker News", categories: [], authTypes: ["no_auth"] };
+  const ODD = { service: "odd", displayName: "Odd", categories: [], authTypes: ["custom"] };
+
+  function renderRow(patch: Partial<ComponentProps<typeof OpenConnectorServiceRow>>, lang: UiLang = "fr"): string {
+    const el: ReactElement = createElement(OpenConnectorServiceRow, {
+      service: GITHUB,
+      connected: false,
+      configured: true,
+      busy: false,
+      waiting: false,
+      keyOpen: false,
+      keyValue: "",
+      onSignIn: () => undefined,
+      onToggleKey: () => undefined,
+      onSendKey: () => undefined,
+      ...patch,
+    });
+    return renderToStaticMarkup(
+      createElement(LangProvider, { lang }, createElement(SettingsProvider, { value: bag }, el)),
+    ).replaceAll("&#x27;", "'");
+  }
+
+  test("offers a sign-in, or a key sent once, by what it accepts", () => {
+    const closed = renderRow({});
+    expect(closed).toContain(">Connecter GitHub<");
+    // The button names what it does, and closes the field once it is open.
+    expect(closed).toContain(">Utiliser une clé API<");
+    // With the token in place, both stand ready.
+    expect(closed).not.toMatch(/disabled=""/);
+    expect(closed).not.toContain('type="password"');
+    expect(closed).not.toContain("console du runtime");
+
+    const open = renderRow({ keyOpen: true });
+    expect(open).toContain('id="set-openconnector-key-github"');
+    expect(open).toContain(">Masquer la clé API<");
+    expect(open).not.toContain(">Utiliser une clé API<");
+    expect(open).toContain('placeholder="Colle la clé de GitHub ici"');
+    expect(open).toContain(">Envoyer la clé<");
+    // The key goes only once something was typed.
+    expect(open).toMatch(/<button type="button" class="btn btn-sm" disabled=""[^>]*>Envoyer la clé</);
+
+    // A service without an account needs none, and one with its own credentials goes through the console.
+    const news = renderRow({ service: NEWS });
+    expect(news).toContain("Sans compte : utilisable dès que le jeton du runtime est en place.");
+    expect(news).not.toContain("<button");
+    const odd = renderRow({ service: ODD });
+    expect(odd).toContain("Ce service se connecte depuis la console du runtime.");
+    expect(odd).not.toContain("<button");
+  });
+
+  test("waits for the token of the runtime, and follows one sign-in at a time", () => {
+    expect(renderRow({ configured: false })).toMatch(/<button type="button" class="btn btn-sm" disabled=""[^>]*>Connecter GitHub</);
+    expect(renderRow({ configured: false })).toMatch(/<button type="button" class="btn btn-sm" disabled=""[^>]*>Utiliser une clé API</);
+    const waiting = renderRow({ waiting: true, note: "En attente de ta signature dans le navigateur" });
+    expect(waiting).toMatch(/<button type="button" class="btn btn-sm" disabled=""[^>]*>Connecter GitHub</);
+    expect(waiting).toContain("En attente de ta signature dans le navigateur");
+    // A service that has an account says so.
+    expect(renderRow({ connected: true })).toMatch(/developer, Connecté/);
+    // In English, the same.
+    expect(renderRow({}, "en")).toContain(">Connect GitHub<");
+    expect(renderRow({ keyOpen: true }, "en")).toContain('placeholder="Paste the key of GitHub here"');
+  });
+
+  test("reads how a service connects, and names an account on one line", () => {
+    expect(openConnectorWays(GITHUB)).toEqual({ signIn: true, apiKey: true, noAuth: false });
+    expect(openConnectorWays(NEWS)).toEqual({ signIn: false, apiKey: false, noAuth: true });
+    expect(openConnectorWays(ODD)).toEqual({ signIn: false, apiKey: false, noAuth: false });
+    const base = { id: "c", service: "github", alias: "work", status: "active", displayName: "GitHub", authType: "oauth2", isDefault: false };
+    expect(openConnectorAccountLine("fr", base)).toBe("work (github)");
+    expect(openConnectorAccountLine("fr", { ...base, isDefault: true })).toBe("work (github), par défaut");
+    expect(openConnectorAccountLine("fr", { ...base, alias: null })).toBe("github");
+    expect(openConnectorAccountLine("en", { ...base, isDefault: true })).toBe("work (github), the default");
+  });
 });
 
 describe("the words of the outside services", () => {
+  test("say the same things in both languages", () => {
+    expect(Object.keys(INT_DICT.en).sort()).toEqual(Object.keys(INT_DICT.fr).sort());
+    for (const lang of ["fr", "en"] as const) {
+      for (const text of Object.values(INT_DICT[lang])) {
+        expect(text).not.toContain(String.fromCharCode(0x2014));
+        expect(text).not.toMatch(NO_PICTOGRAPH);
+      }
+    }
+    expect(itr("fr", "ocSignInConnected", { service: "GitHub" })).toBe("GitHub est connecté.");
+    expect(itr("fr", "ocKeyConnected", { alias: "work", service: "github" })).toBe("Compte connecté : work (github).");
+    expect(itr("en", "ocServiceCount", { count: 1791 })).toBe("1791 services in the catalog");
+  });
+
   test("fill their placeholders and say the refusal of a key", () => {
     expect(itr("fr", "connectService", { service: "Gmail" })).toBe("Connecter Gmail");
     expect(itr("en", "browserAvailable", { path: "/usr/bin/chromium" })).toBe(

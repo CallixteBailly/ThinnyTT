@@ -50,6 +50,8 @@ export interface OpenAiAssistantMessage {
   role: "assistant";
   content: string;
   tool_calls?: OpenAiToolCall[];
+  /** Why the provider stopped: "length" when the budget of tokens cut the answer or its tool calls. */
+  finish_reason?: string | null;
 }
 
 /**
@@ -62,18 +64,23 @@ export async function readOpenAiAssistantMessage(
 ): Promise<OpenAiAssistantMessage> {
   if (!isEventStream(res)) {
     const data = (await res.json()) as {
-      choices?: Array<{ message?: { role?: string; content?: string | null; tool_calls?: OpenAiToolCall[] } }>;
+      choices?: Array<{
+        finish_reason?: string | null;
+        message?: { role?: string; content?: string | null; tool_calls?: OpenAiToolCall[] };
+      }>;
     };
     const message = data.choices?.[0]?.message;
     return {
       role: "assistant",
       content: typeof message?.content === "string" ? message.content : "",
       ...(message?.tool_calls ? { tool_calls: message.tool_calls } : {}),
+      ...(data.choices?.[0]?.finish_reason ? { finish_reason: data.choices[0].finish_reason } : {}),
     };
   }
 
   let content = "";
   const toolCalls = new Map<number, OpenAiToolCall>();
+  let finishReason: string | null = null;
   for await (const line of sseLines(res)) {
     const payload = dataPayload(line);
     if (payload === null) continue;
@@ -88,6 +95,7 @@ export async function readOpenAiAssistantMessage(
             function?: { name?: string; arguments?: string };
           }>;
         };
+        finish_reason?: string | null;
       }>;
     };
     try {
@@ -96,6 +104,9 @@ export async function readOpenAiAssistantMessage(
       continue;
     }
     const delta = chunk.choices?.[0]?.delta;
+    if (typeof chunk.choices?.[0]?.finish_reason === "string") {
+      finishReason = chunk.choices[0].finish_reason;
+    }
     if (typeof delta?.content === "string" && delta.content) {
       content += delta.content;
       onDelta?.(delta.content);
@@ -113,7 +124,7 @@ export async function readOpenAiAssistantMessage(
     }
   }
 
-  const message: OpenAiAssistantMessage = { role: "assistant", content };
+  const message: OpenAiAssistantMessage = { role: "assistant", content, finish_reason: finishReason };
   if (toolCalls.size > 0) {
     message.tool_calls = [...toolCalls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
   }

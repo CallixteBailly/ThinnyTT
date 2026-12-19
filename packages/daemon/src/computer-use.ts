@@ -1,6 +1,15 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import {
+  afterLine,
+  capOutput,
+  commandEnd,
+  commandLine,
+  commandProblem,
+  freshText,
+  textOfTree,
+} from "./computer-use-command";
 import type {
   ComputerUseActionName,
   ComputerUseActionRequest,
@@ -12,6 +21,36 @@ import type {
 } from "@thinnytt/shared";
 
 export type ComputerUseRunner = (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+
+/** A command to run in a terminal. */
+export interface ComputerUseCommandRequest {
+  /** The command, on one line. */
+  command: string;
+  /** The terminal application that runs it (Terminal when not given). */
+  app?: string;
+  /** How long to wait for its end, in milliseconds: 60 000 by default, 300 000 at most. */
+  waitMs?: number;
+}
+
+/** How a command run in a terminal went. */
+export interface ComputerUseCommandResult {
+  ok: boolean;
+  /** What the command printed: from its line to the mark of its end, or so far. */
+  output: string;
+  truncated: boolean;
+  totalChars: number;
+  /** The status the shell gave the command, when its end was read. */
+  exitCode: number | null;
+  /** True when the command had not ended when the wait ran out. */
+  stillRunning: boolean;
+  /** The line typed in the terminal, the closing echo included. */
+  typed: string;
+  durationMs: number;
+  error?: string;
+}
+
+/** How often the text of the terminal is read while a command runs. */
+const COMMAND_POLL_MS = 400;
 
 const MUTATING_ACTIONS = new Set<ComputerUseActionName>([
   "open_app",
@@ -524,7 +563,12 @@ export class ComputerUseService {
         break;
       }
       case "type": {
-        const cleanText = typeof req.text === "string" ? sanitizeShortArg(req.text, 500) : "";
+        const cleanText =
+          typeof req.text === "string"
+            ? req.keepSpaces === true
+              ? req.text.replace(/\0/g, "").slice(0, 500)
+              : sanitizeShortArg(req.text, 500)
+            : "";
         if (!cleanText) {
           return fail("text is required");
         }
@@ -542,7 +586,13 @@ export class ComputerUseService {
             tok,
           );
         if (parts.length === 0 || parts.length > 5 || !parts.every(validToken)) {
-          return fail("Invalid key combo");
+          // The model learns the shape and the tokens: on 2026-12-18 it read "Invalid key combo"
+          // and sent the same call again.
+          return fail(
+            `Invalid key combo "${cleanCombo.slice(0, 40)}": write tokens joined by "+", as "return", "cmd+c" or "ctrl+shift+z" ` +
+              "(cmd, ctrl, alt, shift, return, enter, tab, escape, space, backspace, delete, up, down, left, right, home, end, " +
+              "pageup, pagedown, f1 to f12, a letter or a digit).",
+          );
         }
         subcommand = "key";
         extraArgs.push("--combo", parts.join("+"));
@@ -588,7 +638,11 @@ export class ComputerUseService {
         total: 0,
         durationMs: 0,
         results: [],
-        error: "Batch steps array is empty",
+        // The shape of a step is said: a bare "empty" made the model send the same call again.
+        error:
+          "No step of the batch could run: each step is an object with an \"action\" " +
+          "(open_app, open_url, wait, click_element, click, move, type, key, scroll) and the fields of that action, " +
+          'as {"action":"key","combo":"return"} or {"action":"type","text":"ls","pressEnter":true}.',
       };
     }
 
@@ -625,5 +679,114 @@ export class ComputerUseService {
       results,
       error: firstError,
     };
+  }
+
+  /**
+   * The text written in the window an application has in front, whole: what its text areas hold
+   * (a terminal, a document, a page). The tree of the interface alone cuts each at 200 characters.
+   */
+  public async readText(app?: string, pid?: number): Promise<{ ok: boolean; text: string; error?: string }> {
+    const extraArgs: string[] = [];
+    if (app) extraArgs.push("--app", sanitizeShortArg(app, 120));
+    if (typeof pid === "number" && Number.isFinite(pid) && pid > 0) {
+      extraArgs.push("--pid", String(Math.floor(pid)));
+    }
+    const raw = await this.runHelper("ax-tree", [...extraArgs, "--max-depth", "12", "--max-nodes", "300"]);
+    if (raw.ok !== true) {
+      return { ok: false, text: "", error: String(raw.error ?? "The text of the window could not be read") };
+    }
+    return { ok: true, text: textOfTree(raw) };
+  }
+
+  /**
+   * Runs a command in a terminal, in front of the user, and returns what it printed. The line is
+   * closed by an echo of the status the shell gives it: that mark, read in the whole text of the
+   * window, says the command is over. One that has not ended when the wait runs out is said to
+   * run still, with what it printed so far.
+   */
+  public async runCommand(
+    req: ComputerUseCommandRequest,
+    meta?: { pollMs?: number },
+  ): Promise<ComputerUseCommandResult> {
+    const startedAt = Date.now();
+    const command = typeof req.command === "string" ? req.command : "";
+    const problem = commandProblem(command);
+    if (problem) {
+      return {
+        ok: false,
+        output: "",
+        truncated: false,
+        totalChars: 0,
+        exitCode: null,
+        stillRunning: false,
+        typed: "",
+        durationMs: 0,
+        error: problem,
+      };
+    }
+    const { line, marked } = commandLine(command);
+    const app = typeof req.app === "string" && req.app.trim() ? req.app.trim() : "Terminal";
+    const asked = typeof req.waitMs === "number" && Number.isFinite(req.waitMs) ? req.waitMs : 60_000;
+    const waitMs = Math.max(200, Math.min(300_000, Math.round(asked)));
+    const pollMs = Math.max(5, Math.min(2000, Math.round(meta?.pollMs ?? COMMAND_POLL_MS)));
+
+    const before = await this.readText(app);
+    const opened = await this.executeAction({ action: "open_app", app });
+    if (!opened.ok) {
+      return { ...this.emptyCommand(line), durationMs: Date.now() - startedAt, error: opened.error ?? "The terminal could not be opened" };
+    }
+    const typed = await this.executeAction({ action: "type", text: line, pressEnter: true, keepSpaces: true });
+    if (!typed.ok) {
+      return { ...this.emptyCommand(line), durationMs: Date.now() - startedAt, error: typed.error ?? "The command could not be typed" };
+    }
+
+    const deadline = startedAt + waitMs;
+    let lastSeen: string | null = null;
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      const fresh = freshText((await this.readText(app)).text, before.text, line);
+      if (marked) {
+        const end = commandEnd(fresh, line);
+        if (end) {
+          return {
+            ok: true,
+            ...capOutput(end.output),
+            exitCode: end.exitCode,
+            stillRunning: false,
+            typed: line,
+            durationMs: Date.now() - startedAt,
+          };
+        }
+      } else {
+        // Nothing marks the end of a command started in the background: it is left alone once the
+        // window stops changing.
+        const seen = afterLine(fresh, line);
+        if (seen === lastSeen) {
+          return {
+            ok: true,
+            ...capOutput(seen),
+            exitCode: null,
+            stillRunning: false,
+            typed: line,
+            durationMs: Date.now() - startedAt,
+          };
+        }
+        lastSeen = seen;
+      }
+      if (Date.now() >= deadline) break;
+    }
+
+    return {
+      ok: true,
+      ...capOutput(afterLine(freshText((await this.readText(app)).text, before.text, line), line)),
+      exitCode: null,
+      stillRunning: true,
+      typed: line,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  private emptyCommand(typed: string): ComputerUseCommandResult {
+    return { ok: false, output: "", truncated: false, totalChars: 0, exitCode: null, stillRunning: false, typed, durationMs: 0 };
   }
 }

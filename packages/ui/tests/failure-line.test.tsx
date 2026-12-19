@@ -110,6 +110,17 @@ describe("why a session is in error, in the words of the console", () => {
       "the usage limit of the plan was reached",
     );
     expect(getSessionPreviewText(session("error"), undefined, "en").text).toContain("Cannot connect to API");
+    // In English, the head the daemon writes itself stands.
+    expect(getSessionPreviewText(session("error"), undefined, "en").text).toBe(
+      "Error: Cannot connect to API: getaddrinfo ENOTFOUND zcode.z.ai",
+    );
+    // In French, that head alone is said in French: the words of the agent stand as written.
+    expect(getSessionPreviewText(session("error"), undefined, "fr").text).toBe(
+      "Erreur : Cannot connect to API: getaddrinfo ENOTFOUND zcode.z.ai",
+    );
+    const running = { ...session("running"), lastSummary: "Running: Add the search bar" };
+    expect(getSessionPreviewText(running, undefined, "fr").text).toBe("En cours : Add the search bar");
+    expect(getSessionPreviewText(running, undefined, "en").text).toBe("Running: Add the search bar");
   });
 
   test("the page of a failed session says the cause under its title and over the error of the agent", () => {

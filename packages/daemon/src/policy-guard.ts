@@ -6,7 +6,12 @@
  * Pure deterministic logic: zero network calls, zero LLM calls, impossible for a model to bypass.
  */
 import { createHash } from "node:crypto";
-import type { AssistantRule } from "@thinnytt/shared";
+import {
+  OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
+  OPEN_CONNECTOR_GATE_TEXT,
+  type AssistantRule,
+  type PendingOpenConnectorCall,
+} from "@thinnytt/shared";
 
 /** Tool names that cause external, mutating, or desktop-automation side effects. */
 const MUTATING_TOOLS = new Set<string>([
@@ -27,6 +32,7 @@ const MUTATING_TOOLS = new Set<string>([
   "computer_key",
   "computer_scroll",
   "computer_batch",
+  "computer_run_command",
   "linear_create_issue",
   "linear_update_issue",
   "linear_comment_issue",
@@ -41,6 +47,228 @@ const MUTATING_TOOLS = new Set<string>([
   "browser_type",
   "vault_fill",
 ]);
+
+/** The tool that runs an action of the OpenConnector catalog: what it modifies depends on the action it names. */
+export const OPEN_CONNECTOR_RUN_TOOL = "openconnector_run_action";
+
+/**
+ * What the catalog of the runtime says an action does: it reads, it writes, or it destroys. Null
+ * when the catalog was not asked, or said nothing (an older runtime, a runtime out of reach).
+ */
+export type OpenConnectorOperation = "read" | "write" | "destructive" | null;
+
+/**
+ * The first words of an action of OpenConnector that only reads. They decide when the catalog is
+ * silent: an action whose first word is not one of these modifies, and a word that modifies
+ * anywhere in the name wins over them ("get_or_create" creates).
+ */
+const READ_VERBS: ReadonlySet<string> = new Set([
+  "get",
+  "list",
+  "search",
+  "find",
+  "fetch",
+  "read",
+  "query",
+  "lookup",
+  "describe",
+  "retrieve",
+  "check",
+  "count",
+  "view",
+  "show",
+  "preview",
+  "download",
+]);
+
+/** The words that say an action of OpenConnector modifies, wherever they stand in its name. */
+const MODIFYING_WORDS: ReadonlySet<string> = new Set([
+  "accept",
+  "add",
+  "append",
+  "apply",
+  "approve",
+  "archive",
+  "assign",
+  "attach",
+  "block",
+  "buy",
+  "cancel",
+  "clear",
+  "clone",
+  "close",
+  "comment",
+  "commit",
+  "copy",
+  "create",
+  "decline",
+  "delete",
+  "deny",
+  "deploy",
+  "destroy",
+  "detach",
+  "disable",
+  "dismiss",
+  "drop",
+  "duplicate",
+  "edit",
+  "enable",
+  "erase",
+  "execute",
+  "export",
+  "favorite",
+  "fire",
+  "flag",
+  "flush",
+  "follow",
+  "fork",
+  "generate",
+  "grant",
+  "import",
+  "insert",
+  "install",
+  "invite",
+  "launch",
+  "lock",
+  "mark",
+  "merge",
+  "move",
+  "mute",
+  "patch",
+  "pay",
+  "pin",
+  "post",
+  "publish",
+  "purchase",
+  "push",
+  "put",
+  "reject",
+  "remove",
+  "rename",
+  "replace",
+  "reply",
+  "reset",
+  "restore",
+  "revoke",
+  "run",
+  "save",
+  "send",
+  "set",
+  "share",
+  "star",
+  "start",
+  "stop",
+  "submit",
+  "terminate",
+  "toggle",
+  "transfer",
+  "trigger",
+  "uninstall",
+  "unlock",
+  "unshare",
+  "update",
+  "upload",
+  "upsert",
+  "watch",
+  "write",
+]);
+
+/** The rule of the owner that speaks of the connector itself, by any of its names in the two languages. */
+const OPEN_CONNECTOR_DOMAIN = /\b(?:openconnector|open[ -]connector|connecteurs?|services?\s+externes?|outside\s+services?)\b/i;
+
+export { OPEN_CONNECTOR_DESTRUCTIVE_TEXT, OPEN_CONNECTOR_GATE_TEXT };
+
+/**
+ * The words that keep the confirmation whatever the catalog says: an act that destroys, pays,
+ * moves money or opens a door is asked about even on an action the catalog mislabels. Chosen on
+ * the catalog of the runtime itself: fifty of its fifteen thousand reads carry one of them
+ * ("get_deploy", "get_refund"). "Share" is left out: it also names a part of a whole.
+ */
+const ALWAYS_ASKED_WORDS: ReadonlySet<string> = new Set([
+  "apply",
+  "approve",
+  "assign",
+  "buy",
+  "cancel",
+  "charge",
+  "clear",
+  "close",
+  "delete",
+  "deploy",
+  "destroy",
+  "disable",
+  "drop",
+  "enable",
+  "erase",
+  "execute",
+  "fire",
+  "grant",
+  "insert",
+  "kill",
+  "launch",
+  "move",
+  "pay",
+  "payout",
+  "publish",
+  "purge",
+  "push",
+  "refund",
+  "remove",
+  "rename",
+  "replace",
+  "reset",
+  "revoke",
+  "send",
+  "stop",
+  "submit",
+  "terminate",
+  "toggle",
+  "transfer",
+  "truncate",
+  "uninstall",
+  "upsert",
+  "wipe",
+  "withdraw",
+  "write",
+]);
+
+/**
+ * Whether an action of OpenConnector modifies. The catalog of the runtime says what an action
+ * does, and it is right far more often than a name: its word stands, under the net of the words
+ * that are always asked about. When it is silent, the words of the name alone decide, so no
+ * request is needed and nothing a service answers can sway it. What is not an action id modifies.
+ */
+export function openConnectorActionMutates(actionId: string, operation: OpenConnectorOperation = null): boolean {
+  const dot = actionId.indexOf(".");
+  if (dot < 0) return true;
+  const words = actionId
+    .slice(dot + 1)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.length === 0) return true;
+  if (words.some((word) => ALWAYS_ASKED_WORDS.has(word))) return true;
+  if (operation === "read") return false;
+  if (operation === "write" || operation === "destructive") return true;
+  if (words.some((word) => MODIFYING_WORDS.has(word))) return true;
+  return !READ_VERBS.has(words[0]!);
+}
+
+/**
+ * Whether a call modifies something outside the session. The tool decides, and for the catalog of
+ * OpenConnector the action it names, as the catalog says of it: a call that names it in another
+ * shape is taken as one that modifies, since nothing says it reads.
+ */
+export function isMutatingCall(
+  toolName: string,
+  args: Record<string, unknown>,
+  openConnectorOperation: OpenConnectorOperation = null,
+): boolean {
+  if (toolName === OPEN_CONNECTOR_RUN_TOOL) {
+    return typeof args.actionId !== "string" || openConnectorActionMutates(args.actionId, openConnectorOperation);
+  }
+  return MUTATING_TOOLS.has(toolName);
+}
 
 /** Patterns expressing a hard prohibition ("never", "jamais", "interdit", "do not"). */
 const DENY_CUES =
@@ -60,6 +288,11 @@ interface DomainMatcher {
   tools: readonly string[];
   /** Optional regex matched against serialized action arguments (prompt, title, project, url, app). */
   argPattern?: RegExp;
+  /**
+   * Instead of a domain that the rule and the action may each enter by a different door: the rule
+   * and the action must name the same one of these. A rule about Linear is not about GitHub issues.
+   */
+  sameWords?: readonly RegExp[];
 }
 
 const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
@@ -97,6 +330,7 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
       "computer_key",
       "computer_scroll",
       "computer_batch",
+      "computer_run_command",
     ],
   },
   {
@@ -156,9 +390,55 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
     ],
   },
   {
+    // The same for an action of OpenConnector, which can name any service: the rule covers it
+    // when it names the service or the thing the action writes, in the words of its id.
+    id: "outside_write_oc",
+    rulePattern:
+      /\b(?:linear|notion|tickets?|issues?|wiki|composio|gmail|google\s+(?:calendar|drive|agenda)|drive)\b/i,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    sameWords: [
+      /\blinear\b/i,
+      /\bnotion\b/i,
+      /\btickets?\b/i,
+      /\bissues?\b/i,
+      /\bwiki\b/i,
+      /\bcomposio\b/i,
+      /\bgmail\b/i,
+      /\bgoogle\s+(?:calendar|drive|agenda)\b/i,
+      /\bdrive\b/i,
+    ],
+  },
+  {
     id: "workflow",
     rulePattern: /\b(?:workflows?|n8n|automatisations?|automations?)\b/i,
     tools: ["n8n_run_webhook", "n8n_set_active"],
+  },
+  {
+    id: "workflow_oc",
+    rulePattern: /\b(?:workflows?|n8n|automatisations?|automations?)\b/i,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    argPattern: /\b(?:workflows?|n8n|automations?|scenario)\b/i,
+  },
+  {
+    // A rule about the connector itself covers every action of OpenConnector that modifies.
+    id: "openconnector",
+    rulePattern: OPEN_CONNECTOR_DOMAIN,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+  },
+  {
+    // An action of OpenConnector that sends or publishes: the rule names the act, and the id of
+    // the action carries its verb, read as words.
+    id: "openconnector_message",
+    rulePattern: /\b(?:e-?mails?|mails?|courriels?|messages?\s+externes?|whatsapp|telegram|envoyer?|publier?|send|publish|post)\b/i,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    argPattern: /\b(?:e-?mails?|mails?|courriels?|outlook|envoyer|repondre|reply|send|post|publish|message|whatsapp|telegram)\b/i,
+  },
+  {
+    // An action of OpenConnector that moves money: its id names the service or the act.
+    id: "openconnector_payment",
+    rulePattern: /\b(?:payer?|paiements?|acheter?|achats?|carte\s+bancaire|virement|pay(?:ment)?|purchase|buy|checkout|billing|stripe|refund)\b/i,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    argPattern: /\b(?:payer?|paiements?|achats?|checkout|stripe|virement|pay|payment|purchase|buy|refund|invoice|billing|transfer)\b/i,
   },
   {
     id: "isolated_browser",
@@ -174,9 +454,17 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
     argPattern: /\b(?:git\s+push|push|deploy|deployer|deploiement|production|prod|publish|publier|release)\b/i,
   },
   {
+    // The same for an action of OpenConnector: an id says "deployment" where a prompt says "deploy".
+    id: "git_push_deploy_oc",
+    rulePattern:
+      /\b(?:git\s+push|force\s+push|pousser\s+sur|deployer?|deploiement|deploy|production|prod|publier?|publish|release)\b/i,
+    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    argPattern: /\b(?:git\s+push|push|deploy\w*|deployer|deploiement|production|prod|publier?|publish|release)\b/i,
+  },
+  {
     id: "delete_files",
     rulePattern: /\b(?:supprimer?|effacer?|rm\s+-rf|delete|drop\s+table|detruire)\b/i,
-    tools: ["create_session", "continue_session", "send_order", "start_mission", "delete_schedule"],
+    tools: ["create_session", "continue_session", "send_order", "start_mission", "delete_schedule", OPEN_CONNECTOR_RUN_TOOL],
     argPattern: /\b(?:supprimer?|effacer?|rm\s+-rf|delete|drop|detruire|wipe|purge)\b/i,
   },
 ];
@@ -290,26 +578,57 @@ function serializeArgs(args: Record<string, unknown>): string {
   return fold(parts.join(" "));
 }
 
+/** The action a call of OpenConnector names, as words: a rule reads "send" in "send_email". */
+function actionWords(toolName: string, args: Record<string, unknown>): string {
+  if (toolName !== OPEN_CONNECTOR_RUN_TOOL || typeof args.actionId !== "string") return "";
+  // A name in camelCase is two words to a rule: "listRepos" is read as "list repos".
+  const spelled = args.actionId.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  return ` ${fold(spelled).replace(/[^a-z0-9]+/g, " ")}`;
+}
+
 /** Extracts distinctive target tokens (project names, domains, tool names) from a rule. */
 function distinctiveRuleTokens(foldedRule: string): string[] {
   const words = foldedRule.match(/[a-z0-9._-]{4,}/g) ?? [];
   return words.filter((w) => !STOPWORDS.has(w) && !/^\d+$/.test(w));
 }
 
-function ruleMatchesAction(foldedRule: string, toolName: string, foldedArgs: string): boolean {
+/** The service an action of OpenConnector names, when its name has two characters at least. */
+function serviceOfAction(toolName: string, args: Record<string, unknown>): string | null {
+  if (toolName !== OPEN_CONNECTOR_RUN_TOOL || typeof args.actionId !== "string") return null;
+  const service = args.actionId.slice(0, args.actionId.indexOf("."));
+  return /^[a-z0-9][a-z0-9_-]+$/.test(service) ? service : null;
+}
+
+function ruleMatchesAction(
+  foldedRule: string,
+  toolName: string,
+  foldedArgs: string,
+  service: string | null = null,
+  readsCatalogAction = false,
+  targetArgs: string = foldedArgs,
+): boolean {
   // 1. Direct tool name mention (e.g. "Never run computer_type" or "Ask before archive_session")
   if (foldedRule.includes(toolName.toLowerCase())) return true;
 
   // 2. Semantic domain matchers (checked against tool + optional argument pattern)
   for (const domain of DOMAIN_MATCHERS) {
+    // A read of the OpenConnector catalog is matched by a rule that needs no word in the action:
+    // a rule about an act (sending, deploying, deleting) is about what changes, and a read changes
+    // nothing. What stops a read names it: its service, its connector, a target of its input.
+    if (readsCatalogAction && (domain.argPattern || domain.sameWords)) continue;
     if (!domain.rulePattern.test(foldedRule)) continue;
     if (!domain.tools.includes(toolName)) continue;
+    if (domain.sameWords) {
+      if (domain.sameWords.some((word) => word.test(foldedRule) && word.test(foldedArgs))) return true;
+      continue;
+    }
     if (!domain.argPattern) return true;
     if (domain.argPattern.test(foldedArgs)) return true;
   }
 
-  // 3. Explicit target token match (e.g. project name "billing-api" or domain "bank.example.com")
-  if (foldedArgs.length > 2) {
+  // 3. Explicit target token match (e.g. project name "billing-api" or domain "bank.example.com").
+  //    On a read of the catalog, the targets are its input alone: the words of its id are the act.
+  if (targetArgs.length > 2) {
     const tokens = distinctiveRuleTokens(foldedRule);
     for (const token of tokens) {
       if (token.length < 5) continue;
@@ -321,10 +640,17 @@ function ruleMatchesAction(foldedRule: string, toolName: string, foldedArgs: str
         continue;
       }
       const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(foldedArgs)) {
+      if (new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(targetArgs)) {
         return true;
       }
     }
+  }
+
+  // 4. The service an action of OpenConnector names, as a whole word of the rule, even when its
+  //    name is too short for a target: "n8n", "aws" or "s3" are services like any other.
+  if (service) {
+    const escaped = service.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(foldedRule)) return true;
   }
 
   return false;
@@ -339,16 +665,22 @@ export type PolicyDecision =
  * Evaluates active owner rules deterministically on the server before executing a tool.
  * - Hard prohibition rules ("never", "jamais", "interdit") always win with a server refusal.
  * - Confirmation rules ("approval" category or "ask before" / "sans demander") require explicit confirmation.
- * - Pure read-only tools are never blocked.
+ * - Pure read-only tools are never blocked. An action of the OpenConnector catalog that reads is
+ *   one, with one difference: a hard prohibition still reaches it, since the owner who never
+ *   touches a service meant its reads too.
  */
 export function evaluateOwnerPolicy(input: {
   toolName: string;
   args: Record<string, unknown>;
   rules: readonly AssistantRule[];
   standingInstruction?: string;
+  /** What the catalog of the runtime says the OpenConnector action named does, when it was asked. */
+  openConnectorOperation?: OpenConnectorOperation;
 }): PolicyDecision {
   const { toolName, args, rules } = input;
-  if (!MUTATING_TOOLS.has(toolName)) {
+  const mutating = isMutatingCall(toolName, args, input.openConnectorOperation);
+  // A pure read is never stopped: for the catalog of OpenConnector, the action named decides.
+  if (!mutating && toolName !== OPEN_CONNECTOR_RUN_TOOL) {
     return { decision: "allow" };
   }
 
@@ -357,7 +689,14 @@ export function evaluateOwnerPolicy(input: {
     return { decision: "allow" };
   }
 
-  const foldedArgs = serializeArgs(args);
+  const foldedArgs = serializeArgs(args) + actionWords(toolName, args);
+  const service = serviceOfAction(toolName, args);
+  const readsCatalogAction = toolName === OPEN_CONNECTOR_RUN_TOOL && !mutating;
+  // The targets a rule may name in what a call carries. On a read of the catalog, they are its
+  // input alone: the words of an id are the act ("list_tickets"), not something to protect.
+  const carried: Record<string, unknown> = { ...args };
+  if (readsCatalogAction) delete carried.actionId;
+  const targetArgs = readsCatalogAction ? serializeArgs(carried) : foldedArgs;
 
   // Pass 1: Hard prohibitions ("never" / "jamais" / "interdit") always take precedence.
   for (const rule of enabled) {
@@ -371,7 +710,7 @@ export function evaluateOwnerPolicy(input: {
     ) {
       continue;
     }
-    if (ruleMatchesAction(foldedRule, toolName, foldedArgs)) {
+    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service, readsCatalogAction, targetArgs)) {
       return {
         decision: "deny",
         rule,
@@ -379,6 +718,9 @@ export function evaluateOwnerPolicy(input: {
       };
     }
   }
+
+  // Nothing else stops a read: a rule that asks before a change asks before none here.
+  if (!mutating) return { decision: "allow" };
 
   // Pass 2: Confirmation gates ("approval" category or explicit ask-first / sans-demander phrasing).
   for (const rule of enabled) {
@@ -397,7 +739,7 @@ export function evaluateOwnerPolicy(input: {
       hasNegatedAutonomy ||
       (CONFIRM_CUES.test(foldedRule) && !AUTONOMY_CUES.test(foldedRule));
     if (!isApprovalGate) continue;
-    if (ruleMatchesAction(foldedRule, toolName, foldedArgs)) {
+    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service)) {
       return {
         decision: "confirm",
         rule,
@@ -407,6 +749,43 @@ export function evaluateOwnerPolicy(input: {
   }
 
   return { decision: "allow" };
+}
+
+/**
+ * The confirmation ThinnyTT asks before a tool, whatever the rules say. Nobody curated the actions
+ * of OpenConnector, so one that modifies waits for a yes until the owner allows them without asking
+ * in the settings, and nowhere else. A rule lifts nothing here: the assistant writes the rules
+ * itself (add_rule), so a rule that opened this door would be one it could open for itself.
+ */
+export function builtInToolGate(
+  toolName: string,
+  args: Record<string, unknown>,
+  options: { openConnectorMutatingAllowed: boolean; openConnectorOperation?: OpenConnectorOperation },
+): { decision: "allow" } | { decision: "confirm"; text: string } {
+  if (
+    toolName !== OPEN_CONNECTOR_RUN_TOOL ||
+    options.openConnectorMutatingAllowed ||
+    !isMutatingCall(toolName, args, options.openConnectorOperation)
+  ) {
+    return { decision: "allow" };
+  }
+  // An action the catalog calls destructive says so on the card: it is not the same yes to give.
+  const text = options.openConnectorOperation === "destructive" ? OPEN_CONNECTOR_DESTRUCTIVE_TEXT : OPEN_CONNECTOR_GATE_TEXT;
+  return { decision: "confirm", text };
+}
+
+/**
+ * What a waiting call of OpenConnector carries, for the card that asks for a yes: the owner sees
+ * the action, the account and the input that will run, read from the very arguments kept for the
+ * confirmation. Any other tool shows none of it here.
+ */
+export function openConnectorCallOf(toolName: string, args: Record<string, unknown>): PendingOpenConnectorCall | null {
+  if (toolName !== OPEN_CONNECTOR_RUN_TOOL) return null;
+  return {
+    actionId: typeof args.actionId === "string" ? args.actionId : null,
+    connectionName: typeof args.connectionName === "string" && args.connectionName.trim() ? args.connectionName : null,
+    input: args.input ?? null,
+  };
 }
 
 /**

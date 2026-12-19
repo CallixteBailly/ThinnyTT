@@ -224,7 +224,7 @@ export const ProjectJournal: React.FC<ProjectJournalProps> = ({ journal, onSelec
           )}
           {onShowAllSessions && (
             <button type="button" className="mini-btn" onClick={onShowAllSessions}>
-              {t("projectSessionsTab")}
+              {t("projectSessionsTableTab")}
             </button>
           )}
         </footer>

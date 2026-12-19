@@ -45,23 +45,34 @@ static const CGFloat kRowChipPadding = 8.0;
 static const CGFloat kRowDecisionHeight = 28.0;
 static const CGFloat kRowDecisionPadding = 16.0;
 
-// The tones of DESIGN.md.
-static NSColor *QVColor(uint32_t value) {
-    return [NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
-                                green:((value >> 8) & 0xFF) / 255.0
-                                 blue:(value & 0xFF) / 255.0
-                                alpha:1.0];
+// The tones the console page sent: the quick view paints with the same tokens as the console and
+// follows its changes (ThinnyConsolePaletteDidChangeNotification). The avatar keeps its own colours:
+// the blob is the identity of the app, drawn over other apps.
+static NSColor *QVColor(NSString *token) {
+    return ThinnyConsoleColor(token);
 }
 
-static NSColor *QVInk(void) { return QVColor(0xf3f1ea); }
-static NSColor *QVMuted(void) { return QVColor(0xb9b6ac); }
-static NSColor *QVFaint(void) { return QVColor(0xa3a096); }
-static NSColor *QVYellow(void) { return QVColor(0xf2b705); }
-static NSColor *QVYellowText(void) { return QVColor(0xf2d27a); }
-static NSColor *QVGreen(void) { return QVColor(0x4cc38a); }
-static NSColor *QVRed(void) { return QVColor(0xf06a6f); }
-static NSColor *QVRedText(void) { return QVColor(0xf4a3a6); }
-static NSColor *QVGrey(void) { return QVColor(0x827f76); }
+static NSColor *QVInk(void) { return QVColor(ThinnyConsoleTokenText); }
+static NSColor *QVMuted(void) { return QVColor(ThinnyConsoleTokenTextMuted); }
+static NSColor *QVFaint(void) { return QVColor(ThinnyConsoleTokenTextFaint); }
+static NSColor *QVYellow(void) { return QVColor(ThinnyConsoleTokenSignalYellow); }
+static NSColor *QVGreen(void) { return QVColor(ThinnyConsoleTokenSignalGreen); }
+static NSColor *QVRed(void) { return QVColor(ThinnyConsoleTokenSignalRed); }
+static NSColor *QVRedText(void) { return QVColor(ThinnyConsoleTokenSignalRedText); }
+static NSColor *QVGrey(void) { return QVColor(ThinnyConsoleTokenSignalGrey); }
+
+// A word or a glyph of the yellow signal: pale on a dark ground, as the dark palette always drew
+// it; on a light one the darkened mark, where the pale fill would not read.
+static NSColor *QVYellowText(void) {
+    return ThinnyConsoleThemeIsDark() ? QVColor(ThinnyConsoleTokenSignalYellowPale)
+                                      : QVColor(ThinnyConsoleTokenMarkYellow);
+}
+
+// The appearance the native controls of a panel read: it follows the mode the page sent.
+static NSAppearance *QVPanelAppearance(void) {
+    return [NSAppearance appearanceNamed:(ThinnyConsoleThemeIsDark() ? NSAppearanceNameDarkAqua
+                                                                     : NSAppearanceNameAqua)];
+}
 
 static NSFont *QVFont(CGFloat size, NSFontWeight weight) {
     return [NSFont systemFontOfSize:size weight:weight];
@@ -188,10 +199,13 @@ static CGFloat QVDecisionWidth(NSString *title) {
 
 // The colour of the dot of a row. A row that waits for the owner wears Signal Yellow and is drawn
 // as an open ring (QVDotIsOpen), as on the Slime: there, no word sits beside the dot, and the grey
-// of the idle ones would hide the very thing the owner is needed for.
+// of the idle ones would hide the very thing the owner is needed for. The ring is a thin stroke and
+// takes the mark of the theme (darkened on a light one); the filled dots keep the signal fills.
 static NSColor *QVDotColor(ThinnyQuickState state) {
-    if ([state isEqualToString:ThinnyQuickStateRunning] || [state isEqualToString:ThinnyQuickStatePlanning] ||
-        [state isEqualToString:ThinnyQuickStateWaiting]) {
+    if ([state isEqualToString:ThinnyQuickStateWaiting]) {
+        return QVColor(ThinnyConsoleTokenMarkYellow);
+    }
+    if ([state isEqualToString:ThinnyQuickStateRunning] || [state isEqualToString:ThinnyQuickStatePlanning]) {
         return QVYellow();
     }
     if ([state isEqualToString:ThinnyQuickStateFailed]) {
@@ -207,9 +221,11 @@ static BOOL QVDotIsOpen(ThinnyQuickState state) {
     return [state isEqualToString:ThinnyQuickStateWaiting];
 }
 
+// The state word is a glyph on the row: the marks of the theme, darkened on a light ground, except
+// the red one whose token already darkens with the theme.
 static NSColor *QVWordColor(ThinnyQuickState state) {
     if ([state isEqualToString:ThinnyQuickStateRunning] || [state isEqualToString:ThinnyQuickStatePlanning]) {
-        return QVYellow();
+        return QVColor(ThinnyConsoleTokenMarkYellow);
     }
     if ([state isEqualToString:ThinnyQuickStateWaiting]) {
         return QVYellowText();
@@ -218,7 +234,7 @@ static NSColor *QVWordColor(ThinnyQuickState state) {
         return QVRedText();
     }
     if ([state isEqualToString:ThinnyQuickStateDone]) {
-        return QVGreen();
+        return QVColor(ThinnyConsoleTokenMarkGreen);
     }
     return QVFaint();
 }
@@ -447,7 +463,7 @@ static void QVAnimate(void) {
 
 - (void)paintHover {
     QVAnimate();
-    self.layer.backgroundColor = (_hovered && self.payloadAction) ? QVColor(0x35342f).CGColor : nil;
+    self.layer.backgroundColor = (_hovered && self.payloadAction) ? QVColor(ThinnyConsoleTokenStripHover).CGColor : nil;
     [CATransaction commit];
 }
 
@@ -507,6 +523,8 @@ static void QVAnimate(void) {
 // The relative times of the rows are said again every minute while the view is open.
 @property (nonatomic, strong, nullable) NSTimer *refreshTimer;
 @property (nonatomic, assign) BOOL needsLayout;
+// Whether the composer field holds the focus: its shell border reads stronger then.
+@property (nonatomic, assign) BOOL composerFocused;
 @end
 
 @implementation SlimePanelController
@@ -519,6 +537,10 @@ static void QVAnimate(void) {
         _currentVoiceState = @"idle";
         _jarvisText = @"";
         _jarvisTextIsGreeting = YES;
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onConsolePaletteChanged:)
+                                                     name:ThinnyConsolePaletteDidChangeNotification
+                                                   object:nil];
         [self buildSlimePanel];
         // The quick view is built lazily on first open: it is closed most of the time and its
         // panel, controls and rows would otherwise sit in memory for nothing.
@@ -528,6 +550,7 @@ static void QVAnimate(void) {
 
 - (void)dealloc {
     [_refreshTimer invalidate];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)ensureDrawerBuilt {
@@ -621,7 +644,7 @@ static void QVAnimate(void) {
     panel.hasShadow = YES;
     panel.hidesOnDeactivate = NO;
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
-    panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    panel.appearance = QVPanelAppearance();
     __weak SlimePanelController *weakSelf = self;
     panel.onEscape = ^{
         [weakSelf closeDrawer];
@@ -629,8 +652,8 @@ static void QVAnimate(void) {
 
     ThinnyFlippedView *root = [[ThinnyFlippedView alloc] initWithFrame:frame];
     root.wantsLayer = YES;
-    root.layer.backgroundColor = QVColor(0x262522).CGColor;
-    root.layer.borderColor = QVColor(0x4a4943).CGColor;
+    root.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    root.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
     root.layer.borderWidth = 1.0;
     root.layer.cornerRadius = 12.0;
     root.layer.masksToBounds = YES;
@@ -641,7 +664,7 @@ static void QVAnimate(void) {
     self.nameLabel = QVLabel(QVFont(13.0, NSFontWeightSemibold), QVInk(), 1);
     self.statusLine = QVLabel(QVTabular(QVFont(11.0, NSFontWeightRegular)), QVFaint(), 1);
     self.jarvisLine = QVLabel(QVBodyFont(), QVMuted(), 2);
-    self.headerDivider = [self hairlineWithColor:QVColor(0x3a3934)];
+    self.headerDivider = [self hairlineWithColor:QVColor(ThinnyConsoleTokenLine)];
     self.langChip = [self chipWithTitle:@"FR" action:@selector(onToggleLanguageClicked:)];
     self.dashboardChip = [self chipWithTitle:ThinnyT(ThinnyTextDashboard) action:@selector(onDashboardClicked:)];
     self.closeChip = [self chipWithTitle:ThinnyT(ThinnyTextClose) action:@selector(onCloseDrawerClicked:)];
@@ -665,13 +688,13 @@ static void QVAnimate(void) {
     // 3. The composer of Jarvis, docked at the foot on the ground tone.
     self.footBand = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, kQuickFootHeight)];
     self.footBand.wantsLayer = YES;
-    self.footBand.layer.backgroundColor = QVColor(0x1f1e1c).CGColor;
+    self.footBand.layer.backgroundColor = QVColor(ThinnyConsoleTokenGround).CGColor;
     [root addSubview:self.footBand];
 
     self.composerShell = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(kQuickPad, kQuickPad, kQuickViewWidth - 2.0 * kQuickPad, 56.0)];
     self.composerShell.wantsLayer = YES;
-    self.composerShell.layer.backgroundColor = QVColor(0x262522).CGColor;
-    self.composerShell.layer.borderColor = QVColor(0x4a4943).CGColor;
+    self.composerShell.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.composerShell.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
     self.composerShell.layer.borderWidth = 1.0;
     self.composerShell.layer.cornerRadius = 16.0;
     self.composerShell.layer.shadowColor = [NSColor blackColor].CGColor;
@@ -923,12 +946,13 @@ static void QVAnimate(void) {
 }
 
 - (void)setComposerFocused:(BOOL)focused {
+    _composerFocused = focused;
     QVAnimate();
-    self.composerShell.layer.borderColor = (focused ? QVFaint() : QVColor(0x4a4943)).CGColor;
+    self.composerShell.layer.borderColor = (focused ? QVFaint() : QVColor(ThinnyConsoleTokenLineStrong)).CGColor;
     [CATransaction commit];
     if (focused) {
-        // The caret of the fields of the console is yellow.
-        ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVYellow();
+        // The caret of the fields of the console is yellow: the mark, darkened on a light theme.
+        ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVColor(ThinnyConsoleTokenMarkYellow);
     }
 }
 
@@ -967,16 +991,16 @@ static void QVAnimate(void) {
                               NSWindowCollectionBehaviorFullScreenAuxiliary |
                               NSWindowCollectionBehaviorStationary);
     hud.opaque = YES;
-    hud.backgroundColor = QVColor(0x262522);
+    hud.backgroundColor = QVColor(ThinnyConsoleTokenSurface);
     hud.hasShadow = NO;
     hud.hidesOnDeactivate = NO;
     hud.ignoresMouseEvents = YES;
-    hud.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    hud.appearance = QVPanelAppearance();
 
     NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 220, 32)];
     root.wantsLayer = YES;
-    root.layer.backgroundColor = QVColor(0x262522).CGColor;
-    root.layer.borderColor = QVColor(0x4a4943).CGColor;
+    root.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    root.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
     root.layer.borderWidth = 1.0;
     root.layer.cornerRadius = 8.0;
     root.layer.masksToBounds = YES;
@@ -1076,6 +1100,52 @@ static void QVAnimate(void) {
 
 - (void)repositionDrawerRelativeToSlime {
     [self.drawerPanel setFrame:[self quickViewFrameWithHeight:self.drawerPanel.frame.size.height] display:YES];
+}
+
+#pragma mark - Console Palette
+
+// The console changed its theme under panels that may be built: the static chrome of the drawer is
+// repainted here, the rows are rebuilt by the next layout (their labels take the palette at build
+// time), and the HUD follows its own restyle. Closed, the drawer is repainted before it is shown.
+- (void)onConsolePaletteChanged:(NSNotification *)notification {
+    [self restyleDrawerPanel];
+    [self restyleStatusHud];
+    [self requestLayout];
+    [self refreshStatusHud];
+}
+
+- (void)restyleDrawerPanel {
+    if (!self.drawerPanel) {
+        return;
+    }
+    self.drawerPanel.appearance = QVPanelAppearance();
+    self.quickRoot.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.quickRoot.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
+    self.headerDivider.layer.backgroundColor = QVColor(ThinnyConsoleTokenLine).CGColor;
+    self.footBand.layer.backgroundColor = QVColor(ThinnyConsoleTokenGround).CGColor;
+    self.composerShell.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.composerShell.layer.borderColor =
+        (_composerFocused ? QVFaint() : QVColor(ThinnyConsoleTokenLineStrong)).CGColor;
+    self.nameLabel.textColor = QVInk();
+    self.statusLine.textColor = QVFaint();
+    self.jarvisLine.textColor = QVMuted();
+    self.promptField.textColor = QVInk();
+    if (_composerFocused && self.promptField.currentEditor) {
+        ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVColor(ThinnyConsoleTokenMarkYellow);
+    }
+    // The chips read the palette in their own style, and the placeholder keeps its faint ink.
+    [self refreshStaticTitles];
+}
+
+- (void)restyleStatusHud {
+    if (!self.statusHudPanel) {
+        return;
+    }
+    self.statusHudPanel.appearance = QVPanelAppearance();
+    self.statusHudPanel.backgroundColor = QVColor(ThinnyConsoleTokenSurface);
+    self.statusHudPanel.contentView.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.statusHudPanel.contentView.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
+    self.statusHudLabel.textColor = QVInk();
 }
 
 - (void)openDrawer {

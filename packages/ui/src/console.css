@@ -23,9 +23,11 @@
   --console-raise: #45443e;
   --console-raise-hover: #504f48;
 
-  /* The chip, the smallest button: it takes the tone of what sits behind it (see .mini-btn) */
+  /* The chip, the smallest button: it takes the tone of what sits behind it (see .mini-btn).
+     Three rungs: at rest, under the pointer, pressed. On a card the last two are one, the top of the ladder. */
   --console-chip: var(--console-strip-hover);
   --console-chip-hover: var(--console-strip-active);
+  --console-chip-active: var(--console-raise);
   --console-modal-ground: #161514;
 
   /* Neutral borders (the only borders in the system): the hairline separates, the strong one bounds a control */
@@ -104,6 +106,9 @@
   /* Motion: one duration under 200 ms and one curve. Reduced motion sets it to zero below. */
   --speed: 150ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* The press: a standalone button gives two per cent for 120 ms (The Press Rule, at the end of this file) */
+  --press: 0.98;
+  --speed-press: 120ms;
 }
 
 /* Themed browser surfaces: these ship defaults that belong to no design system */
@@ -667,6 +672,7 @@ textarea {
 .composer-reply {
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 /* Segmented control (FR / EN / Auto, voice modes) */
@@ -897,19 +903,23 @@ select.field {
   color: var(--signal-red-text);
 }
 
-/* Approval card: what the agent wants to run, and the decision under it, on the right */
+/* Approval card: what the agent wants to run, and the decision beside it. The head and the text
+   fill the first column; the buttons sit in the second and span the two rows. Without a text the
+   second row stays empty and takes no room. Under 720 px in the centre the buttons go below. */
 .approval {
   background: var(--console-strip);
   border: 1px solid var(--console-line);
   border-radius: var(--radius-lg);
   padding: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
   box-shadow: var(--shadow-1);
 }
 
 .approval-head {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -942,6 +952,9 @@ select.field {
 }
 
 .approval-desc {
+  grid-column: 1;
+  grid-row: 2;
+  margin-top: var(--sp-2);
   font-size: var(--fs-14);
   line-height: 1.5;
   color: var(--console-text-muted);
@@ -950,10 +963,25 @@ select.field {
 }
 
 .approval-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-2);
-  margin-top: var(--sp-2);
+  padding-left: var(--sp-4);
+}
+
+@container centre (max-width: 719px) {
+  .approval {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .approval-actions {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: var(--sp-2);
+    padding-left: 0;
+  }
 }
 
 .approval-actions .btn {
@@ -3171,6 +3199,30 @@ details[open] > summary .disclosure-chevron {
   color: var(--console-text-muted);
 }
 
+/* What a waiting call of OpenConnector carries: its account, and its input as it leaves */
+
+.nod-action-card-call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.nod-action-card-args {
+  margin: 0;
+  padding: var(--sp-2);
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-sm);
+  background: var(--console-strip);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--console-text);
+}
+
 .nod-action-card-foot {
   display: flex;
   align-items: center;
@@ -3760,8 +3812,16 @@ details[open] > summary .disclosure-chevron {
   cursor: pointer;
 }
 
-.nod-chart-point.is-selected {
+/* Only the selected day wears the yellow */
+.nod-chart-point.is-sel {
   fill: var(--mark-yellow);
+}
+
+/* The target of the pointer on every day, marker or not: invisible, and wider than a marker */
+.nod-chart-hit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: pointer;
 }
 
 .nod-chart-readout {
@@ -3821,12 +3881,11 @@ details[open] > summary .disclosure-chevron {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
 }
 
+/* A row of the journal is a line, not a box: nothing at rest, the strip under the pointer, the
+   strip past it under the pointer pressed. The open detail keeps its well tone. */
 .nod-ledger-row {
-  background: var(--console-surface);
-  border: 1px solid var(--console-line);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -5445,6 +5504,7 @@ details[open] > summary .disclosure-chevron {
   /* The chip of the row takes the raised tones: on the strip it would melt into the row */
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 .fold-hit {
@@ -5595,6 +5655,7 @@ details[open] > summary .disclosure-chevron {
   transition: background var(--speed) var(--ease);
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 .fiche:hover {
@@ -6235,6 +6296,13 @@ label.set-row-label {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-2);
   }
+
+  /* A segmented control is too wide to sit beside its text here: like a field, it goes under it. */
+  .set-row:has(> .set-row-control .seg) {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--sp-2);
+  }
 }
 
 /* ============ Journal of a project: three plain lists ============ */
@@ -6394,3 +6462,228 @@ label.set-row-label {
 
 /* What the tabs of a project draw (the report, the actions, the skills, the context) is in project-tabs.css. */
 .composer-stage { margin: 0 0 var(--sp-1); font-size: var(--fs-12); color: var(--console-text-muted); }
+
+/* ============================================================
+   Touch and taste: the press, and the wrapping of the text
+   ============================================================
+   A control answers the pointer before it is clicked (The Press Rule, DESIGN.md). A standalone
+   button gives two per cent for 120 ms and steps one tone; a row, a tab, a segment or a chip steps
+   one tone and never moves. Nothing here acts on the hover. The movement is declared only when the
+   Mac does not ask for less animation: under Reduce Motion, the tone alone answers. */
+
+/* A standalone button transitions its tone and its press */
+.btn,
+.jump-btn,
+.mini-btn,
+.icon-btn,
+.mic-btn,
+.send-btn,
+.composer-btn,
+.rail-btn,
+.filter,
+.nod-mode-btn,
+.nod-task-chip,
+.nod-live-toggle,
+.skillbar-add,
+.skill-chip-x {
+  transition:
+    background var(--speed) var(--ease),
+    border-color var(--speed) var(--ease),
+    color var(--speed) var(--ease),
+    opacity var(--speed) var(--ease),
+    transform var(--speed-press) var(--ease);
+}
+
+/* The tabs of a session ease like every other tab */
+.session-tab {
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled),
+  .jump-btn:active:not(:disabled),
+  .mini-btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  .mic-btn:active:not(:disabled),
+  .send-btn:active:not(:disabled),
+  .composer-btn:active:not(:disabled),
+  .rail-btn:active:not(:disabled),
+  .filter:active:not(:disabled),
+  .nod-mode-btn:active:not(:disabled),
+  .nod-task-chip:active:not(:disabled),
+  .nod-live-toggle:active:not(:disabled),
+  .skillbar-add:active:not(:disabled),
+  .skill-chip-x:active:not(:disabled) {
+    transform: scale(var(--press));
+  }
+}
+
+/* Buttons: one step past the hover. The go button and the danger button keep their fill. */
+.btn:active:not(:disabled, .btn-go, .btn-danger) {
+  background: var(--console-strip-active);
+}
+
+/* The chip takes the third rung of the tones of its surface: one step past its pointer on the
+   ground, the top of the ladder on a card. The written actions of a fiche and of a table rest
+   transparent and take the raised tone under the pointer: pressed, the step past it. */
+.mini-btn:active:not(:disabled) {
+  background: var(--console-chip-active);
+}
+
+.fiche-actions .mini-btn:active:not(:disabled),
+.table-actions .mini-btn:active:not(:disabled) {
+  background: var(--console-raise-hover);
+}
+
+.icon-btn:active:not(:disabled),
+.mic-btn:active:not(:disabled, .is-live),
+.skill-chip-x:active:not(:disabled),
+.skillbar-add:active:not(:disabled),
+.cselect-option:active,
+.file-chip:active,
+.nod-task-chip:active:not(:disabled),
+.nod-live-toggle:active:not(:disabled),
+.skill-picker-item:active:not(:disabled),
+.fiche:active {
+  background: var(--console-strip-active);
+  color: var(--console-text);
+}
+
+/* Small toggles that sit transparent on the page, and the same once in use: the active strip is
+   their rest, the raised tone their press */
+.filter:active:not(:disabled, .is-on),
+.nod-mode-btn:active:not(.is-on, :disabled) {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.filter.is-on:active:not(:disabled),
+.rail-btn.is-on:active:not(:disabled) {
+  background: var(--console-raise);
+  color: var(--console-text);
+}
+
+.nod-mode-btn.is-on:active:not(:disabled) {
+  background: var(--signal-yellow-hover);
+  color: var(--on-yellow);
+}
+
+/* Tabs and segments: one step past their hover, and past the fill once in use. A segment and a
+   tab of a project already take the strip under the pointer: pressed, they take the step past it. */
+.seg-btn:active:not(:disabled, .is-on),
+.ptab:active:not(.is-on) {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.session-tab:active:not(.is-on),
+.settings-tab:active:not(.is-on) {
+  background: var(--console-strip);
+  color: var(--console-text);
+}
+
+.session-tab.is-on:active,
+.settings-tab.is-on:active,
+.ptab.is-on:active {
+  background: var(--console-strip-hover);
+}
+
+.seg-btn.is-on:active:not(:disabled) {
+  background: var(--console-raise);
+}
+
+/* The segment in use in the sidebar of the Simple workspace stays yellow, one tone up */
+.nod-sidebar .nod-mode-switch .seg-btn.is-on:active:not(:disabled) {
+  background: var(--signal-yellow-hover);
+}
+
+/* Rows: one step past the hover. A selected row, a button of the rail in use and a pill in alert
+   already sit on a tone of their own and are pressed below. The light themes hover four of these
+   one tone higher (themes.css) and press them one tone higher again. */
+.session-row:active:not(.is-sel),
+.rail-btn:active:not(:disabled, .is-on),
+.srow:active,
+.nod-nav-btn:active,
+.nod-ledger-main:active,
+.nod-task-bar:active,
+.nod-slash-item:active,
+.tool-row-summary:active,
+.search-row:active,
+.board-fold-toggle:active,
+.nod-budget-pill:active:not(.is-alert),
+.nod-starter-card:active,
+.fold-row:active {
+  background: var(--console-strip-hover);
+}
+
+.nod-nav-btn:active,
+.board-fold-toggle:active,
+.nod-budget-pill:active:not(.is-alert),
+.rail-btn:active:not(:disabled) {
+  color: var(--console-text);
+}
+
+/* A pill in alert keeps its red, one tone up */
+.nod-budget-pill.is-alert:active:not(:disabled) {
+  background: var(--signal-red-hover);
+}
+
+.nod-starter-card:active {
+  border-color: var(--console-line-strong);
+}
+
+/* The chip of a folded row takes the raised tones, as it does under the pointer */
+.fold-row:active {
+  --console-chip: var(--console-raise);
+  --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
+}
+
+.cselect-trigger:active {
+  background: var(--console-strip);
+  border-color: var(--console-line-strong);
+}
+
+.rail-logo:active {
+  opacity: 0.72;
+}
+
+.chat-link:active {
+  opacity: 0.8;
+}
+
+.skill-source-name:active,
+.brs-summary:active:not(:disabled),
+.session-group button:active,
+.report-annex > summary:active:not(:disabled) {
+  color: var(--console-text);
+}
+
+/* The rows of the tabs of a project (their rules live in project-tabs.css, read after this file) */
+.rtree-toggle:active:not(:disabled),
+.clog-line:active:not(:disabled) {
+  background: var(--console-strip-hover);
+}
+
+.kmenu > summary:active:not(:disabled) {
+  background: var(--console-raise);
+}
+
+/* The wrapping of the text, by its longhand alone: text-wrap-style sets the style where the
+   shorthand would also put the wrapping mode back to wrap. The title of a fiche breaks into two
+   lines of even length; a short text avoids a last line of one word. The title of the centre keeps
+   its single line and its ellipsis, the description of an approval keeps its line breaks. Long
+   prose, code and the transcript keep the default wrapping. */
+.fiche-title {
+  text-wrap-style: balance;
+}
+
+.set-row-desc,
+.set-row-note,
+.set-group-hint,
+.approval-desc,
+.nod-summary-sentence,
+.journal-empty,
+.field-hint {
+  text-wrap-style: pretty;
+}

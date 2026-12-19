@@ -38,6 +38,12 @@ export interface SimpleProjectsProps {
   agentModels?: AgentModelMap;
   /** Opens the settings of the shell on a tab. */
   onOpenSettings?: (tab: SettingsTab) => void;
+  /** The sessions whose last order runs again. */
+  retryingSessions?: Readonly<Record<string, boolean>>;
+  /** Runs the last order of a session in error again. */
+  onResumeSession?: (sessionId: string) => Promise<void>;
+  /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
+  onDeleteSession?: (sessionId: string) => Promise<void>;
 }
 
 /** What the Simple says of the projects: their list, then the tabs of the one that is open. */
@@ -56,6 +62,9 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   agents,
   agentModels,
   onOpenSettings,
+  retryingSessions,
+  onResumeSession,
+  onDeleteSession,
 }) => {
   const openProject = openProjectId ? (projects.find((project) => project.id === openProjectId) ?? null) : null;
   const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
@@ -87,6 +96,10 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           agents={agents}
           agentModels={agentModels}
           onOpenSettings={onOpenSettings}
+          sessions={sessions.filter((session) => session.projectId === openProject.id)}
+          retryingSessions={retryingSessions}
+          onResumeSession={onResumeSession}
+          onDeleteSession={onDeleteSession}
         />
       </div>
     );

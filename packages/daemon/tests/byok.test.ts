@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_SETTINGS, normalizeByokCustomBaseUrl, type ThinnySettings } from "@thinnytt/shared";
 import {
   BYOK_PROVIDER_IDS,
+  KeychainByokKeyStore,
   MemoryByokKeyStore,
   buildByokPlan,
   buildByokProvidersPayload,
@@ -13,6 +14,7 @@ import {
   resolveByokKey,
   type ByokKey,
 } from "../src/byok";
+import type { SecretStore } from "../src/secrets";
 
 // Invented keys: nothing here reaches a provider or the Keychain of the machine.
 const OPENAI_KEY = "sk-openai-key-for-tests-0001";
@@ -79,6 +81,47 @@ describe("the key of a provider", () => {
     const store = new MemoryByokKeyStore();
     await expect(store.set("nope", OPENAI_KEY)).rejects.toBeTruthy();
     await expect(store.get("../../etc")).rejects.toBeTruthy();
+  });
+
+  test("read in the Keychain is kept a moment, and a key written here is seen at once", async () => {
+    // A stand-in for the Keychain: it counts how many times it was opened, which is what the
+    // cache is there to keep down: one process per read, at every turn of the assistant.
+    const reads: string[] = [];
+    const saved = new Map<string, string>();
+    const backing = (account: string): SecretStore => ({
+      get: async () => {
+        reads.push(account);
+        return saved.get(account) ?? null;
+      },
+      set: async (value) => {
+        saved.set(account, value);
+      },
+      delete: async () => {
+        saved.delete(account);
+      },
+      saved: async () => saved.has(account),
+    });
+
+    let now = 1_000;
+    const store = new KeychainByokKeyStore(backing, () => now);
+    await store.set("openai", OPENAI_KEY);
+    expect(await store.get("openai")).toBe(OPENAI_KEY);
+    expect(reads).toEqual([]);
+
+    await store.set("anthropic", ANTHROPIC_KEY);
+    // A turn reads every provider: the second read comes from the cache of the first.
+    expect(await store.get("openai")).toBe(OPENAI_KEY);
+    expect(await store.get("anthropic")).toBe(ANTHROPIC_KEY);
+    expect(reads).toEqual([]);
+
+    // After the wait, the keys are read again: one written by another hand is picked up.
+    now += 11_000;
+    expect(await store.get("openai")).toBe(OPENAI_KEY);
+    expect(reads).toEqual(["byok-openai"]);
+
+    await store.delete("openai");
+    expect(await store.get("openai")).toBeNull();
+    expect(reads).toEqual(["byok-openai"]);
   });
 });
 

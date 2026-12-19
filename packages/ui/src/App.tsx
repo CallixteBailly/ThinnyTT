@@ -96,7 +96,7 @@ function upsertById<T extends { id: string }>(list: T[], item: T, prepend = fals
   return prepend ? [item, ...list] : [...list, item];
 }
 
-function withoutKey(map: Record<string, string>, key: string): Record<string, string> {
+function withoutKey<T>(map: Record<string, T>, key: string): Record<string, T> {
   if (!(key in map)) return map;
   const next = { ...map };
   delete next[key];
@@ -373,6 +373,11 @@ export const App: React.FC = () => {
             }
             break;
           }
+          case "session.deleted":
+            // Deleted from this console or from another: every list drops it at once, and its page closes.
+            forgetSession(event.payload.id);
+            refreshJournal();
+            break;
           case "session.goal.updated":
             setGoalBySession((prev) => ({ ...prev, [event.payload.sessionId]: event.payload.goal }));
             break;
@@ -587,6 +592,9 @@ export const App: React.FC = () => {
     setReturnView(null);
     if (returnView) setSelectedView(returnView);
   };
+  // The events of the daemon arrive in a callback bound once: it reaches the handler of the day by this ref.
+  const backFromSessionRef = useRef(handleBackFromSession);
+  backFromSessionRef.current = handleBackFromSession;
 
   // The logo of the rail comes back to the dashboard of the sessions, the default view of the
   // centre: no view of the rail, no project picked, no open session.
@@ -848,6 +856,27 @@ export const App: React.FC = () => {
     }
   };
 
+  /** A session the owner deleted: nothing of it stays in the shell, and its page closes. */
+  const forgetSession = (sessionId: string) => {
+    setSessions((prev) => prev.filter((session) => session.id !== sessionId));
+    setMessagesBySession((prev) => withoutKey(prev, sessionId));
+    setDiffBySession((prev) => withoutKey(prev, sessionId));
+    setBranchBySession((prev) => withoutKey(prev, sessionId));
+    setGoalBySession((prev) => withoutKey(prev, sessionId));
+    setUsageBySession((prev) => withoutKey(prev, sessionId));
+    setStreamBySession((prev) => withoutKey(prev, sessionId));
+    setThinkingBySession((prev) => withoutKey(prev, sessionId));
+    setRetryingSessions((prev) => withoutKey(prev, sessionId));
+    if (selectedSessionIdRef.current === sessionId) backFromSessionRef.current();
+  };
+
+  // The tab that asked shows the reason of a refusal itself: the failure is thrown back to it.
+  const handleDeleteSession = async (sessionId: string) => {
+    await api.deleteSession(sessionId);
+    forgetSession(sessionId);
+    refreshJournal();
+  };
+
   const handleResolveApproval = async (approvalId: string, decision: "allow" | "deny") => {
     try {
       await api.resolveApproval(approvalId, decision);
@@ -1097,6 +1126,9 @@ export const App: React.FC = () => {
       agents={agents}
       agentModels={settings.agentModels}
       onOpenSettings={openSettingsOn}
+      retryingSessions={retryingSessions}
+      onResumeSession={handleRetrySession}
+      onDeleteSession={handleDeleteSession}
     />
   );
 
@@ -1170,6 +1202,7 @@ export const App: React.FC = () => {
         onCloseSession={handleCloseSession}
         onArchiveSession={handleArchiveSession}
         onReopenSession={handleReopenSession}
+        onDeleteSession={handleDeleteSession}
         onDeleteProject={handleDeleteProject}
         onProject={handleUpsertProject}
         agents={agents}

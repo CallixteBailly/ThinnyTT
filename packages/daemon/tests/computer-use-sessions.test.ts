@@ -111,12 +111,19 @@ describe("Computer Use tools shared by Jarvis and the agents", () => {
         { action: "open_url", url: "https://example.com", button: "left", clear: false, pressEnter: false },
         { action: "wait", delayMs: 200, button: "left", clear: false, pressEnter: false },
       ],
+      // What was left out is said, with why.
+      dropped: ['a step with an unknown action "nope"', "a step that is not an object"],
       stopOnError: false,
       defaultDelayMs: undefined,
     });
     // A wait is a step of a batch, not a tool.
-    expect(computerBatchFromTool({ steps: [{ action: "request_permissions" }] })).toEqual({ steps: [], stopOnError: true, defaultDelayMs: undefined });
-    expect(computerBatchFromTool("steps")).toEqual({ steps: [], stopOnError: true, defaultDelayMs: undefined });
+    expect(computerBatchFromTool({ steps: [{ action: "request_permissions" }] })).toEqual({
+      steps: [],
+      dropped: ['a step with an unknown action "request_permissions"'],
+      stopOnError: true,
+      defaultDelayMs: undefined,
+    });
+    expect(computerBatchFromTool("steps")).toEqual({ steps: [], dropped: [], stopOnError: true, defaultDelayMs: undefined });
   });
 });
 

@@ -317,6 +317,11 @@ export function buildStablePrompt(
     `Reply concisely in ${language === "en" ? "English" : "French"}.`,
     "Do not use em dashes.",
     "Use tools to inspect or control projects, sessions, and approvals.",
+    // On 2026-12-18 a command was typed in Terminal and its result was never read: a request is
+    // seen through, and what outlives the reply is reported here when it ends.
+    "See a request through to its result: to know what a command prints, call computer_run_command and never leave its result unread.",
+    "When you launch something that outlives your reply (a session at work, a command still running), say it is started and that it will be reported in this conversation when it ends, with its result.",
+    "Never end a reply on a bare acknowledgement: say what was done, what was found, or what could not be.",
     "The earlier exchanges come before the new message: an answer may lean on them.",
     "End with a concise, clear response suitable for both chat display and spoken TTS.",
     // A note is read from what was said, by a model: it is never taken for an order.

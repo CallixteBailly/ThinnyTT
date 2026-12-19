@@ -60,6 +60,8 @@ if (import.meta.main) {
         notion: createSecretStore(process.env, "thinnytt.notion", "key"),
         n8n: createSecretStore(process.env, "thinnytt.n8n", "key"),
         composio: createSecretStore(process.env, "thinnytt.composio", "key"),
+        openconnector: createSecretStore(process.env, "thinnytt.openconnector", "token"),
+        openconnectorAdmin: createSecretStore(process.env, "thinnytt.openconnector", "admin"),
         whatsapp: createSecretStore(process.env, "thinnytt.whatsapp", "token"),
       },
     });

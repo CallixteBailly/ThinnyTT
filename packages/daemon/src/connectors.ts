@@ -1,9 +1,9 @@
 /**
  * What reaches the assistant from outside the app, and what leaves it: the Telegram channel, the
- * Outlook connector, the other outside services (Linear, Notion, n8n, Composio, WhatsApp), the
- * credential vault and the isolated browser. Each has its own module for its requests; this
- * service keeps their state in the daemon (the secrets in the Keychain, the rest in the
- * settings), answers their routes, lends their tools to the assistant, looks at the mailbox
+ * Outlook connector, the other outside services (Linear, Notion, n8n, Composio, OpenConnector,
+ * WhatsApp), the credential vault and the isolated browser. Each has its own module for its
+ * requests; this service keeps their state in the daemon (the secrets in the Keychain, the rest in
+ * the settings), answers their routes, lends their tools to the assistant, looks at the mailbox
  * from time to time, and sends the recap of a scheduled task that has finished.
  */
 import {
@@ -18,7 +18,7 @@ import {
 } from "@thinnytt/shared";
 import { foldSpoken } from "./assistant-confirmation";
 import { foldFact } from "./assistant-memory";
-import { connectorErrorMessage } from "./connector-error";
+import { ConnectorError, connectorErrorMessage } from "./connector-error";
 import { COMPOSIO_API_KEY_VAR, COMPOSIO_TOOLKITS, ComposioConnector } from "./composio-connector";
 import { DaemonIntegrationTools } from "./integrations";
 import { IsolatedBrowserService } from "./isolated-browser";
@@ -27,6 +27,16 @@ import type { ThinnyOrchestrator } from "./orchestrator";
 import { LINEAR_API_KEY_VAR, LinearConnector } from "./linear-connector";
 import { N8N_API_KEY_VAR, N8N_BASE_URL_VAR, N8nConnector, validateN8nBaseUrl } from "./n8n-connector";
 import { NOTION_TOKEN_VAR, NotionConnector } from "./notion-connector";
+import {
+  OPENCONNECTOR_ADMIN_TOKEN_VAR,
+  OPENCONNECTOR_ORIGIN_VAR,
+  OPENCONNECTOR_TOKEN_VAR,
+  OpenConnectorConnector,
+  isServiceId,
+  validateOpenConnectorOrigin,
+  type OpenConnectorConnection,
+} from "./openconnector-connector";
+import type { HostLookup } from "./public-host";
 import {
   DRAFT_SYSTEM_PROMPT,
   NudgeService,
@@ -86,6 +96,13 @@ export interface ConnectorStores {
   n8n: SecretStore;
   /** The API key of Composio. */
   composio: SecretStore;
+  /** The token of the OpenConnector runtime: the API key of OOMOL, or the token of a runtime of its own. */
+  openconnector: SecretStore;
+  /**
+   * The administrator token of a runtime of the owner, which alone may manage its accounts. The
+   * hosted gateway needs none: its key does everything.
+   */
+  openconnectorAdmin: SecretStore;
   /** The token of the WhatsApp Business application. */
   whatsapp: SecretStore;
 }
@@ -96,6 +113,8 @@ export interface ConnectorsOptions {
   stores: ConnectorStores;
   env?: Record<string, string | undefined>;
   fetch?: Fetcher;
+  /** How the name of a host is resolved before a request goes to it. The DNS when not given. */
+  dnsLookup?: HostLookup;
   /** How long the channel waits before looking again without a token, or after a refusal. */
   idleMs?: number;
 }
@@ -144,6 +163,7 @@ export class ConnectorsService {
   readonly notion: NotionConnector;
   readonly n8n: N8nConnector;
   readonly composio: ComposioConnector;
+  readonly openconnector: OpenConnectorConnector;
   readonly whatsapp: WhatsAppSender;
   readonly vault: VaultService;
   /** The tools the outside services lend to the assistant, as the supervisor takes them. */
@@ -204,11 +224,20 @@ export class ConnectorsService {
         // The settings hold n8n Cloud only; a variable of the launch (any public host) is read by the connector itself.
         baseUrl: async () => options.orchestrator.db.getSettings().n8nBaseUrl || null,
       },
-      { fetch: options.fetch, env: this.env },
+      { fetch: options.fetch, env: this.env, dnsLookup: options.dnsLookup },
     );
     this.composio = new ComposioConnector(
       { apiKey: async () => this.serviceKey(COMPOSIO_API_KEY_VAR, stores.composio) },
       { fetch: options.fetch },
+    );
+    // The origin of the settings is the one typed there; a variable of the launch is read by the connector itself.
+    this.openconnector = new OpenConnectorConnector(
+      {
+        token: async () => this.serviceKey(OPENCONNECTOR_TOKEN_VAR, stores.openconnector),
+        adminToken: async () => this.serviceKey(OPENCONNECTOR_ADMIN_TOKEN_VAR, stores.openconnectorAdmin),
+        origin: async () => options.orchestrator.db.getSettings().openConnectorOrigin || null,
+      },
+      { fetch: options.fetch, env: this.env, dnsLookup: options.dnsLookup },
     );
     this.whatsapp = new WhatsAppSender(
       {
@@ -230,6 +259,7 @@ export class ConnectorsService {
       notion: this.notion,
       n8n: this.n8n,
       composio: this.composio,
+      openconnector: this.openconnector,
       vault: this.vault,
       browser: (runner) => this.browserFor(runner),
       settings: () => options.orchestrator.db.getSettings(),
@@ -371,6 +401,72 @@ export class ConnectorsService {
         await this.tools.refresh();
         return { status: 200, body: await this.composio.status() };
       }
+    }
+    if (pathname === "/api/connectors/openconnector" && method === "GET") {
+      return { status: 200, body: await this.openConnectorStatus() };
+    }
+    if (pathname === "/api/connectors/openconnector/token") {
+      return this.keyRoute(method, readBody, this.options.stores.openconnector, "OpenConnector");
+    }
+    if (pathname === "/api/connectors/openconnector-admin/token") {
+      return this.keyRoute(method, readBody, this.options.stores.openconnectorAdmin, "OpenConnector admin");
+    }
+    if (pathname === "/api/connectors/openconnector/origin" && (method === "PUT" || method === "DELETE")) {
+      if (method === "DELETE") {
+        this.options.orchestrator.db.updateSettings({ openConnectorOrigin: "" });
+        return { status: 200, body: await this.openConnectorStatus() };
+      }
+      // A public https origin and nothing more: the runtime of the owner, or nothing.
+      let canonical: string;
+      try {
+        canonical = validateOpenConnectorOrigin(String((await readBody()).url ?? ""));
+      } catch (error) {
+        return { status: 400, body: { error: connectorErrorMessage(error) } };
+      }
+      this.options.orchestrator.db.updateSettings({ openConnectorOrigin: canonical });
+      return { status: 200, body: await this.openConnectorStatus() };
+    }
+    if (pathname === "/api/connectors/openconnector/mutating" && method === "PUT") {
+      const { allowed } = await readBody();
+      if (typeof allowed !== "boolean") return { status: 400, body: { error: "Refused" } };
+      this.options.orchestrator.db.updateSettings({ openConnectorMutatingAllowed: allowed });
+      return { status: 200, body: await this.openConnectorStatus() };
+    }
+    if (pathname === "/api/connectors/openconnector/providers" && method === "GET") {
+      const query = String(searchParams?.get("q") ?? "").trim().slice(0, 200);
+      return this.openConnectorCall(async () => ({ services: (await this.openconnector.listServices(query)).slice(0, 50) }));
+    }
+    if (pathname === "/api/connectors/openconnector/connections" && method === "GET") {
+      return this.openConnectorCall(async () => ({ accounts: await this.openconnector.listConnections() }));
+    }
+    if (pathname === "/api/connectors/openconnector/connections" && method === "POST") {
+      const body = await readBody();
+      const service = String(body.service ?? "").trim();
+      // A service is named as the runtime names it: nothing else enters a path.
+      if (!isServiceId(service)) return { status: 400, body: { error: "Service refused" } };
+      if (body.authType === "api_key") {
+        // The key of the provider goes from this request to the runtime, once: nothing here keeps it.
+        const apiKey = String(body.apiKey ?? "").trim();
+        if (!apiKey) return { status: 400, body: { error: "Key refused" } };
+        const reply = await this.openConnectorCall(async () => ({
+          connection: await this.openconnector.connectApiKey({ service, apiKey }),
+        }));
+        if (reply.status === 200) await this.tools.refresh();
+        return reply;
+      }
+      // The owner signs in to their own account in their own browser: nothing comes back to this machine.
+      if (body.authType !== undefined && body.authType !== "oauth2") {
+        return { status: 400, body: { error: "This way of connecting a service is not handled: api_key or oauth2" } };
+      }
+      return this.openConnectorCall(async () => {
+        const started = await this.openconnector.connectOAuth({ service });
+        return { authorizationUrl: started.authorizationUrl, connectionRequestId: started.connectionRequestId, expiresAt: started.expiresAt };
+      });
+    }
+    // A request of connection is named by letters, digits, "_" and "-": nothing else enters the path.
+    const connectionRequest = pathname.match(/^\/api\/connectors\/openconnector\/connections\/requests\/([A-Za-z0-9_-]{8,200})$/);
+    if (connectionRequest && connectionRequest[1] && method === "GET") {
+      return this.openConnectorCall(() => this.openconnector.connectionRequest(connectionRequest[1]));
     }
     if (pathname === "/api/connectors/whatsapp" && method === "GET") {
       return { status: 200, body: await this.whatsappStatus() };
@@ -579,6 +675,60 @@ export class ConnectorsService {
     };
   }
 
+  /**
+   * Asks OpenConnector something it can refuse: the answer, or its refusal with the status that
+   * fits it and its code. The code is the one the connector or the runtime gives: 409 when nothing
+   * is configured or the runtime wants its administrator token (the settings have a place for
+   * each), 401 when a token was refused, 502 for the rest.
+   */
+  private async openConnectorCall<T>(ask: () => Promise<T>): Promise<ApiReply> {
+    try {
+      return { status: 200, body: await ask() };
+    } catch (error) {
+      const message = connectorErrorMessage(error);
+      const code = error instanceof ConnectorError ? error.code : null;
+      if (code === "not_configured" || code === "admin_token_required") {
+        return { status: 409, body: { error: message, code } };
+      }
+      if (code === "admin_token_refused" || code === "runtime_token_refused") {
+        return { status: 401, body: { error: message, code } };
+      }
+      return { status: 502, body: code ? { error: message, code } : { error: message } };
+    }
+  }
+
+  /**
+   * What the settings show of OpenConnector: its state, where its token and its origin come from,
+   * whether the actions that modify are allowed, and its accounts when they can be read.
+   */
+  private async openConnectorStatus(): Promise<Record<string, unknown>> {
+    const status = await this.openconnector.status();
+    const base = await this.keyStatus("openconnector", OPENCONNECTOR_TOKEN_VAR, status, this.options.stores.openconnector);
+    const settings = this.options.orchestrator.db.getSettings();
+    let accounts: OpenConnectorConnection[] | null = null;
+    let accountError: string | null = null;
+    if (status.connected) {
+      try {
+        accounts = await this.openconnector.listConnections();
+      } catch (error) {
+        accountError = connectorErrorMessage(error);
+      }
+    }
+    const adminFromEnv = Boolean(this.env[OPENCONNECTOR_ADMIN_TOKEN_VAR]?.trim());
+    const adminKeySaved = adminFromEnv || (await this.options.stores.openconnectorAdmin.saved());
+    return {
+      ...base,
+      originSaved: settings.openConnectorOrigin !== "",
+      originFromEnv: Boolean(this.env[OPENCONNECTOR_ORIGIN_VAR]?.trim()),
+      savedOrigin: settings.openConnectorOrigin,
+      adminKeySaved,
+      adminKeyFromEnv: adminFromEnv,
+      mutatingAllowed: settings.openConnectorMutatingAllowed,
+      accounts,
+      accountError,
+    };
+  }
+
   /** The isolated browser of a runner, made the first time it is asked for. Nothing starts until a page opens. */
   private browserFor(runner: "chrome" | "docker"): IsolatedBrowserService {
     const existing = this.browsers.get(runner);
@@ -610,12 +760,13 @@ export class ConnectorsService {
       this.composio.status(),
       this.whatsapp.status(),
     ]);
-    const [linearKey, notionKey, composioKey, n8n, whatsappFull] = await Promise.all([
+    const [linearKey, notionKey, composioKey, n8n, whatsappFull, openconnector] = await Promise.all([
       this.keyStatus("linear", LINEAR_API_KEY_VAR, linear, this.options.stores.linear),
       this.keyStatus("notion", NOTION_TOKEN_VAR, notion, this.options.stores.notion),
       this.keyStatus("composio", COMPOSIO_API_KEY_VAR, composio, this.options.stores.composio),
       this.n8nStatus(),
       this.keyStatus("whatsapp", WHATSAPP_TOKEN_VAR, whatsapp, this.options.stores.whatsapp),
+      this.openConnectorStatus(),
     ]);
     const settings = this.options.orchestrator.db.getSettings();
     return {
@@ -623,6 +774,7 @@ export class ConnectorsService {
       notion: notionKey,
       n8n,
       composio: composioKey,
+      openconnector,
       whatsapp: {
         ...whatsappFull,
         phoneNumberId: settings.whatsappPhoneNumberId,
@@ -805,6 +957,8 @@ export function memoryConnectorStores(): ConnectorStores {
     notion: new MemorySecretStore(),
     n8n: new MemorySecretStore(),
     composio: new MemorySecretStore(),
+    openconnector: new MemorySecretStore(),
+    openconnectorAdmin: new MemorySecretStore(),
     whatsapp: new MemorySecretStore(),
   };
 }

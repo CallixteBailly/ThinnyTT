@@ -102,17 +102,31 @@ static id _Nullable axCopyAttribute(AXUIElementRef elem, CFStringRef attr) {
     return CFBridgingRelease(value);
 }
 
-static NSString * _Nullable axStringAttr(AXUIElementRef elem, CFStringRef attr) {
-    id val = axCopyAttribute(elem, attr);
+/** The characters of a text kept whole: a document, a page or a terminal can hold far more. */
+static const NSUInteger AX_FULL_TEXT_MAX = 32000;
+
+static NSString * _Nullable axStringCapped(id val, NSUInteger maxLen, BOOL keepEnd) {
     if (!val) return nil;
     if ([val isKindOfClass:[NSString class]]) {
         NSString *s = (NSString *)val;
-        return s.length > 200 ? [s substringToIndex:200] : s;
+        if (s.length <= maxLen) return s;
+        if (!keepEnd) return [s substringToIndex:maxLen];
+        // The end of a long text is its most recent part: that is the one kept.
+        return [s substringFromIndex:s.length - maxLen];
     }
     if ([val isKindOfClass:[NSNumber class]]) {
         return [(NSNumber *)val stringValue];
     }
     return nil;
+}
+
+static NSString * _Nullable axStringAttr(AXUIElementRef elem, CFStringRef attr) {
+    return axStringCapped(axCopyAttribute(elem, attr), 200, NO);
+}
+
+/** The value of an element whole, to the cap of a text: the nodes of a tree carry its first 200 characters. */
+static NSString * _Nullable axFullText(AXUIElementRef elem) {
+    return axStringCapped(axCopyAttribute(elem, kAXValueAttribute), AX_FULL_TEXT_MAX, YES);
 }
 
 static NSDictionary * _Nullable axBounds(AXUIElementRef elem) {
@@ -144,11 +158,18 @@ static void walkAxElement(AXUIElementRef elem,
                           NSInteger depth,
                           NSInteger maxDepth,
                           NSInteger maxNodes,
-                          NSMutableArray<NSDictionary *> *outNodes) {
+                          NSMutableArray<NSDictionary *> *outNodes,
+                          NSMutableArray<NSString *> * _Nullable outTexts) {
     if (!elem || depth > maxDepth || (NSInteger)outNodes.count >= maxNodes) {
         return;
     }
     NSString *role = axStringAttr(elem, kAXRoleAttribute) ?: @"AXUnknown";
+    // The whole text of a text area (a document, a page, a terminal) goes apart: its node keeps
+    // the first two hundred characters, which told the assistant nothing of what a command printed.
+    if (outTexts && [role isEqualToString:@"AXTextArea"]) {
+        NSString *full = axFullText(elem);
+        if (full.length > 0) [outTexts addObject:full];
+    }
     NSString *title = axStringAttr(elem, kAXTitleAttribute);
     NSString *val = axStringAttr(elem, kAXValueAttribute);
     NSString *desc = axStringAttr(elem, kAXDescriptionAttribute);
@@ -194,7 +215,7 @@ static void walkAxElement(AXUIElementRef elem,
             CFIndex count = CFArrayGetCount(arr);
             for (CFIndex i = 0; i < count && (NSInteger)outNodes.count < maxNodes; i++) {
                 AXUIElementRef child = (AXUIElementRef)CFArrayGetValueAtIndex(arr, i);
-                walkAxElement(child, depth + 1, maxDepth, maxNodes, outNodes);
+                walkAxElement(child, depth + 1, maxDepth, maxNodes, outNodes, outTexts);
             }
         }
         CFRelease(childrenRef);
@@ -663,12 +684,13 @@ int main(int argc, const char * argv[]) {
 
             AXUIElementRef appRef = AXUIElementCreateApplication(target.processIdentifier);
             NSMutableArray<NSDictionary *> *nodes = [NSMutableArray array];
+            NSMutableArray<NSString *> *texts = [NSMutableArray array];
             CFTypeRef focusedWin = NULL;
             if (AXUIElementCopyAttributeValue(appRef, kAXFocusedWindowAttribute, &focusedWin) == kAXErrorSuccess && focusedWin) {
-                walkAxElement((AXUIElementRef)focusedWin, 0, maxDepth, maxNodes, nodes);
+                walkAxElement((AXUIElementRef)focusedWin, 0, maxDepth, maxNodes, nodes, texts);
                 CFRelease(focusedWin);
             } else {
-                walkAxElement(appRef, 0, maxDepth, maxNodes, nodes);
+                walkAxElement(appRef, 0, maxDepth, maxNodes, nodes, texts);
             }
             CFRelease(appRef);
 
@@ -680,6 +702,7 @@ int main(int argc, const char * argv[]) {
                     @"bundleId": target.bundleIdentifier ?: [NSNull null],
                 },
                 @"nodes": nodes,
+                @"texts": texts,
             }, 0);
         }
 

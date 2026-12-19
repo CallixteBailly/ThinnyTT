@@ -111,7 +111,7 @@ static NSColor *ThinnyPaletteColorFromHex(NSString *hex) {
     if (!ThinnyPaletteIsHexColor(hex)) {
         return nil;
     }
-    NSUInteger value = 0;
+    unsigned int value = 0;
     [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&value];
     return [NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
                                green:((value >> 8) & 0xFF) / 255.0
@@ -203,10 +203,10 @@ NSDictionary *ThinnyConsoleStoredAppearance(void) {
 }
 
 BOOL ThinnySystemLooksDark(void) {
-    // The application's effective appearance, not the one a window is forced to: a nil NSApp (a
-    // tool without an application object) falls back on the current appearance.
-    NSAppearance *appearance = [NSApp effectiveAppearance] ?: [NSAppearance currentAppearance];
-    NSAppearanceName best = [appearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua,
-                                                                            NSAppearanceNameDarkAqua ]];
+    // The application's effective appearance, not the one a window is forced to. Without an
+    // application object (a plain tool), the match comes back empty and reads as light.
+    NSAppearanceName best = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+    ]];
     return [best isEqualToString:NSAppearanceNameDarkAqua];
 }

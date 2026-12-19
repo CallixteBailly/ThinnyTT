@@ -60,7 +60,13 @@ export interface QuietServer {
 }
 
 /** A daemon on an empty base, with two quiet agents, on a port chosen by the system. */
-export async function startQuietServer(options: { skillBaseDir?: string } = {}): Promise<QuietServer> {
+export async function startQuietServer(
+  options: {
+    skillBaseDir?: string;
+    /** The daemon builds its own assistant, as in production, and wires what it needs behind it. */
+    ownAssistant?: boolean;
+  } = {},
+): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
   const adapters = { claude: new QuietAdapter("claude"), hermes: new QuietAdapter("hermes") };
   const dirs: string[] = [];
@@ -116,7 +122,8 @@ export async function startQuietServer(options: { skillBaseDir?: string } = {}):
     writeDaemonJson: false,
     uiDir: "",
     orchestrator,
-    jarvis,
+    // An assistant handed over is taken as it is: the daemon builds one only when asked.
+    ...(options.ownAssistant ? {} : { jarvis }),
     computerUseSocket: false,
     tts: ttsFixture.engine,
   });
@@ -125,7 +132,7 @@ export async function startQuietServer(options: { skillBaseDir?: string } = {}):
     db,
     orchestrator,
     adapters,
-    jarvis,
+    jarvis: options.ownAssistant ? handle.jarvis : jarvis,
     baseUrl: handle.baseUrl,
     headers,
     tts: ttsFixture.engine,

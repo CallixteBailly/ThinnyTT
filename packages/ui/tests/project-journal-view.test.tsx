@@ -184,10 +184,10 @@ describe("The journal of a project", () => {
     expect(html).toContain("<span>Mémoire du projet : 2 notes</span>");
     // One note in memory is said in the singular.
     expect(renderJournal("fr", { ...JOURNAL, memoryNotes: 1 })).toContain("<span>Mémoire du projet : 1 note</span>");
-    expect(html).toContain(">Sessions</button>");
+    expect(html).toContain(">Tableau des sessions</button>");
     // Without a way to every session, the foot says what it knows and offers nothing.
     const bare = renderJournal("fr", JOURNAL, false);
-    expect(bare).not.toContain(">Sessions</button>");
+    expect(bare).not.toContain(">Tableau des sessions</button>");
     expect(bare).toContain("+ 12 autres");
   });
 
@@ -222,7 +222,7 @@ describe("The journal of a project", () => {
     expect(nothing).not.toContain("journal-foot");
     // In the Expert the way to the sessions stays, even with nothing to read.
     expect(renderJournal("fr", { ...JOURNAL, running: [], waiting: [], done: [], moreDone: 0, memoryNotes: 0 })).toContain(
-      ">Sessions</button>",
+      ">Tableau des sessions</button>",
     );
   });
 
@@ -372,7 +372,7 @@ describe("A project open in the Expert", () => {
     expect(html).toContain("/Users/nom/Projets/thinny");
     expect(html).toContain("Branche : main");
     expect(html).toContain('aria-pressed="true">Journal</button>');
-    expect(html).toContain('aria-pressed="false">Sessions</button>');
+    expect(html).toContain('aria-pressed="false">Tableau des sessions</button>');
     expect(html).toContain(">Nouvelle session dans ce projet</button>");
     expect(html).toContain(">Supprimer le projet</button>");
   });
@@ -380,7 +380,7 @@ describe("A project open in the Expert", () => {
   test("keeps the table of the sessions alone for a group without a registered project", () => {
     const html = renderView(null);
     expect(html).not.toContain(">Journal</button>");
-    expect(html).not.toContain(">Sessions</button>");
+    expect(html).not.toContain(">Tableau des sessions</button>");
     expect(html).toContain("Aucune session dans ce projet");
   });
 });

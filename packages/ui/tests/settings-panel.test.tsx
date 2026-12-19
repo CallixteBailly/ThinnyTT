@@ -128,6 +128,7 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
     'id="set-memory"',
     'id="set-memory-fact"',
   ],
+  byok: ['id="set-byok-enabled"', 'id="set-byok-custom-url"'],
   voice: ['id="set-tts"', 'id="set-auto-speak"', 'id="set-always-on-mic"', 'id="set-wake-word"'],
   agents: ['id="set-acp-command"', 'id="set-specialist-agents"', 'id="set-specialist-model"'],
   skills: ['id="set-skill-auto"', 'id="set-skill-model-choice"'],
@@ -164,7 +165,7 @@ describe("the settings page", () => {
   test("is a view with one tab per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
-      expect(tablist(html).match(/role="tab"/g)).toHaveLength(9);
+      expect(tablist(html).match(/role="tab"/g)).toHaveLength(10);
       expect(html).not.toContain("<form");
       expect(html).not.toContain('type="submit"');
       expect(html).not.toContain("modal");
@@ -172,6 +173,7 @@ describe("the settings page", () => {
     expect(tablist(render("general")).match(/<span>[^<]*<\/span>/g)).toEqual([
       "<span>Général</span>",
       "<span>Assistant</span>",
+      "<span>Clés API</span>",
       "<span>Voix</span>",
       "<span>Agents</span>",
       "<span>Compétences</span>",
@@ -192,10 +194,10 @@ describe("the settings page", () => {
         `<button id="settings-tab-${tab}" type="button" role="tab" class="settings-tab is-on" aria-selected="true" aria-controls="settings-pane-${tab}" tabindex="0">`,
       );
       expect(row.match(/tabindex="0"/g)).toHaveLength(1);
-      expect(row.match(/tabindex="-1"/g)).toHaveLength(8);
-      // Every pane has its container; the eight others stay hidden and empty until opened.
-      expect(html.match(/role="tabpanel"/g)).toHaveLength(9);
-      expect(html.match(/ hidden=""/g)).toHaveLength(8);
+      expect(row.match(/tabindex="-1"/g)).toHaveLength(9);
+      // Every pane has its container; the nine others stay hidden and empty until opened.
+      expect(html.match(/role="tabpanel"/g)).toHaveLength(10);
+      expect(html.match(/ hidden=""/g)).toHaveLength(9);
       expect(html).toContain(
         `<div id="settings-pane-${tab}" role="tabpanel" aria-labelledby="settings-tab-${tab}" class="settings-pane">`,
       );
@@ -393,10 +395,13 @@ describe("what a tab holds that waits for the reader", () => {
 describe("the keys of the tab row", () => {
   test("walk the tabs with the arrows, around the ends", () => {
     expect(tabForKey("general", "ArrowRight")).toBe("assistant");
+    expect(tabForKey("assistant", "ArrowRight")).toBe("byok");
+    expect(tabForKey("byok", "ArrowRight")).toBe("voice");
+    expect(tabForKey("byok", "ArrowLeft")).toBe("assistant");
     expect(tabForKey("services", "ArrowRight")).toBe("general");
     expect(tabForKey("general", "ArrowLeft")).toBe("services");
     expect(tabForKey("voice", "ArrowDown")).toBe("agents");
-    expect(tabForKey("voice", "ArrowUp")).toBe("assistant");
+    expect(tabForKey("voice", "ArrowUp")).toBe("byok");
   });
 
   test("jump to the first and the last tab, and leave the other keys alone", () => {
@@ -407,10 +412,11 @@ describe("the keys of the tab row", () => {
     }
   });
 
-  test("cover the nine tabs in the order the reader comes to them", () => {
+  test("cover the ten tabs in the order the reader comes to them", () => {
     expect([...SETTINGS_TABS]).toEqual([
       "general",
       "assistant",
+      "byok",
       "voice",
       "agents",
       "skills",

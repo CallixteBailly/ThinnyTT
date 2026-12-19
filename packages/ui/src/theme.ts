@@ -79,10 +79,13 @@ export function systemPrefersDark(): boolean {
 
 /** The appearance the settings describe, each value put back on its feet when it is unknown. */
 export function appearanceOf(settings: ThinnySettings): AppearanceChoice {
+  const light = normalizeConsoleTheme(settings.themeLight, DEFAULT_SETTINGS.themeLight);
+  const dark = normalizeConsoleTheme(settings.themeDark, DEFAULT_SETTINGS.themeDark);
   return {
     scheme: normalizeColorScheme(settings.colorScheme),
-    light: normalizeConsoleTheme(settings.themeLight, DEFAULT_SETTINGS.themeLight),
-    dark: normalizeConsoleTheme(settings.themeDark, DEFAULT_SETTINGS.themeDark),
+    // A theme of the other appearance would paint the console against the wish of the reader.
+    light: consoleThemeMode(light) === "light" ? light : DEFAULT_SETTINGS.themeLight,
+    dark: consoleThemeMode(dark) === "dark" ? dark : DEFAULT_SETTINGS.themeDark,
   };
 }
 
@@ -107,7 +110,7 @@ export function resolveConsoleTheme(choice: AppearanceChoice, prefersDark: boole
 }
 
 /** The tokens the native shell paints with: the window, the quick view and its buttons. */
-const SHELL_TOKENS = [
+export const SHELL_TOKENS = [
   "--console-ground",
   "--console-surface",
   "--console-strip",

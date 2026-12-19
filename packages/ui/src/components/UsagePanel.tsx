@@ -18,7 +18,12 @@ export interface UsagePanelProps {
 }
 
 export function formatUsd(amount: number, lang: UiLang): string {
-  const fixed = amount >= 1 || amount === 0 ? amount.toFixed(2) : amount.toFixed(4);
+  // Two decimals; under ten cents up to four, for the fractions of a cent a turn costs, and
+  // never a trailing zero.
+  const fixed =
+    amount !== 0 && Math.abs(amount) < 0.1
+      ? amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+      : amount.toFixed(2);
   return lang === "fr" ? `$${fixed.replace(".", ",")}` : `$${fixed}`;
 }
 
@@ -170,17 +175,32 @@ export const UsageSpendChart: React.FC<{
 
         {actualPath && <path d={actualPath} className="nod-chart-line" />}
 
-        {actualPoints.map((p) => (
-          <circle
-            key={p.pt.day}
-            cx={p.x}
-            cy={p.y}
-            r={selectedDay?.day === p.pt.day ? 4.5 : p.pt.spentUsd > 0 ? 3 : 2}
-            className={`nod-chart-point${selectedDay?.day === p.pt.day ? " is-sel" : ""}`}
-            onMouseEnter={() => setSelectedDay(p.pt)}
-            onClick={() => setSelectedDay(p.pt)}
-          />
-        ))}
+        {actualPoints.map((p) => {
+          const isSelected = selectedDay?.day === p.pt.day;
+          const marked = isSelected || p.pt.spentUsd > 0;
+          return (
+            <g key={p.pt.day}>
+              {/* A marker only where it says something: the selected day, or a day that spent */}
+              {marked && (
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={isSelected ? 4.5 : 3}
+                  className={`nod-chart-point${isSelected ? " is-sel" : ""}`}
+                />
+              )}
+              {/* Every day keeps a target for the pointer, marker or not */}
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r={8}
+                className="nod-chart-hit"
+                onMouseEnter={() => setSelectedDay(p.pt)}
+                onClick={() => setSelectedDay(p.pt)}
+              />
+            </g>
+          );
+        })}
 
         <text x={padLeft} y={height - 6} textAnchor="start" className="nod-chart-axis">
           1
@@ -445,6 +465,8 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
                             <span className="nod-ledger-time">{formatClock(entry.createdAt)}</span>
                             <span className="nod-chip">{kindLabel}</span>
                             <span className="nod-ledger-title">{entry.title}</span>
+                            {/* Its cost stays in the figures; the session it was spent on is gone, so nothing opens. */}
+                            {entry.status === "deleted" && <span className="nod-chip">{ntr(lang, "usageSessionDeleted")}</span>}
                             <span className="nod-ledger-agent">{agentLabel}</span>
                             <b className="nod-ledger-cost">
                               {entry.costUsd > 0 ? formatUsd(entry.costUsd, lang) : "-"}

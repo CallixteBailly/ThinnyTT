@@ -566,6 +566,7 @@ details[open] > summary .ptab-chevron,
 .kcard {
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
   position: relative;
   padding: var(--sp-4);
   background: var(--tab-card);
@@ -723,6 +724,68 @@ details[open] > summary .ptab-chevron,
 @container tabs (max-width: 460px) {
   .kban-board { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ============ The sessions of a project: the section Sessions of the tab Actions ============ */
+/*
+  The groups and the rows are those of the Journal (console.css). A state has one colour everywhere:
+  the chip of the head, the count of its group, and the chip of its rows.
+*/
+
+.ksess {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.ksess-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+/* A state as a tonal chip: the dim signal under, its text above */
+.kstate {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-12);
+  line-height: var(--sp-6);
+  border-radius: var(--radius-pill);
+}
+
+.kstate .dot { width: 6px; height: 6px; }
+
+.kstate.is-running { color: var(--signal-yellow-text); background: var(--signal-yellow-dim); }
+.kstate.is-waiting { color: var(--console-text-muted); background: var(--tab-well); }
+.kstate.is-error { color: var(--signal-red-text); background: var(--signal-red-dim); }
+.kstate.is-done { color: var(--signal-green-text); background: var(--signal-green-dim); }
+
+/* A state nothing waits in stays readable, and rests */
+.ksess-legend .kstate.is-zero { opacity: 0.55; }
+
+/* The mark of a group sits on the line of its name, and its count wears its colour */
+.journal-head > .dot { align-self: center; }
+.journal-count.is-running { color: var(--signal-yellow-text); }
+.journal-count.is-waiting { color: var(--console-text-muted); }
+.journal-count.is-error { color: var(--signal-red-text); }
+.journal-count.is-done { color: var(--signal-green-text); }
+
+/* The second click, the one that deletes, is the only danger of the section */
+.ksess .mini-btn.btn-danger { background: var(--signal-red-dim); color: var(--signal-red-text); }
+.ksess .mini-btn.btn-danger:hover { background: var(--signal-red-hover); }
+
+/* On a narrow page the actions of a row pass under it, side by side */
+@container tabs (max-width: 640px) {
+  .ksess .jrow { flex-direction: column; gap: var(--sp-2); }
+  .ksess .jrow-tail { flex-direction: row; align-items: center; }
+}
+
+/* A count on a section tab: plain text, red when it waits for the owner */
+.ptab-count { margin-left: var(--sp-1); font-weight: 600; color: var(--console-text-faint); }
+.ptab-count.is-alert { color: var(--signal-red-text); }
 
 /* ============ The skills of a project: the editor of the scope, the use, the agents ============ */
 

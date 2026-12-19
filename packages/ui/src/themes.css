@@ -345,8 +345,18 @@
     .session-row,
     .search-row,
     .seg-btn
-  ):hover {
+  ):not(.is-on):hover {
   background: var(--console-strip-hover);
+}
+
+/* Pressed, the same four take one more step. A segment in use has its own step in console.css. */
+:is([data-theme="light"], [data-theme="sepia"], [data-theme="glacier"], [data-theme="mint"]) :is(
+    .rail-btn,
+    .session-row,
+    .search-row,
+    .seg-btn
+  ):not(.is-on):active {
+  background: var(--console-strip-active);
 }
 
 /* ============ The galleries of the settings ============ */
@@ -396,6 +406,15 @@
 
 .theme-card:hover .theme-card-frame {
   border-color: var(--console-line-strong);
+}
+
+/* Pressed: the frame takes the tone a step past the pointer; the card itself never moves */
+.theme-card:active {
+  color: var(--console-text);
+}
+
+.theme-card:active .theme-card-frame {
+  border-color: var(--console-text-muted);
 }
 
 /* The chosen theme wears a ring in the ink of the page. */
@@ -500,12 +519,13 @@
   border-radius: 50%;
 }
 
+/* The dots of the rows are the state dots of the console: the marks, darkened on a light theme. */
 .tp-dot.is-running {
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
 }
 
 .tp-dot.is-done {
-  background: var(--signal-green);
+  background: var(--mark-green);
 }
 
 .tp-bar {

@@ -1,7 +1,16 @@
 import React, { useRef } from "react";
 
 export interface SectionTabsProps<T extends string> {
-  sections: readonly { id: T; label: string }[];
+  sections: readonly {
+    id: T;
+    label: string;
+    /** A count shown after the label. Absent or zero draws nothing. */
+    count?: number;
+    /** True when the count is something that waits for the owner: it is drawn in red. */
+    alert?: boolean;
+    /** Names the tab for assistive technology, when its label alone does not say it all. */
+    ariaLabel?: string;
+  }[];
   value: T;
   onChange: (id: T) => void;
   /** Names the row for assistive technology. */
@@ -35,9 +44,11 @@ export const SectionTabs = <T extends string,>({ sections, value, onChange, labe
           type="button"
           className={`ptab${value === section.id ? " is-on" : ""}`}
           aria-pressed={value === section.id}
+          aria-label={section.ariaLabel}
           onClick={() => onChange(section.id)}
         >
           {section.label}
+          {section.count ? <span className={`ptab-count${section.alert ? " is-alert" : ""}`}>{section.count}</span> : null}
         </button>
       ))}
     </div>

@@ -255,6 +255,15 @@ export class SessionBusyError extends Error {
   }
 }
 
+/** An agent still tells of a session its owner deleted: there is nothing left to write of it. */
+export class SessionDeletedError extends Error {
+  public readonly code = "session_deleted";
+
+  constructor() {
+    super("The session was deleted, and stays so though its agent still speaks of it.");
+  }
+}
+
 /** What is answered of a folder that holds no repository. */
 function emptyChangelog(): ProjectChangelog {
   return { isRepo: false, branch: null, head: null, production: null, upstream: null, toShip: null, behind: null, unpushed: null, diff: null, total: 0, commits: [], readError: null };
@@ -452,7 +461,12 @@ export class ThinnyOrchestrator {
     this.awake.beat();
     this.awakeTimer = setInterval(() => {
       this.awake.beat();
-      void this.settleRecoveries();
+      // A check that lands after the database closed, at shutdown, has nothing left to do.
+      // Any other failure is written, not left as a rejection nobody reads.
+      void this.settleRecoveries().catch((error) => {
+        if (error instanceof RangeError && error.message.includes("closed database")) return;
+        console.error("[recoveries] check failed:", error);
+      });
     }, AWAKE_BEAT_MS);
     this.awakeTimer.unref?.();
     await this.listAgents(true);
@@ -1432,7 +1446,9 @@ export class ThinnyOrchestrator {
     // belongs to no project, whichever daemon reads it.
     const workspaceDirs = new Set([workspacePathOf(this.db.dbPath), workspacePathOf(getDefaultDbPath())]);
     // A session is announced when the reading changed its record: a reading that changes nothing costs the web nothing.
-    const record = (input: UpsertDiscoveredSessionInput): SessionRecord => {
+    // Nothing is returned for a session the owner deleted while the reading waited on git: it stays deleted.
+    const record = (input: UpsertDiscoveredSessionInput): SessionRecord | null => {
+      if (this.db.isSessionTombstoned(input.agentType, input.nativeSessionId)) return null;
       const before = this.db.getSessionByNativeId(input.agentType, input.nativeSessionId);
       // A turn the daemon drives keeps its own state of work, approvals included: only a session
       // left to its agent is settled by what the reading saw of its work.
@@ -1445,7 +1461,7 @@ export class ThinnyOrchestrator {
       updatedSessions.push(session);
       return session;
     };
-    const upsertProjectLess = (item: DiscoveredSession, absCwd: string): SessionRecord =>
+    const upsertProjectLess = (item: DiscoveredSession, absCwd: string): SessionRecord | null =>
       record({
         projectId: null,
         projectName: "No project",
@@ -1497,7 +1513,7 @@ export class ThinnyOrchestrator {
           this.emit({ type: "project.updated", payload: project });
         }
 
-        const session = record({
+        record({
           projectId: project.id,
           projectName: project.name,
           agentType: item.agentType,
@@ -2570,15 +2586,24 @@ export class ThinnyOrchestrator {
     try {
       const now = this.now();
       let started = 0;
-      for (const [sessionId, pending] of this.recoveries) {
+      // A promise holds while its session is there, failed, and not at work.
+      const waiting = (sessionId: string): boolean => {
         const session = this.db.getSession(sessionId);
+        return session !== null && session.status === "error" && !this.activeTurns.has(sessionId);
+      };
+      for (const [sessionId, pending] of this.recoveries) {
         // The owner got there first, or the session is at work: the promise is dropped.
-        if (!session || session.status !== "error" || this.activeTurns.has(sessionId)) {
+        if (!waiting(sessionId)) {
           this.recoveries.delete(sessionId);
           continue;
         }
         if (pending.plan.at !== null && now < pending.plan.at) continue;
         if (!(await this.awake.mayStart(now)).ok) return started;
+        // The owner may have deleted the session while the Mac was asked: nothing is left to run again.
+        if (!waiting(sessionId)) {
+          this.recoveries.delete(sessionId);
+          continue;
+        }
         this.recoveries.delete(sessionId);
         this.resetFailedSession(sessionId);
         this.addSessionNote(sessionId, `Order run again by ThinnyTT: ${FAILURE_TEXT[pending.plan.kind]}.`);
@@ -2931,6 +2956,8 @@ export class ThinnyOrchestrator {
       session = this.db.getSessionByNativeId(agentType, nativeSessionId);
     }
     if (!session) {
+      // A session the owner deleted is not brought back by what its agent still says of it.
+      if (nativeSessionId && this.db.isSessionTombstoned(agentType, nativeSessionId)) throw new SessionDeletedError();
       const existingProject = this.db.getProjectByPath(cwd);
       session = this.db.createSession({
         projectId: existingProject?.id ?? null,
@@ -3588,6 +3615,12 @@ export class ThinnyOrchestrator {
       clearTimeout(timer);
     }
     this.turnTimers.clear();
+    // A step of Computer Use still shown on the Slime goes with the daemon: its timer would read
+    // the base once it is closed.
+    if (this.computerUseClearTimer) {
+      clearTimeout(this.computerUseClearTimer);
+      this.computerUseClearTimer = null;
+    }
 
     const cancellations = Array.from(this.activeTurns.values()).map((handle) =>
       handle.cancel().catch(() => undefined),

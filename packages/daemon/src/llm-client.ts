@@ -115,8 +115,11 @@ export function describeProviderError(status: number | null, body: string, apiKe
     detail = body.trim().slice(0, 160);
   }
   if (!detail) detail = status === null ? "the provider did not answer" : `the provider answered ${status}`;
-  const escaped = apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  detail = detail.replace(new RegExp(escaped, "g"), "***");
+  // The key is taken out of whatever the provider quoted, when there is one worth looking for.
+  if (apiKey.length >= 4) {
+    const escaped = apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    detail = detail.replace(new RegExp(escaped, "g"), "***");
+  }
   const reason = status === 401 || status === 403 ? "Key refused" : status === 429 ? "Rate limited" : "Request failed";
   return `${reason} (${status ?? "network"}) ${detail}`.slice(0, 200);
 }
@@ -147,7 +150,7 @@ function toOpenAiMessages(messages: readonly LlmChatMessage[]): Array<Record<str
       return {
         role: "assistant",
         content: message.content,
-        ...(message.toolCalls.length ? { tool_calls: message.toolCalls } : {}),
+        tool_calls: message.toolCalls,
       };
     }
     return { role: message.role, content: message.content };

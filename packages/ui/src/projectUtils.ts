@@ -94,6 +94,17 @@ export function latestStreamLine(streamingText?: string): string {
   return "";
 }
 
+/**
+ * The summary the daemon keeps for a session, with the head it writes itself said in the language
+ * of the console: it opens a summary of its own with "Error:" or "Running:", in English whatever
+ * the language. The rest is the words of the agent and stands as written.
+ */
+function summaryIn(session: UiSession, lang?: UiLang): string {
+  const summary = session.lastSummary?.trim() || "";
+  if (lang !== "fr") return summary;
+  return summary.replace(/^Error:\s*/, "Erreur : ").replace(/^Running:\s*/, "En cours : ");
+}
+
 export function getSessionPreviewText(
   session: UiSession,
   streamingText?: string,
@@ -108,7 +119,7 @@ export function getSessionPreviewText(
     if (streamLine) {
       return { text: streamLine, isLive: true };
     }
-    const fallbackSummary = session.lastSummary?.trim();
+    const fallbackSummary = summaryIn(session, lang);
     if (fallbackSummary) {
       return { text: fallbackSummary, isLive: false };
     }
@@ -120,7 +131,7 @@ export function getSessionPreviewText(
   if (cause) return { text: cause, isLive: false };
 
   return {
-    text: session.lastSummary?.trim() || "",
+    text: summaryIn(session, lang),
     isLive: false,
   };
 }

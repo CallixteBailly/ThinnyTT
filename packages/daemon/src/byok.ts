@@ -129,29 +129,52 @@ function canonicalProviderId(id: string): string {
   return canonical;
 }
 
-/** One Keychain item per provider, under the service of the assistant. */
-class KeychainByokKeyStore implements ByokKeyStore {
-  constructor(private readonly open: (account: string) => SecretStore) {}
+/** One Keychain item per provider, under the service of the assistant, with the keys it read kept a moment. */
+export class KeychainByokKeyStore implements ByokKeyStore {
+  /**
+   * The keys read lately, kept a moment: a turn reads the keys of every provider before it asks
+   * one of them, and the Keychain costs one process per read. A key written here is picked up at
+   * once, and one written by another hand after the wait is picked up too.
+   */
+  private readonly cache = new Map<string, { value: string | null; readAt: number }>();
+  private static readonly CACHE_MS = 10_000;
+
+  constructor(
+    private readonly open: (account: string) => SecretStore,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
 
   private storeOf(providerId: string): SecretStore {
     return this.open(`byok-${canonicalProviderId(providerId)}`);
   }
 
   public async get(providerId: string): Promise<string | null> {
-    return this.storeOf(providerId).get();
+    const id = canonicalProviderId(providerId);
+    const kept = this.cache.get(id);
+    if (kept && this.now() - kept.readAt < KeychainByokKeyStore.CACHE_MS) {
+      return kept.value;
+    }
+    const value = await this.storeOf(id).get();
+    this.cache.set(id, { value, readAt: this.now() });
+    return value;
   }
 
   public async set(providerId: string, value: string): Promise<void> {
     if (!isValidSecretValue(value)) throw new Error("invalid key");
-    await this.storeOf(providerId).set(value);
+    const id = canonicalProviderId(providerId);
+    await this.storeOf(id).set(value);
+    // What this process wrote, it knows: no read of the Keychain is needed to see it again.
+    this.cache.set(id, { value, readAt: this.now() });
   }
 
   public async delete(providerId: string): Promise<void> {
-    await this.storeOf(providerId).delete();
+    const id = canonicalProviderId(providerId);
+    await this.storeOf(id).delete();
+    this.cache.set(id, { value: null, readAt: this.now() });
   }
 
   public async saved(providerId: string): Promise<boolean> {
-    return this.storeOf(providerId).saved();
+    return (await this.get(providerId)) !== null;
   }
 }
 

@@ -1,28 +1,25 @@
 #import "ThinnyQuickButton.h"
+#import "ThinnyConsolePalette.h"
 #include <QuartzCore/QuartzCore.h>
 
 // The one motion token of the console.
 static const NSTimeInterval kQuickButtonMotion = 0.15;
 
-static NSColor *ThinnyQuickHex(uint32_t value) {
-    return [NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
-                                green:((value >> 8) & 0xFF) / 255.0
-                                 blue:(value & 0xFF) / 255.0
-                                alpha:1.0];
-}
+// The tones of the console the page sent: the buttons of the quick view follow its theme.
+static NSColor *ThinnyQuickStrip(void) { return ThinnyConsoleColor(ThinnyConsoleTokenStrip); }
+static NSColor *ThinnyQuickStripHover(void) { return ThinnyConsoleColor(ThinnyConsoleTokenStripHover); }
+static NSColor *ThinnyQuickRaise(void) { return ThinnyConsoleColor(ThinnyConsoleTokenRaise); }
+static NSColor *ThinnyQuickInk(void) { return ThinnyConsoleColor(ThinnyConsoleTokenText); }
+static NSColor *ThinnyQuickMuted(void) { return ThinnyConsoleColor(ThinnyConsoleTokenTextMuted); }
+static NSColor *ThinnyQuickYellow(void) { return ThinnyConsoleColor(ThinnyConsoleTokenSignalYellow); }
+static NSColor *ThinnyQuickYellowHover(void) { return ThinnyConsoleColor(ThinnyConsoleTokenSignalYellowHover); }
+static NSColor *ThinnyQuickOnYellow(void) { return ThinnyConsoleColor(ThinnyConsoleTokenOnYellow); }
+static NSColor *ThinnyQuickRedText(void) { return ThinnyConsoleColor(ThinnyConsoleTokenSignalRedText); }
+static NSColor *ThinnyQuickRedDim(void) { return ThinnyConsoleColor(ThinnyConsoleTokenSignalRedDim); }
+static NSColor *ThinnyQuickRedHover(void) { return ThinnyConsoleColor(ThinnyConsoleTokenSignalRedHover); }
 
-// The tones of DESIGN.md.
-static NSColor *ThinnyQuickStrip(void) { return ThinnyQuickHex(0x2e2d29); }
-static NSColor *ThinnyQuickStripHover(void) { return ThinnyQuickHex(0x35342f); }
-static NSColor *ThinnyQuickRaise(void) { return ThinnyQuickHex(0x45443e); }
-static NSColor *ThinnyQuickInk(void) { return ThinnyQuickHex(0xf3f1ea); }
-static NSColor *ThinnyQuickMuted(void) { return ThinnyQuickHex(0xb9b6ac); }
-static NSColor *ThinnyQuickYellow(void) { return ThinnyQuickHex(0xf2b705); }
-static NSColor *ThinnyQuickYellowHover(void) { return ThinnyQuickHex(0xffc61a); }
-static NSColor *ThinnyQuickOnYellow(void) { return ThinnyQuickHex(0x1b1d21); }
-static NSColor *ThinnyQuickRedText(void) { return ThinnyQuickHex(0xf4a3a6); }
-static NSColor *ThinnyQuickRedDim(void) { return ThinnyQuickHex(0x3c1a1d); }
-static NSColor *ThinnyQuickRedHover(void) { return ThinnyQuickHex(0x4a2024); }
+// A stroke or a glyph of the yellow signal: the mark of the theme, darkened on a light one.
+static NSColor *ThinnyQuickMarkYellow(void) { return ThinnyConsoleColor(ThinnyConsoleTokenMarkYellow); }
 
 @interface ThinnyQuickButton ()
 @property (nonatomic, strong) CALayer *focusLayer;
@@ -74,7 +71,7 @@ static NSColor *ThinnyQuickRedHover(void) { return ThinnyQuickHex(0x4a2024); }
     _focusLayer = [CALayer layer];
     _focusLayer.cornerRadius = _cornerRadius + 2.0;
     _focusLayer.borderWidth = 2.0;
-    _focusLayer.borderColor = ThinnyQuickYellow().CGColor;
+    _focusLayer.borderColor = ThinnyQuickMarkYellow().CGColor;
     _focusLayer.hidden = YES;
     [self.layer addSublayer:_focusLayer];
     [self applyStyle];
@@ -122,7 +119,7 @@ static NSColor *ThinnyQuickRedHover(void) { return ThinnyQuickHex(0x4a2024); }
     BOOL live = self.highlighted || self.hovered;
     NSColor *background = nil;
     NSColor *ink = ThinnyQuickInk();
-    NSColor *glyph = ThinnyQuickYellow();
+    NSColor *glyph = ThinnyQuickMarkYellow();
     NSFont *font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
     switch (self.style) {
         case ThinnyQuickButtonStylePrimary:

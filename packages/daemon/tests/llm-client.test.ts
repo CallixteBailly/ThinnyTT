@@ -20,7 +20,7 @@ interface RecordedCall {
 
 function recordedFetch(answer: (call: RecordedCall) => { status?: number; body: string; contentType?: string }) {
   const calls: RecordedCall[] = [];
-  const impl: typeof fetch = async (input, init) => {
+  const impl = (async (input, init) => {
     const call: RecordedCall = {
       url: String(input),
       headers: Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>)),
@@ -32,7 +32,7 @@ function recordedFetch(answer: (call: RecordedCall) => { status?: number; body: 
       status: reply.status ?? 200,
       headers: { "content-type": reply.contentType ?? "application/json" },
     });
-  };
+  }) as typeof fetch;
   return { calls, impl };
 }
 
@@ -341,9 +341,9 @@ describe("a failure of a provider", () => {
   });
 
   test("a network error carries no status", async () => {
-    const impl: typeof fetch = async () => {
+    const impl = (async () => {
       throw new Error("socket hang up");
-    };
+    }) as unknown as typeof fetch;
     const client = createLlmClient({ providerId: "openai", apiKey: KEY, fetchImpl: impl });
     let error: unknown = null;
     try {
@@ -411,8 +411,7 @@ describe("the test of a key", () => {
   });
 
   test("comes back before its timeout when the provider never answers", async () => {
-    const impl: typeof fetch = () =>
-      new Promise<Response>(() => undefined);
+    const impl = (() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
     const started = performance.now();
     const hung = await testProviderKey({
       providerId: "openai",

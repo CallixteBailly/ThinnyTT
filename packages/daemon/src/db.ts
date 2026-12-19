@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { AssistantFollowUp, AssistantFollowUpKind, AssistantFollowUpStatus } from "./assistant-followups";
 import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
 import { normalizeProjectSkills } from "./project-scope";
 import { plainSnippet, plainText } from "./search-snippet";
@@ -43,6 +44,7 @@ import {
   normalizeMemoryArea,
   normalizeMemoryStage,
   normalizeN8nBaseUrlSetting,
+  normalizeOpenConnectorOriginSetting,
   normalizePortSetting,
   normalizeRouteSlotBinding,
   normalizeRuleCategory,
@@ -348,6 +350,20 @@ interface JarvisMessageRow {
   actions_json: string;
   mission_id: string | null;
   created_at: string;
+}
+
+interface AssistantFollowUpRow {
+  id: string;
+  kind: string;
+  question: string;
+  language: string;
+  status: string;
+  session_id: string | null;
+  order_sent: string | null;
+  app: string | null;
+  typed: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 interface ArchiveSnapshotRow {
@@ -741,6 +757,22 @@ function mapMissionRow(row: MissionRow): JarvisMission {
     status: row.status as MissionStatus,
     steps,
     summary: row.summary,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapAssistantFollowUpRow(row: AssistantFollowUpRow): AssistantFollowUp {
+  return {
+    id: row.id,
+    kind: row.kind as AssistantFollowUpKind,
+    question: row.question,
+    language: (row.language === "en" ? "en" : "fr") as ResolvedLanguage,
+    status: row.status as AssistantFollowUpStatus,
+    sessionId: row.session_id,
+    orderSent: row.order_sent,
+    app: row.app,
+    typed: row.typed,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1233,6 +1265,20 @@ export class ThinnyDatabase {
         language TEXT NOT NULL,
         seed INTEGER NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS assistant_followups (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        question TEXT NOT NULL,
+        language TEXT NOT NULL,
+        status TEXT NOT NULL,
+        session_id TEXT,
+        order_sent TEXT,
+        app TEXT,
+        typed TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
 
       CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
@@ -2629,6 +2675,89 @@ export class ThinnyDatabase {
     return this.db.query("DELETE FROM jarvis_messages").run().changes;
   }
 
+  // What a turn of the assistant leaves to be told
+
+  /** What the assistant has to tell when work it launched ends, oldest first; only what still waits when asked so. */
+  public listAssistantFollowUps(status?: AssistantFollowUpStatus): AssistantFollowUp[] {
+    const rows = status
+      ? this.db
+          .query<AssistantFollowUpRow, [string]>(
+            "SELECT * FROM assistant_followups WHERE status = ? ORDER BY created_at ASC, rowid ASC",
+          )
+          .all(status)
+      : this.db
+          .query<AssistantFollowUpRow, []>("SELECT * FROM assistant_followups ORDER BY created_at ASC, rowid ASC")
+          .all();
+    return rows.map(mapAssistantFollowUpRow);
+  }
+
+  /**
+   * Keeps what a turn of the assistant launched, to tell when it ends. What was told or dropped
+   * more than a month ago goes: nothing reads it again.
+   */
+  public addAssistantFollowUp(input: {
+    id?: string;
+    kind: AssistantFollowUpKind;
+    question: string;
+    language: ResolvedLanguage;
+    sessionId?: string | null;
+    orderSent?: string | null;
+    app?: string | null;
+    typed?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+  }): AssistantFollowUp {
+    const id = input.id ?? crypto.randomUUID();
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    const updatedAt = input.updatedAt ?? createdAt;
+    const toldBefore = new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString();
+    this.db.query("DELETE FROM assistant_followups WHERE status != 'waiting' AND updated_at < ?").run(toldBefore);
+    this.db
+      .query(
+        `INSERT INTO assistant_followups (
+          id, kind, question, language, status, session_id, order_sent, app, typed, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.kind,
+        input.question,
+        input.language,
+        input.sessionId ?? null,
+        input.orderSent ?? null,
+        input.app ?? null,
+        input.typed ?? null,
+        createdAt,
+        updatedAt,
+      );
+
+    return {
+      id,
+      kind: input.kind,
+      question: input.question,
+      language: input.language,
+      status: "waiting",
+      sessionId: input.sessionId ?? null,
+      orderSent: input.orderSent ?? null,
+      app: input.app ?? null,
+      typed: input.typed ?? null,
+      createdAt,
+      updatedAt,
+    };
+  }
+
+  /** How a follow-up ended: told as done or as failed, or dropped because nothing was left to tell. */
+  public updateAssistantFollowUp(
+    id: string,
+    patch: { status: AssistantFollowUpStatus; updatedAt?: string },
+  ): AssistantFollowUp | null {
+    this.db
+      .query("UPDATE assistant_followups SET status = ?, updated_at = ? WHERE id = ?")
+      .run(patch.status, patch.updatedAt ?? new Date().toISOString(), id);
+    const row = this.db.query<AssistantFollowUpRow, [string]>("SELECT * FROM assistant_followups WHERE id = ?").get(id);
+    return row ? mapAssistantFollowUpRow(row) : null;
+  }
+
   // Memory of the assistant
 
   /**
@@ -3145,6 +3274,8 @@ export class ThinnyDatabase {
     merged.whatsappPhoneNumberId = normalizeDigitsSetting(merged.whatsappPhoneNumberId, 30);
     merged.whatsappRecipient = normalizeDigitsSetting(merged.whatsappRecipient, 15);
     merged.n8nBaseUrl = normalizeN8nBaseUrlSetting(merged.n8nBaseUrl);
+    merged.openConnectorOrigin = normalizeOpenConnectorOriginSetting(merged.openConnectorOrigin);
+    merged.openConnectorMutatingAllowed = merged.openConnectorMutatingAllowed === true;
     merged.isolatedBrowserEnabled = merged.isolatedBrowserEnabled === true;
     merged.isolatedBrowserRunner = merged.isolatedBrowserRunner === "docker" ? "docker" : "chrome";
     merged.automaticPreparation = merged.automaticPreparation === true;

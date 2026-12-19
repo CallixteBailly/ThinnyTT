@@ -537,7 +537,7 @@ describe("The switch between the two themes", () => {
     // The switch is on the header, both names shown.
     expect(simple).toContain(">Simple</button>");
     expect(simple).toContain(">Avancé</button>");
-    expect(simple).toContain("Thème du tableau de bord");
+    expect(simple).toContain("Disposition du tableau de bord");
   });
 
   test("counts the open sessions alone under the title: the states are counted under the header", () => {

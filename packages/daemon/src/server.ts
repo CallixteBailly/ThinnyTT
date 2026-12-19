@@ -23,6 +23,7 @@ import {
   type ThinnySettings,
   type WorkStage,
 } from "@thinnytt/shared";
+import { AssistantFollowUps } from "./assistant-followups";
 import { MAX_FACT_CHARS, isRecordableFact, isSafeFact } from "./assistant-memory";
 import {
   MemoryByokKeyStore,
@@ -45,13 +46,14 @@ import {
 import { buildScheduleIdeas } from "./schedule-ideas";
 import { buildUsageReport, monthRange, usageReportToCsv } from "./usage-report";
 import { ConnectorsService, memoryConnectorStores, type ConnectorStores } from "./connectors";
+import type { HostLookup } from "./public-host";
 import { ThinnyDatabase } from "./db";
 import { JarvisSupervisor } from "./jarvis";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
 import { buildModelsCatalog } from "./models-catalog";
 import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
-import { SessionBusyError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
+import { SessionBusyError, SessionDeletedError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
 import { toolModels } from "./specialist-design";
@@ -89,6 +91,8 @@ export interface DaemonServerOptions {
   connectorStores?: ConnectorStores;
   /** Stand-in for `fetch` used by the connectors in tests. */
   connectorsFetch?: Fetcher;
+  /** Stand-in for the DNS the connectors use to check a host before a request. The real one when omitted. */
+  connectorsDnsLookup?: HostLookup;
   /** How long a channel waits before looking again without a token, or after a refusal. */
   connectorsIdleMs?: number;
   /** Serves the paired phones on a second ear. On by default: the settings alone say whether it listens. */
@@ -108,6 +112,8 @@ export interface DaemonServerHandle {
   hookSecret: string;
   orchestrator: ThinnyOrchestrator;
   jarvis: JarvisSupervisor;
+  /** What a turn of the conversation launched and still waits to be told. Null when the assistant was handed over. */
+  followUps: AssistantFollowUps | null;
   /** The engine of the voice. */
   tts: TtsEngine;
   /** The second ear of the daemon, the one the phones talk to. */
@@ -329,6 +335,21 @@ export async function createDaemonServer(
   if (!options.jarvis) {
     orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
   }
+  // What a turn of the conversation launches outlives its reply: a session at work, a command
+  // still running. It is told when it ends, aloud, and what still waits survives a restart.
+  const followUps = options.jarvis
+    ? null
+    : new AssistantFollowUps({
+        db: orchestrator.db,
+        computerUse: orchestrator.computerUse,
+        answer: (question, outcome, language) => jarvis.followUpAnswer(question, outcome, language),
+        // What the assistant starts by itself stays silent; this, the owner asked to be told.
+        announce: (text, language) => jarvis.announce(text, { language, quiet: false }),
+      });
+  if (followUps) {
+    jarvis.followUps = followUps;
+    followUps.start();
+  }
   // The model requests read their keys in the environment of the daemon: the key saved in the
   // settings is put there at start. A server created without a store (a test, an isolated
   // daemon) keeps its keys in memory and never reads the Keychain of the machine.
@@ -342,6 +363,7 @@ export async function createDaemonServer(
     jarvis,
     stores: options.connectorStores ?? memoryConnectorStores(),
     fetch: options.connectorsFetch,
+    dnsLookup: options.connectorsDnsLookup,
     idleMs: options.connectorsIdleMs,
   });
   connectors.start();
@@ -466,6 +488,8 @@ export async function createDaemonServer(
           const result = await orchestrator.ingestHookEvent(source, body);
           return jsonResponse(req, { ok: true, ...result }, 200);
         } catch (err) {
+          // The agent speaks of a session its owner deleted: it is answered, so it does not tell it again.
+          if (err instanceof SessionDeletedError) return jsonResponse(req, { ok: true, ignored: err.code }, 200);
           return jsonResponse(
             req,
             { error: err instanceof Error ? err.message : "Invalid hook payload" },
@@ -589,6 +613,7 @@ export async function createDaemonServer(
     hookSecret,
     orchestrator,
     jarvis,
+    followUps,
     tts,
     stop: async () => {
       try {
@@ -596,6 +621,8 @@ export async function createDaemonServer(
       } catch (err) {
         console.error("[tts] the engine did not stop cleanly:", err);
       }
+      // Nothing more is told once the daemon stops: what still waits is read by the next one.
+      followUps?.stop();
       unsubscribeEvents();
       for (const ws of clients) {
         try {

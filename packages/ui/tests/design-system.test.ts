@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONSOLE_THEMES, consoleThemeMode } from "@thinnytt/shared";
 
 /**
- * The style rules of the console, held once for every screen: the palette and its contrast, and
- * the rules of the interface that a machine can check (durations, hover, raw colours, typography).
+ * The style rules of the console, held once for every screen: the palette of each theme and its
+ * contrast, and the rules of the interface that a machine can check (durations, hover, raw
+ * colours, typography).
  */
 
 const uiRoot = new URL("..", import.meta.url).pathname;
@@ -13,21 +15,24 @@ const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
 const withoutUrls = (text: string) => text.replace(/url\("[^"]*"\)/g, "url()");
 
 const consoleSheet = read("src/console.css");
+const themesSheet = read("src/themes.css");
 const pageSheet = read("src/session-page.css");
 const reportSheet = read("src/components/chat/report-document.css");
 const tabsSheet = read("src/project-tabs.css");
 const sheets: ReadonlyArray<readonly [string, string]> = [
   ["console.css", consoleSheet],
+  ["themes.css", themesSheet],
   ["session-page.css", pageSheet],
   ["report-document.css", reportSheet],
   ["project-tabs.css", tabsSheet],
 ];
 
-/** The declarations of the first :root block of a sheet: the only place a raw colour is allowed. */
-function rootValues(stylesheet: string): Map<string, string> {
-  const source = withoutComments(stylesheet);
-  const open = source.indexOf(":root");
-  const block = source.slice(source.indexOf("{", open) + 1, source.indexOf("}", open));
+/** The blocks that declare the tokens of a theme, and no rule besides: the only place a raw colour is allowed. */
+const TOKEN_BLOCK = /^(?::root|\[data-theme="[a-z]+"\])(?:\s*,\s*(?::root|\[data-theme="[a-z]+"\]))*$/;
+const THEME_OF = /\[data-theme="([a-z]+)"\]/g;
+
+/** The declarations of one block of tokens. */
+function blockValues(block: string): Map<string, string> {
   const values = new Map<string, string>();
   for (const statement of block.split(";")) {
     const colon = statement.indexOf(":");
@@ -37,20 +42,29 @@ function rootValues(stylesheet: string): Map<string, string> {
   return values;
 }
 
+/** The declarations of the first :root block of a sheet. */
+function rootValues(stylesheet: string): Map<string, string> {
+  const source = withoutComments(stylesheet);
+  const open = source.indexOf(":root");
+  return blockValues(source.slice(source.indexOf("{", open) + 1, source.indexOf("}", open)));
+}
+
+/** The blocks of the themes of a sheet, by the id of the theme. The root is the block of the theme dark. */
+function themeBlocks(stylesheet: string): Map<string, Map<string, string>> {
+  const blocks = new Map<string, Map<string, string>>();
+  for (const match of withoutComments(stylesheet).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = match[1]!.trim();
+    if (!TOKEN_BLOCK.test(selector)) continue;
+    for (const theme of selector.matchAll(THEME_OF)) blocks.set(theme[1]!, blockValues(match[2]!));
+  }
+  return blocks;
+}
+
 const tokens = rootValues(consoleSheet);
+const blocks = new Map([...themeBlocks(consoleSheet), ...themeBlocks(themesSheet)]);
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALIAS = /^var\((--[a-z0-9-]+)\)$/;
-
-/** The plain colour a token names, through the aliases of one token to another. */
-function colourOf(name: string): string {
-  const value = tokens.get(name);
-  if (value === undefined) throw new Error("The console declares no token " + name);
-  if (HEX.test(value)) return value.toLowerCase();
-  const alias = value.match(ALIAS);
-  if (alias) return colourOf(alias[1]!);
-  throw new Error("The token " + name + " is not a plain colour: " + value);
-}
 
 function luminance(hex: string): number {
   const [red, green, blue] = [1, 3, 5].map((offset) => {
@@ -60,60 +74,172 @@ function luminance(hex: string): number {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-function contrast(first: string, second: string): number {
-  const a = luminance(colourOf(first));
-  const b = luminance(colourOf(second));
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+interface Palette {
+  id: string;
+  mode: "dark" | "light";
+  /** The tokens the theme declares on its own; those it leaves to the root are left out. */
+  declared: Map<string, string>;
+  /** Every token the theme paints with: those of the root under those of its own block. */
+  tokens: Map<string, string>;
+  colourOf(name: string): string;
+  contrast(first: string, second: string): number;
 }
+
+/** The palette of a theme: the root under the block that declares the theme. */
+function paletteOf(id: string, declared: Map<string, string>): Palette {
+  const merged = new Map(tokens);
+  for (const [name, value] of declared) merged.set(name, value);
+  const colourOf = (name: string): string => {
+    const value = merged.get(name);
+    if (value === undefined) throw new Error("The console declares no token " + name);
+    if (HEX.test(value)) return value.toLowerCase();
+    const alias = value.match(ALIAS);
+    if (alias) return colourOf(alias[1]!);
+    throw new Error("The token " + name + " is not a plain colour: " + value);
+  };
+  return {
+    id,
+    mode: merged.get("color-scheme") === "light" ? "light" : "dark",
+    declared,
+    tokens: merged,
+    colourOf,
+    contrast(first: string, second: string): number {
+      const a = luminance(colourOf(first));
+      const b = luminance(colourOf(second));
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    },
+  };
+}
+
+const palettes = CONSOLE_THEMES.map((id) => paletteOf(id, blocks.get(id) ?? new Map()));
 
 /** The three depths of the console, from the tone the window shows to the tone of a chip on a card. */
 const GROUND = ["--console-modal-ground", "--console-well", "--console-ground"];
 const CARDS = ["--console-surface", "--console-strip", "--console-strip-hover"];
 const RAISED = ["--console-strip-active", "--console-raise", "--console-raise-hover"];
 
-describe("The palette of the console", () => {
-  test("keeps every text at 4.5:1 or more on every surface it is painted on", () => {
-    // Each line is the reach of one ink: the surfaces it may be painted on, and no other.
-    const inks: ReadonlyArray<readonly [name: string, surfaces: readonly string[]]> = [
-      ["--console-text", [...GROUND, ...CARDS, ...RAISED]],
-      ["--console-text-muted", [...GROUND, ...CARDS, "--console-strip-active", "--console-raise"]],
-      ["--console-text-faint", [...GROUND, ...CARDS]],
-      ["--signal-yellow", [...GROUND, ...CARDS, ...RAISED, "--signal-yellow-dim"]],
-      ["--signal-yellow-text", [...GROUND, ...CARDS, ...RAISED, "--signal-yellow-dim"]],
-      ["--signal-green", [...GROUND, ...CARDS, "--console-strip-active", "--signal-green-dim"]],
-      ["--signal-green-text", [...GROUND, ...CARDS, ...RAISED, "--signal-green-dim"]],
-      ["--signal-red", [...GROUND, "--console-surface", "--console-strip", "--signal-red-dim"]],
-      ["--signal-red-text", [...GROUND, ...CARDS, "--console-strip-active", "--console-raise", "--signal-red-dim"]],
-    ];
-    for (const [ink, surfaces] of inks) {
-      for (const surface of surfaces) {
-        expect(contrast(ink, surface), ink + " on " + surface).toBeGreaterThanOrEqual(4.5);
+/**
+ * Where an ink may be painted. The veil of a modal of a light theme is a shade thrown over the
+ * page, and nothing is written on it: it is left out there, and kept for the dark themes.
+ */
+const groundsOf = (mode: "dark" | "light"): readonly string[] => (mode === "dark" ? GROUND : GROUND.slice(1));
+
+/** The steps of a theme, from its darkest tone to its lightest. */
+const LADDER: Record<"dark" | "light", readonly string[]> = {
+  // A dark theme climbs from the veil of a modal toward the chip on a card.
+  dark: ["--console-modal-ground", "--console-well", "--console-ground", ...CARDS, ...RAISED],
+  // A light theme has its window as its lightest tone and steps down into shade: the field is
+  // hollow, the chip stands out and the veil of a modal is the darkest.
+  light: [
+    "--console-modal-ground",
+    "--console-raise-hover",
+    "--console-raise",
+    "--console-strip-active",
+    "--console-strip-hover",
+    "--console-well",
+    "--console-strip",
+    "--console-ground",
+    "--console-surface",
+  ],
+};
+
+/**
+ * The reach of one ink: the surfaces it may be painted on, and no other. On a dark ground the
+ * yellow, the green and the red are inks of their own; on a light one they are fills alone, and
+ * their marks (--mark-*) carry the words, the glyphs and the strokes.
+ */
+function inksOf(mode: "dark" | "light"): ReadonlyArray<readonly [name: string, surfaces: readonly string[]]> {
+  const GROUND = groundsOf(mode);
+  const common: ReadonlyArray<readonly [string, readonly string[]]> = [
+    ["--console-text", [...GROUND, ...CARDS, ...RAISED]],
+    ["--console-text-muted", [...GROUND, ...CARDS, "--console-strip-active", "--console-raise"]],
+    ["--console-text-faint", [...GROUND, ...CARDS]],
+    ["--mark-yellow", [...GROUND, ...CARDS, ...RAISED, "--signal-yellow-dim"]],
+    ["--signal-yellow-text", [...GROUND, ...CARDS, ...RAISED, "--signal-yellow-dim"]],
+    ["--mark-green", [...GROUND, ...CARDS, "--console-strip-active", "--signal-green-dim"]],
+    ["--signal-green-text", [...GROUND, ...CARDS, ...RAISED, "--signal-green-dim"]],
+    ["--mark-red", [...GROUND, "--console-surface", "--console-strip", "--signal-red-dim"]],
+    ["--signal-red-text", [...GROUND, ...CARDS, "--console-strip-active", "--console-raise", "--signal-red-dim"]],
+  ];
+  if (mode === "light") return common;
+  return [
+    ...common,
+    ["--signal-yellow", [...GROUND, ...CARDS, ...RAISED, "--signal-yellow-dim"]],
+    ["--signal-green", [...GROUND, ...CARDS, "--console-strip-active", "--signal-green-dim"]],
+    ["--signal-red", [...GROUND, "--console-surface", "--console-strip", "--signal-red-dim"]],
+  ];
+}
+
+describe("The palettes of the themes", () => {
+  test("declare one block per theme of the console, and no other", () => {
+    expect([...blocks.keys()].sort()).toEqual([...CONSOLE_THEMES].sort());
+    // The page without a theme and the theme dark are one palette.
+    expect(blocks.get("dark")).toEqual(tokens);
+    for (const id of CONSOLE_THEMES) expect(blocks.get(id)!.get("color-scheme"), id).toBe(consoleThemeMode(id));
+  });
+
+  test("let the themes of one appearance change the same tokens", () => {
+    // A token a theme leaves out is the one of the root, painted for the dark theme: a light theme
+    // cannot leave one out, and two themes of one appearance cannot drift apart.
+    for (const mode of ["light", "dark"] as const) {
+      const ofMode = CONSOLE_THEMES.filter((id) => consoleThemeMode(id) === mode && id !== mode);
+      const names = new Set(ofMode.flatMap((id) => [...blocks.get(id)!.keys()]));
+      expect(names.size).toBeGreaterThan(0);
+      for (const id of ofMode) {
+        for (const name of names) expect(blocks.get(id)!.has(name), id + " declares " + name).toBe(true);
       }
     }
   });
 
-  test("keeps the text on the yellow, and the ring of the focus, readable", () => {
-    expect(contrast("--on-yellow", "--signal-yellow")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast("--on-yellow", "--signal-yellow-hover")).toBeGreaterThanOrEqual(4.5);
-    for (const surface of [...GROUND, ...CARDS, ...RAISED]) {
-      expect(contrast("--signal-yellow", surface), "the focus ring on " + surface).toBeGreaterThanOrEqual(3);
-    }
-  });
-
-  test("keeps the mark of every state at 3:1 or more on a fiche, at rest and on hover", () => {
-    for (const mark of ["--signal-yellow", "--signal-green", "--signal-red", "--signal-grey"]) {
-      for (const surface of CARDS) {
-        expect(contrast(mark, surface), mark + " on " + surface).toBeGreaterThanOrEqual(3);
+  test("keep every text at 4.5:1 or more on every surface it is painted on", () => {
+    for (const palette of palettes) {
+      for (const [ink, surfaces] of inksOf(palette.mode)) {
+        for (const surface of surfaces) {
+          expect(palette.contrast(ink, surface), palette.id + ": " + ink + " on " + surface).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });
 
-  test("lays its surfaces in steps, each one lighter than the one below it", () => {
-    const ladder = ["--console-modal-ground", "--console-well", "--console-ground", ...CARDS, ...RAISED];
-    for (let step = 1; step < ladder.length; step += 1) {
-      const above = luminance(colourOf(ladder[step]!));
-      const below = luminance(colourOf(ladder[step - 1]!));
-      expect(above, ladder[step] + " lighter than " + ladder[step - 1]).toBeGreaterThan(below);
+  test("keep the text on the yellow, and the ring of the focus, readable", () => {
+    for (const palette of palettes) {
+      expect(palette.contrast("--on-yellow", "--signal-yellow"), palette.id).toBeGreaterThanOrEqual(4.5);
+      expect(palette.contrast("--on-yellow", "--signal-yellow-hover"), palette.id).toBeGreaterThanOrEqual(4.5);
+      for (const surface of groundsOf(palette.mode).concat(CARDS, RAISED)) {
+        expect(palette.contrast("--mark-yellow", surface), palette.id + ": the focus ring on " + surface).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  test("keep the mark of every state at 3:1 or more on a fiche, at rest and on hover", () => {
+    for (const palette of palettes) {
+      for (const mark of ["--mark-yellow", "--mark-green", "--mark-red", "--mark-grey"]) {
+        for (const surface of CARDS) {
+          expect(palette.contrast(mark, surface), palette.id + ": " + mark + " on " + surface).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
+  test("lay their surfaces in steps, no two tones alike", () => {
+    for (const palette of palettes) {
+      const ladder = LADDER[palette.mode];
+      for (let step = 1; step < ladder.length; step += 1) {
+        const above = luminance(palette.colourOf(ladder[step]!));
+        const below = luminance(palette.colourOf(ladder[step - 1]!));
+        expect(above, palette.id + ": " + ladder[step] + " lighter than " + ladder[step - 1]).toBeGreaterThan(below);
+      }
+    }
+  });
+
+  test("name the light themes, and them alone, where a rule tells the light grounds apart", () => {
+    // On a light ground one step of shade is too little to see a hover: the rule gives the rows two.
+    const telling = rulesOf(themesSheet).filter((rule) => rule.selector.startsWith(":is([data-theme="));
+    expect(telling.length).toBeGreaterThan(0);
+    for (const rule of telling) {
+      const group = rule.selector.slice(0, rule.selector.indexOf(")") + 1);
+      const named = Array.from(group.matchAll(THEME_OF), (match) => match[1]).sort();
+      expect(named).toEqual(CONSOLE_THEMES.filter((id) => consoleThemeMode(id) === "light").sort());
     }
   });
 });
@@ -138,6 +264,19 @@ function rulesOf(stylesheet: string): Rule[] {
     rules.push({ selector, declarations });
   }
   return rules;
+}
+
+/** The text of one nested block of a sheet, from its prelude to its closing brace; null if absent. */
+function blockOf(stylesheet: string, prelude: string): string | null {
+  const text = withoutComments(stylesheet);
+  const at = text.indexOf(prelude);
+  if (at === -1) return null;
+  let depth = 0;
+  for (let i = text.indexOf("{", at); i < text.length; i += 1) {
+    if (text[i] === "{") depth += 1;
+    else if (text[i] === "}" && (depth -= 1) === 0) return text.slice(at, i + 1);
+  }
+  return null;
 }
 
 /** Every file under a folder of the package, the hidden folders left out. */
@@ -166,13 +305,29 @@ describe("The rules of the interface", () => {
     for (const [name, sheet] of sheets) {
       // The page of a report borrows the tokens of the console and keeps a fallback for each.
       const body = withoutUrls(withoutComments(sheet))
-        .replace(/:root\s*\{[^}]*\}/, "")
+        .replace(/([^{}]+)\{([^{}]*)\}/g, (block: string, selector: string) =>
+          TOKEN_BLOCK.test(selector.trim()) ? "" : block
+        )
         .replace(/var\(--[a-z0-9-]+,\s*#[0-9a-f]{6}\)/g, "var(fallback)");
       expect(body.match(rawColour), name + " paints a colour outside its tokens").toBeNull();
     }
     for (const file of codeFiles) {
       expect(withoutUrls(read(file)).match(rawColour), file + " paints a colour of its own").toBeNull();
     }
+  });
+
+  test("load the themes after the root they override, at the weight of the root", () => {
+    // A theme block has the weight of an attribute and the root the weight of a class: neither
+    // wins by its selector, so the order of the sheets decides, and themes.css comes last.
+    const main = read("src/main.tsx");
+    const rootAt = main.indexOf('import "./console.css"');
+    const themesAt = main.indexOf('import "./themes.css"');
+    expect(rootAt).toBeGreaterThan(-1);
+    expect(themesAt).toBeGreaterThan(rootAt);
+    expect(
+      withoutComments(consoleSheet).match(/:root\s*,\s*\[data-theme="dark"\]\s*\{/),
+      "the root is the theme dark"
+    ).not.toBeNull();
   });
 
   test("keep every transition and animation under 200 ms", () => {
@@ -220,6 +375,169 @@ describe("The rules of the interface", () => {
         }
       }
     }
+  });
+
+  test("give the press its two per cent only when the Mac allows animation", () => {
+    expect(tokens.get("--press")).toBe("0.98");
+    const speed = milliseconds(tokens.get("--speed-press")!);
+    expect(speed).toBeGreaterThan(0);
+    expect(speed).toBeLessThanOrEqual(200);
+    const press = blockOf(consoleSheet, "@media (prefers-reduced-motion: no-preference)");
+    expect(press, "the press is declared under no preference for reduced motion").not.toBeNull();
+    const moving = rulesOf(press!);
+    expect(moving.length).toBeGreaterThan(0);
+    for (const rule of moving) {
+      expect(rule.selector.includes(":active"), rule.selector + " moves without a press").toBe(true);
+      expect(rule.selector.includes(":hover"), rule.selector + " moves on hover").toBe(false);
+      expect([...rule.declarations.keys()], rule.selector).toEqual(["transform"]);
+      expect(rule.declarations.get("transform")).toBe("scale(var(--press))");
+    }
+    const rest = withoutComments(consoleSheet).replace(press!, "");
+    expect(rest).not.toContain("var(--press)");
+  });
+
+  test("answer the press wherever the pointer is answered", () => {
+    // The filled buttons take the press through the class they share (.btn, .composer-btn); the
+    // thumb of a scrollbar is drawn by WebKit; a switch answers by its state, never by its press;
+    // a row of a plain table is not a control.
+    const elsewhere = new Set([
+      "btn-go",
+      "btn-danger",
+      "composer-send",
+      "composer-stop",
+      "*::-webkit-scrollbar-thumb",
+      "switch",
+      ".table tbody tr",
+    ]);
+    // A comma inside parentheses separates states of one selector, not two selectors.
+    const splitSelectors = (selector: string) => {
+      const parts: string[] = [];
+      let depth = 0;
+      let current = "";
+      for (const ch of selector) {
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth -= 1;
+        if (ch === "," && depth === 0) {
+          parts.push(current.trim());
+          current = "";
+          continue;
+        }
+        current += ch;
+      }
+      if (current.trim()) parts.push(current.trim());
+      return parts;
+    };
+    // A rule written for several subjects at once (:is(.a, .b)) is read as one rule per subject.
+    const expand = (selector: string): string[] => {
+      const group = /:(?:is|where)\(/.exec(selector);
+      if (!group) return [selector];
+      const open = group.index! + group[0].length - 1;
+      let depth = 0;
+      let close = open;
+      for (let i = open; i < selector.length; i += 1) {
+        if (selector[i] === "(") depth += 1;
+        else if (selector[i] === ")" && (depth -= 1) === 0) {
+          close = i;
+          break;
+        }
+      }
+      const inner = selector.slice(open + 1, close);
+      return splitSelectors(inner).flatMap((alternative) =>
+        expand(selector.slice(0, group.index) + alternative + selector.slice(close + 1)),
+      );
+    };
+    const bare = (selector: string) => selector.replace(/:hover/g, "").replace(/:active/g, "").replace(/:not\([^)]*\)/g, "").trim();
+    // What a rule is about: the classes of its subject, its state classes left out; without a
+    // class, the selector itself.
+    const subjectClasses = (selector: string): string[] | null => {
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < selector.length; i += 1) {
+        const ch = selector[i]!;
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth -= 1;
+        else if (depth === 0 && /[\s>+~]/.test(ch)) start = i + 1;
+      }
+      const classes = (selector.slice(start).match(/\.[a-z0-9_-]+/g) ?? [])
+        .filter((name) => !name.startsWith(".is-"))
+        .map((name) => name.slice(1));
+      return classes.length > 0 ? classes : null;
+    };
+    const key = (selector: string) => subjectClasses(selector)?.join(" ") ?? selector;
+    const consoleSheets = sheets.filter(([name]) => name !== "report-document.css");
+    const pressedClasses: ReadonlyArray<ReadonlyArray<string>> = [];
+    const pressedPlain = new Set<string>();
+    const hovers: ReadonlyArray<readonly [string, string]> = [];
+    for (const [name, sheet] of consoleSheets) {
+      for (const rule of rulesOf(sheet)) {
+        for (const part of splitSelectors(rule.selector)) {
+          if (part.includes(":active")) {
+            const classes = subjectClasses(bare(part));
+            if (classes) pressedClasses.push(classes);
+            else pressedPlain.add(bare(part));
+          }
+          if (part.includes(":hover")) for (const one of expand(part)) hovers.push([name, one]);
+        }
+      }
+    }
+    for (const [name, hover] of hovers) {
+      const stripped = bare(hover);
+      if (elsewhere.has(key(stripped))) continue;
+      const classes = subjectClasses(stripped);
+      // A button written with two classes (mini-btn btn-danger) is pressed through either of them.
+      const answered = classes
+        ? pressedClasses.some((pressed) => pressed.every((name) => classes.includes(name)))
+        : pressedPlain.has(stripped);
+      expect(answered, hover + " answers the pointer but not the press (" + name + ")").toBe(true);
+    }
+  });
+
+  test("draw the approval, the journal and the chart without what says nothing", () => {
+    const rules = rulesOf(consoleSheet);
+    const declaring = (selector: string, property: string) =>
+      rules.filter((rule) => rule.selector === selector && rule.declarations.has(property)).map((rule) => rule.declarations.get(property));
+    // The buttons of an approval sit beside its text, and go below it in a narrow centre.
+    expect(declaring(".approval", "display")).toEqual(["grid"]);
+    expect(declaring(".approval-actions", "grid-column")).toContain("2");
+    const narrow = blockOf(consoleSheet, "@container centre (max-width: 719px)");
+    expect(narrow).not.toBeNull();
+    const below = rulesOf(narrow!).find((rule) => rule.selector === ".approval-actions");
+    expect(below?.declarations.get("grid-column")).toBe("1");
+    // A row of the journal is a line: no edge, no box.
+    expect(declaring(".nod-ledger-row", "border")).toEqual([]);
+    expect(declaring(".nod-ledger-row", "background")).toEqual([]);
+    // A day without a marker keeps a target for the pointer, and the marker names its state.
+    expect(declaring(".nod-chart-hit", "pointer-events")).toEqual(["all"]);
+    expect(declaring(".nod-chart-point.is-sel", "fill")).toEqual(["var(--mark-yellow)"]);
+    const panel = read("src/components/UsagePanel.tsx");
+    expect(panel).toContain('className={`nod-chart-point${isSelected ? " is-sel" : ""}`}');
+    expect(panel).toContain('className="nod-chart-hit"');
+  });
+
+  test("balance a title, and keep a short text from a last line of one word", () => {
+    const rules = rulesOf(consoleSheet);
+    const grouped = (value: string) => {
+      const selectors = new Set<string>();
+      for (const rule of rules) {
+        if (rule.declarations.get("text-wrap-style") === value) for (const part of rule.selector.split(",")) selectors.add(part.trim());
+      }
+      return selectors;
+    };
+    expect(grouped("balance").has(".fiche-title"), "the title of a fiche is not balanced").toBe(true);
+    const pretty = grouped("pretty");
+    for (const selector of [".set-row-desc", ".set-row-note", ".set-group-hint", ".approval-desc", ".journal-empty", ".field-hint"]) {
+      expect(pretty.has(selector), selector + " may end on one word").toBe(true);
+    }
+    // The shorthand would put the wrapping mode back to wrap: the title of the centre would
+    // leave its single line, and the description of an approval would lose its line breaks.
+    for (const [name, sheet] of sheets) {
+      for (const rule of rulesOf(sheet)) expect(rule.declarations.has("text-wrap"), rule.selector + " (" + name + ")").toBe(false);
+    }
+    const kept = (selector: string, property: string) =>
+      rules.some((rule) => rule.selector === selector && rule.declarations.get(property) === "nowrap");
+    expect(kept(".console-centre-head h1", "white-space")).toBe(true);
+    expect(kept(".console-centre-head p", "white-space")).toBe(true);
+    expect(rules.some((rule) => rule.selector === ".approval-desc" && rule.declarations.get("white-space") === "pre-wrap")).toBe(true);
   });
 
   test("draw the edges of the controls in the neutral greys alone", () => {

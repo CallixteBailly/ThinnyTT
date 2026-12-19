@@ -44,6 +44,9 @@ describe("the tabs of a project", () => {
     expect(PROJECT_TABS).toEqual(["journal", "report", "actions", "team", "context", "sessions"]);
     const expert = renderToStaticMarkup(createElement(LangProvider, { lang: "fr" }, createElement(ProjectTabBar, { tab: "journal", onChange: () => undefined })));
     expect(expert.match(/class="seg-btn/g)?.length).toBe(6);
+    // The table is named apart from the section Sessions of the tab Actions, which both modes have.
+    expect(expert).toContain(">Tableau des sessions</button>");
+    expect(expert).not.toContain(">Sessions</button>");
     const simple = renderToStaticMarkup(createElement(LangProvider, { lang: "en" }, createElement(ProjectTabBar, { tab: "report", onChange: () => undefined, showSessions: false })));
     expect(simple.match(/class="seg-btn/g)?.length).toBe(5);
     expect(simple).toContain("Report");

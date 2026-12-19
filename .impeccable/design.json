@@ -4,6 +4,41 @@
   "title": "Design System: ThinnyTT",
   "extensions": {
     "colorMeta": {
+      "mark-yellow": {
+        "role": "primary",
+        "displayName": "Mark Yellow",
+        "canonical": "#f2b705",
+        "cssVar": "--mark-yellow",
+        "tonalRamp": ["#110a00", "#312200", "#553e00", "#7b5c09", "#a47b0c", "#cf9c0d", "#f4c148", "#f1eee9"]
+      },
+      "mark-green": {
+        "role": "secondary",
+        "displayName": "Mark Green",
+        "canonical": "#4cc38a",
+        "cssVar": "--mark-green",
+        "tonalRamp": ["#010f07", "#002e1a", "#054f31", "#02744a", "#0e9a64", "#47bf86", "#7fe1ad", "#eaf0ec"]
+      },
+      "mark-red": {
+        "role": "tertiary",
+        "displayName": "Mark Red",
+        "canonical": "#f06a6f",
+        "cssVar": "--mark-red",
+        "tonalRamp": ["#1e0003", "#4c000d", "#7f031d", "#ab2937", "#d35057", "#fb7479", "#feb2b1", "#f4ecec"]
+      },
+      "mark-grey": {
+        "role": "neutral",
+        "displayName": "Mark Grey",
+        "canonical": "#827f76",
+        "cssVar": "--mark-grey",
+        "tonalRamp": ["#0c0b08", "#27251e", "#45423a", "#646158", "#858279", "#a8a59b", "#ccc9c0", "#f0eee9"]
+      },
+      "signal-yellow-pale": {
+        "role": "primary",
+        "displayName": "Signal Yellow Pale",
+        "canonical": "#f2d27a",
+        "cssVar": "--signal-yellow-pale",
+        "tonalRamp": ["#100a01", "#2f2402", "#514006", "#775e09", "#9d7e1f", "#c1a249", "#e2c77b", "#f0eee9"]
+      },
       "signal-yellow": {
         "role": "primary",
         "displayName": "Signal Yellow",
@@ -210,7 +245,9 @@
     ],
     "motion": [
       { "name": "speed", "value": "150ms", "purpose": "The one duration of the system: colour, border, opacity, chevron rotation, the fold of the Simple board, the entry fade of a changed view. 0ms under prefers-reduced-motion." },
-      { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "The one curve, paired with speed on every transition." }
+      { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "The one curve, paired with speed on every transition." },
+      { "name": "speed-press", "value": "120ms", "purpose": "The duration of the press of a standalone button: shorter than speed, so the control answers the hand at once. The movement is declared under prefers-reduced-motion: no-preference alone; under Reduce Motion the tone answers and nothing moves." },
+      { "name": "press", "value": "0.98", "purpose": "The scale of a standalone button while it is pressed: two per cent, never on hover. Rows, tabs, segments and chips change tone and never move." }
     ],
     "breakpoints": [
       { "name": "window-list-narrow", "value": "max-width: 980px", "purpose": "The session list narrows from 280px to 240px." },
@@ -304,7 +341,7 @@
   ],
   "narrative": {
     "northStar": "The Calm Desktop Client",
-    "overview": "ThinnyTT is a local macOS orchestrator for a solo developer supervising multiple parallel AI coding agents (Claude Code, ZCode, Hermes, ACP) by voice and keyboard. Its control panel, served inside an on-demand WKWebView, is held to the craft level of Claude desktop and Codex desktop: a warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth, and one short smooth transition on every state change. It is a desktop client, not a studio console; the earlier mixing-console world is retired.\n\nTwo dashboards answer the same question at two depths, behind one Simple | Avancé switch in the centre header. Simple is a centred list that goes straight to what needs the reader: rounded rows under three headings (what waits for the reader, what failed, what runs), the finished and idle sessions folded under one quiet line. Avancé is a deck of filter chips and wide tonal fiches grouped by project. Neither keeps a selection: opening a session replaces the centre with its page.\n\nEvery surface is opaque and warm; depth comes from a ladder of tonal steps reinforced by three soft shadows that never grow. A state is told by a round dot and by its word, never by a coloured stripe on a card. The interface is bilingual (French and English) and keeps the Jarvis voice-and-text command band, built as one raised rounded composer shell, at the foot of every view.",
+    "overview": "ThinnyTT is a local macOS orchestrator for a solo developer supervising multiple parallel AI coding agents (Claude Code, ZCode, Hermes, ACP) by voice and keyboard. Its control panel, served inside an on-demand WKWebView, is held to the craft level of Claude desktop and Codex desktop: a warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth, and one short smooth transition on every state change. It is a desktop client, not a studio console; the earlier mixing-console world is retired.\n\nTwo dashboards answer the same question at two depths, behind one Simple | Avancé switch in the centre header. Simple is a centred list that goes straight to what needs the reader: rounded rows under three headings (what waits for the reader, what failed, what runs), the finished and idle sessions folded under one quiet line. Avancé is a deck of filter chips and wide tonal fiches grouped by project. Neither keeps a selection: opening a session replaces the centre with its page.\n\nEvery surface is opaque and warm; depth comes from a ladder of tonal steps reinforced by three soft shadows that never grow. A state is told by a round dot and by its word, never by a coloured stripe on a card. The interface is bilingual (French and English) and keeps the Jarvis voice-and-text command band, built as one raised rounded composer shell, at the foot of every view. Since 2026-12-18 the one structure takes nine themes, five dark and four light, chosen in Réglages > Général: the warm charcoal ground is the theme Sombre, the default, and on a light theme the marks (--mark-*) carry the state dots, the words, the glyphs and the strokes of a state.",
     "keyCharacteristics": [
       "Warm charcoal surface ladder from the modal ground (#161514) to the raised chip (#504f48), every step opaque, with ivory ink (#f3f1ea).",
       "Rounded corners on a four-step scale (6, 8, 12, 16 px) plus pills for switches, chips and the microphone; round 8px state dots everywhere.",
@@ -376,7 +413,9 @@
       "Don't hide closed or archived sessions from project history or remove the bottom Jarvis band on secondary views.",
       "Don't close the settings behind a Save button or a modal: they are a view of the centre, and a change is saved when it is made.",
       "Don't box a settings group, its rows or its lists: hairlines split the rows, and no box sits inside a box.",
-      "Don't let a truncation double the punctuation before its ellipsis or end a cut inside a word."
+      "Don't let a truncation double the punctuation before its ellipsis or end a cut inside a word.",
+      "Don't paint a theme as a second design or with a raw colour: a theme is a block of tokens of themes.css on the one structure, and on a light theme a state dot, a word, a glyph or a stroke that carries a state takes a mark (--mark-*), never a signal fill.",
+      "Don't ring a chosen theme card in a signal colour: the ink of the page alone says which card is chosen."
     ]
   }
 }

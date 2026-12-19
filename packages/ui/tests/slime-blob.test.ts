@@ -38,7 +38,8 @@ const moods: ReadonlyArray<readonly [SlimeMood, string, string]> = [
   ["working", "slime-blob is-running", "var(--signal-yellow)"],
   ["listening", "slime-blob is-running", "var(--signal-yellow)"],
   ["speaking", "slime-blob is-running", "var(--signal-yellow)"],
-  ["thinking", "slime-blob is-thinking", "var(--signal-yellow-text)"],
+  // The thinking Slime takes the pale yellow: its own token, lighter on a light theme.
+  ["thinking", "slime-blob is-thinking", "var(--signal-yellow-pale)"],
   ["needs_approval", "slime-blob is-waiting", "var(--signal-yellow)"],
   ["error", "slime-blob is-error", "var(--signal-red)"],
 ];
