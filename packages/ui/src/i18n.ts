@@ -992,7 +992,7 @@ const dict = {
     skillSkippedTitle: "Écartée pour cet ordre",
     skillAutoTitle: "Choisie selon la demande",
     skillPinnedTitle: "Épinglée sur la session",
-    skillProjectTitle: "Compétence du projet : elle part avec chaque ordre de ce projet. Elle se règle dans Réglages, onglet Projets.",
+    skillProjectTitle: "Compétence du projet : elle part avec chaque ordre de ce projet. Elle se règle dans Réglages, Projets.",
     skillPinFailed: "Impossible de modifier les compétences épinglées.",
     skillNoteOffered: "Compétences proposées : {names}",
     cmdSkillUsage: "/skill <nom> | /skill off <nom>",

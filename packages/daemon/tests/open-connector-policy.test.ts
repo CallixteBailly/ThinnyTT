@@ -312,7 +312,7 @@ describe("the confirmation ThinnyTT asks before an action that modifies", () => 
   test("is asked for an action that modifies, and for nothing else", () => {
     expect(builtInToolGate(RUN, { actionId: "github.delete_repository" }, defaults)).toEqual({
       decision: "confirm",
-      text: "ThinnyTT asks before each OpenConnector action that modifies (Settings, Services, OpenConnector)",
+      text: "ThinnyTT asks before each OpenConnector action that modifies (Settings, Plugins, OpenConnector)",
     });
     expect(builtInToolGate(RUN, { actionId: "github.list_repositories" }, defaults)).toEqual({ decision: "allow" });
     expect(builtInToolGate("composio_send_email", {}, defaults)).toEqual({ decision: "allow" });
@@ -323,7 +323,7 @@ describe("the confirmation ThinnyTT asks before an action that modifies", () => 
     });
     expect(builtInToolGate(RUN, { actionId: "orbit.search" }, { ...defaults, openConnectorOperation: "destructive" })).toEqual({
       decision: "confirm",
-      text: "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Services, OpenConnector)",
+      text: "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Plugins, OpenConnector)",
     });
   });
 

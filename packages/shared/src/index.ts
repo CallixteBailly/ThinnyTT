@@ -536,9 +536,14 @@ export interface LearnedSkill {
 
 /** What ThinnyTT says on the card that asks before an action of OpenConnector that modifies. */
 export const OPEN_CONNECTOR_GATE_TEXT =
-  "ThinnyTT asks before each OpenConnector action that modifies (Settings, Services, OpenConnector)";
+  "ThinnyTT asks before each OpenConnector action that modifies (Settings, Plugins, OpenConnector)";
 /** The same for an action the catalog of the runtime says destroys data: not the same yes to give. */
 export const OPEN_CONNECTOR_DESTRUCTIVE_TEXT =
+  "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Plugins, OpenConnector)";
+/** The two sentences until 2026-12-19, when the services outside took the page Plugins: a card that waits since then still carries its own. */
+export const OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS =
+  "ThinnyTT asks before each OpenConnector action that modifies (Settings, Services, OpenConnector)";
+export const OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS =
   "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Services, OpenConnector)";
 
 /** What a waiting call of OpenConnector carries: the owner says yes to exactly this, and no less. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   DEFAULT_SETTINGS,
@@ -9,6 +9,7 @@ import {
 } from "@thinnytt/shared";
 import { GeneralPane } from "../src/components/settings/GeneralPane";
 import { PhoneGroup } from "../src/components/settings/PhoneGroup";
+import { DevicesPane } from "../src/components/settings/SettingsPages";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
 
@@ -160,19 +161,22 @@ describe("The group From your phone", () => {
   });
 });
 
-describe("The tab Général", () => {
-  test("holds the group of the phone after the language and the default agent", () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        LangProvider,
-        { lang: "fr" },
-        createElement(SettingsProvider, { value: bag({ remoteAccessEnabled: true }) }, createElement(GeneralPane)),
-      ),
-    );
-    expect(html).toContain('id="set-default-agent"');
-    expect(html.indexOf("Depuis le téléphone")).toBeGreaterThan(html.indexOf('id="set-default-agent"'));
-    expect(html).toContain('id="set-phone-access"');
+describe("The page Appareils", () => {
+  test("holds the group of the phone alone: the language stays on Général, the agent with the agents", () => {
+    const page = (pane: ReactElement, settings: Partial<ThinnySettings> = {}): string =>
+      renderToStaticMarkup(
+        createElement(
+          LangProvider,
+          { lang: "fr" },
+          createElement(SettingsProvider, { value: bag(settings) }, pane),
+        ),
+      );
+    const devices = page(createElement(DevicesPane), { remoteAccessEnabled: true });
+    expect(devices).toContain('id="set-phone-access"');
     // Nothing is read at the first paint: the group says nothing before the daemon answers.
-    expect(html).not.toContain("192.168.1.12");
+    expect(devices).not.toContain("192.168.1.12");
+    expect(devices).not.toContain("Langue");
+    expect(devices).not.toContain("Agent par défaut");
+    expect(page(createElement(GeneralPane))).not.toContain('id="set-phone-access"');
   });
 });

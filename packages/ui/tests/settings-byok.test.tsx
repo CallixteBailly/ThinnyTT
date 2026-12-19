@@ -3,7 +3,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS, type ByokProvidersPayload, type ThinnySettings } from "@thinnytt/shared";
 import { ByokPane } from "../src/components/settings/ByokPane";
-import { SETTINGS_TABS, SettingsPanel, tabAttention } from "../src/components/SettingsPanel";
+import { SETTINGS_GROUPS, SETTINGS_TABS, SettingsPanel, tabAttention } from "../src/components/SettingsPanel";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
 
@@ -163,45 +163,47 @@ describe("the API keys tab", () => {
   });
 });
 
-describe("the tab row of the settings", () => {
-  test("has the API keys tab between the assistant and its voice", () => {
-    const index = SETTINGS_TABS.indexOf("byok");
-    expect(SETTINGS_TABS).toContain("byok");
-    expect(index).toBe(SETTINGS_TABS.indexOf("assistant") + 1);
-    expect(index).toBe(SETTINGS_TABS.indexOf("voice") - 1);
+describe("the column of the settings", () => {
+  test("has the keys of the providers on the page Fournisseurs, which opens the group Agents", () => {
+    const group = SETTINGS_GROUPS.find((found) => found.pages.includes("providers"));
+    expect(group?.id).toBe("agents");
+    expect(group?.pages[0]).toBe("providers");
+    // No page of the keys on its own: they sit with the model and the key of the assistant.
+    expect(SETTINGS_TABS).toHaveLength(15);
   });
 
   test("wears the dot while BYOK is asked for and no key answers it", () => {
     const emptyBag = { ...makeBag(), status: { ...makeBag().status, byok: { ...payload, anyKeyConfigured: false } } };
-    expect(tabAttention("byok", emptyBag.settings, [], emptyBag.status)).toEqual({
+    expect(tabAttention("providers", emptyBag.settings, [], emptyBag.status)).toEqual({
       kind: "missing",
       reason: "attentionByok",
     });
-    // A key somewhere, and the tab says nothing.
+    // A key somewhere, and the page says nothing.
     const withKey = makeBag();
-    expect(tabAttention("byok", withKey.settings, [], withKey.status)).toBeNull();
-    // BYOK off, and the tab says nothing either.
+    expect(tabAttention("providers", withKey.settings, [], withKey.status)).toBeNull();
+    // BYOK off, and the page says nothing either.
     const off = makeBag({ byokEnabled: false });
-    expect(tabAttention("byok", off.settings, [], off.status)).toBeNull();
+    expect(tabAttention("providers", off.settings, [], off.status)).toBeNull();
     // Nothing is claimed before the daemon answered.
     const unknown = makeBag();
     unknown.status = { catalog: null, assistantKeySaved: false, computerUse: null, byok: null };
-    expect(tabAttention("byok", unknown.settings, [], unknown.status)).toBeNull();
+    expect(tabAttention("providers", unknown.settings, [], unknown.status)).toBeNull();
   });
 
-  test("renders the whole page with the tab in it, and never a key", () => {
+  test("renders the whole page with the keys in it, and never a key", () => {
     const bag = makeBag();
     const el = createElement(SettingsPanel, {
       settings: bag.settings,
       agents: [],
       status: { byok: payload },
-      tab: "byok" as const,
+      tab: "providers",
       onTabChange: () => undefined,
       onUpdateSettings: async () => undefined,
     });
     const html = renderToStaticMarkup(
       createElement(LangProvider, { lang: "fr" }, el),
     ).replaceAll("&#x27;", "'");
+    expect(html).toContain("Fournisseurs");
     expect(html).toContain("Clés API");
     expect(html).toContain("Utiliser mes clés (BYOK)");
     expect(html).not.toContain(OPENAI_KEY);

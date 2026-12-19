@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS, type ThinnySettings } from "@thinnytt/shared";
 import { galleryStep } from "../src/components/settings/AppearanceGroup";
-import { GeneralPane } from "../src/components/settings/GeneralPane";
+import { AppearancePane } from "../src/components/settings/SettingsPages";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
 
@@ -26,7 +26,7 @@ function render(lang: UiLang = "fr", settings: Partial<ThinnySettings> = {}): st
     createElement(
       LangProvider,
       { lang },
-      createElement(SettingsProvider, { value: bag }, createElement(GeneralPane)),
+      createElement(SettingsProvider, { value: bag }, createElement(AppearancePane)),
     ),
   ).replaceAll("&#x27;", "'");
 }
@@ -38,12 +38,12 @@ function card(html: string, theme: string): string {
   return html.slice(html.lastIndexOf("<button", start), html.indexOf("</button>", start));
 }
 
-describe("The colours of the console in the tab Général", () => {
-  test("open the tab, before the language and the agent", () => {
+describe("The colours of the console on the page Apparence", () => {
+  test("open the page alone, without the language and the agent, which have their own pages", () => {
     const html = render();
     expect(html.indexOf("Apparence")).toBeGreaterThan(-1);
-    expect(html.indexOf("Apparence")).toBeLessThan(html.indexOf("Langue"));
-    expect(html.indexOf("Langue")).toBeLessThan(html.indexOf("Agent par défaut"));
+    expect(html).not.toContain("Langue");
+    expect(html).not.toContain("Agent par défaut");
     expect(html).toContain("Couleurs de la console. Auto suit l'apparence de ce Mac.");
   });
 
@@ -62,7 +62,7 @@ describe("The colours of the console in the tab Général", () => {
     expect((html.match(/role="radio"/g) ?? []).length).toBe(9);
     expect((html.match(/role="radiogroup"/g) ?? []).length).toBe(2);
     const light = html.slice(html.indexOf("Thème en clair"), html.indexOf("Thème en sombre"));
-    const dark = html.slice(html.indexOf("Thème en sombre"), html.indexOf("Langue"));
+    const dark = html.slice(html.indexOf("Thème en sombre"));
     for (const name of ["Clair", "Sépia", "Glacier", "Menthe"]) expect(light).toContain(">" + name + "<");
     for (const name of ["Sombre", "Nuit", "Ardoise", "Forêt", "Prune"]) expect(dark).toContain(">" + name + "<");
     // The picture is decorative and carries the theme it shows.

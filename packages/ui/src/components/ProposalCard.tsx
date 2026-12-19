@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import {
   OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
+  OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS,
   OPEN_CONNECTOR_GATE_TEXT,
+  OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS,
   type ApprovalRequest,
   type PendingProposal,
 } from "@thinnytt/shared";
@@ -24,8 +26,13 @@ export interface ProposalCardProps {
  * words of the page. A rule of the owner is shown as the owner wrote it.
  */
 export function proposalRuleText(lang: UiLang, ruleText: string): string {
-  if (ruleText === OPEN_CONNECTOR_DESTRUCTIVE_TEXT) return ntr(lang, "proposalGateOpenConnectorDestructive");
-  if (ruleText === OPEN_CONNECTOR_GATE_TEXT) return ntr(lang, "proposalGateOpenConnector");
+  // A card that waits since before the services outside took the page Plugins cites the former sentence.
+  if (ruleText === OPEN_CONNECTOR_DESTRUCTIVE_TEXT || ruleText === OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS) {
+    return ntr(lang, "proposalGateOpenConnectorDestructive");
+  }
+  if (ruleText === OPEN_CONNECTOR_GATE_TEXT || ruleText === OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS) {
+    return ntr(lang, "proposalGateOpenConnector");
+  }
   return ruleText;
 }
 

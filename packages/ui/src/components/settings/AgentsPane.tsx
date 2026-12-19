@@ -1,8 +1,16 @@
 import React from "react";
-import { AGENT_MODEL_PRESETS, DEFAULT_SETTINGS, TURN_IDLE_LINES, type AgentModelMap } from "@thinnytt/shared";
+import {
+  AGENT_MODEL_PRESETS,
+  DEFAULT_SETTINGS,
+  TURN_IDLE_LINES,
+  type AgentModelMap,
+  type AgentType,
+  type ThinnySettings,
+} from "@thinnytt/shared";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
+  AGENT_TYPES,
   SelectRow,
   SettingBlock,
   SettingGroup,
@@ -15,6 +23,9 @@ import {
 
 /** The agents whose model the console can pass at launch. */
 const MODEL_AGENTS = ["claude", "zcode", "hermes"] as const;
+
+/** The programs that launch an agent; the runtime of ZCode (Node) stands apart. */
+const PROGRAM_AGENTS = ["claude", "zcode", "hermes"] as const;
 
 /** The shares of the context window offered as the line of a compaction. */
 const COMPACT_LINES: readonly number[] = [30, 40, 50, 60, 70, 80];
@@ -34,7 +45,20 @@ function withModel(
   };
 }
 
-/** The tab Agents: the model each agent starts with, the command of the ACP agent, what the daemon found, and the specialists. */
+/** The programs with one of them replaced; the others keep theirs. */
+export function withProgram(
+  programs: ThinnySettings["agentBinaries"] | undefined,
+  key: keyof ThinnySettings["agentBinaries"],
+  value: string,
+): ThinnySettings["agentBinaries"] {
+  return { ...DEFAULT_SETTINGS.agentBinaries, ...programs, [key]: value };
+}
+
+/**
+ * The page Agents: the agent a new session starts with, the model each agent starts with, the
+ * command of the ACP agent, the programs that launch them, what the daemon found, how the
+ * sessions run, and the specialists.
+ */
 export const AgentsPane: React.FC = () => {
   const t = useT();
   const lang = useLang();
@@ -54,6 +78,16 @@ export const AgentsPane: React.FC = () => {
 
   return (
     <div className="settings-column">
+      <SettingGroup title={s("agentDefaultSection")} hint={s("defaultAgentDesc")}>
+        <SelectRow
+          id="set-default-agent"
+          label={t("defaultAgent")}
+          value={settings.defaultAgent}
+          options={AGENT_TYPES.map((type) => ({ value: type, label: agentLabel(type, t) }))}
+          onChange={(value) => void change({ defaultAgent: value as AgentType })}
+        />
+      </SettingGroup>
+
       <SettingGroup title={t("agentModelsSection")} hint={s("agentModelDesc")}>
         {MODEL_AGENTS.map((agentKey) => {
           const presets = status.catalog?.agents?.[agentKey] ?? AGENT_MODEL_PRESETS[agentKey] ?? [];
@@ -120,6 +154,27 @@ export const AgentsPane: React.FC = () => {
           description={s("autoRetryDesc")}
           checked={settings.autoRetryFailedTurns ?? DEFAULT_SETTINGS.autoRetryFailedTurns}
           onChange={(enabled) => void change({ autoRetryFailedTurns: enabled })}
+        />
+      </SettingGroup>
+
+      <SettingGroup title={s("agentProgramsSection")} hint={s("agentProgramsHint")}>
+        {PROGRAM_AGENTS.map((agentKey) => (
+          <TextField
+            key={agentKey}
+            id={`set-agent-binary-${agentKey}`}
+            label={s("agentProgramLabel", { agent: AGENT_LABELS[agentKey] })}
+            value={settings.agentBinaries?.[agentKey] ?? ""}
+            placeholder={DEFAULT_SETTINGS.agentBinaries[agentKey]}
+            onCommit={(next) => change({ agentBinaries: withProgram(settings.agentBinaries, agentKey, next.trim()) })}
+          />
+        ))}
+        <TextField
+          id="set-agent-binary-node"
+          label={s("agentNodeProgram")}
+          description={s("agentNodeProgramDesc")}
+          value={settings.agentBinaries?.node ?? ""}
+          placeholder={DEFAULT_SETTINGS.agentBinaries.node}
+          onCommit={(next) => change({ agentBinaries: withProgram(settings.agentBinaries, "node", next.trim()) })}
         />
       </SettingGroup>
 

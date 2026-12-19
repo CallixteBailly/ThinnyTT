@@ -1,20 +1,11 @@
 import React from "react";
-import type { AgentType } from "@thinnytt/shared";
 import { useT } from "../../i18n";
-import { AppearanceGroup } from "./AppearanceGroup";
-import { PhoneGroup } from "./PhoneGroup";
-import {
-  AGENT_TYPES,
-  LANGUAGE_OPTIONS,
-  SelectRow,
-  SettingGroup,
-  SettingRow,
-  agentLabel,
-  useSettings,
-  useStr,
-} from "./primitives";
+import { LANGUAGE_OPTIONS, SettingGroup, SettingRow, useSettings, useStr } from "./primitives";
 
-/** The tab Général: the colours of the console, its language, the agent a new session starts with, and the phone. */
+/**
+ * The page Général: the language of the console. The colours have their page (Apparence), the
+ * agent a new session starts with sits with the agents, the phone with the devices.
+ */
 export const GeneralPane: React.FC = () => {
   const t = useT();
   const s = useStr();
@@ -22,8 +13,6 @@ export const GeneralPane: React.FC = () => {
 
   return (
     <div className="settings-column">
-      <AppearanceGroup />
-
       <SettingGroup>
         <SettingRow label={t("language")} description={s("langDesc")}>
           <div className="seg" role="group" aria-label={t("languageSelection")}>
@@ -40,17 +29,7 @@ export const GeneralPane: React.FC = () => {
             ))}
           </div>
         </SettingRow>
-        <SelectRow
-          id="set-default-agent"
-          label={t("defaultAgent")}
-          description={s("defaultAgentDesc")}
-          value={settings.defaultAgent}
-          options={AGENT_TYPES.map((type) => ({ value: type, label: agentLabel(type, t) }))}
-          onChange={(value) => void change({ defaultAgent: value as AgentType })}
-        />
       </SettingGroup>
-
-      <PhoneGroup />
     </div>
   );
 };
