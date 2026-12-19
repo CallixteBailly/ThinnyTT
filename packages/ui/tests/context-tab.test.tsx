@@ -1,16 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AgentType, OrderPreview, ProjectContextFile, ProjectRecord } from "@thinnytt/shared";
+import type { AgentType, KnowledgePart, OrderPreview, ProjectContextFile, ProjectRecord } from "@thinnytt/shared";
 import { dict, LangProvider } from "../src/i18n";
 import { ContextFiles } from "../src/components/report/ContextFiles";
-import { type ContextSection, ContextTabView } from "../src/components/report/ContextTab";
+import { type ContextSection, ContextTabView, type KnowledgeView } from "../src/components/report/ContextTab";
 import { InstructionsEditor, instructionsSaveError, shownText } from "../src/components/report/InstructionsEditor";
+import { KnowledgeEditor, knowledgeDraftError } from "../src/components/report/KnowledgeEditor";
 import { OrderPreviewView } from "../src/components/report/OrderPreview";
 import { composeModels, modelsAnswered, modelsShown, StageModelsTable } from "../src/components/report/StageModelsTable";
 
 const render = (lang: "fr" | "en", element: ReactElement) =>
   renderToStaticMarkup(createElement(LangProvider, { lang }, element)).replaceAll("&#x27;", "'");
+const noop = () => undefined;
+/** The two texts of knowledge of the project, as the tab holds them. */
+const knowledge = (over: Partial<KnowledgeView> = {}): KnowledgeView => ({
+  businessLogic: "Un client commande, la TVA se calcule au taux du pays de livraison.",
+  dataSchema: "",
+  state: { businessLogic: "idle", dataSchema: "idle" },
+  draft: { businessLogic: null, dataSchema: null },
+  drafting: { businessLogic: false, dataSchema: false },
+  draftFailure: null,
+  onSave: noop,
+  onDraft: noop,
+  onKeepDraft: noop,
+  onRejectDraft: noop,
+  ...over,
+});
+const editor = (part: KnowledgePart, over: Partial<React.ComponentProps<typeof KnowledgeEditor>> = {}) =>
+  createElement(KnowledgeEditor, { part, text: "", state: "idle", draft: null, drafting: false, draftFailure: null, onSave: noop, onDraft: noop, onKeepDraft: noop, onRejectDraft: noop, ...over });
 const preview: OrderPreview = {
   order: "Lis le diff de la branche",
   stage: "review",
@@ -226,6 +244,7 @@ describe("the tab Contexte", () => {
           project,
           section,
           onSection: () => undefined,
+          knowledge: knowledge(),
           instructionsState: "saved",
           modelsState: "idle",
           order: "Lis le diff",
@@ -266,15 +285,153 @@ describe("the tab Contexte", () => {
     const withPreview = draw("preview");
     expect(withPreview).toContain("Le prompt complet");
     expect(withPreview).toContain("Lis le diff de la branche");
-    // Three tabs name the sections, and the first is the one open.
-    expect(withPreview.match(/<button[^>]*class="ptab/g)?.length).toBe(3);
+    // Five tabs name the sections, and one alone is open.
+    expect(withPreview.match(/<button[^>]*class="ptab/g)?.length).toBe(5);
     expect(withPreview.match(/class="ptab is-on"/g)?.length).toBe(1);
+  });
+
+  test("the tab drawn by section: the business logic under its tab, the schema under another", () => {
+    const draw = (section: ContextSection) =>
+      render(
+        "fr",
+        createElement(ContextTabView, {
+          project,
+          section,
+          onSection: () => undefined,
+          knowledge: knowledge(),
+          instructionsState: "idle",
+          modelsState: "idle",
+          order: "",
+          onOrder: () => undefined,
+          previewRunning: false,
+          previewError: null,
+          preview: null,
+          onForesee: () => undefined,
+          catalog,
+          modelsAnswer: null,
+          onSaveInstructions: noop,
+          onSaveModels: noop,
+          files,
+          filesError: null,
+          onReadFile: noop,
+          readError: false,
+          reading: null,
+          onCloseReading: noop,
+        }),
+      );
+    const business = draw("business");
+    expect(business).toContain("Logique métier du projet");
+    expect(business).toContain("Un client commande, la TVA se calcule au taux du pays de livraison.");
+    // The schema is empty on this project: its field says what goes there.
+    const schema = draw("schema");
+    expect(schema).toContain("Schéma du projet");
+    expect(schema).toContain("Ex. : prisma/schema.prisma");
+    expect(schema).not.toContain("Logique métier du projet");
+    // The two tabs name themselves, in English too.
+    expect(business).toContain(">Logique métier</button>");
+    expect(business).toContain(">Schéma</button>");
+    expect(draw("schema").match(/class="ptab is-on"[^>]*>Schéma</)?.length).toBe(1);
+    const english = render(
+      "en",
+      createElement(ContextTabView, {
+        project,
+        section: "business",
+        onSection: noop,
+        knowledge: knowledge(),
+        instructionsState: "idle",
+        modelsState: "idle",
+        order: "",
+        onOrder: noop,
+        previewRunning: false,
+        previewError: null,
+        preview: null,
+        onForesee: noop,
+        catalog,
+        modelsAnswer: null,
+        onSaveInstructions: noop,
+        onSaveModels: noop,
+        files,
+        filesError: null,
+        onReadFile: noop,
+        readError: false,
+        reading: null,
+        onCloseReading: noop,
+      }),
+    );
+    expect(english).toContain(">Business logic</button>");
+    expect(english).toContain("Business logic of the project");
+  });
+
+  test("a text of knowledge: what is registered, its count against its ceiling, and a way to have the assistant write it", () => {
+    const html = render("fr", editor("businessLogic", { text: "Un client commande." }));
+    expect(html).toContain("Logique métier du projet");
+    expect(html).toContain("Un client commande.");
+    expect(html).toContain("19 / 6000 caractères");
+    expect(html).toContain("Faire rédiger par l'assistant");
+    // No draft waits: nothing to keep or to reject.
+    expect(html).not.toContain("Garder et enregistrer");
+    const one = render("fr", editor("businessLogic", { text: "a" }));
+    expect(one).toContain("1 / 6000 caractère");
+    expect(one).not.toContain("1 / 6000 caractères");
+    expect(render("en", editor("dataSchema"))).toContain("0 of 6000 characters");
+    expect(render("fr", editor("dataSchema", { text: "x", state: "saved" }))).toContain("Texte enregistré");
+    // A refusal is said in the words of the console, as for the instructions.
+    const refused = render("fr", editor("dataSchema", { text: "x", state: { error: instructionsSaveError({ status: 400 }, dict.fr.contextKnowledgeRefused) } }));
+    expect(refused).toContain(dict.fr.contextKnowledgeRefused);
+  });
+
+  test("a draft by the assistant waits to be read: shown as it reads, kept or rejected, and the registered text is not typed over", () => {
+    const html = render("fr", editor("dataSchema", { draft: "## Où vivent les données\n\n`prisma/schema.prisma` : Invoice, Line, Client." }));
+    expect(html).toContain("Brouillon de l'assistant, à relire.");
+    // The draft is given to the Markdown of the console, whole: its engine loads when it is first
+    // met, so a render holds the text raw or drawn; both keep every word of the draft.
+    expect(html).toContain("skread-body");
+    expect(html).toContain("Où vivent les données");
+    expect(html).toContain("Invoice, Line, Client.");
+    expect(html).toContain("prisma/schema.prisma");
+    expect(html).toContain("Garder et enregistrer");
+    expect(html).toContain("Rejeter");
+    // The field of the registered text is not drawn while a draft waits.
+    expect(html).not.toContain("<textarea");
+    expect(html).not.toContain("Faire rédiger par l'assistant");
+    expect(render("en", editor("dataSchema", { draft: "Draft" }))).toContain("Keep and save");
+  });
+
+  test("while the assistant writes, its button says so and waits; a failure is said, and a missing model in the words of the console", () => {
+    const writing = render("fr", editor("businessLogic", { drafting: true }));
+    expect(writing).toContain("Rédaction par l'assistant…");
+    expect(writing).toMatch(/<button[^>]*class="mini-btn"[^>]*disabled=""[^>]*>Rédaction par l'assistant…/);
+    expect(writing).not.toContain("Faire rédiger par l'assistant");
+    // The field waits while the assistant writes: strokes typed then would be lost when the draft lands.
+    expect(writing).toMatch(/<textarea[^>]*disabled=""/);
+    const failed = render("fr", editor("businessLogic", { draftFailure: "L'assistant n'a pas pu rédiger ce texte :boom" }));
+    expect(failed).toContain("L'assistant n'a pas pu rédiger ce texte :boom");
+    // The daemon names the failure by its code: a model that is not there, and one that answered
+    // nothing, are each said in the words of the console, and never the one for the other.
+    const strings = { noModel: dict.fr.contextDraftNoModel, unanswered: dict.fr.contextDraftUnanswered, failed: dict.fr.contextDraftFailed, colon: " : " };
+    expect(knowledgeDraftError({ status: 503, code: "no_model" }, strings)).toBe(dict.fr.contextDraftNoModel);
+    expect(knowledgeDraftError({ status: 502, code: "failed" }, strings)).toBe(dict.fr.contextDraftUnanswered);
+    expect(knowledgeDraftError(new Error("The daemon is out of reach."), strings)).toBe(`${dict.fr.contextDraftFailed} : The daemon is out of reach.`);
+    expect(knowledgeDraftError("boom", strings)).toBe(`${dict.fr.contextDraftFailed} : boom`);
+  });
+
+  test("an order names its two blocks of knowledge as it names the others", () => {
+    const html = render(
+      "fr",
+      createElement(OrderPreviewView, {
+        preview: { ...preview, blocks: [{ name: "business-logic", side: "before", chars: 40 }, { name: "schema", side: "before", chars: 60 }, ...preview.blocks] },
+      }),
+    );
+    expect(html).toContain("la logique métier du projet");
+    expect(html).toContain("le schéma du projet");
+    expect(render("en", createElement(OrderPreviewView, { preview: { ...preview, blocks: [{ name: "schema", side: "before", chars: 60 }] } }))).toContain("the schema of the project");
   });
 
   test("says that a first read runs, for the files and for the models, instead of a blank or a failure", () => {
     const base = {
       project,
       onSection: () => undefined,
+      knowledge: knowledge(),
       instructionsState: "idle" as const,
       modelsState: "idle" as const,
       order: "",

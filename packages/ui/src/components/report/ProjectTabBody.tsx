@@ -42,6 +42,8 @@ export interface ProjectTabBodyProps {
   onResumeSession?: (sessionId: string) => Promise<void>;
   /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
   onDeleteSession?: (sessionId: string) => Promise<void>;
+  /** Closes a session: a card at rest of the board leaves it. Absent: the board offers no close. */
+  onCloseSession?: (sessionId: string) => Promise<void>;
 }
 
 /** What the tab shown holds. The journal comes from the shell; every other tab reads its own data, and only while it is shown. */
@@ -58,6 +60,7 @@ export const ProjectTabBody: React.FC<ProjectTabBodyProps> = (props) => {
         onSelectSession={props.onSelectSession}
         onResumeSession={props.onResumeSession}
         onDeleteSession={props.onDeleteSession}
+        onCloseSession={props.onCloseSession}
       />
     );
   if (props.tab === "team")

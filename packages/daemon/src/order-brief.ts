@@ -5,6 +5,7 @@
  */
 import type { BaseSkill, OrderBlock, SpecialistAgent } from "@thinnytt/shared";
 import { buildComputerUseBrief } from "./computer-use-brief";
+import { buildBusinessLogicBrief, buildDataSchemaBrief } from "./project-knowledge";
 import { buildProjectInstructionsBrief, buildProjectMemoryBrief } from "./project-scope";
 import { buildSkillsBrief } from "./skill-base";
 import { buildSpecialistBrief } from "./specialist-design";
@@ -20,6 +21,10 @@ export interface OrderInput {
   projectNotes: readonly string[];
   /** What the owner wrote on how to work in the project. */
   instructions: string;
+  /** What the project does: its rules, its vocabulary. Absent or empty: the order goes without. */
+  businessLogic?: string;
+  /** The schema of the project. Absent or empty: the order goes without. */
+  dataSchema?: string;
   computerUse: boolean;
   scheduled: boolean;
   taskRecap: boolean;
@@ -44,12 +49,14 @@ function measure(name: OrderBlock["name"], before: string, after: string): Order
 export function buildOrder(input: OrderInput): BuiltOrder {
   // Each step dresses the text of the one before. A step that precedes puts its text before all
   // the text built before it: read, the blocks come in the reverse of the order of the steps, so
-  // the block of Computer Use, written last, is the first one read, and the memory, the
-  // instructions, the skills and the specialist follow it in that order.
+  // the block of Computer Use, written last, is the first one read, and the memory, what the
+  // project does, its schema, the instructions, the skills and the specialist follow it in that order.
   const steps: Array<[OrderBlock["name"], (text: string) => string]> = [
     ["specialist", (text) => (input.specialist ? buildSpecialistBrief(input.specialist, text) : text)],
     ["skills", (text) => (input.skills.length > 0 ? buildSkillsBrief(input.skills, text, input.missing, input.skillNotes) : text)],
     ["instructions", (text) => buildProjectInstructionsBrief(input.instructions, text)],
+    ["schema", (text) => buildDataSchemaBrief(input.dataSchema ?? "", text)],
+    ["business-logic", (text) => buildBusinessLogicBrief(input.businessLogic ?? "", text)],
     ["memory", (text) => buildProjectMemoryBrief(input.projectNotes, text)],
     ["computer-use", (text) => (input.computerUse ? buildComputerUseBrief(text, { scheduled: input.scheduled }) : text)],
     ["recap-note", (text) => (input.taskRecap ? withClosingNote(text) : text)],

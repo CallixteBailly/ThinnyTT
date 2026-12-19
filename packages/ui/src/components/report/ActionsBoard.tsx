@@ -1,8 +1,11 @@
-import React, { useState } from "react";
-import { ACTION_STATUSES, type ActionStatus, type ProjectAction, type ProjectActionsView, type WorkStage } from "@thinnytt/shared";
-import { labelColon, useLang, useT } from "../../i18n";
-import { formatRelativeTime } from "../../projectUtils";
+import React, { useEffect, useState } from "react";
+import { ACTION_STATUSES, type ActionStatus, type ProjectAction, type ProjectActionsView, type SessionRecord, type WorkStage } from "@thinnytt/shared";
+import type { UiSession } from "../../api";
+import { failureLine } from "../../failureLine";
+import { labelColon, useLang, useT, type TKey } from "../../i18n";
+import { AGENT_LABELS, formatRelativeTime } from "../../projectUtils";
 import { DRAG_TYPE, columnOf, readDraggedAction } from "../../actionsBoard";
+import { BOARD_RESTING_SHOWN, sessionsOnBoard, sessionState, type SessionState } from "../../sessionsSection";
 import { IconCheck, IconChevron } from "../Icons";
 import { ConsoleSelect, type ConsoleSelectOption } from "../ConsoleSelect";
 
@@ -32,9 +35,19 @@ const STAGE_KEYS = {
   review: "stageReview",
   docs: "stageDocs",
 } as const;
-/** The marks of a session, as the journal draws them (`ProjectJournal.tsx`); any other state wears `dot-idle`. */
-const DOT: Record<string, string> = { running: "dot-running", waiting_approval: "dot-waiting", error: "dot-error", completed: "dot-completed" };
-const dotOf = (status: string): string => DOT[status] ?? "dot-idle";
+/** The mark of a session at rest, as the journal draws it (`ProjectJournal.tsx`); any other state wears `dot-idle`. */
+const RESTING_DOT: Record<string, string> = { completed: "dot-completed" };
+const restingDotOf = (status: string): string => RESTING_DOT[status] ?? "dot-idle";
+/** The mark and the word of a state, as the section Sessions says them. */
+const DOT: Record<SessionState, string> = { running: "dot-running", waiting: "dot-waiting", error: "dot-error", done: "dot-completed" };
+const STATE: Record<SessionState, TKey> = {
+  running: "sessionStateRunning",
+  waiting: "sessionStateWaiting",
+  error: "sessionStateToResume",
+  done: "sessionStateDone",
+};
+/** True while the turn of a session runs: the daemon refuses to delete it, and closing it would cut it. */
+const atWork = (session: Pick<SessionRecord, "status">): boolean => session.status === "running" || session.status === "waiting_approval";
 
 /**
  * The details of a card on two lines, never cut inside a word. WebKit breaks a line after the
@@ -108,18 +121,69 @@ export interface ActionsBoardProps {
   onOpen: (sessionId: string) => void;
   onEdit: (action: ProjectAction) => void;
   onDelete: (action: ProjectAction) => void;
+  /** The sessions of the project, as the shell holds them: those at work stand in En cours, those at rest in En revue. Absent: the board draws its cards of actions alone. */
+  sessions?: readonly UiSession[];
+  /** The sessions whose last order runs again. */
+  retryingSessions?: Readonly<Record<string, boolean>>;
+  /** Runs the last order of a session to resume again. */
+  onResumeSession?: (sessionId: string) => void;
+  /** Closes a session at rest: it leaves the board, and can be opened again. */
+  onCloseSession?: (sessionId: string) => void;
+  /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
+  onDeleteSession?: (sessionId: string) => void;
+  /** Opens the list of the sessions of the project, where a full column shows them all. */
+  onShowSessions?: () => void;
 }
 
-/** The actions of a project: four columns of cards, or one table. */
-export const ActionsBoard: React.FC<ActionsBoardProps> = ({ view, list, busyId, onDrop, onLaunch, onOpen, onEdit, onDelete }) => {
+/**
+ * The actions of a project on a board, with the sessions it did not plan: four columns of cards.
+ * A session that runs, waits or stopped stands in En cours with its state in colour, whether or
+ * not an action carries it; one at rest that stayed open stands in En revue until it is closed.
+ * Or the actions alone in one table.
+ */
+export const ActionsBoard: React.FC<ActionsBoardProps> = ({
+  view,
+  list,
+  busyId,
+  onDrop,
+  onLaunch,
+  onOpen,
+  onEdit,
+  onDelete,
+  sessions = [],
+  retryingSessions = {},
+  onResumeSession,
+  onCloseSession,
+  onDeleteSession,
+  onShowSessions,
+}) => {
   const t = useT();
   const lang = useLang();
-  const nowMs = Date.now();
+  // The word of a time goes stale while nothing happens: the board reads the clock again as the section Sessions does.
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<ActionStatus | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const sessionOf = new Map(view.sessions.map((session) => [session.id, session]));
+  // A session comes from the shell first (it follows each event), else from the last read of the board.
+  const sessionOf = new Map([...view.sessions, ...sessions].map((session) => [session.id, session]));
   const idle = busyId === null;
+  const board = sessionsOnBoard(sessions, new Set(view.actions.flatMap((action) => (action.sessionId ? [action.sessionId] : []))));
+
+  const stateChip = (state: SessionState) => (
+    <>
+      {/* The dot takes the base class `.dot` with it: the colour rules alone draw no shape. */}
+      <span className={`kstate is-${state}`}>
+        <i className={`dot ${DOT[state]}`} aria-hidden="true" />
+        {t(STATE[state])}
+      </span>
+    </>
+  );
 
   const moveMenu = (action: ProjectAction) => (
     <details className="kmenu">
@@ -171,18 +235,78 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({ view, list, busyId, 
 
   const meta = (action: ProjectAction) => {
     const session = action.sessionId ? sessionOf.get(action.sessionId) : undefined;
+    const state = session ? sessionState(session) : null;
     return (
       <div className="kcard-meta">
         {action.stage ? <span className="kchip">{t(STAGE_KEYS[action.stage])}</span> : null}
         {action.branch ? <span className="kchip">{action.branch}</span> : null}
         {session ? (
           <>
-            {/* The dot takes the base class `.dot` with it: the colour rules alone draw no shape. */}
-            <span className={`dot ${dotOf(session.status)}`} aria-hidden="true" />
+            {/* At work or to resume, the card says it in colour, as a session of the board does; at rest it keeps its dot. */}
+            {state === "running" || state === "waiting" || state === "error" ? (
+              stateChip(state)
+            ) : (
+              <span className={`dot ${restingDotOf(session.status)}`} aria-hidden="true" />
+            )}
             <span>{formatRelativeTime(session.lastActivityAt, lang, nowMs)}</span>
           </>
         ) : null}
       </div>
+    );
+  };
+
+  /** A session of the project on the board: its state in colour, its title, what it says, and what can be done of it. It is not dragged: it stands where its state puts it. */
+  const sessionCard = (session: UiSession) => {
+    const state = sessionState(session);
+    const title = session.title || t("journalSessionKind");
+    // A session to resume says why it stopped, one at work says what it writes, one at rest its last summary.
+    const cause = state === "error" ? failureLine(session, lang, nowMs) : null;
+    const live = state === "running" ? (session.progressText?.trim() ?? "") : "";
+    const shown = cause || live || session.lastSummary?.trim() || "";
+    const retrying = retryingSessions[session.id] === true;
+    const deletable = !atWork(session);
+    return (
+      <li className="kcard kcard-session">
+        {/* The title is the first words of an order and takes the whole width: the chip would fold it in a narrow column. */}
+        <div className="kcard-title">
+          <span className="kcard-name" title={title}>
+            {title}
+          </span>
+        </div>
+        {shown ? (
+          <div className="kcard-details">{shown}</div>
+        ) : null}
+        <div className="kcard-meta">
+          {stateChip(state)}
+          <span>{AGENT_LABELS[session.agentType]}</span>
+          <span>{formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang, nowMs)}</span>
+        </div>
+        <div className="kcard-actions">
+          <button type="button" className="mini-btn" disabled={!idle} onClick={() => onOpen(session.id)}>
+            {t("open")}
+          </button>
+          {state === "error" ? (
+            <button type="button" className="mini-btn" disabled={!idle || retrying} onClick={() => onResumeSession?.(session.id)}>
+              {retrying ? t("sessionResuming") : t("sessionResume")}
+            </button>
+          ) : null}
+          {state === "done" ? (
+            <button type="button" className="mini-btn" disabled={!idle} onClick={() => onCloseSession?.(session.id)}>
+              {t("close")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`mini-btn${confirm === session.id ? " btn-danger" : ""}`}
+            disabled={!idle || !deletable}
+            aria-label={t("sessionDeleteOf", { title })}
+            title={deletable ? undefined : t("sessionDeleteAfterTurn")}
+            onClick={() => (confirm === session.id ? onDeleteSession?.(session.id) : setConfirm(session.id))}
+          >
+            {confirm === session.id ? t("sessionConfirmDelete") : t("actionDelete")}
+          </button>
+        </div>
+      </li>
     );
   };
 
@@ -232,6 +356,11 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({ view, list, busyId, 
     >
       {ACTION_STATUSES.map((status) => {
         const column = columnOf(view.actions, status);
+        // The sessions stand after the cards of actions: what is at work in En cours, what ended in En revue.
+        const standing = status === "doing" ? board.doing : status === "review" ? board.review : [];
+        const shown = status === "review" ? standing.slice(0, BOARD_RESTING_SHOWN) : standing;
+        const more = standing.length - shown.length;
+        const count = column.length + standing.length + (status === "done" ? view.doneMore : 0);
         return (
           <section
             key={status}
@@ -254,9 +383,9 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({ view, list, busyId, 
           >
             <h2 id={`kcol-${status}`} className="kcol-head">
               {t(COLUMN_KEYS[status])}
-              <span className="report-count">{column.length + (status === "done" ? view.doneMore : 0)}</span>
+              <span className="report-count">{count}</span>
             </h2>
-            {column.length === 0 ? <p className="kcol-empty">{t(EMPTY_KEYS[status])}</p> : null}
+            {column.length === 0 && shown.length === 0 ? <p className="kcol-empty">{t(EMPTY_KEYS[status])}</p> : null}
             <ul className="kcol-list">
               {column.map((action) => (
                 <li
@@ -292,7 +421,23 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({ view, list, busyId, 
                   {buttons(action)}
                 </li>
               ))}
+              {shown.map((session) => (
+                <React.Fragment key={session.id}>{sessionCard(session)}</React.Fragment>
+              ))}
             </ul>
+            {more > 0 ? (
+              <p className="kcol-empty">
+                {onShowSessions ? (
+                  <button type="button" className="mini-btn" onClick={onShowSessions}>
+                    {more === 1 ? t("boardSessionsMoreOne") : t("boardSessionsMoreMany", { n: more })}
+                  </button>
+                ) : more === 1 ? (
+                  t("boardSessionsMoreOne")
+                ) : (
+                  t("boardSessionsMoreMany", { n: more })
+                )}
+              </p>
+            ) : null}
             {status === "done" && view.doneMore > 0 ? <p className="kcol-empty">{t("actionsMoreDone", { n: view.doneMore })}</p> : null}
           </section>
         );

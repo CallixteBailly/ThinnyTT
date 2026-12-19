@@ -4373,6 +4373,11 @@ export class JarvisSupervisor {
       });
   }
 
+  /** True when the assistant has a model to write with: the route `askModelText` takes, found or not. */
+  public hasAssistantModel(): boolean {
+    return this.chatRoute(this.orchestrator.db.getSettings()) != null;
+  }
+
   /**
    * One request to the model of the assistant for a job of the daemon that is not a reply (the
    * writing style read from sent mail, the triage of a mailbox): the same route as the chat,

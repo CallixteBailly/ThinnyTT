@@ -3,6 +3,7 @@ import type { BaseSkill, SpecialistAgent } from "@thinnytt/shared";
 import { buildComputerUseBrief } from "../src/computer-use-brief";
 import { buildOrder } from "../src/order-brief";
 import { buildProjectInstructionsBrief, buildProjectMemoryBrief } from "../src/project-scope";
+import { buildBusinessLogicBrief } from "../src/project-knowledge";
 import { buildSkillsBrief } from "../src/skill-base";
 import { buildSpecialistBrief } from "../src/specialist-design";
 import { withClosingNote } from "../src/task-recap";
@@ -83,5 +84,39 @@ describe("the dressing of an order", () => {
     const none = buildOrder(base);
     expect(none.blocks).toEqual([{ name: "order", side: "alone", chars: base.order.length }]);
     expect(none.prompt).toBe(former(base.order, {}));
+  });
+});
+
+describe("the knowledge of the project in the dressing of an order", () => {
+  test("adds two blocks before the instructions once written, in the order the agent reads them", () => {
+    const built = buildOrder({
+      ...base,
+      specialist,
+      skills,
+      projectNotes: notes,
+      instructions: "Lance les tests.",
+      businessLogic: "Un client commande.",
+      dataSchema: "Invoice a des Lines.",
+      computerUse: true,
+      taskRecap: true,
+    });
+    expect(built.blocks.map((block) => `${block.name}:${block.side}`)).toEqual([
+      "computer-use:before", "memory:before", "business-logic:before", "schema:before", "instructions:before", "skills:before", "specialist:before", "order:alone", "recap-note:after",
+    ]);
+    expect(built.blocks.find((block) => block.name === "business-logic")).toEqual({
+      name: "business-logic",
+      side: "before",
+      chars: buildBusinessLogicBrief("Un client commande.", "").length,
+    });
+    expect(built.prompt.indexOf("[ThinnyTT project memory]")).toBeLessThan(built.prompt.indexOf("[ThinnyTT business logic]"));
+    expect(built.prompt.indexOf("[ThinnyTT business logic]")).toBeLessThan(built.prompt.indexOf("[ThinnyTT project schema]"));
+    expect(built.prompt.indexOf("[ThinnyTT project schema]")).toBeLessThan(built.prompt.indexOf("[ThinnyTT project instructions]"));
+    expect(built.prompt.endsWith(withClosingNote(base.order))).toBe(true);
+  });
+
+  test("leaves the order as before when only one of the two is written", () => {
+    const one = buildOrder({ ...base, businessLogic: "Un client commande.", dataSchema: "" });
+    expect(one.blocks.map((block) => block.name)).toEqual(["business-logic", "order"]);
+    expect(one.prompt).toBe(buildBusinessLogicBrief("Un client commande.", base.order));
   });
 });

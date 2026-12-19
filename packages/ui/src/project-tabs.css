@@ -624,6 +624,20 @@ details[open] > summary .ptab-chevron,
   border-radius: var(--radius-pill);
 }
 
+/* The title of a session is the first words of an order: three lines at most on the width of the
+   card, the whole of it in its title */
+.kcard-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+/* The confirmation of a deletion wears the red of the console on a card of the board, as it does in its menu */
+.kcard-actions .mini-btn.btn-danger { background: var(--signal-red-dim); color: var(--signal-red-text); }
+.kcard-actions .mini-btn.btn-danger:hover { background: var(--signal-red-hover); }
+
 .kcard-actions {
   display: flex;
   flex-wrap: wrap;

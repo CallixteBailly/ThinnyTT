@@ -1129,6 +1129,7 @@ export const App: React.FC = () => {
       retryingSessions={retryingSessions}
       onResumeSession={handleRetrySession}
       onDeleteSession={handleDeleteSession}
+      onCloseSession={handleCloseSession}
     />
   );
 

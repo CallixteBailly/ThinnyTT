@@ -44,6 +44,8 @@ export interface SimpleProjectsProps {
   onResumeSession?: (sessionId: string) => Promise<void>;
   /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
   onDeleteSession?: (sessionId: string) => Promise<void>;
+  /** Closes a session: a card at rest of the board of the tab Actions leaves it. */
+  onCloseSession?: (sessionId: string) => Promise<void>;
 }
 
 /** What the Simple says of the projects: their list, then the tabs of the one that is open. */
@@ -65,6 +67,7 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   retryingSessions,
   onResumeSession,
   onDeleteSession,
+  onCloseSession,
 }) => {
   const openProject = openProjectId ? (projects.find((project) => project.id === openProjectId) ?? null) : null;
   const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
@@ -100,6 +103,7 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           retryingSessions={retryingSessions}
           onResumeSession={onResumeSession}
           onDeleteSession={onDeleteSession}
+          onCloseSession={onCloseSession}
         />
       </div>
     );

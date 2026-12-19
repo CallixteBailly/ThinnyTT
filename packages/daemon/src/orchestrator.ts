@@ -19,6 +19,7 @@ import {
   pickTurnModel,
   placeAction,
   PROJECT_INSTRUCTIONS_MAX,
+  PROJECT_KNOWLEDGE_MAX,
   stageModelsFor,
   type ActionStatus,
   type AgentAvailability,
@@ -28,6 +29,7 @@ import {
   type ComputerUseStepEvent,
   type ContextFileName,
   type DaemonSnapshot,
+  type KnowledgePart,
   type OrderPreview,
   type ProjectAction,
   type ProjectActionsView,
@@ -126,7 +128,7 @@ import {
 } from "./specialist-design";
 import { SpecialistRegistry } from "./specialists";
 import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
-import { ProjectMemory } from "./project-memory";
+import { ProjectMemory, type ProjectModelAsk } from "./project-memory";
 import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
 import { MAX_SELECTED } from "./skill-match";
 import { readProjectJournal } from "./project-journal";
@@ -144,6 +146,7 @@ import { listSkills } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { closesWithReport } from "./task-recap";
 import { buildOrder } from "./order-brief";
+import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
@@ -909,6 +912,8 @@ export class ThinnyOrchestrator {
       skillNotes: project.skills?.notes ?? {},
       projectNotes,
       instructions: project.instructions ?? "",
+      businessLogic: project.businessLogic ?? "",
+      dataSchema: project.dataSchema ?? "",
       computerUse: this.computerUseFor(agentType) !== null,
       scheduled,
       taskRecap: scheduled,
@@ -1119,7 +1124,43 @@ export class ThinnyOrchestrator {
       updated = this.db.setProjectStageModels(projectId, normalizeStageModels(patch.stageModels));
       if (!updated) return null;
     }
+    // What the project does and its schema are texts like the instructions, under a guard of their
+    // own: a schema names its tables and its columns, and a long name is not a key there.
+    for (const key of ["businessLogic", "dataSchema"] as const) {
+      if (!(key in patch)) continue;
+      if (typeof patch[key] !== "string") return { ok: false, error: `${key} must be a text` };
+      // A slice in UTF-16 units can halve a character: the ceiling counts code points instead.
+      const text = Array.from((patch[key] as string).trim()).slice(0, PROJECT_KNOWLEDGE_MAX).join("");
+      if (text && givesAwayKey(text)) return { ok: false, error: `The ${key} is refused: it gives away a key` };
+      updated = this.db.setProjectKnowledge(projectId, key, text);
+      if (!updated) return null;
+    }
     return { ok: true, project: updated };
+  }
+
+  /**
+   * A draft of one of the two texts of knowledge of a project (what it does, how its data is
+   * shaped), asked of the model of the assistant from what the folder says. Nothing is written: the
+   * owner reads the draft and keeps it or not. Null when the project is not there; not ok when the
+   * assistant has no model (`no_model`, and the folder is not read), or when its model answered
+   * nothing (`failed`: a limit of use, a cut of the network, an empty answer).
+   */
+  public async draftProjectKnowledge(
+    projectId: string,
+    part: KnowledgePart,
+    lang: string,
+    hasModel: () => boolean,
+    ask: ProjectModelAsk,
+  ): Promise<{ ok: true; text: string } | { ok: false; reason: "no_model" | "failed" } | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    if (!hasModel()) return { ok: false, reason: "no_model" };
+    // The analysis of the report walks the folder: one that fails lends nothing.
+    const sources = readKnowledgeSources(project, () => buildProjectReport(this.projectReportInput(project)));
+    const request = knowledgeDraftRequest(part, sources, lang);
+    const text = await ask(request.system, request.user, request.maxTokens);
+    const draft = text === null ? "" : trimDraft(text);
+    return draft ? { ok: true, text: draft } : { ok: false, reason: "failed" };
   }
 
   private actionEvent(action: ProjectAction): void {
@@ -1890,6 +1931,8 @@ export class ThinnyOrchestrator {
       skillNotes: project?.skills?.notes ?? {},
       projectNotes,
       instructions: project?.instructions ?? "",
+      businessLogic: project?.businessLogic ?? "",
+      dataSchema: project?.dataSchema ?? "",
       computerUse: computerUseMcp !== null,
       scheduled,
       taskRecap: options.taskRecap ?? false,

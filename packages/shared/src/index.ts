@@ -26,7 +26,7 @@ export * from "./branches";
 export * from "./actions";
 
 /** What is put around an order before the agent reads it. */
-export type OrderBlockName = "specialist" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note";
+export type OrderBlockName = "specialist" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note" | "business-logic" | "schema";
 
 /** One block of the prompt of an order: its name, the side of the order it stands on, and its size. */
 export interface OrderBlock {
@@ -147,6 +147,13 @@ export interface ProjectSkillUsage {
 /** Characters of instructions on a project, at the most. */
 export const PROJECT_INSTRUCTIONS_MAX = 4000;
 
+/** The most a text of knowledge of a project holds (its business logic, its schema), in code points. */
+export const PROJECT_KNOWLEDGE_MAX = 6000;
+
+/** The two texts of knowledge of a project: what it does, and how its data is shaped. */
+export type KnowledgePart = "businessLogic" | "dataSchema";
+export const KNOWLEDGE_PARTS: readonly KnowledgePart[] = ["businessLogic", "dataSchema"];
+
 export interface ProjectRecord {
   id: string;
   name: string;
@@ -159,6 +166,10 @@ export interface ProjectRecord {
   productionBranch?: string | null;
   /** How to work in this project, as its owner wrote it. Empty: none was written. */
   instructions: string;
+  /** What the project does: its rules, its vocabulary, as its owner wrote or kept it. Empty or absent: none was written. */
+  businessLogic?: string;
+  /** The schema of the project: where its data lives, its main tables and their relations. Empty or absent: none was written. */
+  dataSchema?: string;
   /** The model each tool starts with for each stage on this project. Absent when none was chosen. */
   stageModels?: StageModels;
   createdAt: string;

@@ -22,13 +22,15 @@ export interface ActionsTabProps {
   onResumeSession?: (sessionId: string) => Promise<void>;
   /** Deletes a session of ThinnyTT. The agent that ran it is not touched. */
   onDeleteSession?: (sessionId: string) => Promise<void>;
+  /** Closes a session at rest of the board. */
+  onCloseSession?: (sessionId: string) => Promise<void>;
 }
 
 /**
- * The tab Actions: its board of actions, or the sessions of the project by state, under a row of
- * two sections; then the editor of one action.
+ * The tab Actions: its board of actions with the sessions of the project, or those sessions by state,
+ * under a row of two sections; then the editor of one action.
  */
-export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, sessions = [], retryingSessions = {}, onSelectSession, onResumeSession, onDeleteSession }) => {
+export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, sessions = [], retryingSessions = {}, onSelectSession, onResumeSession, onDeleteSession, onCloseSession }) => {
   const t = useT();
   const lang = useLang();
   const read = useCallback((id: string) => api.getProjectActions(id), []);
@@ -67,6 +69,18 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, ses
       const refused = (err as { code?: string } | null)?.code === "session_running";
       const reason = refused ? t("sessionDeleteRefused") : err instanceof Error ? err.message : String(err);
       setSessionFailure(`${t("sessionDeleteFailed")}${labelColon(lang)}${reason}`);
+    }
+    setBusy(false);
+  };
+
+  const close = async (sessionId: string) => {
+    if (!onCloseSession) return;
+    setBusy(true);
+    setSessionFailure(null);
+    try {
+      await onCloseSession(sessionId);
+    } catch (err) {
+      setSessionFailure(err instanceof Error ? err.message : String(err));
     }
     setBusy(false);
   };
@@ -159,8 +173,10 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, ses
           {data ? (
             <ActionsBoard
               view={data}
+              sessions={sessions}
               list={list}
               busyId={busy ? "all" : null}
+              retryingSessions={retryingSessions}
               onDrop={drop}
               onLaunch={(action) =>
                 void write(async () => {
@@ -177,8 +193,14 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, ses
                   again();
                 })
               }
+              onResumeSession={(sessionId) => void onResumeSession?.(sessionId)}
+              onCloseSession={(sessionId) => void close(sessionId)}
+              onDeleteSession={(sessionId) => void remove(sessionId)}
+              onShowSessions={() => setSection("sessions")}
             />
           ) : null}
+          {/* Why the last act on a session of the board failed, said where it was asked. */}
+          {sessionFailure ? <p className="journal-empty t-error">{sessionFailure}</p> : null}
         </>
       )}
     </div>

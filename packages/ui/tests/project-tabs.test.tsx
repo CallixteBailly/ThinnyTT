@@ -61,7 +61,7 @@ describe("the tabs of a project", () => {
     expect(PENDING_TABS).toEqual([]);
   });
 
-  test("shows the sections of the team in the tab Compétences et agents, the instructions in the tab Contexte", () => {
+  test("shows the sections of the team in the tab Compétences et agents, and what a project is in the tab Contexte", () => {
     const team = renderTab("team");
     // Two sections under two tabs: the skills open first, and the tab never says its name again.
     expect(team.match(/<button[^>]*class="ptab/g)?.length).toBe(2);
@@ -70,11 +70,13 @@ describe("the tabs of a project", () => {
     expect(team).toContain("Compétences du dossier");
     expect(team).not.toContain("Compétences et agents");
     expect(team).not.toContain("Agents de code");
-    // The tab Contexte opens on its instructions, its two other sections named under their tabs.
-    // One string without apostrophe per section: the static render escapes them.
+    // The tab Contexte opens on what the project does, before how to work in it: its four other
+    // sections named under their tabs. One string without apostrophe per section: the static render escapes them.
     const context = renderTab("context");
-    expect(context).toContain("Instructions du projet");
-    expect(context.match(/<button[^>]*class="ptab/g)?.length).toBe(3);
+    expect(context).toContain("Logique métier du projet");
+    expect(context.match(/<button[^>]*class="ptab/g)?.length).toBe(5);
+    expect(context).toMatch(/class="ptab is-on"[^>]*>Logique métier<\/button>/);
+    expect(context).toContain(">Schéma</button>");
     expect(context).toContain(">Modèles</button>");
     expect(context).toContain(">Instructions</button>");
   });
