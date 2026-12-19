@@ -4,6 +4,7 @@ import type { UiSession } from "../api";
 import { useT, type Translate, type UiLang } from "../i18n";
 import { AGENT_LABELS, formatRelativeTime } from "../projectUtils";
 import { failureLine } from "../failureLine";
+import { useBoardMotion, useDotPulse } from "../elementMotion";
 import {
   elapsedText,
   foldedSessions,
@@ -93,7 +94,12 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
   const [folded, setFolded] = useState(true);
   const [now, setNow] = useState(() => Date.now());
   const foldRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
   const wasFolded = useRef(true);
+
+  // The rows travel to their group, arrive and leave; a dot announces the change of state of its row.
+  useBoardMotion(boardRef, sessions, folded);
+  useDotPulse(boardRef);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
@@ -135,14 +141,14 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
 
   // The section around the list already carries the title of the centre as its label.
   return (
-    <div className="board">
+    <div className="board" ref={boardRef}>
       <div className="board-col">
         {GROUPS.map((state) => {
           const items = rows.filter((row) => row.state === state);
           if (items.length === 0) return null;
           return (
             <div key={state} className="board-group">
-              <h2 className="board-head">
+              <h2 className="board-head" data-move={`head:${state}`}>
                 <span>{t(HEADING[state])}</span>
                 <span>{items.length}</span>
               </h2>
@@ -158,7 +164,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
                 const elapsed = elapsedText(session, now, lang, t);
                 const retrying = Boolean(retryingSessions[session.id]);
                 return (
-                  <article key={session.id} className="srow">
+                  <article key={session.id} className="srow" data-sid={session.id}>
                     <button
                       type="button"
                       className="srow-hit"
@@ -199,7 +205,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
           );
         })}
         {others.length > 0 && (
-          <div className={`board-fold${folded ? "" : " is-open"}`} ref={foldRef}>
+          <div className={`board-fold${folded ? "" : " is-open"}`} ref={foldRef} data-move="fold">
             <button
               type="button"
               className="board-fold-toggle"
@@ -218,7 +224,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
                   // A folded session is finished or idle; the mark keeps them apart.
                   const mark = session.status === "completed" ? "dot dot-completed" : "dot dot-idle";
                   return (
-                    <div key={session.id} className="fold-row">
+                    <div key={session.id} className="fold-row" data-sid={session.id}>
                       <button
                         type="button"
                         className="fold-hit"

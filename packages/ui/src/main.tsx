@@ -6,10 +6,13 @@ import "./project-tabs.css";
 // After console.css: a theme block has the same weight as the :root it overrides.
 import "./themes.css";
 import { App } from "./App";
+import { installActiveSlide } from "./elementMotion";
 import { installSystemAppearanceBridge } from "./theme";
 
 // The shell of the app tells the page when the appearance of the Mac changes.
 installSystemAppearanceBridge();
+// The active choice of a segment or of a row of tabs glides to the next one.
+installActiveSlide(document);
 
 const rootEl = document.getElementById("root");
 if (rootEl) {

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { useDotPulse } from "../elementMotion";
 import {
   isSessionVisibleInSlime,
   type AgentType,
@@ -259,6 +260,10 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   const [projectPath, setProjectPath] = useState("");
   const [projectAgent, setProjectAgent] = useState<AgentType>("claude");
   const searching = searchQuery.trim().length > 0;
+  const listRef = useRef<HTMLElement | null>(null);
+
+  // The dot of a row announces the change of state of its session.
+  useDotPulse(listRef);
 
   const selectedGroup = useMemo(
     () =>
@@ -366,7 +371,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
           dashboardActive={!pageOpen && !centreContent}
         />
 
-        <aside className="session-list" aria-label={t("sessionsByProject")}>
+        <aside className="session-list" aria-label={t("sessionsByProject")} ref={listRef}>
           <div className="session-list-head">
             {/* The head shows the first word alone: beside the count and the add button, the rest
                 of the name never fit whole. The label of the aside keeps the whole words. */}
@@ -520,6 +525,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
                           key={session.id}
                           type="button"
                           className={`session-row ${isSelected ? "is-sel" : ""}`}
+                          data-sid={session.id}
                           onClick={() => onSelectSession(session.id)}
                           aria-current={isSelected ? "true" : undefined}
                           title={rowTitle}

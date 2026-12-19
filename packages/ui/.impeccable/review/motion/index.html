@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr" data-theme="slate" data-theme-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spécimen de mouvement</title>
+<style>
+  /* The page of the specimen: the real stylesheets of the console come from specimen.tsx.
+     ?clip=<bloc> shows one block alone, at the origin, for the camera. */
+  html, body { margin: 0; }
+  body {
+    background: var(--console-ground);
+    color: var(--console-text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-14);
+    -webkit-font-smoothing: antialiased;
+  }
+  .spec-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+    padding: var(--sp-4) var(--sp-6);
+    border-bottom: 1px solid var(--console-line);
+    background: var(--console-ground);
+  }
+  .spec-grid {
+    display: grid;
+    grid-template-columns: 620px 760px;
+    gap: var(--sp-6);
+    align-items: start;
+    padding: var(--sp-6);
+  }
+  .spec-block { min-width: 0; }
+  .spec-note {
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-12);
+    color: var(--console-text-faint);
+  }
+  .spec-centre { width: 620px; height: 480px; flex: none; }
+  .spec-pad {
+    padding: var(--sp-6);
+    background: var(--console-surface);
+    border-radius: var(--radius-lg);
+  }
+  .spec-pad-approval { width: 620px; min-height: 96px; }
+  .spec-choices {
+    display: grid;
+    gap: var(--sp-6);
+    justify-items: start;
+    padding: var(--sp-6);
+    background: var(--console-surface);
+    border-radius: var(--radius-lg);
+  }
+  .spec-choices .settings-tabs { width: 100%; box-sizing: border-box; padding: var(--sp-2) 0; }
+  .spec-choices .ptabs { background: var(--console-surface); }
+  .spec-choices .spec-note { justify-self: stretch; }
+
+  body[data-clip] .spec-bar,
+  body[data-clip] .spec-note { display: none; }
+  body[data-clip] .spec-grid { display: block; padding: 0; }
+  body[data-clip] .spec-block { display: none; }
+  body[data-clip="board"] .spec-block[data-clip="board"],
+  body[data-clip="usage"] .spec-block[data-clip="usage"],
+  body[data-clip="kpi"] .spec-block[data-clip="usage"],
+  body[data-clip="chart"] .spec-block[data-clip="usage"],
+  body[data-clip="approval"] .spec-block[data-clip="approval"],
+  body[data-clip="list"] .spec-block[data-clip="list"],
+  body[data-clip="choices"] .spec-block[data-clip="choices"] { display: block; }
+  body[data-clip="kpi"] .nod-page > :not(.nod-kpi-grid),
+  body[data-clip="chart"] .nod-page > :not(.nod-chart-card) { display: none; }
+  body[data-clip="kpi"] .spec-pad,
+  body[data-clip="chart"] .spec-pad,
+  body[data-clip="approval"] .spec-pad { padding: var(--sp-4); min-height: 0; }
+  body[data-clip="approval"] .spec-pad { width: 640px; box-sizing: border-box; }
+  body[data-clip="list"] .spec-pad { padding: var(--sp-4); background: var(--console-ground); }
+  body[data-clip="list"] .session-list { flex: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="./specimen.tsx"></script>
+</body>
+</html>

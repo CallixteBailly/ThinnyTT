@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le mouvement qui explique : avant et après</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f5f5f4; color: #1c1c1c; font: 15px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
+  h2 { margin: 48px 0 16px; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  h3 { margin: 32px 0 8px; font-size: 16px; line-height: 1.3; font-weight: 600; }
+  p { margin: 0 0 16px; max-width: 84ch; }
+  .lead { color: #52525b; }
+  a { color: #1c1c1c; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 0 16px; }
+  .wide { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 0 0 16px; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 0 0 16px; }
+  figure { margin: 0; min-width: 0; }
+  figure img { display: block; width: 100%; height: auto; border: 1px solid #d6d3d1; border-radius: 8px; background: #1f1e1c; }
+  figcaption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #52525b; }
+  figcaption b { color: #1c1c1c; font-weight: 600; }
+  table { margin: 16px 0 24px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; max-width: 100%; }
+  th, td { padding: 8px 24px 8px 0; border-bottom: 1px solid #e7e5e4; text-align: left; vertical-align: top; }
+  th { color: #52525b; font-weight: 600; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  footer { margin-top: 48px; font-size: 13px; color: #52525b; }
+  .try { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 8px; }
+  .try a { display: inline-block; padding: 8px 16px; border: 1px solid #d6d3d1; border-radius: 8px; background: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
+  .try a:hover { background: #e7e5e4; }
+  ul { margin: 0 0 16px; padding-left: 24px; max-width: 84ch; }
+  li { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Le mouvement qui explique : avant et après</h1>
+  <p class="lead">Passe du 19 décembre 2026, inspirée de quatorze dépôts de référence en animation.</p>
+  <p>« Avant » est l'interface telle qu'elle était avant la passe ; « après » est l'interface nouvelle. La première moitié de la planche montre les deux spécimens : les mêmes composants, le même contenu d'exemple et les mêmes gestes, filmés dans Chromium à l'échelle 2. La seconde moitié montre les mêmes gestes sur la vraie console : l'interface en service (avant) et l'interface de la passe (après), chacune servie par un démon d'essai isolé, avec les mêmes données. Dans l'application, chaque mouvement dure de 120 à 200 ms.</p>
+  <p>Règles tenues : rien ne bouge au survol, rien ne suit le défilement, aucune boucle décorative. Avec « Réduire les animations » réglé sur le Mac, les états changent sans que rien ne se déplace (vérifié).</p>
+  <p>Le mode Expert a été fermé pendant la passe, par un drapeau (le 19 décembre à 15 h 21) : l'espace Simple est aujourd'hui la seule expérience ouverte. Les sections 1 à 8 ont été lues dans le mode Expert avant sa fermeture ; elles restent vraies pour ses composants, qui gardent leur code. La section 9 montre la passe dans l'espace Simple.</p>
+  <div class="try">
+    <a href="site-after/index.html">Essayer le spécimen après</a>
+    <a href="site-before/index.html">Voir le spécimen avant</a>
+  </div>
+  <p class="lead">Dans un spécimen, une barre de boutons rejoue chaque changement d'état.</p>
+
+  <h2>1. Une session change d'état</h2>
+  <p>Avant : la ligne disparaît d'un groupe et apparaît dans l'autre, sans lien entre les deux. Après : une copie de la ligne, déjà dans son nouvel état, se soulève et rejoint son groupe en 200 ms. Les lignes qu'elle croise glissent pour lui faire place, et un groupe qui apparaît arrive avec elle.</p>
+  <div class="pair">
+    <figure><img src="gif/board-fail-before.gif" width="1240" alt="Une session échoue, avant"><figcaption><b>Avant</b> · une session échoue : la ligne change de groupe d'un coup</figcaption></figure>
+    <figure><img src="gif/board-fail-after.gif" width="1240" alt="Une session échoue, après"><figcaption><b>Après</b> · la ligne portée vers « En échec », « En cours » descend dessous</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/board-wait-before.gif" width="1240" alt="Une session attend, avant"><figcaption><b>Avant</b> · une session attend ton accord</figcaption></figure>
+    <figure><img src="gif/board-wait-after.gif" width="1240" alt="Une session attend, après"><figcaption><b>Après</b> · la ligne remonte vers le groupe qui vient de naître</figcaption></figure>
+  </div>
+
+  <h2>2. Une session finit, une session arrive</h2>
+  <p>Quand une session finit, sa ligne s'efface là où elle se trouvait, pendant que le pli des sessions terminées remonte. Une nouvelle session arrive de quatre pixels au-dessus de sa place.</p>
+  <div class="pair">
+    <figure><img src="gif/board-finish-before.gif" width="1240" alt="Une session finit, avant"><figcaption><b>Avant</b> · une session finit</figcaption></figure>
+    <figure><img src="gif/board-finish-after.gif" width="1240" alt="Une session finit, après"><figcaption><b>Après</b> · sa ligne s'efface à sa place, le reste remonte</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/board-new-before.gif" width="1240" alt="Une nouvelle session, avant"><figcaption><b>Avant</b> · une nouvelle session</figcaption></figure>
+    <figure><img src="gif/board-new-after.gif" width="1240" alt="Une nouvelle session, après"><figcaption><b>Après</b> · elle arrive, les autres lui font place</figcaption></figure>
+  </div>
+
+  <h2>3. Le point d'état annonce son changement</h2>
+  <p>Dans la liste des sessions, une ligne ne change pas de place : c'est son point qui parle. Il enfle d'un quart et un halo de sa couleur s'en écarte, une seule fois, en 200 ms. Sur une ligne qui voyage, c'est la copie qui porte l'annonce.</p>
+  <div class="pair">
+    <figure><img src="gif/dot-before.gif" width="520" alt="Le point d'une session change, avant"><figcaption><b>Avant</b> · le point change de couleur, rien de plus</figcaption></figure>
+    <figure><img src="gif/dot-after.gif" width="520" alt="Le point d'une session change, après"><figcaption><b>Après</b> · le point enfle, un halo s'en écarte</figcaption></figure>
+  </div>
+
+  <h2>4. Le choix actif glisse</h2>
+  <p>Avant : le fond saute d'un choix à l'autre. Après : il glisse en 160 ms, en s'étirant depuis le bord qui mène, et le texte reste lisible au-dessus. Un clic pendant le glissement repart de là où la copie se trouve. Même mouvement sur un segment, sur les onglets des réglages et sur ceux d'un projet. Le commutateur « Simple | Expert » ne glisse pas : il change toute la page d'un coup, un glissement n'y serait jamais vu.</p>
+  <div class="pair">
+    <figure><img src="gif/choice-seg-before.gif" width="1040" alt="Segment, avant"><figcaption><b>Avant</b> · segment</figcaption></figure>
+    <figure><img src="gif/choice-seg-after.gif" width="1040" alt="Segment, après"><figcaption><b>Après</b> · segment : le fond glisse de « Jour » à « Semaine »</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/choice-tabs-before.gif" width="1040" alt="Onglets des réglages, avant"><figcaption><b>Avant</b> · onglets des réglages</figcaption></figure>
+    <figure><img src="gif/choice-tabs-after.gif" width="1040" alt="Onglets des réglages, après"><figcaption><b>Après</b> · onglets des réglages</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/choice-ptabs-before.gif" width="1040" alt="Onglets d'un projet, avant"><figcaption><b>Avant</b> · onglets d'un projet</figcaption></figure>
+    <figure><img src="gif/choice-ptabs-after.gif" width="1040" alt="Onglets d'un projet, après"><figcaption><b>Après</b> · onglets d'un projet</figcaption></figure>
+  </div>
+
+  <h2>5. Le marqueur du jour choisi suit la courbe</h2>
+  <p>Avant : le marqueur jaune saute d'un jour à l'autre. Après : c'est un seul élément, qui voyage le long de la courbe en 120 ms. Le premier jour choisi arrive sans voyage.</p>
+  <div class="wide">
+    <figure><img src="gif/chart-before.gif" width="1440" alt="Le marqueur du jour choisi, avant"><figcaption><b>Avant</b> · le marqueur saute du 13 au 16 décembre</figcaption></figure>
+    <figure><img src="gif/chart-after.gif" width="1440" alt="Le marqueur du jour choisi, après"><figcaption><b>Après</b> · il suit la courbe (ralenti ×4)</figcaption></figure>
+  </div>
+
+  <h2>6. Les chiffres du budget roulent</h2>
+  <p>Quand le rapport change, chaque chiffre va à sa nouvelle valeur en 160 ms, en partant de celle qu'il montrait. Les dollars se posent d'abord, les centimes suivent.</p>
+  <div class="wide">
+    <figure><img src="gif/kpi-before.gif" width="1344" alt="Les chiffres du budget, avant"><figcaption><b>Avant</b> · les chiffres sont remplacés</figcaption></figure>
+    <figure><img src="gif/kpi-after.gif" width="1344" alt="Les chiffres du budget, après"><figcaption><b>Après</b> · ils roulent</figcaption></figure>
+  </div>
+
+  <h2>7. Une carte d'accord arrive</h2>
+  <p>Elle arrive de quatre pixels au-dessus de sa place, en 160 ms, et se pose vite : à 90 ms elle est déjà presque là (opacité 0,92). Chaque accord est sa propre carte.</p>
+  <div class="wide">
+    <figure><img src="gif/approval-before.gif" width="1360" alt="La carte d'accord, avant"><figcaption><b>Avant</b> · la carte apparaît</figcaption></figure>
+    <figure><img src="gif/approval-after.gif" width="1360" alt="La carte d'accord, après"><figcaption><b>Après</b> · elle arrive</figcaption></figure>
+  </div>
+
+  <h2>8. Sur la vraie console</h2>
+  <p>Les mêmes gestes, sur la console même : avant, l'interface en service depuis le 19 décembre à 11 h 17 ; après, l'interface de la passe. Deux démons d'essai isolés, les mêmes données de démonstration, les mêmes réglages (Expert, tableau Simple, thème sombre), une fenêtre de 1240 × 852 à l'échelle 2. Les films sont à vitesse réelle, 25 images par seconde : un mouvement de 160 à 200 ms y tient dans une à quatre images. Ces lectures ont été prises dans le mode Expert, avant sa fermeture le même jour à 15 h 21.</p>
+
+  <h3>Au repos, rien ne change</h3>
+  <div class="pair">
+    <figure><img src="console/desktop-before.png" width="1240" alt="La console au repos, avant"><figcaption><b>Avant</b> · la console au repos</figcaption></figure>
+    <figure><img src="console/desktop.png" width="1240" alt="La console au repos, après"><figcaption><b>Après</b> · la même vue : aucun pixel ne diffère</figcaption></figure>
+  </div>
+  <p>Neuf vues capturées des deux côtés : tableau sombre, tableau clair, tableau Avancé, budget, page d'une session avec sa carte d'accord, réglages, Jarvis en mode Simple clair, fenêtre minimale, tâches. Huit identiques au pixel près, la neuvième (tableau sombre) à un pixel près.</p>
+  <div class="thumbs">
+    <figure><img src="console/desktop-light.png" width="1240" alt="Tableau clair"><figcaption>Tableau clair</figcaption></figure>
+    <figure><img src="console/desktop-advanced.png" width="1240" alt="Tableau Avancé"><figcaption>Tableau Avancé</figcaption></figure>
+    <figure><img src="console/usage.png" width="1240" alt="Budget"><figcaption>Budget</figcaption></figure>
+    <figure><img src="console/session-approval.png" width="1240" alt="Session avec sa carte d'accord"><figcaption>Session, carte d'accord</figcaption></figure>
+    <figure><img src="console/settings.png" width="1240" alt="Réglages"><figcaption>Réglages</figcaption></figure>
+    <figure><img src="console/simple-jarvis-light.png" width="1240" alt="Jarvis en mode Simple, clair"><figcaption>Jarvis, mode Simple, clair</figcaption></figure>
+    <figure><img src="console/mobile.png" width="1800" alt="Fenêtre minimale"><figcaption>Fenêtre minimale</figcaption></figure>
+    <figure><img src="console/tasks.png" width="1240" alt="Tâches"><figcaption>Tâches</figcaption></figure>
+  </div>
+
+  <h3>Une session en cours échoue : sa ligne rejoint « En échec »</h3>
+  <p>Avant : la ligne saute de 502 px à 240 px entre deux images, et les lignes qu'elle passe descendent de 56 px dans la même image. Après : une copie de la ligne, déjà rouge, fait les 262 px en 200 ms (23 % du chemin à 18 ms, 58 % à 33, 77 % à 50, 95 % à 92), pendant que les lignes qu'elle passe glissent en 160 ms. Sur le film : avant, la ligne est à sa place finale dès l'image qui suit ; après, la copie est en route pendant quatre images.</p>
+  <div class="wide">
+    <figure><img src="console/real-travel-strips.png" width="2348" alt="Une ligne change de groupe, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · la ligne est à sa place finale dès la deuxième image. <b>Après</b> (en bas) · la copie part à la deuxième image, est à 22 % du chemin à la troisième, passe « En cours » à la quatrième, est à 88 % à la cinquième, posée à la sixième</figcaption></figure>
+    <figure><img src="console/real-travel-before.gif" width="1080" alt="Une ligne change de groupe, avant"><figcaption><b>Avant</b> · à vitesse réelle</figcaption></figure>
+    <figure><img src="console/real-travel-after.gif" width="1080" alt="Une ligne change de groupe, après"><figcaption><b>Après</b> · à vitesse réelle</figcaption></figure>
+  </div>
+
+  <h3>Le segment du tableau, les onglets des réglages</h3>
+  <p>Avant : le choix actif est remplacé entre deux images. Après : la copie glisse en 160 ms (887,7 px à 16 ms, 915,4 à 41, 928,1 à 100, sur 58 px pour le segment) ; sur les onglets des réglages, elle part de la largeur de l'ancien choix et grandit jusqu'à celle du nouveau (63,8 px puis 89,2 px).</p>
+  <div class="wide">
+    <figure><img src="console/real-seg-strips.png" width="1212" alt="Le segment du tableau, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · <b>Après</b> (en bas) : le fond glisse de « Simple » à « Avancé » sur une image intermédiaire</figcaption></figure>
+    <figure><img src="console/real-tabs-strips.png" width="1852" alt="Les onglets des réglages, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · <b>Après</b> (en bas) : « Assistant » reçoit le trait qui glisse depuis « Général »</figcaption></figure>
+  </div>
+
+  <h3>Le marqueur du jour choisi</h3>
+  <p>Avant : le marqueur saute. Après : il suit la courbe en 120 ms ; sur le film, il est à 30 %, 50 %, 79 % du chemin sur trois images.</p>
+  <div class="wide">
+    <figure><img src="console/real-chart-strips.png" width="1820" alt="Le marqueur du jour choisi, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · le marqueur saute du jour 10 au jour 13. <b>Après</b> (en bas) · il suit la courbe</figcaption></figure>
+  </div>
+
+  <h3>Une session fermée, un accord refusé</h3>
+  <p>Fermer une session en cours : sa copie s'efface en 120 ms, la ligne du dessous et le pli glissent en 160 ms. Refuser un accord : la ligne reste dans son groupe et son point annonce le changement (un quart plus large à 58 ms, revenu à 199 ms).</p>
+  <div class="wide">
+    <figure><img src="console/real-board-close-strips.png" width="1772" alt="Une session fermée, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · la ligne disparaît. <b>Après</b> (en bas) · elle s'efface où elle était pendant que les autres remontent</figcaption></figure>
+    <figure><img src="console/real-approval-board-strips.png" width="1772" alt="Un accord refusé sur le tableau, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · le point change de couleur. <b>Après</b> (en bas) · le point s'annonce</figcaption></figure>
+  </div>
+
+  <h3>Ce qu'un film à 25 images ne montre pas : le chemin</h3>
+  <p>Sur la courbe d'arrivée, un glissement de 160 ms parcourt la moitié de son chemin en 16 ms : à 25 images par seconde, il ne laisse qu'une image intermédiaire. Pour lire le chemin, le moteur a joué les animations 40 fois plus lentement et une image a été prise toutes les 17 à 25 ms. Chaque vignette porte son temps réel depuis le geste. Ces rafales montrent le chemin, pas la durée.</p>
+  <div class="wide">
+    <figure><img src="console/burst-seg-strips.png" width="4074" alt="Rafale du segment, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · le fond est déjà en place à la première image. <b>Après</b> (en bas) · la copie part du bord qui mène et s'étire</figcaption></figure>
+    <figure><img src="console/burst-tabs-strips.png" width="5802" alt="Rafale des onglets, avant au-dessus, après en dessous"><figcaption><b>Avant</b> (en haut) · <b>Après</b> (en bas) : le trait grandit depuis l'ancien onglet</figcaption></figure>
+  </div>
+
+  <h3>Dans le moteur de la fenêtre</h3>
+  <p>L'application est une fenêtre native dont la page est rendue par WebKit. Une sonde (WKWebView) a chargé la console d'essai dans ce moteur et relu la page aux mêmes instants : le segment glisse de 40 à 160 ms, les onglets de 40 à 120 ms, une ligne fermée s'efface et décale le reste en 200 ms, le point d'un accord refusé va de 1,246 à 1 entre 40 et 260 ms, le marqueur du budget glisse au deuxième choix. Les minuteries n'y sont pas ralenties.</p>
+  <div class="thumbs">
+    <figure><img src="console/webkit-seg.png" width="1240" alt="Segment dans WebKit"><figcaption>Segment, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-tabs.png" width="1240" alt="Onglets dans WebKit"><figcaption>Onglets, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-board.png" width="1240" alt="Tableau dans WebKit"><figcaption>Tableau, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-approval.png" width="1240" alt="Accord dans WebKit"><figcaption>Accord, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-chart.png" width="1240" alt="Budget dans WebKit"><figcaption>Budget, WebKit</figcaption></figure>
+  </div>
+
+  <h3>Deux défauts trouvés par la sonde, corrigés le même jour</h3>
+  <ul>
+    <li>Le segment du tableau sautait dans le moteur de la fenêtre : la page ne suit le clic qu'après un aller-retour de 19 à 22 ms, et le glissement renonçait à l'image suivante. Il attend maintenant sa page, jusqu'à 200 ms, sans rien montrer de l'attente.</li>
+    <li>Le marqueur du jour choisi ne glissait qu'au premier choix : l'élément changeait de clé entre le premier et le deuxième. Il garde maintenant une seule clé.</li>
+  </ul>
+
+  <h2>9. Dans l'espace Simple, le seul ouvert aujourd'hui</h2>
+  <p>La passe a été reportée dans l'espace Simple, puis filmée sur une seconde paire : avant, l'interface en service depuis le 19 décembre à 16 h 03, celle du dernier commit sans la passe ; après, cette même interface plus les fichiers de la passe. Deux démons d'essai isolés, les mêmes données, les mêmes réglages (Simple, thème sombre), la même fenêtre de 1240 × 852 à l'échelle 2, les films à vitesse réelle.</p>
+
+  <h3>Au repos, rien ne change</h3>
+  <div class="pair">
+    <figure><img src="console/simple-before-taches.png" width="1240" alt="La vue Tâches au repos, avant"><figcaption><b>Avant</b> · la vue Tâches</figcaption></figure>
+    <figure><img src="console/simple-after-taches.png" width="1240" alt="La vue Tâches au repos, après"><figcaption><b>Après</b> · la même vue</figcaption></figure>
+  </div>
+  <p>Sept vues capturées des deux côtés, en sombre et en clair : Discuter, Projets, Tâches, Activité et budget, Mémoire et règles, Réglages, retour à Discuter. Quatre identiques au pixel près dans chaque schème ; les trois autres ne diffèrent que par des données d'essai (l'heure des entrées, le nom du dossier d'essai dans le chemin des projets), de 0,006 % à 0,13 % des pixels.</p>
+
+  <h3>Le point d'une carte de la vue Tâches</h3>
+  <p>Une session qui attendait ton accord est levée : sa carte remonte en tête de la liste. Avant : la liste change en un pas, le point passe du gris au vert. Après : le même pas, et le point de la carte annonce son changement (1,20 à 25 ms, 1,25 à 67 ms, revenu à 1 à 208 ms).</p>
+  <div class="wide">
+    <figure><img src="gif/simple/tasks-before-context.png" width="3004" alt="La liste des tâches, avant"><figcaption><b>Avant</b> · la carte remonte en tête, son point passe du gris au vert</figcaption></figure>
+    <figure><img src="gif/simple/tasks-after-context.png" width="3004" alt="La liste des tâches, après"><figcaption><b>Après</b> · le même pas, et le point s'annonce</figcaption></figure>
+    <figure><img src="gif/simple/tasks-before-dot.png" width="2836" alt="Le point d'une carte de la vue Tâches, avant"><figcaption><b>Avant</b> · le point, agrandi : il change de couleur, rien de plus</figcaption></figure>
+    <figure><img src="gif/simple/tasks-after-dot.png" width="2836" alt="Le point d'une carte de la vue Tâches, après"><figcaption><b>Après</b> · le point, agrandi : il enfle d'un quart, un halo s'en écarte, puis il se pose</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/simple/tasks-before.gif" width="1200" alt="Le point d'une carte de la vue Tâches, avant"><figcaption><b>Avant</b> · à vitesse réelle</figcaption></figure>
+    <figure><img src="gif/simple/tasks-after.gif" width="1200" alt="Le point d'une carte de la vue Tâches, après"><figcaption><b>Après</b> · à vitesse réelle</figcaption></figure>
+  </div>
+
+  <h3>Le point de la barre des tâches</h3>
+  <p>La barre ancrée au dessus du composeur dit combien de tâches tournent et combien d'accords attendent. Quand le dernier accord est donné, son point redevient jaune. Avant : du gris au jaune entre deux images. Après : le point s'annonce de la même façon (1,25 à 66 ms, revenu à 1 à 208 ms).</p>
+  <div class="wide">
+    <figure><img src="gif/simple/bar-before-context.png" width="3004" alt="La barre des tâches, avant"><figcaption><b>Avant</b> · « 2 accords attendus » s'efface, le point passe du gris au jaune</figcaption></figure>
+    <figure><img src="gif/simple/bar-after-context.png" width="3004" alt="La barre des tâches, après"><figcaption><b>Après</b> · le même changement, et le point s'annonce</figcaption></figure>
+    <figure><img src="gif/simple/bar-before-dot.png" width="3088" alt="Le point de la barre, avant"><figcaption><b>Avant</b> · le point, agrandi</figcaption></figure>
+    <figure><img src="gif/simple/bar-after-dot.png" width="3088" alt="Le point de la barre, après"><figcaption><b>Après</b> · le point, agrandi : il enfle d'un quart, un halo s'en écarte</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/simple/bar-before.gif" width="1680" alt="Le point de la barre des tâches, avant"><figcaption><b>Avant</b> · à vitesse réelle</figcaption></figure>
+    <figure><img src="gif/simple/bar-after.gif" width="1680" alt="Le point de la barre des tâches, après"><figcaption><b>Après</b> · à vitesse réelle</figcaption></figure>
+  </div>
+
+  <h3>Une carte d'accord arrive dans le fil</h3>
+  <p>Une session en cours demande un accord : sa carte arrive en tête des cartes. Avant : deux cartes, puis trois à l'image suivante, la nouvelle déjà en place. Après : elle arrive de quatre pixels au-dessus de sa place, en 160 ms (opacité 0,30 à 16 ms, 0,52 à 25, 0,92 à 66, 1 à 141 ms).</p>
+  <div class="wide">
+    <figure><img src="gif/simple/card-before-thread.png" width="2164" alt="Le fil de la conversation, avant"><figcaption><b>Avant</b> · le fil : la troisième carte apparaît déjà en place</figcaption></figure>
+    <figure><img src="gif/simple/card-after-thread.png" width="2164" alt="Le fil de la conversation, après"><figcaption><b>Après</b> · le fil : la carte arrive en tête, les deux autres descendent</figcaption></figure>
+    <figure><img src="gif/simple/card-before-card.png" width="3284" alt="La carte qui arrive, avant"><figcaption><b>Avant</b> · la carte qui arrive, agrandie : déjà en place</figcaption></figure>
+    <figure><img src="gif/simple/card-after-card.png" width="3284" alt="La carte qui arrive, après"><figcaption><b>Après</b> · la carte qui arrive, agrandie : elle se pose vite, la fin est douce</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/simple/card-before.gif" width="1552" alt="Une carte d'accord arrive dans le fil, avant"><figcaption><b>Avant</b> · à vitesse réelle</figcaption></figure>
+    <figure><img src="gif/simple/card-after.gif" width="1552" alt="Une carte d'accord arrive dans le fil, après"><figcaption><b>Après</b> · à vitesse réelle</figcaption></figure>
+  </div>
+
+  <h3>Le marqueur du jour choisi, par un clic</h3>
+  <p>Dans « Activité et budget », le marqueur du jour choisi se déplace maintenant au clic seul : depuis la revue de fin, le survol ne le déplace plus, et une cible pâle (16 %) s'allume sous le pointeur, par son remplissage seul. Avant : le marqueur saute de 614,6 px à 687,3 px entre deux images. Après : il suit la courbe en 120 ms (40 % du chemin à 17 ms, 91 % à 50 ms, posé à 117 ms).</p>
+  <div class="wide">
+    <figure><img src="gif/simple/chart-before-zone.png" width="3004" alt="Le marqueur du jour choisi, avant"><figcaption><b>Avant</b> · le marqueur saute du jour choisi au suivant</figcaption></figure>
+    <figure><img src="gif/simple/chart-after-zone.png" width="3004" alt="Le marqueur du jour choisi, après"><figcaption><b>Après</b> · il rejoint la cible pâle laissée sous le pointeur, puis s'arrête dessus</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="gif/simple/chart-before.gif" width="880" alt="Le marqueur du jour choisi, avant"><figcaption><b>Avant</b> · à vitesse réelle</figcaption></figure>
+    <figure><img src="gif/simple/chart-after.gif" width="880" alt="Le marqueur du jour choisi, après"><figcaption><b>Après</b> · à vitesse réelle</figcaption></figure>
+  </div>
+
+  <h3>Dans le moteur de la fenêtre</h3>
+  <p>La sonde (WKWebView) a chargé les deux consoles d'essai et relu la page aux mêmes instants. Avant : aucune animation en cours ; le point change sans s'annoncer ; la carte arrive déjà en place (opacité 1 dès la première lecture) ; le marqueur saute entre deux lectures. Après : les onglets des réglages glissent de 40 à 160 ms ; le point d'une carte va de 1 à 1,25 entre 10 et 65 ms et revient à 207 ms ; celui de la barre à 1,25 de 45 à 78 ms, revenu à 211 ms ; la carte arrive (opacité 0 à 11 ms, 0,56 à 21, 1 à 122 ms) ; le marqueur parcourt ses 72,8 px de 290 à 401 ms après le clic.</p>
+  <div class="thumbs">
+    <figure><img src="console/webkit-simple-after-stabs.png" width="2480" alt="Réglages dans WebKit"><figcaption>Réglages, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-simple-after-tasks.png" width="2480" alt="Vue Tâches dans WebKit"><figcaption>Tâches, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-simple-after-bar.png" width="2480" alt="Barre des tâches dans WebKit"><figcaption>Barre des tâches, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-simple-after-card.png" width="2480" alt="Carte d'accord dans WebKit"><figcaption>Carte d'accord, WebKit</figcaption></figure>
+    <figure><img src="console/webkit-simple-after-chart.png" width="2480" alt="Activité et budget dans WebKit"><figcaption>Activité et budget, WebKit</figcaption></figure>
+  </div>
+
+  <h3>Un troisième défaut, trouvé par ces prises</h3>
+  <p>Dans la vue Tâches, le point d'une carte n'annonçait rien. Le code ne relisait les points qu'au changement des sessions ; or la liste se monte à l'ouverture de la vue sans que les sessions changent, et ses cartes n'avaient jamais été vues avant leur changement. Il les relit maintenant après chaque rendu, et un test tient cette règle. Un rendu serveur ne pouvait rien montrer de tel : seule la prise sur la vraie page l'a révélé.</p>
+
+  <h2>Ce qui a été mesuré</h2>
+  <p>Lues dans la page pendant le mouvement, dans Chromium.</p>
+  <table>
+    <thead><tr><th>Mouvement</th><th>Durée</th><th>Sur le spécimen</th><th>Sur la vraie console</th></tr></thead>
+    <tbody>
+      <tr><td>Une ligne rejoint son groupe</td><td>200 ms</td><td>la copie va de 98 à 42 px ; la ligne réelle n'apparaît qu'à l'arrivée</td><td>de 502 px à 240 px ; 58 % du chemin à 33 ms, 95 % à 92 ms</td></tr>
+      <tr><td>Les lignes qui font place</td><td>160 ms</td><td>la tête « En cours » va de 24 à 118 px</td><td>la tête « En échec » va de 372 px à 428 px (400 à 25 ms, 427 à 92 ms)</td></tr>
+      <tr><td>Une ligne qui arrive</td><td>160 ms</td><td>opacité de 0 à 1, quatre pixels</td><td></td></tr>
+      <tr><td>Une ligne qui s'en va</td><td>120 ms</td><td>opacité de 1 à 0, quatre pixels</td><td>opacité de 1 à 0,05 entre 8 et 125 ms</td></tr>
+      <tr><td>Le choix actif</td><td>160 ms</td><td>une copie de la teinte ; le choix actif n'en montre aucune pendant le voyage</td><td>le segment : 870,7 px à 928,9 px ; les onglets : 368 px à 435,8 px</td></tr>
+      <tr><td>Le marqueur du jour choisi</td><td>120 ms</td><td>un seul élément d'un jour à l'autre</td><td>219,6 px à 276,8 px, fini à 125 ms</td></tr>
+      <tr><td>Les chiffres du budget</td><td>160 ms</td><td>5,19 puis 5,82, 7,22, 7,58, 7,63 (dollars, « Ce mois-ci »)</td><td></td></tr>
+      <tr><td>Le point d'état</td><td>200 ms</td><td>125 % de sa taille, un halo</td><td>1,250 à 58 ms, revenu à 1 à 199 ms</td></tr>
+      <tr><td>La carte d'accord</td><td>160 ms</td><td>opacité 0, puis 0,30, 0,92, 1</td><td>dans le fil du Simple : opacité 0,30 à 16 ms, 0,52 à 25, 0,92 à 66, 1 à 141 ms</td></tr>
+      <tr><td>Le point d'une carte de la vue Tâches</td><td>200 ms</td><td></td><td>1,203 à 25 ms, 1,25 à 67 ms, revenu à 1 à 208 ms</td></tr>
+      <tr><td>Le point de la barre des tâches</td><td>200 ms</td><td></td><td>1,14 à 16 ms, 1,25 à 66 ms, revenu à 1 à 208 ms</td></tr>
+      <tr><td>Le marqueur du jour choisi, par un clic</td><td>120 ms</td><td></td><td>614,6 px à 687,3 px ; 40 % du chemin à 17 ms, 91 % à 50 ms, fini à 117 ms</td></tr>
+    </tbody>
+  </table>
+  <p>Toutes les lectures, avec la méthode, sont dans <code>mesures.md</code>, à côté de cette planche.</p>
+  <p>Avec « Réduire les animations » : aucune copie, aucune animation en cours, l'état final dès le changement (tableau, choix, chiffres, carte).</p>
+  <p>Dans WebKit aussi, le moteur de la fenêtre de l'application (une sonde WKWebView) : la ligne rejoint son groupe et la ligne réelle apparaît, terminé à 260 ms ; le choix glisse ; le marqueur reste un seul élément ; les chiffres roulent (1,17, puis 1,37, 1,38) ; la carte arrive (opacité 0,87, puis 1) ; le point s'annonce.</p>
+  <p>Les lectures de l'espace Simple (la seconde paire) sont dans la section 9 ; dans WebKit, avant aucun mouvement n'est en cours, après chaque mouvement l'est à l'instant attendu.</p>
+
+  <h2>Ce que chaque dépôt a apporté</h2>
+  <table>
+    <thead><tr><th>Dépôt</th><th>Ce que la console en garde</th></tr></thead>
+    <tbody>
+      <tr><td>affectui</td><td>La pastille qui glisse entre les choix, portée par son bord qui mène</td></tr>
+      <tr><td>remotion-dev/skills</td><td>La courbe d'arrivée <code>cubic-bezier(0.16, 1, 0.3, 1)</code> et ses repères de durée (un retour immédiat, un changement courant), ramenés ici sous 200 ms</td></tr>
+      <tr><td>motion</td><td>La continuité : un élément qui change de place est suivi, il n'est pas remplacé. Son ressort amorti, qui met près d'une demi-seconde à s'installer, a été écarté pour rester sous 200 ms</td></tr>
+      <tr><td>lottie-web</td><td>Le mouvement comme données : trois durées et une courbe, partagées par les styles et le script</td></tr>
+      <tr><td>anime</td><td>Le décalage des éléments d'un groupe qui arrive, borné à 40 ms</td></tr>
+      <tr><td>motion-canvas</td><td>Chaque valeur calculée à partir de l'horloge : de, à, progression</td></tr>
+      <tr><td>Manim</td><td>Le point qui s'annonce une fois ; le retard d'un groupe qui arrive</td></tr>
+      <tr><td>two.js</td><td>La boucle d'images tourne seulement pendant un mouvement, et avance du temps écoulé</td></tr>
+      <tr><td>konva</td><td>Chaque mouvement peut être arrêté (un nombre qui roulait s'arrête quand sa tuile quitte la page)</td></tr>
+      <tr><td>TweenJS</td><td>La fin d'un mouvement est prévenue : la ligne réelle attend la fin de sa copie pour se montrer</td></tr>
+      <tr><td>lume</td><td>Une horloge partagée : les quatre chiffres du budget roulent sur la même boucle</td></tr>
+      <tr><td>gifenc</td><td>Le film en GIF pour montrer le résultat (une palette, des images, une boucle) ; tourné ici avec Playwright et découpé avec ffmpeg, qui suit la même chaîne</td></tr>
+      <tr><td>shifty</td><td>La forme d'un changement de valeur : de, à, durée, courbe, rendu</td></tr>
+      <tr><td>ola</td><td>Une nouvelle cible pendant un mouvement part de là où il est, sans à-coup</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Ce qui ne bouge pas, et ce qui n'est pas vérifié</h2>
+  <p>Ne bougent pas exprès : les puces de filtre du tableau Avancé (elles sont séparées par des espaces, une pastille qui volerait de l'une à l'autre se lirait mal) ; le commutateur « Simple | Expert » (il changeait toute la page ; il est masqué depuis la fermeture du mode Expert) ; les lignes du journal, la conversation et le transcript (du contenu qui arrive ne doit pas détourner l'œil) ; rien au survol ni au défilement, par règle. Dans l'espace Simple, une carte qui change de place dans la liste des tâches quand sa session est répondue saute encore : son déplacement n'a pas été porté.</p>
+  <p>Non vérifié : le mouvement à l'œil dans ta propre fenêtre après la mise en service ; le glissement des onglets dans les thèmes clairs autres que Menthe ; les onglets d'un projet dans le moteur de la fenêtre (même code que le segment et que les onglets des réglages) ; une ligne qui va d'un groupe vers la liste du dessous, mesurée comme un départ et une arrivée.</p>
+  <p>Non vérifié dans l'espace Simple : le point d'une ligne de la fenêtre qui s'ouvre au dessus de la barre des tâches, et celui d'une carte de mission du fil (même code que les deux points filmés ; les données d'essai n'ont aucune mission en cours) ; la cible pâle du graphique dans les thèmes clairs (lue dans le sombre seul) ; les onglets d'un projet ; le mouvement du mode Expert après sa réouverture.</p>
+  <p id="service">Mise en service : le 19 décembre 2026 à 16 h 51, l'interface seule (le démon reste celui du commit `ef2adf9`), construite dans un export propre du dernier commit plus les fichiers de la passe ; les huit tests du paquet installé passent, et les réglages du propriétaire sont identiques avant et après. L'interface d'avant est gardée à côté du paquet, dans <code>dist/backup/ui-before-motion-2026-12-19-1650</code>.</p>
+
+  <footer>
+    <p>Fichiers : <code>packages/ui/.impeccable/review/motion/</code> (spécimens, GIF, captures de la vraie console dans <code>console/</code>, <code>mesures.md</code>, cette planche). Les titres, montants et heures sont un exemple ; aucune session réelle n'y figure.</p>
+  </footer>
+
+</main>
+</body>
+</html>

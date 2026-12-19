@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalRequest, SessionMessage, SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { getSessionActivityMs, projectGroupDisplayName, type ProjectGroup } from "../projectUtils";
 import { useT, type TKey, type UiLang } from "../i18n";
+import { useDotPulse } from "../elementMotion";
 import { SessionFiche } from "./SessionFiche";
 
 /** What the deck shows: everything, or the sessions in one state. */
@@ -134,6 +135,10 @@ export const FicheBoard: React.FC<FicheBoardProps> = ({
   const t = useT();
   const [filter, setFilter] = useState<FicheFilter>("all");
   const [now, setNow] = useState(() => Date.now());
+  const deckRef = useRef<HTMLDivElement | null>(null);
+
+  // The dot of a fiche announces the change of state of its session.
+  useDotPulse(deckRef);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
@@ -147,7 +152,7 @@ export const FicheBoard: React.FC<FicheBoardProps> = ({
   );
 
   return (
-    <div className="deck">
+    <div className="deck" ref={deckRef}>
       <div className="deck-col">
         <div className="deck-filters">
           {FILTERS.map((item) => (
