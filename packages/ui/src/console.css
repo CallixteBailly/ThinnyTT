@@ -4267,7 +4267,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .sched-check-row input[type="checkbox"] {
-  accent-color: var(--console-accent);
+  accent-color: var(--signal-yellow);
   cursor: pointer;
 }
 
@@ -5008,7 +5008,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
   background: var(--console-well);
   border: 1px solid var(--console-line);
   border-radius: var(--radius);

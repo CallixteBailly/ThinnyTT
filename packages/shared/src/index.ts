@@ -2077,6 +2077,14 @@ export interface ProjectLocalServer {
   managed: boolean;
 }
 
+/** The ports a helper of a host application listens on from the folder of a project. A part of its application, never a server of the project: left out of its servers and said apart. */
+export interface ProjectHostHelper {
+  /** The name of the helper process, as `lsof` tells it. */
+  process: string;
+  /** How many ports it listens on from the folder. */
+  portCount: number;
+}
+
 /** The tools ThinnyTT launches a project with. Nothing else is ever run. */
 export const LAUNCH_TOOLS = ["bun", "pnpm", "yarn", "npm", "python3", "docker"] as const;
 export type LaunchTool = (typeof LAUNCH_TOOLS)[number];
@@ -2120,6 +2128,8 @@ export interface ProjectServersView {
   plan: ProjectLaunchPlan;
   /** Null when ThinnyTT launched nothing for this project that is worth telling. */
   launch: ProjectLaunchState | null;
+  /** The helpers of a host application that listen from the folder, by their name. Absent from a daemon older than this field. */
+  helpers?: ProjectHostHelper[];
 }
 
 /** Where a browser opens a local server: on localhost when it listens on every interface or on the loopback. */

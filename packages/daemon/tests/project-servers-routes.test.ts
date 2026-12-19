@@ -41,12 +41,15 @@ describe("the routes of the local servers of a project", () => {
     writeFileSync(join(path, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
     machine.listen(11, "node", 3000, path);
     machine.listen(13, "node", 5173, "/somewhere/else");
+    // A helper of the editor at work in the folder: said apart, never a server of the project.
+    machine.listen(14, "ZCode Helper", 59302, path);
 
     const answer = await server.call("GET", `/api/projects/${record.id}/servers`);
 
     expect(answer.status).toBe(200);
     expect((await answer.json()).view).toEqual({
       servers: [{ port: 3000, address: "127.0.0.1", pid: 11, process: "node", managed: false }],
+      helpers: [{ process: "ZCode Helper", portCount: 1 }],
       plan: { main: { script: "dev", tool: "npm", args: ["run", "dev"], label: "npm run dev" }, others: [] },
       launch: null,
     });

@@ -8,6 +8,7 @@ import {
   type ProjectLaunchOption,
   type ProjectLaunchPlan,
   type ProjectLaunchState,
+  type ProjectHostHelper,
   type ProjectLocalServer,
   type ProjectRecord,
   type ProjectServersView,
@@ -20,7 +21,11 @@ import {
  * A server is found by its working folder: `lsof` tells who listens and where each process works.
  * A server started in a terminal is shown and never touched. A server ThinnyTT launched is
  * recognised by its parentage (`ps` tells the parent of each process), and alone that one is
- * stopped, with all it started.
+ * stopped, with all it started. A helper of a host application (an editor, a chat) that works in
+ * the folder is no server of the project: its ports are said apart and never taken for its own.
+ * That is read from the name alone, before any parentage: a server ThinnyTT launched whose only
+ * listener would sit in such a helper (an Electron project whose port is held by a helper, not by
+ * its main process) is said a tool too, and can still be stopped from here.
  */
 
 /** One process listening on TCP, as `lsof` tells it. */
@@ -179,8 +184,26 @@ function realFolder(folder: string): string {
 }
 
 /**
- * What listens from the folder of a project and below it. The daemon itself is left out: run from
- * the sources, it would be the first server of its own project.
+ * True for a helper of a host application, as Electron names them: "ZCode Helper", "Code Helper
+ * (Plugin)", "Discord Helper (Renderer)". Its ports belong to the application that started it, and
+ * it works in the folder of a project only because that application was opened there. A name cut
+ * by `lsof` inside its brackets ("Code Helper (Plu") is one too.
+ */
+export function isHostHelper(processName: string): boolean {
+  return /^.+ Helper(?: \([^)]*\)?)?$/.test(processName);
+}
+
+/** True when the process of a listener works in `root` or below it, and is not the process `selfPid` names (none when it is negative). */
+function listensFrom(listener: Listener, listing: Listing, root: string, selfPid: number, realPath: (folder: string) => string): boolean {
+  if (listener.pid === selfPid) return false;
+  const folder = listing.folders.get(listener.pid);
+  return typeof folder === "string" && isUnder(root, realPath(folder));
+}
+
+/**
+ * What listens from the folder of a project and below it, the daemon itself left out: run from the
+ * sources, it would be the first server of its own project. The helpers of a host application are
+ * left out too (`helpersOfProject` says their ports).
  */
 export function serversOfProject(
   projectPath: string,
@@ -191,10 +214,27 @@ export function serversOfProject(
   const selfPid = options.selfPid ?? process.pid;
   const root = realPath(projectPath);
   return listing.listeners
-    .filter((listener) => listener.pid !== selfPid && typeof listing.folders.get(listener.pid) === "string")
-    .filter((listener) => isUnder(root, realPath(listing.folders.get(listener.pid) as string)))
+    .filter((listener) => !isHostHelper(listener.process) && listensFrom(listener, listing, root, selfPid, realPath))
     .map((listener) => ({ port: listener.port, address: listener.address, pid: listener.pid, process: listener.process, managed: false }))
     .sort((a, b) => a.port - b.port);
+}
+
+/** The helpers of a host application that listen from the folder of a project, by their name and with the count of their ports. */
+export function helpersOfProject(
+  projectPath: string,
+  listing: Listing,
+  options: { selfPid?: number; realPath?: (folder: string) => string } = {},
+): ProjectHostHelper[] {
+  const realPath = options.realPath ?? realFolder;
+  const root = realPath(projectPath);
+  const selfPid = options.selfPid ?? -1;
+  const counts = new Map<string, number>();
+  for (const listener of listing.listeners) {
+    if (isHostHelper(listener.process) && listensFrom(listener, listing, root, selfPid, realPath)) {
+      counts.set(listener.process, (counts.get(listener.process) ?? 0) + 1);
+    }
+  }
+  return [...counts].map(([process, portCount]) => ({ process, portCount })).sort((a, b) => a.process.localeCompare(b.process));
 }
 
 const MAIN_SCRIPTS = ["dev", "start", "serve"];
@@ -537,11 +577,13 @@ export class ProjectServers {
     this.outputLines = options.outputLines ?? OUTPUT_LINES;
   }
 
-  /** What the page of a project shows: its servers, what ThinnyTT could launch there, and what it launched. */
+  /** What the page of a project shows: its servers, the helpers left out, what ThinnyTT could launch there, and what it launched. */
   public async view(project: ProjectRecord): Promise<ProjectServersView> {
     const tracked = this.readTracked(project.id);
+    const { servers, helpers } = await this.serversOf(project.path, tracked);
     return {
-      servers: await this.serversOf(project.path, tracked),
+      servers,
+      helpers,
       plan: this.launchPlan(project.path),
       launch: tracked ? this.stateOf(tracked) : null,
     };
@@ -661,15 +703,17 @@ export class ProjectServers {
     }
   }
 
-  /** The servers of a folder, with those that came from the launch of ThinnyTT marked as its own. */
-  private async serversOf(projectPath: string, tracked: Tracked | null): Promise<ProjectLocalServer[]> {
-    const servers = serversOfProject(projectPath, parseListing(await this.readListing()), { realPath: this.realPath });
+  /** The servers of a folder, with those that came from the launch of ThinnyTT marked as its own, and the helpers left out. */
+  private async serversOf(projectPath: string, tracked: Tracked | null): Promise<{ servers: ProjectLocalServer[]; helpers: ProjectHostHelper[] }> {
+    const listing = parseListing(await this.readListing());
+    const servers = serversOfProject(projectPath, listing, { realPath: this.realPath });
+    const helpers = helpersOfProject(projectPath, listing, { realPath: this.realPath });
     if (tracked && tracked.child.alive() && servers.length > 0) {
       // The parentage of each listener says which ones came from the launch.
       const own = new Set(familyOf(tracked.child.pid, parseParents(await this.readParents())));
       for (const server of servers) if (own.has(server.pid)) server.managed = true;
       if (servers.some((server) => server.managed)) tracked.running = true;
     }
-    return servers;
+    return { servers, helpers };
   }
 }

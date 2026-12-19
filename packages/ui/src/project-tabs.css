@@ -884,8 +884,8 @@ details[open] > summary .ptab-chevron,
   flex: 1 0 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   background: var(--console-strip);
@@ -913,6 +913,13 @@ details[open] > summary .ptab-chevron,
   background: var(--console-well);
   font-size: var(--fs-12);
   color: var(--console-text);
+}
+
+/* The name of the process that listens, cut short when it is long ("com.apple.WebKit.Networking") */
+.psv-process {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .psv-note { white-space: normal; }

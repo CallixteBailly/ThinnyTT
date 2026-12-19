@@ -107,6 +107,44 @@ describe("The bar of the local servers of a project", () => {
     expect(page).toContain('data-psv-open="http://192.168.1.8:3000"');
   });
 
+  test("names the process that listens on each row, so that the owner knows what listens there", () => {
+    const python = { ...server(47420), pid: 27267, process: "Python" };
+    const page = html(read({ view: view({ servers: [server(3000, true), python] }) }));
+    expect(page).toContain('<span class="psv-process" title="node">node</span><code class="psv-host">localhost:3000</code>');
+    expect(page).toContain('<span class="psv-process" title="Python">Python</span><code class="psv-host">localhost:47420</code>');
+  });
+
+  test("while only helpers of a host application listen from the folder, says their ports apart and still launches", () => {
+    const page = html(read({ view: view({ helpers: [{ process: "ZCode Helper", portCount: 8 }] }) }));
+    expect(page).toContain("Aucun serveur local ne tourne.");
+    expect(page).toContain("Écartés : 8 ports de ZCode Helper, un outil et non un serveur du projet.");
+    expect(page).toContain("btn-go");
+    expect(page).toContain("pnpm run dev");
+
+    const one = html(read({ view: view({ helpers: [{ process: "Code Helper (Plugin)", portCount: 1 }] }) }), "en");
+    expect(one).toContain("Left out: 1 port of Code Helper (Plugin), a tool and not a server of the project.");
+
+    // Two tools at once: one note, which says each of them once.
+    const both = html(
+      read({ view: view({ helpers: [{ process: "Code Helper (Plugin)", portCount: 1 }, { process: "ZCode Helper", portCount: 8 }] }) }),
+    );
+    expect(both).toContain("Écartés : 1 port de Code Helper (Plugin), 8 ports de ZCode Helper, un outil et non un serveur du projet.");
+    expect(both.split("un outil et non un serveur").length - 1).toBe(1);
+
+    // A server of the project runs: the helpers have nothing to explain, and the launch is closed.
+    const running = html(read({ view: view({ servers: [server(3000)], helpers: [{ process: "ZCode Helper", portCount: 8 }] }) }));
+    expect(running).not.toContain("Écartés");
+    expect(running).not.toContain("btn-go");
+
+    // A daemon older than this answer says nothing of them, and the bar stands.
+    const { helpers, ...older } = view({ helpers: [{ process: "ZCode Helper", portCount: 8 }] });
+    expect(html(read({ view: older }))).toContain("Aucun serveur local ne tourne.");
+
+    // The name comes from the machine: a sign of the replace inside it is written as it is.
+    const odd = html(read({ view: view({ helpers: [{ process: "X Helper $&", portCount: 2 }] }) }));
+    expect(odd).toContain("Écartés : 2 ports de X Helper $&amp;, un outil et non un serveur du projet.");
+  });
+
   test("says a server of ThinnyTT is starting before anything listens, and lets it be stopped", () => {
     const page = html(read({ view: view({ launch: launch("starting") }) }));
     expect(page).toContain("Démarrage de pnpm run dev en cours…");

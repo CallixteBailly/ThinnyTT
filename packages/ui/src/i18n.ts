@@ -400,6 +400,10 @@ const dict = {
     serversEnded: "Le serveur s'est arrêté.",
     // A server ThinnyTT launched that serves no port it can read (a watch, Docker Compose)
     serversNoPort: "ThinnyTT a lancé {label} : aucun port n'est lu.",
+    // The ports of tools of the owner at work in the folder (helpers of its editor): not servers of the project. One note for all of them.
+    serversHelperNote: "Écartés : {list}, un outil et non un serveur du projet.",
+    serversHelperOne: "1 port de {process}",
+    serversHelperMany: "{count} ports de {process}",
     serversOutput: "Voir la sortie",
     serversNoPlan: "Aucune commande de lancement reconnue pour ce projet.",
     serversScript: "Script à lancer",
@@ -1627,6 +1631,9 @@ const dict = {
     serversExited: "The server stopped (code {code}).",
     serversEnded: "The server stopped.",
     serversNoPort: "ThinnyTT launched {label}: no port is read.",
+    serversHelperNote: "Left out: {list}, a tool and not a server of the project.",
+    serversHelperOne: "1 port of {process}",
+    serversHelperMany: "{count} ports of {process}",
     serversOutput: "See the output",
     serversNoPlan: "No launch command was recognised for this project.",
     serversScript: "Script to launch",
@@ -2521,7 +2528,8 @@ export function useT(): Translate {
     let s: string = dict[lang][key] ?? dict.en[key] ?? key;
     if (vars) {
       for (const [k, v] of Object.entries(vars)) {
-        s = s.replace(`{${k}}`, String(v));
+        // A function, so that a value holding `$&` or `$'` is written as it is, not read as a sign of the replace.
+        s = s.replace(`{${k}}`, () => String(v));
       }
     }
     return s;
@@ -2534,7 +2542,8 @@ export function tr(lang: UiLang, key: TKey, vars?: Record<string, string | numbe
   let s: string = dict[lang][key] ?? dict.en[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      s = s.replace(`{${k}}`, String(v));
+      // A function, so that a value holding `$&` or `$'` is written as it is, not read as a sign of the replace.
+      s = s.replace(`{${k}}`, () => String(v));
     }
   }
   return s;

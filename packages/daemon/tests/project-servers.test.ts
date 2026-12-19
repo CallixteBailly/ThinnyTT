@@ -6,6 +6,8 @@ import type { ProjectLaunchPlan, ProjectRecord, ProjectServersView } from "@thin
 import {
   ProjectServers,
   familyOf,
+  helpersOfProject,
+  isHostHelper,
   isUnder,
   launchPlanOf,
   listeningOrNothing,
@@ -190,6 +192,48 @@ describe("the servers of a project", () => {
       { port: 5173, address: "127.0.0.1", pid: 12, process: "node", managed: false },
     ]);
   });
+
+  test("leaves out the helpers of a host application, and says their ports apart", () => {
+    for (const name of ["ZCode Helper", "Code Helper (Plugin)", "Discord Helper (Renderer)", "Antigravity Helper (GPU)"]) {
+      expect(isHostHelper(name)).toBe(true);
+    }
+    // lsof cuts a long name: one cut inside its brackets is still read as a helper.
+    for (const cut of ["Antigravity Helper (Ren", "Visual Studio Code Helper (Plug", "Windsurf Helper ("]) {
+      expect(isHostHelper(cut)).toBe(true);
+    }
+    for (const name of ["node", "bun", "thinny-daemon", "Python", "Google Chrome", "ZCode", "Helper", "helper", "ZCode Helpers", "Helper node", "node helper", "Helpernode", "Code Helper (Plugin) extra", "Code Helperx"]) {
+      expect(isHostHelper(name)).toBe(false);
+    }
+    // A name long enough to make a rule without its anchor slow is read at once.
+    const long = "x ".repeat(5000) + "Helper (";
+    expect(isHostHelper(long)).toBe(true);
+
+    const listeners: Listener[] = [
+      { pid: 21, process: "node", address: "127.0.0.1", port: 3000 },
+      { pid: 22, process: "ZCode Helper", address: "127.0.0.1", port: 59302 },
+      { pid: 22, process: "ZCode Helper", address: "127.0.0.1", port: 59303 },
+      { pid: 23, process: "Code Helper (Plugin)", address: "127.0.0.1", port: 52000 },
+      // A helper that works in another folder: nothing to say of it here.
+      { pid: 24, process: "Code Helper (Plugin)", address: "127.0.0.1", port: 52001 },
+    ];
+    const folders = new Map<number, string>([
+      [21, ROOT],
+      [22, join(ROOT, "apps", "web")],
+      [23, ROOT],
+      [24, "/Users/me/Projects/other"],
+    ]);
+    const listing = { listeners, folders };
+    const options = { selfPid: process.pid, realPath: (folder: string) => folder };
+
+    expect(serversOfProject(ROOT, listing, options)).toEqual([
+      { port: 3000, address: "127.0.0.1", pid: 21, process: "node", managed: false },
+    ]);
+    expect(helpersOfProject(ROOT, listing, options)).toEqual([
+      { process: "Code Helper (Plugin)", portCount: 1 },
+      { process: "ZCode Helper", portCount: 2 },
+    ]);
+    expect(helpersOfProject("/Users/me/Projects/other", listing, options)).toEqual([{ process: "Code Helper (Plugin)", portCount: 1 }]);
+  });
 });
 
 describe("the launch plan of a project", () => {
@@ -314,6 +358,22 @@ describe("what ThinnyTT launches", () => {
     expect(view.launch).toBeNull();
     expect(view.plan.main?.label).toBe("pnpm run dev");
     await expect(service.stop(project())).rejects.toMatchObject({ code: "not_managed" });
+  });
+
+  test("while only helpers of a host application listen from the folder, nothing runs there and a launch stays open", async () => {
+    const { machine, service } = rig();
+    // A ZCode session at work in the folder: two of its services listen on a port each, children of the editor.
+    machine.listen(600, "ZCode Helper", 59302, ROOT);
+    machine.listen(601, "ZCode Helper", 59303, join(ROOT, "apps", "web"));
+    machine.parents.set(600, 1);
+    machine.parents.set(601, 1);
+
+    const view = await service.view(project());
+
+    expect(view.servers).toEqual([]);
+    expect(view.helpers).toEqual([{ process: "ZCode Helper", portCount: 2 }]);
+    expect(view.launch).toBeNull();
+    expect(view.plan.main?.label).toBe("pnpm run dev");
   });
 
   test("stops what it launched, with what it started, and forgets it", async () => {

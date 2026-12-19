@@ -70,6 +70,8 @@ export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLa
   const mayLaunch = view.servers.length === 0 && !alive;
   const starting = alive && launch.status === "starting";
   const choices = scriptChoices(view.plan);
+  // Absent from a daemon older than this answer: nothing to say of it.
+  const helpers = view.helpers ?? [];
 
   return (
     <div className="psv" data-psv={launch ? launch.status : view.servers.length > 0 ? "running" : "none"} role="status" aria-live="polite">
@@ -93,6 +95,14 @@ export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLa
           {t("serversNone")}
         </span>
       )}
+      {/* Ports of tools of the owner at work in the folder of the project: said apart, never its servers */}
+      {view.servers.length === 0 && helpers.length > 0 && (
+        <span className="psv-note">
+          {t("serversHelperNote", {
+            list: helpers.map((helper) => t(helper.portCount === 1 ? "serversHelperOne" : "serversHelperMany", { count: helper.portCount, process: helper.process })).join(", "),
+          })}
+        </span>
+      )}
       {/* A server of ThinnyTT up without a port it serves (a watch, Docker Compose): said as such */}
       {launch?.status === "running" && !view.servers.some((server) => server.managed) && (
         <span className="psv-note">{t("serversNoPort", { label: launch.label })}</span>
@@ -109,6 +119,9 @@ export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLa
         return (
           <span className="psv-server" key={`${server.pid}:${server.port}`}>
             <i className={`dot ${server.managed ? "dot-completed" : "dot-signal-grey"}`} aria-hidden="true" />
+            <span className="psv-process" title={server.process}>
+              {server.process}
+            </span>
             <code className="psv-host">{hostOf(server.address, server.port)}</code>
             <button type="button" className="mini-btn" data-psv-open={url} onClick={() => openExternalUrl(url)}>
               {t("open")}
