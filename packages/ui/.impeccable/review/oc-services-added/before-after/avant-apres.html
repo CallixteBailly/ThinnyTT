@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenConnector dans les services externes : la liste et « Ajouter », avant et après</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f5f5f4; color: #1c1c1c; font: 15px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; }
+  main { max-width: 1760px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
+  h2 { margin: 56px 0 16px; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  p { margin: 0 0 16px; max-width: 88ch; }
+  .lead { color: #52525b; }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin: 0 0 24px; }
+  figure { margin: 0 0 24px; }
+  figure img { display: block; height: auto; border: 1px solid #d6d3d1; border-radius: 8px; background: #1c1c1c; }
+  figcaption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #52525b; }
+  figcaption b { color: #1c1c1c; font-weight: 600; }
+  .full img { width: 100%; max-width: 1280px; }
+  /* A detail keeps the size it was captured at (scale 2, shown at half): side by side in a wide window, one under the other otherwise. */
+  .half { flex: 1 1 822px; max-width: 822px; min-width: 0; margin: 0; }
+  .half img { width: 100%; }
+  .half figcaption { max-width: 60ch; }
+  .wide img { width: 100%; max-width: 822px; }
+  .wide figcaption { max-width: 88ch; }
+  ul { margin: 0 0 16px; padding-left: 24px; max-width: 88ch; }
+  li { margin: 0 0 8px; }
+  code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  footer { margin-top: 56px; font-size: 13px; color: #52525b; max-width: 88ch; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>OpenConnector dans les services externes : la liste et « Ajouter », avant et après</h1>
+  <p class="lead">Passe du 19 décembre 2026 dans l'après-midi, en service depuis 14:49. Commits <code>ca4e778</code> (la liste et la recherche des 1 788 services, puis « Ajouter ») et <code>cb6c1ee</code> (une correction trouvée avant le déploiement).</p>
+  <p class="lead">« Avant » est le bundle qui tournait jusqu'à 14:47 : la liste du matin, sans « Ajouter ». « Après » est le bundle en service. Les deux montrent la liste portée dans l'app, sans jeton enregistré, en français.</p>
+  <p class="lead">Ce sont de vraies captures de la console, prises dans Chromium à l'échelle 2, dans une fenêtre de 1280 × 900 points. Les deux consoles tournent sur des daemons de répétition, chacun dans un dossier à lui : rien de ta base n'est lu ni écrit.</p>
+
+  <h2>1. La liste, au repos</h2>
+  <p>Avant, une rangée de la liste n'offrait que « Utiliser une clé API », grisé tant qu'aucun jeton n'est enregistré. La rangée de la recherche s'appelait « Connecter un service », et le filtre des façons de connecter un compte coupait ses noms en deux (« Sans compte », « Clé API », « Identifiants propres » sur deux lignes chacun).</p>
+  <p>Après, chaque rangée offre « Ajouter ». La rangée de la recherche s'appelle « Chercher un service », puisque connecter un compte vient après l'ajout. Les six noms du filtre passent à la ligne sans être coupés.</p>
+
+  <figure class="full">
+    <img src="before-liste.png" width="1280" alt="Réglages, Services externes, groupe OpenConnector, avant : la liste sans bouton Ajouter" loading="lazy">
+    <figcaption><b>Avant</b> · la liste des services : une rangée n'offre que « Utiliser une clé API »</figcaption>
+  </figure>
+  <figure class="full">
+    <img src="after-liste.png" width="1280" alt="Réglages, Services externes, groupe OpenConnector, après : chaque rangée offre Ajouter" loading="lazy">
+    <figcaption><b>Après</b> · la même liste : « Ajouter » sur chaque rangée, « Chercher un service », le filtre sur deux lignes de noms entiers</figcaption>
+  </figure>
+
+  <div class="row">
+    <figure class="half">
+      <img src="before-rangee.png" width="822" alt="La rangée de 17TRACK, avant : Utiliser une clé API" loading="lazy">
+      <figcaption><b>Avant</b> · une rangée : son nom, ses faits, et un seul bouton, grisé sans jeton</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-rangee.png" width="822" alt="La rangée de 17TRACK, après : Ajouter" loading="lazy">
+      <figcaption><b>Après</b> · la même rangée : « Ajouter », qui demande une marque à ThinnyTT et rien au runtime</figcaption>
+    </figure>
+  </div>
+
+  <div class="row">
+    <figure class="half">
+      <img src="before-filtre.png" width="822" alt="La recherche et son filtre, avant : les noms coupés en deux" loading="lazy">
+      <figcaption><b>Avant</b> · « Connecter un service » ; à 1280 points de large, les noms du filtre se coupent</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-filtre.png" width="822" alt="La recherche et son filtre, après : les noms entiers sur deux lignes" loading="lazy">
+      <figcaption><b>Après</b> · « Chercher un service » ; les noms restent entiers, « Connectés » passe seul sur la seconde ligne</figcaption>
+    </figure>
+  </div>
+
+  <h2>2. Après deux « Ajouter »</h2>
+  <p>« Ajouter » sur 17TRACK, puis sur GitHub (trouvé par la recherche). Un bloc « Services ajoutés » apparaît au-dessus de la liste : il les compte et dit que l'assistant cherche d'abord parmi eux. Sa note dit que le jeton du runtime n'est pas enregistré, sans quoi l'assistant ne peut pas encore les utiliser. Chaque service s'y tient avec « Ajouté », « Retirer » et ses façons de connecter un compte.</p>
+  <p>La capture est prise au même endroit que celle d'avant : la liste a seulement glissé d'un bloc, et le champ de la recherche n'a pas changé de place.</p>
+
+  <figure class="full">
+    <img src="after-bloc.png" width="1280" alt="Le bloc Services ajoutés au-dessus de la liste, avec 17TRACK et GitHub" loading="lazy">
+    <figcaption><b>Après</b> · « 2 services ajoutés. L'assistant cherche d'abord parmi ces services. » ; 17TRACK et GitHub avec « Ajouté », « Retirer » et leurs façons de connecter un compte</figcaption>
+  </figure>
+
+  <figure class="wide">
+    <img src="after-bloc-gros.png" width="822" alt="Gros plan du bloc Services ajoutés et de ses deux rangées" loading="lazy">
+    <figcaption><b>Après</b> · le bloc en gros plan : la tête compte et avertit du jeton manquant ; GitHub, trouvé puis ajouté, dit « GitHub ajouté. »</figcaption>
+  </figure>
+
+  <h2>3. Une clé refusée se lit sur la rangée</h2>
+  <p>« Utiliser une clé API » ouvre le champ de la clé sur la rangée du bloc, comme sur celle de la liste. Une clé que le runtime refuse est dite sur cette rangée, puisque le service ajouté se tient souvent après la première page de la liste. « Retirer » referme le champ.</p>
+
+  <figure class="wide">
+    <img src="after-cle-refusee.png" width="822" alt="La rangée de GitHub dans le bloc, le champ de clé ouvert et le refus du runtime" loading="lazy">
+    <figcaption><b>Après</b> · le champ de la clé sur la rangée de GitHub, et « Ce runtime a refusé son jeton API. Vérifie-le. » (jeton inventé, sur le daemon de répétition)</figcaption>
+  </figure>
+
+  <h2>4. Ce qu'une image ne dit pas</h2>
+  <ul>
+    <li>OpenConnector n'a rien à installer par service : « Ajouter » est une marque que garde ThinnyTT dans ses réglages, deux cents au plus, dans l'ordre où tu les ajoutes. Ce n'est pas un plugin.</li>
+    <li>L'assistant sait lesquels tu as ajoutés : la description de son outil qui cherche des services les nomme (trente au plus, puis « and N others »), celui qui liste les connexions les retourne, et sa recherche les met en premier. C'est une préférence, pas une barrière : les autres services restent atteignables.</li>
+    <li>« Ajouter » ne demande rien au runtime pour un service de la liste portée dans l'app : le clic répond tout de suite, runtime joignable ou non.</li>
+    <li>Une connexion ne marque jamais un service : la marque t'appartient seule. « Retirer » ôte la marque et rien d'autre ; un compte connecté reste connecté, et sa rangée montre « Ajouter ».</li>
+    <li>L'état des services est lu à l'ouverture de l'onglet et après chaque commande de l'onglet, pas sondé en continu : un changement fait ailleurs (depuis ton téléphone, par l'assistant) se voit à la commande suivante ou en rouvrant l'onglet.</li>
+    <li>À 1280 points de large, « Connectés » se tient seul sur la seconde ligne du filtre.</li>
+    <li>Avec un daemon plus ancien que cette interface (un daemon de répétition du build d'avant, par exemple), le panneau reste debout et montre « Ajouter » ; un clic dit alors « Not found », la réponse brute de ce daemon. Cet état n'arrive pas dans l'app, où le daemon et l'interface viennent du même bundle.</li>
+    <li>Pas vérifié : un vrai runtime avec une vraie clé (aucune clé d'OOMOL sur ton Mac), une connexion terminée de bout en bout, une action lancée sur un vrai compte.</li>
+    <li>L'interface existe aussi en anglais ; les captures sont en français.</li>
+  </ul>
+
+  <footer>
+    Captures du 19 décembre 2026 entre 14:40 et 14:55, dans Chromium piloté, à l'échelle 2, fenêtre de 1280 × 900 points (la capture de la clé refusée : 1280 × 806).<br>
+    Bundle avant : cachet du commit ea7610b (bundle du 19 décembre à 11:22), en service jusqu'à 14:47. Bundle après : cachet du commit cb6c1ee, en service depuis 14:49:49.
+  </footer>
+
+</main>
+</body>
+</html>
