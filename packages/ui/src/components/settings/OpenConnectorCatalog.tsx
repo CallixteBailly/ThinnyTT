@@ -324,8 +324,8 @@ export const OpenConnectorAddedBody: React.FC<OpenConnectorAddedProps & { view: 
 
 /**
  * The block with its reading. It is read again each time the added services, the token or the
- * accounts changed, and asks nothing while no service is added. The list below does not read
- * again for a mark: its rows read it in the status.
+ * accounts changed, and asks nothing while no service is added or when the daemon is older than
+ * this part. The list below does not read again for a mark: its rows read it in the status.
  */
 export const OpenConnectorAdded: React.FC<
   OpenConnectorAddedProps & {
@@ -338,12 +338,16 @@ export const OpenConnectorAdded: React.FC<
   const [view, setView] = useState<AddedView>(ADDED_VIEW_FIRST);
   const reader = useRef<ReturnType<typeof createAddedReader> | null>(null);
   if (!reader.current) reader.current = createAddedReader(read ?? api.openConnectorCatalog, setView);
-  const count = rest.status?.added.length ?? 0;
+  // A daemon older than this part answers a status without the added services: nothing is added, then.
+  const added = rest.status?.added ?? [];
+  // The block reads again for the marks themselves, in their order, and not for how many there are:
+  // a service replaced by another between two readings would keep the same count.
+  const marks = added.join("|");
   useEffect(() => {
-    if (count === 0) reader.current!.clear();
+    if (added.length === 0) reader.current!.clear();
     else reader.current!.load();
-    // The epoch is what makes the block read again when the added services or the accounts changed.
+    // The epoch is what makes the block read again when the token, the address or the accounts changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [epoch, count]);
+  }, [epoch, marks]);
   return <OpenConnectorAddedBody {...rest} view={view} />;
 };

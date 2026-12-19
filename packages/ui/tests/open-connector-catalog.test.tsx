@@ -3,7 +3,12 @@ import { createElement, type ComponentProps, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS } from "@thinnytt/shared";
 import type { OpenConnectorCatalogPayload, OpenConnectorCatalogQuery, OpenConnectorStatusPayload } from "../src/api";
-import { OpenConnectorAddedBody, OpenConnectorCatalogBody } from "../src/components/settings/OpenConnectorCatalog";
+import {
+  OpenConnectorAdded,
+  OpenConnectorAddedBody,
+  OpenConnectorCatalog,
+  OpenConnectorCatalogBody,
+} from "../src/components/settings/OpenConnectorCatalog";
 import { OpenConnectorServiceRow } from "../src/components/settings/ServicesPane";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
@@ -853,5 +858,38 @@ describe("the block of the added services", () => {
     expect(en).toContain("The OpenConnector token is not saved: the assistant cannot use this service yet.");
     expect(en).toMatch(/>Remove</);
     expect(en).toMatch(/>Added</);
+  });
+
+  // A daemon older than this part answers a status without the added services, as when an interface
+  // is served to a daemon that was not restarted: the block stays out of the way, the list keeps its
+  // rows, and the pane does not fall.
+  test("stays up with a daemon that says nothing of the added services", () => {
+    const older = { ...status(), added: undefined } as unknown as OpenConnectorStatusPayload;
+    const none = () => undefined;
+    const mounted = (el: ReactElement) =>
+      renderToStaticMarkup(createElement(LangProvider, { lang: "fr" }, createElement(SettingsProvider, { value: bag }, el))).replaceAll(
+        "&#x27;",
+        "'",
+      );
+    const shared = {
+      status: older,
+      busy: false,
+      waiting: false,
+      keyFor: null,
+      keyValue: "",
+      noticeOf: () => "",
+      onRemove: none,
+      onSignIn: none,
+      onToggleKey: none,
+      onKeyChange: none,
+      onSendKey: none,
+    };
+    expect(mounted(createElement(OpenConnectorAdded, { ...shared, epoch: "1" }))).toBe("");
+    expect(mounted(createElement(OpenConnectorCatalog, { ...shared, epoch: "1", onAdd: none }))).not.toContain("Ajouté");
+    // The list, once it has read its page, still offers "Ajouter" on each row and marks nothing.
+    const list = renderList({ page: page(), state: "ready" }, { status: older });
+    expect(list.match(/>Ajouter<\/button>/g)).toHaveLength(2);
+    expect(list).not.toContain("Ajouté");
+    expect(list).not.toContain("Retirer");
   });
 });
