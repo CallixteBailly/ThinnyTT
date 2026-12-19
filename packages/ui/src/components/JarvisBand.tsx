@@ -11,6 +11,7 @@ import {
   type VoiceSessionController,
 } from "../api";
 import { useT, type TKey } from "../i18n";
+import { slimeBlobClass } from "../slimeBlob";
 import { IconMic } from "./Icons";
 
 export interface JarvisBandProps {
@@ -61,12 +62,6 @@ function lineFromStatus(
       // the text of the mood.
       return lastReply || t(MOOD_KEYS[mood]);
   }
-}
-
-function slimeBlobClass(mood: SlimeMood, listening: boolean): string {
-  if (mood === "error") return "slime-blob is-error";
-  if (mood === "working" || listening) return "slime-blob is-running";
-  return "slime-blob is-idle";
 }
 
 export const JarvisBand: React.FC<JarvisBandProps> = ({

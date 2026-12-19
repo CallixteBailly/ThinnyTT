@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { openExternalUrl } from "../../api";
 import { useLang } from "../../i18n";
+import { consoleThemeVersion, subscribeConsoleTheme } from "../../theme";
 import { buildReportDocument, readConsoleTokens } from "./report-document";
 
 interface ReportDocumentProps {
@@ -27,19 +28,22 @@ function documentOf(html: string, lang: string): string | null {
  */
 export const ReportDocument: React.FC<ReportDocumentProps> = ({ html, title }) => {
   const lang = useLang();
+  // The page carries the tokens of the theme it was built with: another theme builds it again.
+  const theme = useSyncExternalStore(subscribeConsoleTheme, consoleThemeVersion, consoleThemeVersion);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const watcher = useRef<{ observer: ResizeObserver | null; release: (() => void) | null }>({
     observer: null,
     release: null,
   });
   // Built at once in the browser: the page reaches the frame with its first paint.
-  const [drawn, setDrawn] = useState(() => ({ html, lang, source: documentOf(html, lang) }));
+  const [drawn, setDrawn] = useState(() => ({ html, lang, theme, source: documentOf(html, lang) }));
   const [height, setHeight] = useState(0);
 
   // Another page is built during the render that shows it, so the frame never commits a frame
   // with the page of before. Its height holds until the new document is measured: nothing collapses.
-  const source = drawn.html === html && drawn.lang === lang ? drawn.source : documentOf(html, lang);
-  if (source !== drawn.source) setDrawn({ html, lang, source });
+  const source =
+    drawn.html === html && drawn.lang === lang && drawn.theme === theme ? drawn.source : documentOf(html, lang);
+  if (source !== drawn.source) setDrawn({ html, lang, theme, source });
 
   // The last document of the frame, when it is one of ours: an empty frame loads about:blank first.
   const loaded = (): { doc: Document; win: Window } | null => {

@@ -8,7 +8,7 @@ import type {
   RuleCategory,
   ThinnySettings,
 } from "@thinnytt/shared";
-import { api } from "../api";
+import { api, type MemoryImportProjects } from "../api";
 import type { UiLang } from "../i18n";
 import { ntr, RULE_PRESETS, type NodKey } from "../nodStrings";
 import { IconCheck, IconClose, IconCopy, IconSearch } from "./Icons";
@@ -28,7 +28,9 @@ export interface MemoryRulesPanelProps {
     patch: { text?: string; area?: MemoryArea; stage?: MemoryStage; expiresAt?: string | null },
   ) => Promise<void>;
   onDeleteFact: (id: string) => Promise<void>;
-  onImportFacts: (rawText: string) => Promise<{ added: number; skipped: number }>;
+  onImportFacts: (
+    rawText: string,
+  ) => Promise<{ added: number; skipped: number; kept?: number; projects?: MemoryImportProjects }>;
   onExportMarkdown: () => Promise<void>;
   onUpdateSettings: (patch: Partial<ThinnySettings>) => Promise<void>;
   onAddRule: (input: { text: string; category: RuleCategory }) => Promise<void>;
@@ -62,6 +64,47 @@ const RULE_CAT_KEYS: Record<RuleCategory, NodKey> = {
   autonomy: "rulesCategoryAutonomy",
   preference: "rulesCategoryPreference",
 };
+
+/** The names of the projects as a list that reads well: the first five, then how many more there are. */
+function projectList(lang: UiLang, names: readonly string[]): string {
+  const shown = names.slice(0, 5);
+  if (names.length > shown.length) {
+    return `${shown.join(", ")} ${ntr(lang, "memoryImportMoreNames", { n: names.length - shown.length })}`;
+  }
+  const last = shown[shown.length - 1] ?? "";
+  return shown.length <= 1 ? last : `${shown.slice(0, -1).join(", ")} ${lang === "fr" ? "et" : "and"} ${last}`;
+}
+
+/** What an import of the memory did, in one line: the notes of the user, then those of the projects. */
+export function memoryImportNote(
+  lang: UiLang,
+  result: { added: number; skipped: number; kept?: number; projects?: MemoryImportProjects },
+): string {
+  const parts = [ntr(lang, "memoryImportResult", { added: result.added, skipped: result.skipped })];
+  // An export imported again into the base it came from says so, instead of counting its notes again.
+  if (result.kept) parts.push(ntr(lang, "memoryImportKept", { count: result.kept }));
+  const restored = result.projects?.restored ?? [];
+  const unknown = result.projects?.unknown ?? [];
+  if (restored.length > 0) {
+    const notes = restored.reduce((sum, project) => sum + project.added, 0);
+    parts.push(
+      ntr(lang, notes > 1 ? "memoryImportProjectNotesMany" : "memoryImportProjectNotes", {
+        notes,
+        names: projectList(lang, restored.map((project) => project.name)),
+      }),
+    );
+  }
+  if (unknown.length > 0) {
+    const notes = unknown.reduce((sum, project) => sum + project.notes, 0);
+    parts.push(
+      ntr(lang, notes > 1 ? "memoryImportOrphanNotesMany" : "memoryImportOrphanNotes", {
+        notes,
+        names: projectList(lang, unknown.map((project) => project.name)),
+      }),
+    );
+  }
+  return parts.join(" ");
+}
 
 /**
  * Nod-inspired Memory, Trust Rules, Quiet Hours, and Versioned Learned Skills workspace.
@@ -200,7 +243,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
       const res = await onImportFacts(importDraft);
       setImportDraft("");
       setImportOpen(false);
-      setStatusNote(ntr(lang, "memoryImportResult", { added: res.added, skipped: res.skipped }));
+      setStatusNote(memoryImportNote(lang, res));
     });
   };
 
@@ -331,6 +374,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
               </button>
             </div>
           </form>
+          <p className="field-hint">{ntr(lang, "memoryImportRestore")}</p>
         </section>
       )}
 

@@ -69,7 +69,18 @@ describe("Skill base helpers", () => {
     expect(translate("fr", "skillSourceMissing", { tools: "weknora" })).toBe("Outil absent : weknora");
     expect(translate("en", "skillSourceNoCall")).toBe("Not called automatically.");
     // Every bundled source has its line in both languages; an unknown one shows its own line instead.
-    for (const id of ["ecc", "rea", "archify", "openviking", "weknora", "open-design"]) {
+    for (const id of [
+      "ecc",
+      "rea",
+      "archify",
+      "openviking",
+      "weknora",
+      "open-design",
+      "vercel",
+      "prisma",
+      "expo",
+      "skills-cli",
+    ]) {
       const key = sourceSummaryKey(id);
       expect(key, id).not.toBeNull();
       expect(dict.fr[key!].length).toBeGreaterThan(20);

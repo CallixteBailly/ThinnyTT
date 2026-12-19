@@ -67,7 +67,7 @@ export const SessionFiche: React.FC<SessionFicheProps> = ({
   const projectName = session.projectName?.trim() || t("noProject");
   const agentName = AGENT_LABELS[session.agentType];
   const stateText = statusLabel(lang, session.status);
-  const preview = getSessionPreviewText(session, streamText).text;
+  const preview = getSessionPreviewText(session, streamText, lang).text;
   // A session that waits says what for; the summary of the daemon would only repeat its state.
   const summary =
     session.status === "waiting_approval" && approvalTool

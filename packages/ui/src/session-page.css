@@ -60,6 +60,16 @@
   text-overflow: ellipsis;
 }
 
+/* Why the session is in error, as the daemon read it: a little clearer than the line above it. */
+.session-cause {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .session-actions {
   flex: none;
   display: flex;

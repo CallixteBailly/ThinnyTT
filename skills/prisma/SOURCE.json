@@ -1,0 +1,13 @@
+{
+  "id": "prisma",
+  "name": "Prisma",
+  "repository": "https://github.com/prisma/skills",
+  "license": "MIT",
+  "version": null,
+  "tag": null,
+  "commit": "78e8a4c8458f088b772d1d0177c3a632024d3f3d",
+  "syncedAt": "2026-12-15T21:47:18.124Z",
+  "count": 4,
+  "description": null,
+  "requirement": null
+}

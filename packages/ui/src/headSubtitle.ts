@@ -9,6 +9,7 @@ export type HeadView =
   | { kind: "dashboard"; open: number; running: number; waiting: number; failed: number }
   | { kind: "schedules"; total: number; active: number; paused: number }
   | { kind: "project"; open: number; total: number; running: number }
+  | { kind: "settings" }
   | { kind: "none" };
 
 /** A counted part of the sentence, in the singular when the count is one. */
@@ -39,8 +40,11 @@ export function headSubtitle(view: HeadView, t: Translate): string {
         part(t, view.total, "headTotalOne", "headTotalMany"),
       ];
       if (view.running > 0) pieces.push(t("runningCount", { n: view.running }));
-      return pieces.join(" · ");
+        return pieces.join(" · ");
     }
+    case "settings":
+      // Not a count: the one sentence that says how the page saves.
+      return t("settingsApplyAtOnce");
     case "none":
       return "";
   }

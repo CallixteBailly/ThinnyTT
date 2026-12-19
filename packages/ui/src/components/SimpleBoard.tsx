@@ -3,6 +3,7 @@ import type { ApprovalRequest } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { useT, type Translate, type UiLang } from "../i18n";
 import { AGENT_LABELS, formatRelativeTime } from "../projectUtils";
+import { failureLine } from "../failureLine";
 import {
   elapsedText,
   foldedSessions,
@@ -57,17 +58,26 @@ function sentenceOf(
   session: UiSession,
   state: BandState,
   approval: ApprovalRequest | undefined,
-  t: Translate
+  t: Translate,
+  lang: UiLang
 ): string {
   if (state === "waiting") {
     return approval ? t("bandWaitsFor", { tool: approval.toolName }) : t("bandWaits");
   }
   if (state === "failed") {
+    // The cause the daemon read comes first; the words of the agent stand when it read none.
+    const cause = failureLine(session, lang);
+    if (cause) return t("bandFailedWith", { reason: cause });
     const reason = errorReason(session.lastSummary);
     return reason ? t("bandFailedWith", { reason }) : t("bandFailed");
   }
   const step = firstLine(session.progressText);
   return step ? t("bandRunningWith", { step }) : t("running");
+}
+
+/** What a finished row says of a session in error. */
+function foldSummary(session: UiSession, lang: UiLang): string {
+  return failureLine(session, lang) ?? session.lastSummary;
 }
 
 export const SimpleBoard: React.FC<SimpleBoardProps> = ({
@@ -142,7 +152,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
                 const approval = approvals.find(
                   (item) => item.sessionId === session.id && item.status === "pending"
                 );
-                const sentence = sentenceOf(session, state, approval, t);
+                const sentence = sentenceOf(session, state, approval, t, lang);
                 // The tail names the project and the agent; only the sentence shortens when the row is narrow.
                 const tail = ` · ${project} · ${AGENT_LABELS[session.agentType]}`;
                 const elapsed = elapsedText(session, now, lang, t);
@@ -217,8 +227,8 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
                       >
                         <i className={mark} aria-hidden="true" />
                         <span className="fold-title">{title}</span>
-                        <span className="fold-summary" title={session.lastSummary}>
-                          {session.lastSummary}
+                        <span className="fold-summary" title={foldSummary(session, lang)}>
+                          {foldSummary(session, lang)}
                         </span>
                         <span className="fold-time">
                           {formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang, now)}

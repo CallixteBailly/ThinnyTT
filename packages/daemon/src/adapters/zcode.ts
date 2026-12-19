@@ -2,18 +2,26 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentAvailability, SessionStatus } from "@thinnytt/shared";
+import type { AgentAvailability, SessionMessage, SessionStatus, ToolStatus } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
+  bridgeCompactionReport,
   classifyAgentLine,
+  compactionDue,
   createLegacyToolState,
+  extractToolFilePaths,
   normalizeTimestamp,
   readBinaryVersion,
   resolveBinaryPath,
+  stringifyToolInput,
   summarizeTurnOutput,
   truncateSummary,
+  truncateToolOutput,
   type AgentAdapter,
+  type CompactionReport,
+  type ContextGauge,
+  type DiscoveryRequest,
   type DiscoveredSession,
   type LegacyToolState,
   type StartTurnOptions,
@@ -30,11 +38,37 @@ function isFileExecutable(filePath: string): boolean {
   }
 }
 
+/** The sessions changed last that each discovery reads. */
+const RECENT_SESSIONS = 100;
+/** How many sessions asked about by id each discovery reads again at most. */
+const REREAD_SESSIONS = 200;
+/** How long after its last write a session whose turn is open is still read as at work. */
+const RUNNING_WRITE_WINDOW_MS = 10 * 60 * 1000;
+/** How many of the last messages are looked into for the step that opens or closes a turn. */
+const TAIL_MESSAGES = 4;
+/** How many of the last messages of a session its transcript is read from. */
+const TRANSCRIPT_MESSAGES = 120;
+/** How many entries of that transcript are answered at most. */
+const TRANSCRIPT_ENTRIES = 200;
+
+/**
+ * Whether the outcome of a turn says one of the given words. Read word by word, never as a
+ * substring: "interrupted" holds "err", and a turn the user stopped is not a failure.
+ */
+function outcomeSays(outcome: string, words: string[]): boolean {
+  return outcome
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .some((word) => words.includes(word));
+}
+
 export interface ZCodeAdapterOptions {
   getNodeBinary?: () => string;
   getZCodeScript?: () => string;
   getAcpServerBin?: () => string;
   dbPath?: string;
+  /** How many of the sessions changed last are read at each discovery. */
+  recentLimit?: number;
 }
 
 interface ZCodeSessionRow {
@@ -46,6 +80,102 @@ interface ZCodeSessionRow {
   time_archived: number | string | null;
   time_deleted: number | string | null;
   last_outcome: string | null;
+  /** Missing in a base written by an older ZCode: every session is a main one there. */
+  parent_id?: string | null;
+}
+
+/** One of the last messages of a session, as far as its step says whether a turn is open. */
+interface TailMessageRow {
+  id: string;
+  role: string | null;
+  failed: number | null;
+}
+
+/** A message of the transcript of a session, as far as its entries can be read from it. */
+interface TranscriptMessageRow {
+  id: string;
+  time_created: number | null;
+  data: string;
+}
+
+/** One part of a message of the transcript. */
+interface TranscriptPartRow {
+  time_created: number | null;
+  data: string;
+}
+
+type TranscriptEntry = Omit<SessionMessage, "id" | "sessionId">;
+
+function recordOf(json: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function objectOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * Whether ZCode wrote a message or a part for the model alone: a reminder, a notice. ZCode keeps
+ * it out of the transcript it shows, so it is kept out of the one read here.
+ */
+function forTheModelAlone(record: Record<string, unknown>): boolean {
+  const semantics = objectOf(record.semantics);
+  const metadata = objectOf(record.metadata);
+  return (
+    record.synthetic === true ||
+    record.visibility === "model-only" ||
+    semantics.transcriptVisibility === "hidden" ||
+    semantics.uiVisibility === "hidden" ||
+    metadata.visibility === "model-only" ||
+    metadata.runtimeMessage !== undefined
+  );
+}
+
+/** How long a reasoning or a tool call lasted, from the times ZCode gives it. Null when it cannot be said. */
+function lasted(record: Record<string, unknown>): number | null {
+  const time = objectOf(record.time);
+  const start = [time.start, record.startedAt].find((value) => typeof value === "number");
+  const end = [time.end, record.endedAt].find((value) => typeof value === "number");
+  if (typeof start !== "number" || typeof end !== "number" || !Number.isFinite(end - start) || end < start) {
+    return null;
+  }
+  return Math.round(end - start);
+}
+
+/** One tool call of the transcript, with what the tool answered and whether it is still at work. */
+function toolEntry(piece: Record<string, unknown>, turnOpen: boolean, createdAt: string): TranscriptEntry {
+  const state = objectOf(piece.state);
+  const name = typeof piece.tool === "string" ? piece.tool : "tool";
+  const status = state.status;
+  // A call still marked running is at work only while the turn that made it is open: a process
+  // that died leaves it marked so for good.
+  const toolStatus: ToolStatus | null =
+    status === "completed"
+      ? "success"
+      : status === "error"
+        ? "failed"
+        : turnOpen && (status === "running" || status === "pending")
+          ? "running"
+          : null;
+  const answered = status === "error" ? state.error : state.output;
+  return {
+    role: "tool",
+    kind: "tool_call",
+    content: `Tool: ${name}`,
+    toolName: name,
+    toolInput: stringifyToolInput(state.input),
+    toolStatus,
+    toolOutput: truncateToolOutput(answered),
+    toolCallId: typeof piece.callID === "string" ? piece.callID : null,
+    filePaths: extractToolFilePaths(name, state.input),
+    durationMs: lasted(state),
+    createdAt,
+  };
 }
 
 export class ZCodeAdapter implements AgentAdapter {
@@ -54,6 +184,11 @@ export class ZCodeAdapter implements AgentAdapter {
   private readonly getZCodeScript: () => string;
   private readonly getAcpServerBin: () => string;
   private readonly dbPath: string;
+  private readonly recentLimit: number;
+  /** The compaction of a context still running for a session, by its native id: a next turn waits for it. */
+  private readonly housekeeping = new Map<string, Promise<void>>();
+  /** Where the last compaction of a session landed, and under which line, so that one is not started again at once. */
+  private readonly lastCompaction = new Map<string, { after: number; threshold: number }>();
 
   constructor(options: ZCodeAdapterOptions = {}) {
     this.getNodeBinary = options.getNodeBinary ?? (() => "node");
@@ -62,6 +197,8 @@ export class ZCodeAdapter implements AgentAdapter {
       (() => "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs");
     this.getAcpServerBin = options.getAcpServerBin ?? (() => process.env.THINNY_ZCODE_ACP_BIN ?? "");
     this.dbPath = options.dbPath ?? join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+    const limit = options.recentLimit ?? RECENT_SESSIONS;
+    this.recentLimit = Number.isInteger(limit) && limit > 0 ? limit : RECENT_SESSIONS;
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -104,23 +241,30 @@ export class ZCodeAdapter implements AgentAdapter {
     return null;
   }
 
-  public async discoverSessions(): Promise<DiscoveredSession[]> {
+  public async discoverSessions(request: DiscoveryRequest = {}): Promise<DiscoveredSession[]> {
     if (!existsSync(this.dbPath)) {
       return [];
     }
 
     let db: Database | null = null;
     try {
-      db = new Database(this.dbPath, { readonly: true });
-      const rows = db
-        .query<ZCodeSessionRow, []>(
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      const recent = opened
+        .query<ZCodeSessionRow, [number]>(
           `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
            FROM session
            WHERE time_deleted IS NULL
            ORDER BY time_updated DESC
-           LIMIT 100`,
+           LIMIT ?`,
         )
-        .all();
+        .all(this.recentLimit);
+      const rows = [
+        ...recent,
+        ...this.readAgain(opened, request.refreshIds ?? [], new Set(recent.map((row) => row.id))),
+      ];
+      const children = this.childIds(opened, rows.map((row) => row.id));
+      const transcript = this.hasTranscript(opened);
 
       return rows
         .filter((row) => typeof row.id === "string" && row.id.length > 0)
@@ -128,17 +272,34 @@ export class ZCodeAdapter implements AgentAdapter {
           const archived = row.time_archived !== null && row.time_archived !== undefined && row.time_archived !== "";
           const archivedAt = archived ? normalizeTimestamp(row.time_archived) : null;
           const outcome = (row.last_outcome ?? "").toLowerCase();
+          const failed = outcomeSays(outcome, ["error", "errors", "failed", "failure", "fail"]);
+          // A session that went on after its failed turn did not stay failed.
+          const movedOn = !archived && failed && this.movedOnSinceFailure(opened, row.id);
           let status: SessionStatus = "idle";
           if (archived) {
             status = "archived";
-          } else if (outcome.includes("err") || outcome.includes("fail")) {
-            status = "error";
-          } else if (outcome.includes("ok") || outcome.includes("success") || outcome.includes("complete")) {
+          } else if (failed) {
+            status = movedOn ? "idle" : "error";
+          } else if (outcomeSays(outcome, ["ok", "success", "successful", "complete", "completed"])) {
             status = "completed";
           }
+          // A failed turn says why, so a quota spent on the provider is not read as a bug in the code.
+          const failure = status === "error" ? this.lastErrorOf(opened, row.id) : null;
 
           const createdAt = normalizeTimestamp(row.time_created);
           const updatedAt = normalizeTimestamp(row.time_updated, createdAt);
+          // ZCode keeps the outcome of the last turn that ended: read from it alone, a session mid-turn
+          // showed the verdict of the one before. The transcript says whether a turn is open, and a
+          // session no process wrote to for a while is not at work whatever its transcript says.
+          const child = children.has(row.id);
+          const observesWork = transcript && !archived && !child;
+          const lastWrite = Date.parse(updatedAt);
+          const atWork =
+            observesWork &&
+            Date.now() - lastWrite <= RUNNING_WRITE_WINDOW_MS &&
+            this.turnIsOpen(opened, row.id);
+          const request = atWork ? this.requestOf(opened, row.id) : null;
+
           const cwd = row.directory && row.directory.trim().length > 0 ? row.directory : homedir();
           const title = row.title && row.title.trim().length > 0 ? row.title.trim() : `ZCode ${row.id.slice(0, 8)}`;
 
@@ -147,13 +308,272 @@ export class ZCodeAdapter implements AgentAdapter {
             nativeSessionId: row.id,
             cwd,
             title: truncateSummary(title, 90),
-            status,
-            lastSummary: row.last_outcome ? `Outcome: ${row.last_outcome}` : "Discovered ZCode session",
+            status: atWork ? "running" : status,
+            lastSummary: request
+              ? truncateSummary(request)
+              : failure
+                ? truncateSummary(`Error: ${failure}`)
+                : row.last_outcome && !movedOn
+                  ? `Outcome: ${row.last_outcome}`
+                  : "Discovered ZCode session",
             createdAt,
             updatedAt,
             archivedAt,
+            child,
+            observesWork,
           };
         });
+    } catch {
+      return [];
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+
+  /** The ids, among the given ones, of the sessions that are subagents of another session. */
+  private childIds(db: Database, ids: string[]): Set<string> {
+    if (ids.length === 0) return new Set();
+    try {
+      // A base written by an older ZCode has no parent: every session is a main one there.
+      const columns = db.query<{ name: string }, []>("PRAGMA table_info(session)").all();
+      if (!columns.some((column) => column.name === "parent_id")) return new Set();
+      const rows = db
+        .query<{ id: string }, [string]>(
+          `SELECT id FROM session
+           WHERE parent_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids));
+      return new Set(rows.map((row) => row.id));
+    } catch {
+      return new Set();
+    }
+  }
+
+  /**
+   * Whether the session went on after its failed turn. ZCode keeps the outcome of the last turn
+   * that ended: a turn started since shows only through the answers written after the error.
+   */
+  private movedOnSinceFailure(db: Database, sessionId: string): boolean {
+    try {
+      const row = db
+        .query<{ moved: number }, [string, string]>(
+          `SELECT EXISTS (
+             SELECT 1 FROM message
+             WHERE session_id = ?
+               AND json_extract(data, '$.role') = 'assistant'
+               AND time_created > (
+                 SELECT max(time_created) FROM message
+                 WHERE session_id = ?
+                   AND json_extract(data, '$.role') = 'assistant'
+                   AND json_extract(data, '$.error') IS NOT NULL
+               )
+           ) AS moved`,
+        )
+        .get(sessionId, sessionId);
+      return row?.moved === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The sessions asked about by id that the recent ones do not hold: a session shown open or
+   * failed is read again after it stopped being recent. A deleted one is not answered.
+   */
+  private readAgain(db: Database, ids: readonly string[], recent: Set<string>): ZCodeSessionRow[] {
+    const wanted = ids.filter((id) => !recent.has(id)).slice(0, REREAD_SESSIONS);
+    if (wanted.length === 0) return [];
+    return db
+      .query<ZCodeSessionRow, [string]>(
+        `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
+         FROM session
+         WHERE time_deleted IS NULL AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(wanted));
+  }
+
+  /**
+   * Why a session failed, as its provider said it: the error carried by its last answer that has one.
+   * Null when the base keeps no such message (an older base has no table of messages at all).
+   */
+  private lastErrorOf(db: Database, sessionId: string): string | null {
+    try {
+      const row = db
+        .query<{ data: string }, [sessionId: string]>(
+          `SELECT data FROM message
+           WHERE session_id = ?
+             AND json_extract(data, '$.role') = 'assistant'
+             AND json_extract(data, '$.error') IS NOT NULL
+           ORDER BY time_created DESC
+           LIMIT 1`,
+        )
+        .get(sessionId);
+      if (!row) return null;
+      const error = (JSON.parse(row.data) as { error?: { message?: unknown; data?: { message?: unknown } } })
+        .error;
+      const message = error?.data?.message ?? error?.message;
+      if (typeof message !== "string" || message.trim().length === 0) return null;
+      // The provider ends its message with the id of the request, which tells the reader nothing.
+      return message.trim().replace(/\[[0-9a-f]{16,}\]$/, "").trim();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether the base keeps the transcript, the only place that says a turn is running. */
+  private hasTranscript(db: Database): boolean {
+    try {
+      const tables = new Set(
+        db
+          .query<{ name: string }, []>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('message', 'part')",
+          )
+          .all()
+          .map((row) => row.name),
+      );
+      return tables.has("message") && tables.has("part");
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Whether the last turn of the session is open. ZCode closes each step of the assistant with
+   * "tool-calls" while the turn goes on and with "stop" once it has answered; a turn that was
+   * stopped keeps its last answer with an error. Only read for a session written to since: a
+   * process that died leaves the transcript of its turn open for good.
+   */
+  private turnIsOpen(db: Database, sessionId: string): boolean {
+    try {
+      const messages = db
+        .query<TailMessageRow, [string, number]>(
+          `SELECT id, json_extract(data, '$.role') AS role, json_extract(data, '$.error') IS NOT NULL AS failed
+           FROM message
+           WHERE session_id = ?
+           ORDER BY time_created DESC, rowid DESC
+           LIMIT ?`,
+        )
+        .all(sessionId, TAIL_MESSAGES);
+      for (const message of messages) {
+        // A user message is an answer of a tool or a reminder: the step that matters is older.
+        if (message.role !== "assistant") continue;
+        const step = db
+          .query<{ type: string | null; reason: string | null }, [string]>(
+            `SELECT json_extract(data, '$.type') AS type, json_extract(data, '$.reason') AS reason
+             FROM part
+             WHERE message_id = ? AND json_extract(data, '$.type') IN ('step-start', 'step-finish')
+             ORDER BY sequence DESC, time_created DESC
+             LIMIT 1`,
+          )
+          .get(message.id);
+        // A message that holds no step, as one written for a timeline, says nothing.
+        if (!step) continue;
+        return message.failed !== 1 && !(step.type === "step-finish" && step.reason === "stop");
+      }
+      // No step at all: a turn asked an instant ago, whose first answer is not written yet.
+      return messages[0]?.role === "user";
+    } catch {
+      return false;
+    }
+  }
+
+  /** The last request of the owner, shown while the session works on it. Null when the base keeps none. */
+  private requestOf(db: Database, sessionId: string): string | null {
+    try {
+      const input = db
+        .query<{ message_id: string | null }, [string]>(
+          `SELECT promoted_message_id AS message_id FROM session_input
+           WHERE session_id = ? AND promoted_message_id IS NOT NULL
+           ORDER BY time_created DESC
+           LIMIT 1`,
+        )
+        .get(sessionId);
+      if (!input?.message_id) return null;
+      const part = db
+        .query<{ text: string | null }, [string]>(
+          `SELECT json_extract(data, '$.text') AS text FROM part
+           WHERE message_id = ? AND json_extract(data, '$.type') = 'text'
+           ORDER BY sequence ASC, time_created ASC
+           LIMIT 1`,
+        )
+        .get(input.message_id);
+      const text = part?.text?.trim();
+      return text ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The transcript of a session as ZCode keeps it: what its owner asked, what the assistant
+   * answered, its reasoning and its tool calls with what each tool answered. What was written for
+   * the model alone is left out, as ZCode leaves it out of the transcript it shows. The answer is
+   * the end of the transcript: an agent that works for hours writes more than a page can read.
+   */
+  public async loadDiscoveredMessages(
+    nativeSessionId: string,
+    _cwd: string,
+  ): Promise<TranscriptEntry[]> {
+    if (!existsSync(this.dbPath)) return [];
+    let db: Database | null = null;
+    try {
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      if (!this.hasTranscript(opened)) return [];
+      const turnOpen = this.turnIsOpen(opened, nativeSessionId);
+      const messages = opened
+        .query<TranscriptMessageRow, [string, number]>(
+          `SELECT id, time_created, data FROM message
+           WHERE session_id = ?
+           ORDER BY sequence DESC, time_created DESC, rowid DESC
+           LIMIT ?`,
+        )
+        .all(nativeSessionId, TRANSCRIPT_MESSAGES)
+        .reverse();
+      const partsOf = opened.query<TranscriptPartRow, [string]>(
+        `SELECT time_created, data FROM part
+         WHERE message_id = ?
+         ORDER BY sequence ASC, time_created ASC, id ASC`,
+      );
+
+      const entries: TranscriptEntry[] = [];
+      for (const message of messages) {
+        const record = recordOf(message.data);
+        if (!record || (record.role !== "user" && record.role !== "assistant") || forTheModelAlone(record)) {
+          continue;
+        }
+        const role = record.role;
+        const saidAt = normalizeTimestamp(message.time_created);
+        for (const part of partsOf.all(message.id)) {
+          const piece = recordOf(part.data);
+          if (!piece || forTheModelAlone(piece)) continue;
+          const createdAt = normalizeTimestamp(part.time_created, saidAt);
+          const text = typeof piece.text === "string" ? piece.text.trim() : "";
+          if (piece.type === "text" && text) {
+            entries.push({ role, content: text, toolName: null, toolInput: null, createdAt });
+          } else if (role === "assistant" && piece.type === "reasoning" && text) {
+            entries.push({
+              role,
+              kind: "thinking",
+              content: text,
+              toolName: null,
+              toolInput: null,
+              durationMs: lasted(piece),
+              createdAt,
+            });
+          } else if (role === "assistant" && piece.type === "tool") {
+            entries.push(toolEntry(piece, turnOpen, createdAt));
+          }
+        }
+      }
+      // Within a step ZCode numbers its parts in another order than it writes them: a tool call
+      // may come before the reasoning it follows. The transcript is read in the order of time.
+      entries.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+      return entries.slice(-TRANSCRIPT_ENTRIES);
     } catch {
       return [];
     } finally {
@@ -193,6 +613,24 @@ export class ZCodeAdapter implements AgentAdapter {
     };
 
     const resultPromise = (async (): Promise<TurnResult> => {
+      // A compaction of the context launched at the end of the last turn may still be running: the
+      // agent works on the session then, and a turn started in the middle of it would be refused.
+      if (opts.nativeSessionId && this.housekeeping.has(opts.nativeSessionId)) {
+        opts.callbacks.onMessage?.({
+          role: "system",
+          content: "Waiting for the compaction of the context started after the last turn.",
+        });
+        await this.settleHousekeeping(opts.nativeSessionId);
+        if (cancelled) {
+          return {
+            ok: false,
+            nativeSessionId: resolvedNativeId,
+            outputText: "",
+            summary: "Cancelled",
+            cancelled: true,
+          };
+        }
+      }
       // Preferred path: drive ZCode through the official zcode-acp-server bridge
       const acpBin = this.resolveAcpServerPath();
       if (acpBin) {
@@ -364,6 +802,12 @@ export class ZCodeAdapter implements AgentAdapter {
     const toolNames = new Map<string, string>();
     let client: AcpClient | null = null;
     let sessionId: string | null = opts.nativeSessionId;
+    // What the bridge says of the context during the turn: what is used, and the window.
+    let gauge = null as ContextGauge | null;
+    // True once the stream of the bridge belongs to a compaction and no more to the turn.
+    let compacting = false;
+    // True when a compaction took the bridge over: the turn leaves it open, and the compaction closes it.
+    let keepOpen = false;
 
     try {
       const acpEnv: Record<string, string> = { ZCODE_BIN: zcodeScript, ZCODE_NODE: nodePath };
@@ -375,7 +819,11 @@ export class ZCodeAdapter implements AgentAdapter {
         cwd: opts.cwd,
         env: acpEnv,
         onSessionUpdate: (params) => {
-          applyAcpUpdate(parseAcpUpdate(params), opts.callbacks, chunks, toolNames);
+          const update = parseAcpUpdate(params);
+          // Past the turn, the words of the bridge are the summary the agent writes of the session, not an answer.
+          if (compacting && update.type !== "usage") return;
+          if (update.type === "usage") gauge = { used: update.used, size: update.size };
+          applyAcpUpdate(update, opts.callbacks, chunks, toolNames);
         },
         onRequestPermission: async (params) => {
           if (!opts.callbacks.onApprovalRequest) return "deny";
@@ -409,18 +857,70 @@ export class ZCodeAdapter implements AgentAdapter {
       await client.prompt(sessionId!, opts.prompt);
       const cancelled = isCancelled();
       const outputText = chunks.join("").trim();
-      return {
+      const result: TurnResult = {
         ok: !cancelled,
         nativeSessionId: sessionId,
         outputText,
         summary: summarizeTurnOutput(outputText || "Turn completed"),
         cancelled,
       };
+      if (client && sessionId && gauge) {
+        const last = this.lastCompaction.get(sessionId);
+        if (
+          !cancelled &&
+          compactionDue({ used: gauge.used, size: gauge.size, percent: opts.autoCompactPercent, last })
+        ) {
+          keepOpen = true;
+          compacting = true;
+          this.compactContext(client, sessionId, gauge, opts);
+        }
+      }
+      return result;
     } finally {
-      if (client) {
+      if (client && !keepOpen) {
         await client.close();
       }
     }
+  }
+
+  /**
+   * Compacts the context of a session once its turn ended past the line of the settings. The bridge
+   * of the turn stays open for it: the compaction is a turn of its own inside the agent, minutes
+   * long, and the bridge of a next turn would not be told to wait for it. What it did is said in
+   * the transcript of the session. The turn itself is over and waits for none of it.
+   */
+  private compactContext(
+    client: AcpClient,
+    sessionId: string,
+    gauge: ContextGauge,
+    opts: StartTurnOptions,
+  ): void {
+    const threshold = Math.floor((gauge.size * (opts.autoCompactPercent ?? 0)) / 100);
+    const running = (async (): Promise<void> => {
+      let report: CompactionReport;
+      try {
+        report = bridgeCompactionReport(await client.compact(sessionId));
+      } catch (err) {
+        report = { before: null, after: null, error: err instanceof Error ? err.message : String(err) };
+      }
+      // A context the compaction left as large is not taken again until it grew past half a line.
+      if (report.error === null && report.after !== null) {
+        this.lastCompaction.set(sessionId, { after: report.after, threshold });
+      }
+      opts.callbacks.onCompacted?.(report);
+    })()
+      .catch(() => undefined)
+      .finally(async () => {
+        this.housekeeping.delete(sessionId);
+        await client.close().catch(() => undefined);
+      });
+    this.housekeeping.set(sessionId, running);
+  }
+
+  /** Waits for the compaction of a context still running on a session, when one is. */
+  private async settleHousekeeping(nativeSessionId: string | null | undefined): Promise<void> {
+    const running = nativeSessionId ? this.housekeeping.get(nativeSessionId) : undefined;
+    if (running) await running;
   }
 
   private handleLine(

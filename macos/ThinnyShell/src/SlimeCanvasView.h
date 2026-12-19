@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)startAnimating;
 - (void)stopAnimating;
+// The language of the interface changed: the words of the Slime follow (its label, the tool tips of its dots).
+- (void)refreshLocalization;
 
 @end
 

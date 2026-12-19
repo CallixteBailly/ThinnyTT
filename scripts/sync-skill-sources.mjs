@@ -3,7 +3,9 @@
 //
 // Copies the agent skills of a plugin repository into skills/<id> and records where the copy
 // comes from (SOURCE.json). The registry below says, for each source, the folders of the checkout
-// that are copied, its licence, where its version is read and the tools its skills drive.
+// that are copied and, for a folder of skills, the ones it leaves out (`skip`), its licence, where
+// its version is read, the tools its skills drive, and `untagged` for a repository whose tags name
+// builds rather than releases.
 // Run it from a checkout pinned to a release tag:
 //   git clone --depth 1 --branch v3.3.4 --filter=blob:none --sparse https://github.com/tt-a1i/archify.git /tmp/archify
 //   bun scripts/sync-skill-sources.mjs archify /tmp/archify
@@ -101,6 +103,96 @@ const SOURCES = {
     // Many skills drive the OpenDesign app through `od`; the others are methods that need nothing.
     requirement: { tools: ["od"], install: null, optional: true, ignoreSystem: true },
   },
+  vercel: {
+    name: "Vercel",
+    repository: "https://github.com/vercel-labs/agent-skills",
+    license: "MIT",
+    // Only the skills that are coding guides for an app built with React. Left out: web-design-guidelines
+    // and writing-guidelines, whose rules are fetched from a URL at each use; deploy-to-vercel, whose
+    // scripts upload the whole folder of the project to Vercel, excluding .env alone; vercel-optimize, on
+    // the billing of Vercel (156 files); vercel-cli-with-tokens, which looks for tokens in .env files.
+    copy: [
+      ["skills/composition-patterns", ""],
+      ["skills/react-best-practices", ""],
+      ["skills/react-native-skills", ""],
+      ["skills/react-view-transitions", ""],
+    ],
+    // The repository states MIT in its README and ships no LICENSE file of its own.
+    licenseText:
+      "MIT License.\n\n" +
+      "The repository https://github.com/vercel-labs/agent-skills states \"MIT\" in the License section\n" +
+      "of its README (https://github.com/vercel-labs/agent-skills#license) and ships no LICENSE file.\n",
+    version: null,
+    requirement: null,
+    // The tags of the repository name builds (agent-skills-<commit>), not releases: the commit alone
+    // says where the copy comes from.
+    untagged: true,
+  },
+  prisma: {
+    name: "Prisma",
+    repository: "https://github.com/prisma/skills",
+    license: "MIT",
+    // The skills sit at the root of the repository. Kept: the four that only teach. Left out:
+    // prisma-database-setup and prisma-postgres, which only are deprecated names of two other skills;
+    // prisma-orm-setup, prisma-postgres-setup, prisma-postgres-upgrade, prisma-mongodb-upgrade and
+    // prisma-compute, which have the agent run `prisma skills sync`, installing skills taken from npm
+    // packages into the skill folders of the agents, then follow them.
+    copy: [
+      ["prisma-cli", ""],
+      ["prisma-client-api", ""],
+      ["prisma-driver-adapter-implementation", ""],
+      ["prisma-upgrade-v7", ""],
+      ["LICENSE", "LICENSE"],
+    ],
+    version: null,
+    requirement: null,
+  },
+  expo: {
+    name: "Expo",
+    repository: "https://github.com/expo/skills",
+    license: "MIT",
+    // Two plugins: the stable one and the one of experimental workflows. No MCP server is copied.
+    copy: [
+      [`plugins/expo/skills${EVERY_SKILL}`, ""],
+      [`plugins/expo-experiments/skills${EVERY_SKILL}`, ""],
+      ["plugins/expo/.claude-plugin/plugin.json", "plugin.json"],
+      ["LICENSE", "LICENSE"],
+    ],
+    version: { file: "plugin.json", key: "version" },
+    requirement: null,
+    // Left out: eas-simulator and expo-web-to-native, which have the agent install command lines of
+    // third parties on the machine (the first one registers an MCP server too); expo-app-clip, which
+    // runs unversioned packages around an Apple Developer sign-in; and the twelve that route the
+    // agent through `npx --yes @expo/agent-cli@latest`, an npm package at its latest version run
+    // without a question, whose `install` also links into the agents the skills that packages ship.
+    // Nothing left in this source names that package: one search proves it.
+    skip: [
+      "eas-simulator",
+      "expo-web-to-native",
+      "expo-app-clip",
+      "eas-observe",
+      "eas-update",
+      "eas-update-insights",
+      "eas-workflows",
+      "expo-brownfield",
+      "expo-dev-client",
+      "expo-examples",
+      "expo-module",
+      "expo-native-ui",
+      "expo-overview",
+      "expo-ui",
+      "expo-upgrade",
+    ],
+  },
+  "skills-cli": {
+    name: "Skills CLI",
+    repository: "https://github.com/vercel-labs/skills",
+    license: "MIT",
+    // find-skills: how to look for a skill on skills.sh and judge it before it is installed.
+    copy: [["skills/find-skills", ""], ["LICENSE", "LICENSE"]],
+    version: null,
+    requirement: { tools: ["npx"], install: null, optional: true },
+  },
 };
 
 const args = process.argv.slice(2);
@@ -151,7 +243,8 @@ for (const [from, to] of source.copy) {
   if (from.endsWith(EVERY_SKILL)) {
     const origin = join(checkoutDir, from.replace(EVERY_SKILL, ""));
     for (const entry of readdirSync(origin, { withFileTypes: true })) {
-      if (entry.isDirectory() && existsSync(join(origin, entry.name, "SKILL.md"))) {
+      const leftOut = (source.skip ?? []).includes(entry.name);
+      if (entry.isDirectory() && !leftOut && existsSync(join(origin, entry.name, "SKILL.md"))) {
         cpSync(join(origin, entry.name), join(target, entry.name), { recursive: true });
       }
     }
@@ -165,6 +258,11 @@ for (const [from, to] of source.copy) {
     mkdirSync(resolve(destination, ".."), { recursive: true });
     copyFileSync(origin, destination);
   }
+}
+
+// A repository that states its licence without shipping the file: its note is written in place of it.
+if (source.licenseText && !existsSync(join(target, "LICENSE"))) {
+  writeFileSync(join(target, "LICENSE"), source.licenseText);
 }
 
 const names = readdirSync(target, { withFileTypes: true })
@@ -204,7 +302,7 @@ const provenance = {
   repository: source.repository,
   license: source.license,
   version: readVersion(),
-  tag: tag ?? git("describe", "--tags", "--exact-match", "HEAD") ?? null,
+  tag: source.untagged ? null : (tag ?? git("describe", "--tags", "--exact-match", "HEAD") ?? null),
   commit: git("rev-parse", "HEAD"),
   syncedAt: new Date().toISOString(),
   count: names.length,

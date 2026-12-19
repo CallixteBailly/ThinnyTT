@@ -111,6 +111,16 @@ describe("Skills", () => {
     expect(listSkills(join(project, "missing"), tempDir("thinny-skills-empty-"))).toEqual([]);
   });
 
+  test("reads the skills of the project alone when the home is null", () => {
+    const home = tempDir("thinny-skills-null-home-");
+    const project = tempDir("thinny-skills-null-project-");
+    writeSkill(join(home, ".zcode", "skills"), "home-only", "---\nname: home-only\ndescription: Lives in the home.\n---");
+    writeSkill(join(project, ".claude", "skills"), "local-only", "---\nname: local-only\ndescription: Lives in the project.\n---");
+
+    // A null home does not read the folders of the user at all; the skills of the project still are.
+    expect(outline(listSkills(project, null))).toEqual([["local-only", "project", "claude"]]);
+  });
+
   test("only looks into a folder given as an absolute path", () => {
     expect(resolveSkillsFolder(undefined)).toBeNull();
     expect(resolveSkillsFolder("  ")).toBeNull();

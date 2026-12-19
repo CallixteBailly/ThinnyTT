@@ -25,6 +25,8 @@ import { getDefaultDbPath, ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator, workspacePathOf } from "../src/orchestrator";
 import { createDaemonServer } from "../src/server";
 import { CLOSING_NOTE, withClosingNote } from "../src/task-recap";
+import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
+import { makeTtsEngine } from "./support/ttsEngine";
 
 const MCP_SERVER = {
   name: "thinnytt",
@@ -109,12 +111,19 @@ describe("Computer Use tools shared by Jarvis and the agents", () => {
         { action: "open_url", url: "https://example.com", button: "left", clear: false, pressEnter: false },
         { action: "wait", delayMs: 200, button: "left", clear: false, pressEnter: false },
       ],
+      // What was left out is said, with why.
+      dropped: ['a step with an unknown action "nope"', "a step that is not an object"],
       stopOnError: false,
       defaultDelayMs: undefined,
     });
     // A wait is a step of a batch, not a tool.
-    expect(computerBatchFromTool({ steps: [{ action: "request_permissions" }] })).toEqual({ steps: [], stopOnError: true, defaultDelayMs: undefined });
-    expect(computerBatchFromTool("steps")).toEqual({ steps: [], stopOnError: true, defaultDelayMs: undefined });
+    expect(computerBatchFromTool({ steps: [{ action: "request_permissions" }] })).toEqual({
+      steps: [],
+      dropped: ['a step with an unknown action "request_permissions"'],
+      stopOnError: true,
+      defaultDelayMs: undefined,
+    });
+    expect(computerBatchFromTool("steps")).toEqual({ steps: [], dropped: [], stopOnError: true, defaultDelayMs: undefined });
   });
 });
 
@@ -553,7 +562,8 @@ class RecordingAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.opts.push(opts);
+    // The block of the specialist the order goes to is set aside: these tests read the memo of Computer Use.
+    this.opts.push({ ...opts, prompt: withoutSpecialist(opts.prompt) });
     return {
       handle: { cancel: async () => undefined },
       resultPromise: Promise.resolve({
@@ -609,7 +619,9 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     // A new session is told once that its agent has the tools.
     const second = await orch.createSession({ cwd: project, prompt: "third" });
     await second.turnPromise;
-    const notes = db.listMessages(second.session.id).filter((message) => message.role === "system").map((message) => message.content);
+    const notes = withoutSpecialistNotes(db.listMessages(second.session.id))
+      .filter((message) => message.role === "system")
+      .map((message) => message.content);
     expect(notes).toEqual([COMPUTER_USE_NOTE]);
 
     orch.updateSettings({ computerUseEnabled: false });
@@ -641,7 +653,9 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
       autoDiscoverOnInit: false,
       adapters: { claude, zcode: new RecordingAdapter("zcode"), hermes: new RecordingAdapter("hermes") },
     });
-    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own });
+    // The engine of the voice of the test, so the daemon never touches the home of the owner.
+    const ttsMade = makeTtsEngine();
+    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own, tts: ttsMade.engine });
     try {
       const path = computerUseSocketPath(dbPath);
       expect(existsSync(path)).toBe(true);
@@ -663,6 +677,8 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     } finally {
       await handle.stop();
       await own.shutdown();
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
     }
     expect(existsSync(computerUseSocketPath(dbPath))).toBe(false);
     expect(readdirSync(dir).filter((name) => name.startsWith("computer-use"))).toEqual([]);

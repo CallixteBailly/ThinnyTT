@@ -10,6 +10,8 @@ export interface SkillBarProps {
   draft: string;
   /** Skills of the base pinned on the session. */
   pinned: readonly string[];
+  /** The single skills of the project of the session: they go with every order, and are not released here. */
+  fromProject?: readonly string[];
   /** The whole base. Nothing is shown while it is empty. */
   base: readonly BaseSkill[];
   /** True while the daemon calls by itself the skills that answer an order. */
@@ -36,6 +38,7 @@ const PICKER_RESULTS = 40;
 export const SkillBar: React.FC<SkillBarProps> = ({
   draft,
   pinned,
+  fromProject = [],
   base,
   auto,
   onMatch,
@@ -120,9 +123,10 @@ export const SkillBar: React.FC<SkillBarProps> = ({
     if (pickerOpen) pickerInput.current?.focus();
   }, [pickerOpen]);
 
+  // A skill of the project is attached like a pinned one: it only is not released from here.
   const attached = useMemo(
-    () => skillsForDraft({ pinned, suggested, skipped, base, auto }),
-    [pinned, suggested, skipped, base, auto]
+    () => skillsForDraft({ pinned: [...pinned, ...fromProject], suggested, skipped, base, auto }),
+    [pinned, fromProject, suggested, skipped, base, auto]
   );
   // Set aside, but still called for by the draft: shown struck through, so it can be restored.
   const setAside = useMemo(
@@ -183,6 +187,19 @@ export const SkillBar: React.FC<SkillBarProps> = ({
         <div className="skillbar-chips" role="list" aria-label={t("skillBarLabel")}>
           {attached.map((skill) => {
             const isPinned = pinned.includes(skill.name);
+            // A skill of the project is not released from here: it has no button, and says where it is set.
+            if (!isPinned && fromProject.includes(skill.name)) {
+              return (
+                <span
+                  key={skill.name}
+                  role="listitem"
+                  className="skill-chip is-pinned"
+                  title={[t("skillProjectTitle"), skill.source].filter(Boolean).join(" · ")}
+                >
+                  <span className="skill-chip-name">{skill.name}</span>
+                </span>
+              );
+            }
             const action = isPinned ? t("skillUnpin", { name: skill.name }) : t("skillSkipAuto", { name: skill.name });
             // The tooltip says where the skill comes from, and the tools it drives that are missing here.
             const missing = skill.needs ? t("skillSourceMissing", { tools: skill.needs.join(", ") }) : null;
@@ -263,21 +280,25 @@ export const SkillBar: React.FC<SkillBarProps> = ({
                 closePicker();
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                const first = shown.find((skill) => !pinned.includes(skill.name));
+                const first = shown.find((skill) => !pinned.includes(skill.name) && !fromProject.includes(skill.name));
                 if (first && !busy) void pin(first.name);
               }
             }}
           />
           <ul className="skill-picker-list" aria-label={t("skillPickPlaceholder")}>
             {shown.map((skill) => {
+              // A skill the session or the project already brings cannot be pinned again.
               const alreadyPinned = pinned.includes(skill.name);
+              const alreadyFromProject = fromProject.includes(skill.name);
               return (
                 <li key={skill.name}>
                   <button
                     type="button"
                     className="skill-picker-item"
-                    disabled={alreadyPinned || busy}
-                    title={alreadyPinned ? t("skillPinnedTitle") : skill.description}
+                    disabled={alreadyPinned || alreadyFromProject || busy}
+                    title={
+                      alreadyPinned ? t("skillPinnedTitle") : alreadyFromProject ? t("skillProjectTitle") : skill.description
+                    }
                     onClick={() => void pin(skill.name)}
                   >
                     <span className="skill-picker-name">{skill.name}</span>

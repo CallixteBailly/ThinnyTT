@@ -7,7 +7,8 @@ import { type AgentAdapter, type StartTurnOptions, type TurnHandle, type TurnMes
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
-import { SKILL_NOTE_PREFIX, SkillBase } from "../src/skill-base";
+import { buildSkillsBrief, SKILL_NOTE_PREFIX, SkillBase } from "../src/skill-base";
+import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
@@ -37,7 +38,8 @@ class HeldAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.prompts.push(opts.prompt);
+    // The block of the specialist the order goes to is set aside: these tests read the skills.
+    this.prompts.push(withoutSpecialist(opts.prompt));
     this.callbacks = opts.callbacks;
     let resolveResult: ((result: TurnResult) => void) | null = null;
     const resultPromise = new Promise<TurnResult>((resolve) => {
@@ -153,7 +155,7 @@ async function start(skillBaseDir: string, path = "") {
 }
 
 const entries = (db: ThinnyDatabase, sessionId: string) =>
-  db.listMessages(sessionId).map((message) => `${message.role}:${message.content}`);
+  withoutSpecialistNotes(db.listMessages(sessionId)).map((message) => `${message.role}:${message.content}`);
 
 describe("Skills of the base briefed with the orders", () => {
   test("the order is sent with the skills it calls for, and the transcript says which", async () => {
@@ -471,5 +473,25 @@ describe("Skill routes", () => {
     await Bun.sleep(30);
     const unknown = await call(handle, "/api/sessions/nope/messages", { method: "POST", body: JSON.stringify({ prompt: "Bonjour" }) });
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe("the brief of the skills with the notes of a project", () => {
+  test("briefs the note of the owner under the SKILL.md line of its skill, and nothing under the others", () => {
+    const skills = [
+      { name: "redis-caching", description: "Caching patterns with Redis", source: "alpha", dir: "/base/alpha/redis-caching", file: "/base/alpha/redis-caching/SKILL.md", hasScripts: false },
+      { name: "react-testing", description: "Testing React components", source: "beta", dir: "/base/beta/react-testing", file: "/base/beta/react-testing/SKILL.md", hasScripts: false },
+    ];
+    const missing = new Map<string, readonly string[]>([["redis-caching", ["redis-cli"]]]);
+    const brief = buildSkillsBrief(skills, "Add a cache.", missing, { "redis-caching": "Use it for the sessions." });
+    const lines = brief.split("\n");
+    const at = lines.findIndex((line) => line.includes("SKILL.md: /base/alpha/redis-caching/SKILL.md"));
+    expect(lines.slice(at, at + 3)).toEqual([
+      "   SKILL.md: /base/alpha/redis-caching/SKILL.md",
+      "   For this project: Use it for the sessions.",
+      "   Tools not found on this machine: redis-cli",
+    ]);
+    expect(brief.match(/For this project:/g)?.length).toBe(1);
+    expect(buildSkillsBrief(skills, "Add a cache.", missing)).not.toContain("For this project:");
   });
 });

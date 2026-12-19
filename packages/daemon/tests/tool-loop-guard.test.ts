@@ -61,6 +61,7 @@ describe("ToolLoopGuard", () => {
     for (let i = 0; i < 12; i += 1) {
       expect(guard.check("list_sessions", { activeOnly: true }).blocked).toBe(false);
       expect(guard.check("computer_screenshot", {}).blocked).toBe(false);
+      expect(guard.check("list_actions", { project: "delta" }).blocked).toBe(false);
     }
     expect(guard.check("computer_status", {}).blocked).toBe(false);
     expect(guard.check("get_weather", { city: "Rennes" }).blocked).toBe(false);
@@ -74,6 +75,9 @@ describe("ToolLoopGuard", () => {
     expect(second.reason).toContain("continue_session");
     // The same order to another session is another call.
     expect(guard.check("continue_session", { session: "other", prompt: "Continue" }).blocked).toBe(false);
+    // Creating the same card twice in one message is the model gone round in circles.
+    expect(guard.check("create_action", { project: "delta", title: "Ajouter un onglet" }).blocked).toBe(false);
+    expect(guard.check("create_action", { project: "delta", title: "Ajouter un onglet" }).blocked).toBe(true);
     // Every order tool is watched: starting a session twice is never wanted.
     expect(Object.keys(ORDER_TOOLS).length).toBeGreaterThan(3);
     for (const tool of Object.keys(ORDER_TOOLS)) {

@@ -23,6 +23,7 @@ import {
 import { ThinnyDatabase } from "../src/db";
 import { isGoalReached, normalizeGoalMaxRounds, normalizeGoalObjective } from "../src/harness";
 import { ThinnyOrchestrator } from "../src/orchestrator";
+import { isSpecialistNote, withoutSpecialistNotes } from "./support/brief";
 
 /** Adapter whose stream is driven by the test: reasoning, text and tool events in any order. */
 class ScriptedChatAdapter implements AgentAdapter {
@@ -191,7 +192,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
     });
     await created.turnPromise!;
 
-    const messages = db.listMessages(created.session.id);
+    const messages = withoutSpecialistNotes(db.listMessages(created.session.id));
     expect(messages.map(summary)).toEqual([
       "user/text",
       "assistant/thinking",
@@ -293,7 +294,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
     adapter.completeTurn({ ok: true, nativeSessionId: "c-spill", outputText: "Done", summary: "Done" });
     await created.turnPromise!;
 
-    const messages = db.listMessages(created.session.id);
+    const messages = withoutSpecialistNotes(db.listMessages(created.session.id));
     const long = messages.find((m) => m.toolCallId === "long");
     expect(long?.toolOutput?.length).toBeLessThan(1500);
     expect(long?.spillBytes).toBe(Buffer.byteLength(log.trim()));
@@ -332,8 +333,9 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
     const ok = await orchestrator.createSession({ cwd: "/tmp/chat-demo", agentType: "zcode", prompt: "Say hi" });
     adapter.completeTurn({ ok: true, nativeSessionId: "z1", outputText: "Hello there.", summary: "Hello there." });
     await ok.turnPromise!;
-    expect(db.listMessages(ok.session.id).map(summary)).toEqual(["user/text", "assistant/text"]);
-    expect(db.listMessages(ok.session.id)[1]!.content).toBe("Hello there.");
+    const okMessages = withoutSpecialistNotes(db.listMessages(ok.session.id));
+    expect(okMessages.map(summary)).toEqual(["user/text", "assistant/text"]);
+    expect(okMessages[1]!.content).toBe("Hello there.");
 
     const failing = await orchestrator.createSession({
       cwd: "/tmp/chat-demo",
@@ -348,7 +350,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
       error: "Credit balance is too low",
     });
     await failing.turnPromise!;
-    const failedMessages = db.listMessages(failing.session.id);
+    const failedMessages = withoutSpecialistNotes(db.listMessages(failing.session.id));
     expect(failedMessages.map(summary)).toEqual(["user/text", "assistant/error"]);
     expect(failedMessages[1]!.content).toBe("Credit balance is too low");
     expect(db.getSession(failing.session.id)!.status).toBe("error");
@@ -372,7 +374,7 @@ describe("Session chat transcript ordering (thinking, text, tools, errors)", () 
     });
     await created.turnPromise!;
 
-    const messages = db.listMessages(created.session.id);
+    const messages = withoutSpecialistNotes(db.listMessages(created.session.id));
     expect(messages.map(summary)).toEqual(["user/text", "assistant/text", "tool/tool_call/Bash/failed"]);
     expect(messages[2]!.toolOutput).toContain("Cancelled");
     // A cancelled turn is not a failure: no error block is added.
@@ -725,7 +727,10 @@ describe("Claude Code stream-json parsing", () => {
 describe("Session objective", () => {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const notesOf = (db: ThinnyDatabase, sessionId: string) =>
-    db.listMessages(sessionId).filter((m) => m.role === "system").map((m) => m.content);
+    db
+      .listMessages(sessionId)
+      .filter((m) => m.role === "system" && !isSpecialistNote(m.role, m.content))
+      .map((m) => m.content);
 
   test("recognises the marker only on a line of its own and clamps the settings", () => {
     expect(isGoalReached("Done.\nOBJECTIF_ATTEINT")).toBe(true);

@@ -167,6 +167,7 @@ function services(overrides: Partial<IntegrationServices> = {}, settings = OFF):
     notion: null,
     n8n: null,
     composio: null,
+    openconnector: null,
     vault: null,
     browser: () => null,
     settings: () => settings,

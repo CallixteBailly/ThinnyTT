@@ -5,9 +5,14 @@
  * All surfaces are opaque. Borders are neutral greys. Corners are round: 6, 8, 12 and 16 px, and pills.
  * Depth comes from warm tonal steps and three soft shadows. Nothing lifts on hover.
  * This file holds every style of the console: components, panels and the fixes of the reviews.
+ * The other themes of the console (the same tokens on another ground) are in themes.css.
  */
 
-:root {
+/* The theme "dark", also the default when the page element carries no data-theme */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
   /* Ground and surfaces (opaque, no translucency anywhere), from the recessed well up to the raised chip */
   --console-well: #1a1917;
   --console-ground: #1f1e1c;
@@ -18,9 +23,11 @@
   --console-raise: #45443e;
   --console-raise-hover: #504f48;
 
-  /* The chip, the smallest button: it takes the tone of what sits behind it (see .mini-btn) */
+  /* The chip, the smallest button: it takes the tone of what sits behind it (see .mini-btn).
+     Three rungs: at rest, under the pointer, pressed. On a card the last two are one, the top of the ladder. */
   --console-chip: var(--console-strip-hover);
   --console-chip-hover: var(--console-strip-active);
+  --console-chip-active: var(--console-raise);
   --console-modal-ground: #161514;
 
   /* Neutral borders (the only borders in the system): the hairline separates, the strong one bounds a control */
@@ -40,12 +47,21 @@
   /* Lighter tones for a text to read on the dim surfaces of the same signal */
   --signal-red-text: #f4a3a6;
   --signal-yellow-text: #f2d27a;
+  /* The yellow of a Slime that thinks: paler than the one at work, in every theme */
+  --signal-yellow-pale: var(--signal-yellow-text);
   --signal-green-text: #8fd9b6;
   --signal-grey: #827f76;
   --signal-yellow-dim: #3f3208;
   --signal-green-dim: #16352a;
   --signal-red-dim: #3c1a1d;
   --signal-red-hover: #4a2024;
+
+  /* The signals as a mark, a glyph or a word on the surfaces of the theme: a dot, a state word, a
+     glyph and the ring of the focus. Equal to the fills here; a light theme darkens them (themes.css). */
+  --mark-yellow: var(--signal-yellow);
+  --mark-green: var(--signal-green);
+  --mark-red: var(--signal-red);
+  --mark-grey: var(--signal-grey);
 
   /* On-signal text */
   --on-yellow: #1b1d21;
@@ -90,6 +106,9 @@
   /* Motion: one duration under 200 ms and one curve. Reduced motion sets it to zero below. */
   --speed: 150ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* The press: a standalone button gives two per cent for 120 ms (The Press Rule, at the end of this file) */
+  --press: 0.98;
+  --speed-press: 120ms;
 }
 
 /* Themed browser surfaces: these ship defaults that belong to no design system */
@@ -177,7 +196,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal-yellow);
+  outline: 2px solid var(--mark-yellow);
   outline-offset: 1px;
 }
 
@@ -289,7 +308,7 @@ textarea {
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
   border: 2px solid var(--rail-ring);
   border-radius: 50%;
 }
@@ -420,34 +439,34 @@ textarea {
 }
 
 .dot-running {
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
 }
 
 .dot-signal-grey {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 .dot-waiting {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 .dot-completed {
-  background: var(--signal-green);
+  background: var(--mark-green);
 }
 .dot-error {
-  background: var(--signal-red);
+  background: var(--mark-red);
 }
 .dot-idle,
 .dot-archived {
-  background: var(--signal-grey);
+  background: var(--mark-grey);
 }
 
 .t-running {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 .t-waiting {
   color: var(--console-text-faint);
 }
 .t-completed {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 .t-error {
   color: var(--signal-red-text);
@@ -653,6 +672,7 @@ textarea {
 .composer-reply {
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 /* Segmented control (FR / EN / Auto, voice modes) */
@@ -835,18 +855,6 @@ select.field {
   margin: 0;
 }
 
-.cua-status-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-4);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--console-well);
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-lg);
-  font-size: var(--fs-12);
-}
-
 .cua-actions {
   display: flex;
   flex-wrap: wrap;
@@ -895,19 +903,23 @@ select.field {
   color: var(--signal-red-text);
 }
 
-/* Approval card: what the agent wants to run, and the decision under it, on the right */
+/* Approval card: what the agent wants to run, and the decision beside it. The head and the text
+   fill the first column; the buttons sit in the second and span the two rows. Without a text the
+   second row stays empty and takes no room. Under 720 px in the centre the buttons go below. */
 .approval {
   background: var(--console-strip);
   border: 1px solid var(--console-line);
   border-radius: var(--radius-lg);
   padding: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
   box-shadow: var(--shadow-1);
 }
 
 .approval-head {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -917,7 +929,7 @@ select.field {
 .approval-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .approval-tool {
@@ -936,10 +948,13 @@ select.field {
   flex: none;
   font-size: var(--fs-11);
   font-weight: 600;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .approval-desc {
+  grid-column: 1;
+  grid-row: 2;
+  margin-top: var(--sp-2);
   font-size: var(--fs-14);
   line-height: 1.5;
   color: var(--console-text-muted);
@@ -948,10 +963,25 @@ select.field {
 }
 
 .approval-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   display: flex;
   justify-content: flex-end;
   gap: var(--sp-2);
-  margin-top: var(--sp-2);
+  padding-left: var(--sp-4);
+}
+
+@container centre (max-width: 719px) {
+  .approval {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .approval-actions {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: var(--sp-2);
+    padding-left: 0;
+  }
 }
 
 .approval-actions .btn {
@@ -1001,7 +1031,7 @@ select.field {
   background: var(--console-ground);
   border: 0;
   border-radius: 50%;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -1055,12 +1085,14 @@ select.field {
   background: var(--signal-yellow-hover);
 }
 
-/* The Slime, drawn in CSS: a blob with two eyes */
+/* The Slime, drawn in CSS: a blob with two eyes. It wears the palette of the floating Slime of the
+   desktop: grey at rest or in standby, yellow at work or waiting for the owner, pale while it
+   thinks, red on failure. Green is the state of a finished session, never a Slime at rest. */
 .slime-blob {
   width: 44px;
   height: 36px;
   flex: none;
-  background: var(--signal-green);
+  background: var(--signal-grey);
   border-radius: 46% 54% 42% 42% / 64% 64% 36% 36%;
   position: relative;
 }
@@ -1083,14 +1115,17 @@ select.field {
   right: 12px;
 }
 
-.slime-blob.is-running {
+.slime-blob.is-running,
+.slime-blob.is-waiting {
   background: var(--signal-yellow);
+}
+.slime-blob.is-thinking {
+  background: var(--signal-yellow-pale);
 }
 .slime-blob.is-error {
   background: var(--signal-red);
 }
-.slime-blob.is-idle,
-.slime-blob.is-waiting {
+.slime-blob.is-idle {
   background: var(--signal-grey);
 }
 
@@ -1451,11 +1486,11 @@ select.field {
 .action-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .action-row.is-failed .action-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .action-label {
@@ -1755,7 +1790,7 @@ select.field {
 
 .cua-live-row.is-error .cua-live-label,
 .cua-live-err {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .cua-live-time,
@@ -1847,10 +1882,12 @@ select.field {
   overflow-wrap: anywhere;
 }
 
-/* The agent is working and has not produced anything to show yet */
+/* The agent is working and has not produced anything to show yet. The ring turns from the line
+   itself, a quarter turn at a time, and the row wraps on a narrow screen. */
 .msg-working {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   font-size: var(--fs-12);
   color: var(--console-text-faint);
@@ -1859,7 +1896,17 @@ select.field {
 .msg-working-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
+}
+
+/* How long nothing was written, after the waiting text; the figures keep their width as they change. */
+.msg-working-quiet {
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-working-quiet::before {
+  content: "·";
+  margin-right: var(--sp-2);
 }
 
 /* Actions of a reply, always visible at rest */
@@ -1895,7 +1942,7 @@ select.field {
 }
 
 .icon-btn.is-done {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .icon-btn.has-label {
@@ -1917,8 +1964,17 @@ select.field {
 .msg-error-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-red);
+  color: var(--mark-red);
   line-height: 1.45;
+}
+
+/* Why the turn failed, as the daemon read it: said in the words of the console, over the words of the agent */
+.msg-error-cause {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  color: var(--console-text);
+  overflow-wrap: anywhere;
 }
 
 .msg-error-text {
@@ -1980,7 +2036,7 @@ select.field {
 }
 
 .reasoning.is-live .reasoning-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .reasoning.is-live .reasoning-label {
@@ -2032,15 +2088,15 @@ details[open] > summary .disclosure-chevron {
 .tool-group-glyph {
   flex: none;
   display: flex;
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .tool-group.is-running .tool-group-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .tool-group.has-failed .tool-group-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .tool-group-label {
@@ -2102,15 +2158,15 @@ details[open] > summary .disclosure-chevron {
 }
 
 .tool-row.is-running .tool-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .tool-row.is-success .tool-glyph {
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .tool-row.is-failed .tool-glyph {
-  color: var(--signal-red);
+  color: var(--mark-red);
 }
 
 .tool-cat {
@@ -2321,7 +2377,7 @@ details[open] > summary .disclosure-chevron {
   vertical-align: text-bottom;
   border: 1px solid var(--console-line-strong);
   border-radius: var(--radius-sm);
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .chat-task.is-checked {
@@ -2548,7 +2604,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line-strong);
   border-radius: var(--radius-sm);
   background: var(--console-well);
-  color: var(--signal-green);
+  color: var(--mark-green);
 }
 
 .task.is-active .task-box {
@@ -2559,7 +2615,7 @@ details[open] > summary .disclosure-chevron {
   display: block;
   width: 8px;
   height: 8px;
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
   border-radius: 50%;
 }
 
@@ -2603,7 +2659,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .task.is-question .task-glyph {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .task.is-agent .task-text > span {
@@ -3143,6 +3199,30 @@ details[open] > summary .disclosure-chevron {
   color: var(--console-text-muted);
 }
 
+/* What a waiting call of OpenConnector carries: its account, and its input as it leaves */
+
+.nod-action-card-call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.nod-action-card-args {
+  margin: 0;
+  padding: var(--sp-2);
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-sm);
+  background: var(--console-strip);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--console-text);
+}
+
 .nod-action-card-foot {
   display: flex;
   align-items: center;
@@ -3680,7 +3760,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-legend-line.is-actual {
-  background: var(--signal-green);
+  background: var(--mark-green);
 }
 
 .nod-legend-line.is-forecast {
@@ -3688,7 +3768,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-legend-line.is-limit {
-  background: var(--signal-yellow);
+  background: var(--mark-yellow);
 }
 
 .nod-chart-svg {
@@ -3710,7 +3790,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-line {
   fill: none;
-  stroke: var(--signal-green);
+  stroke: var(--mark-green);
   stroke-width: 2;
 }
 
@@ -3722,18 +3802,26 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-chart-limit {
-  stroke: var(--signal-yellow);
+  stroke: var(--mark-yellow);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
 
 .nod-chart-point {
-  fill: var(--signal-green);
+  fill: var(--mark-green);
   cursor: pointer;
 }
 
-.nod-chart-point.is-selected {
-  fill: var(--signal-yellow);
+/* Only the selected day wears the yellow */
+.nod-chart-point.is-sel {
+  fill: var(--mark-yellow);
+}
+
+/* The target of the pointer on every day, marker or not: invisible, and wider than a marker */
+.nod-chart-hit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: pointer;
 }
 
 .nod-chart-readout {
@@ -3793,12 +3881,11 @@ details[open] > summary .disclosure-chevron {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
 }
 
+/* A row of the journal is a line, not a box: nothing at rest, the strip under the pointer, the
+   strip past it under the pointer pressed. The open detail keeps its well tone. */
 .nod-ledger-row {
-  background: var(--console-surface);
-  border: 1px solid var(--console-line);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -4779,29 +4866,27 @@ details[open] > summary .disclosure-chevron {
   justify-content: flex-end;
 }
 
-/* ============ Skills (settings) ============ */
+/* ============ Skills of the base (settings tab) ============ */
 
+/* A list of the tab Compétences follows the rows of the tab: no box, a hairline between two
+   skills, and the padding of a row. The list is long: it scrolls inside the pane. */
 .skills {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 240px;
+  max-height: 480px;
   overflow-y: auto;
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-lg);
 }
 
 .skill {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--console-ground);
-  border-bottom: 1px solid var(--console-line);
+  padding: var(--sp-4);
 }
 
-.skill:last-child {
-  border-bottom: 0;
+.skills > * + * {
+  border-top: 1px solid var(--console-line);
 }
 
 .skill-head {
@@ -4838,45 +4923,24 @@ details[open] > summary .disclosure-chevron {
   white-space: nowrap;
 }
 
-/* ============ Skills of the base (settings head, composer bar, picker) ============ */
-
-.skillbase-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  margin-bottom: var(--sp-2);
-}
-
-.skillbase-title {
-  margin: 0 0 var(--sp-1);
-  font-size: var(--fs-14);
-  font-weight: 600;
-  color: var(--console-text);
-}
+/* ============ Skills of the base (composer bar, picker, settings tab) ============ */
 
 /* The sources of the base: one row each, with what its skills need and whether this machine has it. */
 .skill-sources {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 320px;
-  overflow-y: auto;
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-lg);
 }
 
 .skill-source {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--console-ground);
-  border-bottom: 1px solid var(--console-line);
+  padding: var(--sp-4);
 }
 
-.skill-source:last-child {
-  border-bottom: 0;
+.skill-sources > * + * {
+  border-top: 1px solid var(--console-line);
 }
 
 .skill-source-head {
@@ -4923,7 +4987,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skill-source-state.is-missing {
-  color: var(--signal-yellow);
+  color: var(--mark-yellow);
 }
 
 .skill-source-line {
@@ -4939,63 +5003,7 @@ details[open] > summary .disclosure-chevron {
   color: var(--console-text);
 }
 
-/* Memory of the assistant: a fact kept by hand, then what is kept */
-
-.memory-add {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--sp-2);
-}
-
-.memory-add .form-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.memory-facts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 240px;
-  overflow-y: auto;
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-lg);
-}
-
-.memory-fact {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--console-ground);
-  border-bottom: 1px solid var(--console-line);
-}
-
-.memory-fact:last-child {
-  border-bottom: 0;
-}
-
-.memory-fact-text {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-14);
-  color: var(--console-text);
-  overflow-wrap: anywhere;
-}
-
-.memory-fact-date {
-  display: block;
-  margin-top: var(--sp-1);
-  font-size: var(--fs-11);
-  color: var(--console-text-faint);
-}
-
-.memory-fact-flag {
-  flex: none;
-  font-size: var(--fs-11);
-  color: var(--console-text-faint);
-}
-
+/* The device code of a sign-in: a value to type elsewhere */
 .connector-device-box {
   display: flex;
   flex-direction: column;
@@ -5020,8 +5028,17 @@ details[open] > summary .disclosure-chevron {
 }
 
 .connector-guide summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   cursor: pointer;
   color: var(--console-text);
+  list-style: none;
+}
+
+/* The guide opens with the chevron of the console, never with the marker of the browser */
+.connector-guide summary::-webkit-details-marker {
+  display: none;
 }
 
 .connector-guide ol {
@@ -5487,6 +5504,7 @@ details[open] > summary .disclosure-chevron {
   /* The chip of the row takes the raised tones: on the strip it would melt into the row */
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 .fold-hit {
@@ -5637,6 +5655,7 @@ details[open] > summary .disclosure-chevron {
   transition: background var(--speed) var(--ease);
   --console-chip: var(--console-raise);
   --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
 }
 
 .fiche:hover {
@@ -5820,4 +5839,851 @@ details[open] > summary .disclosure-chevron {
   :lang(fr) .console-centre-title p {
     display: none;
   }
+}
+
+/* ============ Settings: a page with one tab per job ============ */
+
+/* The view fills the area a shell gives it: the centre of the Expert console, or the main area
+   of the Simple workspace. Its own width drives what the tabs and the rows adapt to. */
+.settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  container-name: settings;
+}
+
+/* The tab row never moves: a pane owns the height and scrolls alone. */
+.settings-tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-6);
+  border-bottom: 1px solid var(--console-line);
+}
+
+/* A tab of the settings is a tab of the session page: the open one fills with the strip tone */
+.settings-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  background: none;
+  border: 1px solid transparent;
+  color: var(--console-text-faint);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius);
+  white-space: nowrap;
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+
+.settings-tab:hover {
+  color: var(--console-text);
+}
+
+.settings-tab.is-on {
+  background: var(--console-strip);
+  color: var(--console-text);
+}
+
+/* A save the daemon refused: said once above the panes, where the eye already is */
+.settings-alert {
+  flex: none;
+  padding: var(--sp-2) var(--sp-6) 0;
+}
+
+.settings-alert .notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+/* Each pane is a scroll area of its own: its column is centred and never wider than a page of
+   text. The track is the width every control of a pane shares. */
+.settings-pane {
+  --set-track: 320px;
+  --set-track-wide: 440px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-6) var(--sp-6) var(--sp-12);
+  animation: view-in var(--speed) var(--ease) both;
+}
+
+.settings-pane[hidden] {
+  display: none;
+}
+
+.settings-column {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+/* A group: a faint heading, its sentence, then the rows. No box around them. */
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.set-group-title {
+  margin: 0;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+.set-group-hint {
+  margin: 0;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-muted);
+}
+
+/* The hairline separates two rows */
+.set-rows > * + * {
+  border-top: 1px solid var(--console-line);
+}
+
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--set-track);
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4);
+}
+
+/* A field with its buttons needs more room than a switch or a select */
+.set-row.is-wide {
+  grid-template-columns: minmax(0, 1fr) var(--set-track-wide);
+}
+
+.set-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.set-row-label {
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  color: var(--console-text);
+}
+
+/* The label of a switch or of a field acts on it: the pointer says so */
+label.set-row-label {
+  cursor: pointer;
+}
+
+.set-row-desc {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-muted);
+}
+
+/* What a row reports as it stands: the state of a service, the outcome of a command */
+.set-row-note {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+.set-row-note:empty {
+  display: none;
+}
+
+.set-row-control {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+/* A value the reader cannot change here */
+.set-value {
+  font-size: var(--fs-14);
+  color: var(--console-text);
+  text-align: right;
+}
+
+/* A field and its buttons, on the track of the row. The field never gives up the width a name
+   needs: the buttons that do not fit go to the line under it, at the right. */
+.set-control {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.set-control .field {
+  flex: 1 0 220px;
+  min-width: 0;
+}
+
+/* A short number keeps a short box on the track, alone or with a command */
+.set-row .set-number {
+  flex: none;
+  width: 96px;
+  min-width: 0;
+}
+
+/* What a row keeps as a list: one fact, one entry a row, each with its command at the right */
+.set-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.set-facts > * + * {
+  border-top: 1px solid var(--console-line);
+}
+
+/* A table keeps its columns: it scrolls sideways rather than squeeze them */
+.set-scroll {
+  overflow-x: auto;
+}
+
+.set-table {
+  min-width: 480px;
+  table-layout: fixed;
+  font-size: var(--fs-12);
+}
+
+.set-table .clip {
+  max-width: 100%;
+}
+
+/* Content that takes the whole width of a row: a table, the buttons of a permission */
+.set-block {
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* Flush: the content starts where the labels start, for what carries its own padding */
+.set-block.is-flush {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* A sentence inside a block: an empty state, the outcome of a command */
+.set-note {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+.set-note:empty {
+  display: none;
+}
+
+/* The bar of the installation of the voice engine, under the step it is on */
+.tts-progress {
+  display: flex;
+  width: 160px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--console-well);
+  border-radius: var(--radius-pill);
+}
+
+.tts-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--signal-yellow);
+  border-radius: var(--radius-pill);
+}
+
+/* The list of the specialists, under their two switches. A specialist is a row (its name, its
+   domain, its facts, its state and its button), then its two selects on a line. */
+.spec-list > .set-note {
+  padding: var(--sp-4);
+}
+
+.spec-item + .spec-item {
+  border-top: 1px solid var(--console-line);
+}
+
+.spec-item.is-forgotten .set-row-label {
+  color: var(--console-text-muted);
+}
+
+.spec-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+.spec-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.spec-caption {
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+/* The count of the forgotten specialists the list leaves out */
+.spec-more {
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+/* The phone: the address to open on it, then the six digits that link it */
+.phone-address {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text);
+  white-space: nowrap;
+}
+
+.phone-code {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+}
+
+.phone-code-digits {
+  font-size: var(--fs-28);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+  color: var(--console-text);
+}
+
+.phone-code-note {
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--console-text-faint);
+}
+
+/* The switch: a setting of two values that takes effect at once. Off, a neutral track and the
+   ivory knob; on, Signal Yellow and the on-yellow knob. Nothing lifts: the knob slides and the
+   track changes colour. */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--console-raise);
+  cursor: pointer;
+  transition: background var(--speed) var(--ease);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: var(--sp-1);
+  left: var(--sp-1);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--console-text);
+  transition: transform var(--speed) var(--ease), background var(--speed) var(--ease);
+}
+
+.switch:checked {
+  background: var(--signal-yellow);
+}
+
+.switch:checked::before {
+  background: var(--on-yellow);
+  transform: translateX(16px);
+}
+
+.switch:hover:not(:disabled, :checked) {
+  background: var(--console-raise-hover);
+}
+
+.switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* A setting out of reach reads so: its text dims with its switch */
+.set-row:has(.switch:disabled) .set-row-text {
+  opacity: 0.55;
+}
+
+/* The settings in the Simple workspace: the title of the section, then the tab row and the pane */
+.nod-section-settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-6) var(--sp-4) 0;
+  container-type: inline-size;
+  container-name: settings;
+}
+
+.nod-section-settings .nod-section-header {
+  flex: none;
+  max-width: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0 var(--sp-6);
+}
+
+.nod-section-settings .nod-section-header p {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.33;
+  color: var(--console-text-faint);
+}
+
+/* Read by assistive technology alone: the reason a tab wears its dot */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A narrow area keeps the label and a short control on one line: the track of these controls
+   narrows, and a field takes the whole width under its text. */
+@container settings (max-width: 639px) {
+  .settings-tabs,
+  .settings-pane,
+  .settings-alert,
+  .nod-section-settings .nod-section-header {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
+  }
+
+  .settings-pane {
+    --set-track: 200px;
+  }
+
+  .set-row {
+    gap: var(--sp-4);
+  }
+
+  .set-row.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-2);
+  }
+
+  /* A segmented control is too wide to sit beside its text here: like a field, it goes under it. */
+  .set-row:has(> .set-row-control .seg) {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--sp-2);
+  }
+}
+
+/* ============ Journal of a project: three plain lists ============ */
+
+.journal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.journal-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.journal-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.journal-count {
+  font-size: var(--fs-12);
+  font-weight: 400;
+  color: var(--console-text-muted);
+}
+
+.journal-empty {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--console-text-faint);
+}
+
+.journal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.jrow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--console-line);
+}
+
+.jrow:first-child {
+  border-top: 0;
+}
+
+.jrow-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* The mark of the state sits on the line of the title; what it says under it starts after it. */
+.jrow-top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.jrow-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  color: var(--console-text);
+}
+
+.jrow-meta,
+.jrow-detail,
+.jrow-time {
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.jrow-meta,
+.jrow-detail {
+  padding-left: var(--sp-4);
+}
+
+.jrow-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jrow-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.jrow-notes li {
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.jrow-tail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.journal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--console-line);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); font-size: var(--fs-12); color: var(--console-text-muted); }
+
+/* The projects of the Simple: their list, then the journal of the one that is open.
+   What the other tabs of a project draw is in project-tabs.css. */
+
+.nod-project {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.nod-project-back {
+  align-self: flex-start;
+  margin-bottom: var(--sp-4);
+}
+
+.nod-project-path {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--console-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What the tabs of a project draw (the report, the actions, the skills, the context) is in project-tabs.css. */
+.composer-stage { margin: 0 0 var(--sp-1); font-size: var(--fs-12); color: var(--console-text-muted); }
+
+/* ============================================================
+   Touch and taste: the press, and the wrapping of the text
+   ============================================================
+   A control answers the pointer before it is clicked (The Press Rule, DESIGN.md). A standalone
+   button gives two per cent for 120 ms and steps one tone; a row, a tab, a segment or a chip steps
+   one tone and never moves. Nothing here acts on the hover. The movement is declared only when the
+   Mac does not ask for less animation: under Reduce Motion, the tone alone answers. */
+
+/* A standalone button transitions its tone and its press */
+.btn,
+.jump-btn,
+.mini-btn,
+.icon-btn,
+.mic-btn,
+.send-btn,
+.composer-btn,
+.rail-btn,
+.filter,
+.nod-mode-btn,
+.nod-task-chip,
+.nod-live-toggle,
+.skillbar-add,
+.skill-chip-x {
+  transition:
+    background var(--speed) var(--ease),
+    border-color var(--speed) var(--ease),
+    color var(--speed) var(--ease),
+    opacity var(--speed) var(--ease),
+    transform var(--speed-press) var(--ease);
+}
+
+/* The tabs of a session ease like every other tab */
+.session-tab {
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled),
+  .jump-btn:active:not(:disabled),
+  .mini-btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  .mic-btn:active:not(:disabled),
+  .send-btn:active:not(:disabled),
+  .composer-btn:active:not(:disabled),
+  .rail-btn:active:not(:disabled),
+  .filter:active:not(:disabled),
+  .nod-mode-btn:active:not(:disabled),
+  .nod-task-chip:active:not(:disabled),
+  .nod-live-toggle:active:not(:disabled),
+  .skillbar-add:active:not(:disabled),
+  .skill-chip-x:active:not(:disabled) {
+    transform: scale(var(--press));
+  }
+}
+
+/* Buttons: one step past the hover. The go button and the danger button keep their fill. */
+.btn:active:not(:disabled, .btn-go, .btn-danger) {
+  background: var(--console-strip-active);
+}
+
+/* The chip takes the third rung of the tones of its surface: one step past its pointer on the
+   ground, the top of the ladder on a card. The written actions of a fiche and of a table rest
+   transparent and take the raised tone under the pointer: pressed, the step past it. */
+.mini-btn:active:not(:disabled) {
+  background: var(--console-chip-active);
+}
+
+.fiche-actions .mini-btn:active:not(:disabled),
+.table-actions .mini-btn:active:not(:disabled) {
+  background: var(--console-raise-hover);
+}
+
+.icon-btn:active:not(:disabled),
+.mic-btn:active:not(:disabled, .is-live),
+.skill-chip-x:active:not(:disabled),
+.skillbar-add:active:not(:disabled),
+.cselect-option:active,
+.file-chip:active,
+.nod-task-chip:active:not(:disabled),
+.nod-live-toggle:active:not(:disabled),
+.skill-picker-item:active:not(:disabled),
+.fiche:active {
+  background: var(--console-strip-active);
+  color: var(--console-text);
+}
+
+/* Small toggles that sit transparent on the page, and the same once in use: the active strip is
+   their rest, the raised tone their press */
+.filter:active:not(:disabled, .is-on),
+.nod-mode-btn:active:not(.is-on, :disabled) {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.filter.is-on:active:not(:disabled),
+.rail-btn.is-on:active:not(:disabled) {
+  background: var(--console-raise);
+  color: var(--console-text);
+}
+
+.nod-mode-btn.is-on:active:not(:disabled) {
+  background: var(--signal-yellow-hover);
+  color: var(--on-yellow);
+}
+
+/* Tabs and segments: one step past their hover, and past the fill once in use. A segment and a
+   tab of a project already take the strip under the pointer: pressed, they take the step past it. */
+.seg-btn:active:not(:disabled, .is-on),
+.ptab:active:not(.is-on) {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.session-tab:active:not(.is-on),
+.settings-tab:active:not(.is-on) {
+  background: var(--console-strip);
+  color: var(--console-text);
+}
+
+.session-tab.is-on:active,
+.settings-tab.is-on:active,
+.ptab.is-on:active {
+  background: var(--console-strip-hover);
+}
+
+.seg-btn.is-on:active:not(:disabled) {
+  background: var(--console-raise);
+}
+
+/* The segment in use in the sidebar of the Simple workspace stays yellow, one tone up */
+.nod-sidebar .nod-mode-switch .seg-btn.is-on:active:not(:disabled) {
+  background: var(--signal-yellow-hover);
+}
+
+/* Rows: one step past the hover. A selected row, a button of the rail in use and a pill in alert
+   already sit on a tone of their own and are pressed below. The light themes hover four of these
+   one tone higher (themes.css) and press them one tone higher again. */
+.session-row:active:not(.is-sel),
+.rail-btn:active:not(:disabled, .is-on),
+.srow:active,
+.nod-nav-btn:active,
+.nod-ledger-main:active,
+.nod-task-bar:active,
+.nod-slash-item:active,
+.tool-row-summary:active,
+.search-row:active,
+.board-fold-toggle:active,
+.nod-budget-pill:active:not(.is-alert),
+.nod-starter-card:active,
+.fold-row:active {
+  background: var(--console-strip-hover);
+}
+
+.nod-nav-btn:active,
+.board-fold-toggle:active,
+.nod-budget-pill:active:not(.is-alert),
+.rail-btn:active:not(:disabled) {
+  color: var(--console-text);
+}
+
+/* A pill in alert keeps its red, one tone up */
+.nod-budget-pill.is-alert:active:not(:disabled) {
+  background: var(--signal-red-hover);
+}
+
+.nod-starter-card:active {
+  border-color: var(--console-line-strong);
+}
+
+/* The chip of a folded row takes the raised tones, as it does under the pointer */
+.fold-row:active {
+  --console-chip: var(--console-raise);
+  --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
+}
+
+.cselect-trigger:active {
+  background: var(--console-strip);
+  border-color: var(--console-line-strong);
+}
+
+.rail-logo:active {
+  opacity: 0.72;
+}
+
+.chat-link:active {
+  opacity: 0.8;
+}
+
+.skill-source-name:active,
+.brs-summary:active:not(:disabled),
+.session-group button:active,
+.report-annex > summary:active:not(:disabled) {
+  color: var(--console-text);
+}
+
+/* The rows of the tabs of a project (their rules live in project-tabs.css, read after this file) */
+.rtree-toggle:active:not(:disabled),
+.clog-line:active:not(:disabled) {
+  background: var(--console-strip-hover);
+}
+
+.kmenu > summary:active:not(:disabled) {
+  background: var(--console-raise);
+}
+
+/* The wrapping of the text, by its longhand alone: text-wrap-style sets the style where the
+   shorthand would also put the wrapping mode back to wrap. The title of a fiche breaks into two
+   lines of even length; a short text avoids a last line of one word. The title of the centre keeps
+   its single line and its ellipsis, the description of an approval keeps its line breaks. Long
+   prose, code and the transcript keep the default wrapping. */
+.fiche-title {
+  text-wrap-style: balance;
+}
+
+.set-row-desc,
+.set-row-note,
+.set-group-hint,
+.approval-desc,
+.nod-summary-sentence,
+.journal-empty,
+.field-hint {
+  text-wrap-style: pretty;
 }

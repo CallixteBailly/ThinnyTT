@@ -1,5 +1,6 @@
 #import "MainWindowController.h"
 #import "DaemonBridge.h"
+#import "ThinnyConsolePalette.h"
 #import "ThinnyModels.h"
 #import <WebKit/WebKit.h>
 
@@ -38,7 +39,63 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
     [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
+static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
+
 @implementation MainWindowController
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        // The window paints with the theme the page sent; the page itself follows the Mac.
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onConsolePaletteChanged:)
+                                                     name:ThinnyConsolePaletteDidChangeNotification
+                                                   object:nil];
+        [NSApp addObserver:self
+                forKeyPath:@"effectiveAppearance"
+                   options:NSKeyValueObservingOptionNew
+                   context:kEffectiveAppearanceContext];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [NSApp removeObserver:self forKeyPath:@"effectiveAppearance" context:kEffectiveAppearanceContext];
+}
+
+// The window takes the theme the page paints with: its ground before the page renders, and the
+// appearance its controls read (menus, fields of the find bar, scrollers).
+- (void)applyConsolePaletteToWindow:(NSWindow *)win {
+    win.appearance = [NSAppearance appearanceNamed:(ThinnyConsoleThemeIsDark()
+                                                        ? NSAppearanceNameDarkAqua
+                                                        : NSAppearanceNameAqua)];
+    win.backgroundColor = ThinnyConsoleColor(ThinnyConsoleTokenGround);
+}
+
+// The palette changed while the window may be open: repaint it now, from the stored tokens.
+- (void)onConsolePaletteChanged:(NSNotification *)notification {
+    [self applyConsolePaletteToWindow:self.window];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary *)change
+                       context:(void *)context {
+    if (context != kEffectiveAppearanceContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    if (!self.webView) {
+        return;
+    }
+    // The Mac changed its look under a running page: the page is told the way in it installed.
+    BOOL dark = ThinnySystemLooksDark();
+    NSString *js = [NSString stringWithFormat:
+                    @"window.__thinnySystemAppearance && window.__thinnySystemAppearance(%@);",
+                    dark ? @"true" : @"false"];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+}
 
 - (BOOL)isWindowOpen {
     return self.window != nil && self.window.isVisible;
@@ -62,9 +119,7 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
                                                         defer:NO];
         win.title = @"ThinnyTT Control Plane";
         win.minSize = NSMakeSize(900, 600);
-        win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-        // The ground of the console (#1f1e1c), so the window shows the page's own tone before it paints.
-        win.backgroundColor = [NSColor colorWithSRGBRed:0.1216 green:0.1176 blue:0.1098 alpha:1.0];
+        [self applyConsolePaletteToWindow:win];
         win.releasedWhenClosed = NO;
         win.delegate = self;
         [win center];
@@ -75,6 +130,25 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
         WKUserContentController *ucc = [[WKUserContentController alloc] init];
         ThinnyWeakScriptHandler *weakHandler = [[ThinnyWeakScriptHandler alloc] initWithTarget:self];
         [ucc addScriptMessageHandler:weakHandler name:@"thinnyNative"];
+
+        // Inject the appearance the settings last kept and the look of the Mac, before any script
+        // of the page runs: index.html reads both to paint the theme before its first frame.
+        NSString *appearanceJs = @"null";
+        NSDictionary *appearance = ThinnyConsoleStoredAppearance();
+        if (appearance) {
+            NSData *appearanceJson = [NSJSONSerialization dataWithJSONObject:appearance options:0 error:nil];
+            if (appearanceJson) {
+                appearanceJs = [[NSString alloc] initWithData:appearanceJson encoding:NSUTF8StringEncoding];
+            }
+        }
+        NSString *themeJs = [NSString stringWithFormat:
+                             @"window.__THINNY_APPEARANCE__ = %@; window.__THINNY_SYSTEM_DARK__ = %@;",
+                             appearanceJs,
+                             ThinnySystemLooksDark() ? @"true" : @"false"];
+        WKUserScript *themeScript = [[WKUserScript alloc] initWithSource:themeJs
+                                                           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                        forMainFrameOnly:YES];
+        [ucc addUserScript:themeScript];
 
         // Inject bearer token via WKUserScript instead of passing it in the window URL
         NSString *token = self.daemonBridge.daemonToken ?: @"";
@@ -226,6 +300,11 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
         if (text.length > 0 && [self.delegate respondsToSelector:@selector(mainWindow:didRequestSpeakText:language:)]) {
             [self.delegate mainWindow:self didRequestSpeakText:text language:(lang.length > 0 ? lang : nil)];
         }
+    } else if ([action isEqualToString:@"playAudio"]) {
+        NSString *path = ThinnySafeString(body[@"path"], @"");
+        if (path.length > 0 && [self.delegate respondsToSelector:@selector(mainWindow:didRequestPlayAudioAtPath:)]) {
+            [self.delegate mainWindow:self didRequestPlayAudioAtPath:path];
+        }
     } else if ([action isEqualToString:@"setLanguage"]) {
         NSString *lang = ThinnySafeString(body[@"language"], @"fr");
         if ([self.delegate respondsToSelector:@selector(mainWindow:didRequestSetLanguage:)]) {
@@ -233,6 +312,10 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
         }
     } else if ([action isEqualToString:@"openExternal"]) {
         ThinnyOpenExternalURL(ThinnySafeString(body[@"url"], @""));
+    } else if ([action isEqualToString:@"consoleTheme"]) {
+        // The page paints with another theme: the palette stores it and announces it, the window
+        // and the quick view repaint on the announcement.
+        ThinnyConsolePaletteApplyMessage(body);
     }
 }
 

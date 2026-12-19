@@ -6,7 +6,7 @@
  * that changes is how a model waits.
  */
 
-/** Tools that change nothing. */
+/** Tools that change nothing by themselves; `list_actions` only aligns a card on its session. */
 const READING_TOOLS: ReadonlySet<string> = new Set([
   "list_projects",
   "list_sessions",
@@ -20,6 +20,7 @@ const READING_TOOLS: ReadonlySet<string> = new Set([
   "computer_find_elements",
   "computer_screenshot",
   "list_schedules",
+  "list_actions",
 ]);
 
 /** Identical calls of a screen action that still run; the one after is refused. */
@@ -39,6 +40,7 @@ export const ORDER_TOOLS: Readonly<Record<string, number>> = {
   close_session: 1,
   archive_session: 1,
   create_schedule: 1,
+  create_action: 1,
   set_schedule_enabled: 1,
   delete_schedule: 1,
 };

@@ -1,6 +1,16 @@
 import { existsSync } from "node:fs";
-import type { AgentType, ScheduleRecord, ScheduleRun, ScheduleTiming, ServerEvent } from "@thinnytt/shared";
+import {
+  routineRunOutcome,
+  splitTaskOutput,
+  type AgentType,
+  type ScheduleRecord,
+  type ScheduleRun,
+  type ScheduleTiming,
+  type ServerEvent,
+  type SlimeRoutineItem,
+} from "@thinnytt/shared";
 import type { ThinnyDatabase } from "./db";
+import { AWAKE_BLOCK_TEXT, type AwakeBlock, type AwakeReading } from "./machine-awake";
 
 /** How often the daemon looks for a schedule whose time has come. */
 export const SCHEDULER_TICK_MS = 20_000;
@@ -117,6 +127,12 @@ export interface ScheduleRunnerHost {
   deliver(schedule: ScheduleRecord): Promise<ScheduleDelivery>;
   /** A periodic check that failed. It is reported, never thrown: it runs on a timer. */
   onError?(error: unknown): void;
+  /**
+   * Whether the Mac is awake for good, so a run may start. A laptop closed on its battery wakes
+   * for a moment every few minutes, and a run started there is cut at the next sleep. Left out:
+   * nothing holds a run.
+   */
+  mayStart?(): Promise<AwakeReading>;
 }
 
 /** Fields of a schedule as they arrive from the interface; every value is checked before use. */
@@ -131,6 +147,8 @@ export class ScheduleRunner {
   private timer: ReturnType<typeof setInterval> | null = null;
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private ticking = false;
+  /** Why a due schedule was last held, by its id: the Mac was not awake for good. */
+  private readonly held = new Map<string, AwakeBlock>();
 
   constructor(private readonly host: ScheduleRunnerHost) {}
 
@@ -276,6 +294,50 @@ export class ScheduleRunner {
     return this.host.db.listScheduleRuns(id);
   }
 
+  /**
+   * The tasks as the Slime reads them: each with how its last run ended and, when the agent wrote
+   * one, the recap of that run. The recap lives in the last answer of the session of the run.
+   */
+  slimeRoutines(): SlimeRoutineItem[] {
+    return this.host.db.listSchedules().map((schedule) => {
+      let lastRun: SlimeRoutineItem["lastRun"] = null;
+      const run = this.host.db.listScheduleRuns(schedule.id, 1)[0];
+      if (run) {
+        const session = run.sessionId ? this.host.db.getSession(run.sessionId) : null;
+        const outcome = routineRunOutcome(run, session);
+        // The session says whether its last answer closed with a report; that answer holds the recap.
+        const hasReport = outcome === "done" && Boolean(session?.recapAt);
+        let recap: string | null = null;
+        let headline: string | null = null;
+        if (hasReport && run.sessionId) {
+          const answer = this.host.db.lastAssistantAnswer(run.sessionId);
+          if (answer) ({ recap, headline } = splitTaskOutput(answer));
+        }
+        lastRun = {
+          id: run.id,
+          launchedAt: run.createdAt,
+          outcome,
+          error: run.error,
+          sessionId: run.sessionId,
+          hasReport,
+          recap,
+          headline,
+          summary: recap === null ? (session?.lastSummary ?? null) : null,
+        };
+      }
+      return {
+        id: schedule.id,
+        title: schedule.title,
+        enabled: schedule.enabled,
+        timing: schedule.timing,
+        nextRunAt: schedule.nextRunAt,
+        lastRunAt: schedule.lastRunAt,
+        runCount: schedule.runCount,
+        lastRun,
+      };
+    });
+  }
+
   /** Runs a schedule now, without moving its planned occurrence. */
   async runNow(id: string): Promise<ScheduleRun | null> {
     const schedule = this.host.db.getSchedule(id);
@@ -300,6 +362,15 @@ export class ScheduleRunner {
           this.skipMissed(schedule, now);
           continue;
         }
+        // A run that starts while the Mac only wakes for a moment spends its first model calls
+        // without a network and is cut at the next sleep. It waits for a wake that lasts; the
+        // grace window goes on counting, so a long sleep ends in a missed occurrence, never a run.
+        const gate = this.host.mayStart ? await this.host.mayStart() : null;
+        if (gate && !gate.ok) {
+          this.held.set(schedule.id, gate.reason ?? "unsteady");
+          continue;
+        }
+        this.held.delete(schedule.id);
         await this.fire(schedule, now, false);
         fired += 1;
       }
@@ -314,6 +385,8 @@ export class ScheduleRunner {
   /** Notes an occurrence that fell out of the grace window, and moves the rhythm on without running anything. */
   private skipMissed(schedule: ScheduleRecord, now: Date): void {
     const planned = new Date(schedule.nextRunAt ?? now.toISOString());
+    const heldBy = this.held.get(schedule.id) ?? null;
+    this.held.delete(schedule.id);
     const run: ScheduleRun = {
       id: crypto.randomUUID(),
       scheduleId: schedule.id,
@@ -321,7 +394,10 @@ export class ScheduleRunner {
       sessionId: null,
       status: "skipped",
       reason: "missed",
-      error: `Missed while ThinnyTT was closed: planned for ${planned.toISOString()}.`,
+      // ThinnyTT ran and saw the time come: the Mac slept through it, it was not closed.
+      error: heldBy
+        ? `Missed while the Mac was ${AWAKE_BLOCK_TEXT[heldBy]}: planned for ${planned.toISOString()}.`
+        : `Missed while ThinnyTT was closed: planned for ${planned.toISOString()}.`,
       createdAt: now.toISOString(),
     };
     this.host.db.addScheduleRun(run);

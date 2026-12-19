@@ -342,7 +342,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     await call(`/api/sessions/${sessionId}/archive`, { method: "POST" });
   });
 
-  test("the skill base travels in the bundle: six sources, served, matched and pinned from any folder", async () => {
+  test("the skill base travels in the bundle: ten sources, served, matched and pinned from any folder", async () => {
     const headers = { Authorization: `Bearer ${testToken}`, "Content-Type": "application/json" };
     const call = async (path: string, init?: RequestInit) => {
       const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
@@ -353,15 +353,28 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     const bundledSkills = join(APP_BUNDLE, "Contents", "Resources", "skills");
     expect(existsSync(join(bundledSkills, "ecc", "SOURCE.json"))).toBe(true);
     expect(existsSync(join(bundledSkills, "open-design", "SOURCE.json"))).toBe(true);
+    expect(existsSync(join(bundledSkills, "skills-cli", "SOURCE.json"))).toBe(true);
 
     // The base comes from the bundle, and every SKILL.md it names is inside it too.
     const base = await call("/api/skills/base");
     expect(base.status).toBe(200);
     const sources = base.body.sources as Source[];
-    expect(sources.map((source) => source.id)).toEqual(["archify", "ecc", "open-design", "openviking", "rea", "weknora"]);
+    expect(sources.map((source) => source.id)).toEqual([
+      "archify",
+      "ecc",
+      "expo",
+      "open-design",
+      "openviking",
+      "prisma",
+      "rea",
+      "skills-cli",
+      "vercel",
+      "weknora",
+    ]);
     const skills = base.body.skills as Skill[];
     expect(skills.length).toBe(sources.reduce((sum, source) => sum + source.count, 0));
-    expect(skills.length).toBeGreaterThan(470);
+    // Vercel 4, Prisma 4, Expo 10 and Skills CLI 1 were added to the six first sources.
+    expect(skills.length).toBeGreaterThan(490);
     for (const source of sources) {
       expect(source.commit, source.id).toMatch(/^[0-9a-f]{40}$/);
       expect(["MIT", "Apache-2.0"]).toContain(source.license);
@@ -373,9 +386,11 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     }
     const ready = Object.fromEntries(sources.map((source) => [source.id, source.ready]));
     // The sources that need nothing are ready; the ones whose tool nothing installed here are not.
-    expect(ready).toMatchObject({ ecc: true, "open-design": true, weknora: false, openviking: false });
+    expect(ready).toMatchObject({ ecc: true, "open-design": true, vercel: true, prisma: true, expo: true, weknora: false, openviking: false });
     expect(ready.archify).toBe(Bun.which("node") !== null);
     expect(ready.rea).toBe(Bun.which("npx") !== null);
+    // Skills CLI is optional, like open-design: its skill stays in the choice without npx.
+    expect(ready["skills-cli"]).toBe(true);
     // A skill of a source that is not ready says which tool it needs; a ready one says nothing.
     const weknora = skills.find((skill) => skill.source === "weknora")!;
     expect(weknora.needs).toEqual(["weknora"]);
@@ -386,6 +401,12 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     expect((match.body.skills as Skill[]).map((skill) => skill.name)).toEqual(["security-review"]);
     const named = await call(`/api/skills/match?q=${encodeURIComponent("applique la compétence tdd-workflow")}`);
     expect((named.body.skills as Skill[])[0]?.name).toBe("tdd-workflow");
+    // A guide of a source added since is reached the same way, and goes first.
+    const guide = await call(`/api/skills/match?q=${encodeURIComponent("applique la compétence vercel-react-best-practices")}`);
+    expect(guide.body.skills && (guide.body.skills as Skill[])[0]).toMatchObject({
+      source: "vercel",
+      name: "vercel-react-best-practices",
+    });
     const idle = await call(`/api/skills/match?q=${encodeURIComponent("réserve un billet de train pour demain")}`);
     expect(idle.body.skills).toEqual([]);
     // The kanban skill needs the OpenViking server, which is not there: the order calls nothing.

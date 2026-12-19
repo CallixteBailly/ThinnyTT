@@ -1,15 +1,268 @@
 #import "SlimePanelController.h"
 #import "SlimeCanvasView.h"
-#import <QuartzCore/QuartzCore.h>
+#import "ThinnyConsolePalette.h"
+#import "ThinnyQuickButton.h"
+#import "ThinnyQuickView.h"
+#include <CoreText/CoreText.h>
+#include <QuartzCore/QuartzCore.h>
 
 static NSString * const kPrefSlimeOriginX = @"ThinnySlimeOriginX";
 static NSString * const kPrefSlimeOriginY = @"ThinnySlimeOriginY";
 
 static const CGFloat kSlimePanelSize = 128.0;
-static const CGFloat kDrawerWidth = 368.0;
-static const CGFloat kDrawerHeight = 464.0;
+
+// The quick view: the identity of the assistant, one column of reading, the composer at the foot.
+// Its width is fixed. Its height follows the content, up to the height of the screen less its margins.
+static const CGFloat kQuickViewWidth = 400.0;
+static const CGFloat kQuickViewMaxHeight = 640.0;
+static const CGFloat kQuickViewMinListHeight = 56.0;
+// The spacing scale of the console: 4, 8, 16, 24, 32.
+static const CGFloat kQuickPad = 16.0;
+// The header: 16 above the name and its chips (a band of 24), a 14 px state line, 12 to the divider: 66.
+static const CGFloat kQuickIdentityBand = 24.0;
+static const CGFloat kQuickStatusTop = 40.0;
+static const CGFloat kQuickStatusLine = 14.0;
+static const CGFloat kQuickHeaderGap = 12.0;
+static const CGFloat kQuickJarvisTop = 66.0;
+static const CGFloat kQuickFootHeight = 88.0;
+static const CGFloat kQuickLine = 16.0;
+static const NSTimeInterval kQuickMotion = 0.15;
+// Rows of the reading column, inset 8 px from the edges so their highlight reads as a row.
+static const CGFloat kRowWidth = 384.0;
+static const CGFloat kRowRadius = 12.0;
+static const CGFloat kRowPadX = 16.0;
+static const CGFloat kRowPadTop = 8.0;
+static const CGFloat kRowPadBottom = 8.0;
+static const CGFloat kRowDotSize = 8.0;
+static const CGFloat kRowTextX = 32.0;
+static const CGFloat kRowTextWidth = 336.0;
+static const CGFloat kRowLine1Height = 24.0;
+static const CGFloat kRowTitleHeight = 20.0;
+static const CGFloat kRowTailTop = 34.0;
+static const CGFloat kRowDetailTop = 54.0;
+static const CGFloat kRowChipHeight = 24.0;
+static const CGFloat kRowChipPadding = 8.0;
+static const CGFloat kRowDecisionHeight = 28.0;
+static const CGFloat kRowDecisionPadding = 16.0;
+
+// The tones the console page sent: the quick view paints with the same tokens as the console and
+// follows its changes (ThinnyConsolePaletteDidChangeNotification). The avatar keeps its own colours:
+// the blob is the identity of the app, drawn over other apps.
+static NSColor *QVColor(NSString *token) {
+    return ThinnyConsoleColor(token);
+}
+
+static NSColor *QVInk(void) { return QVColor(ThinnyConsoleTokenText); }
+static NSColor *QVMuted(void) { return QVColor(ThinnyConsoleTokenTextMuted); }
+static NSColor *QVFaint(void) { return QVColor(ThinnyConsoleTokenTextFaint); }
+static NSColor *QVYellow(void) { return QVColor(ThinnyConsoleTokenSignalYellow); }
+static NSColor *QVGreen(void) { return QVColor(ThinnyConsoleTokenSignalGreen); }
+static NSColor *QVRed(void) { return QVColor(ThinnyConsoleTokenSignalRed); }
+static NSColor *QVRedText(void) { return QVColor(ThinnyConsoleTokenSignalRedText); }
+static NSColor *QVGrey(void) { return QVColor(ThinnyConsoleTokenSignalGrey); }
+
+// A word or a glyph of the yellow signal: pale on a dark ground, as the dark palette always drew
+// it; on a light one the darkened mark, where the pale fill would not read.
+static NSColor *QVYellowText(void) {
+    return ThinnyConsoleThemeIsDark() ? QVColor(ThinnyConsoleTokenSignalYellowPale)
+                                      : QVColor(ThinnyConsoleTokenMarkYellow);
+}
+
+// The appearance the native controls of a panel read: it follows the mode the page sent.
+static NSAppearance *QVPanelAppearance(void) {
+    return [NSAppearance appearanceNamed:(ThinnyConsoleThemeIsDark() ? NSAppearanceNameDarkAqua
+                                                                     : NSAppearanceNameAqua)];
+}
+
+static NSFont *QVFont(CGFloat size, NSFontWeight weight) {
+    return [NSFont systemFontOfSize:size weight:weight];
+}
+
+static NSFont *QVBodyFont(void) {
+    return QVFont(12.0, NSFontWeightRegular);
+}
+
+// The same font with figures of one width, so the times of a column line up.
+static NSFont *QVTabular(NSFont *font) {
+    NSDictionary *attributes = @{
+        NSFontFeatureSettingsAttribute: @[@{
+            NSFontFeatureTypeIdentifierKey: @(kNumberSpacingType),
+            NSFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector),
+        }],
+    };
+    NSFont *tabular = [NSFont fontWithDescriptor:[[font fontDescriptor] fontDescriptorByAddingAttributes:attributes]
+                                             size:font.pointSize];
+    return tabular ?: font;
+}
+
+static NSTextField *QVLabel(NSFont *font, NSColor *color, NSInteger lines) {
+    NSTextField *label = [NSTextField labelWithString:@""];
+    label.font = font;
+    label.textColor = color;
+    label.alignment = NSTextAlignmentLeft;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.maximumNumberOfLines = lines;
+    label.usesSingleLineMode = (lines == 1);
+    label.cell.wraps = (lines > 1);
+    label.cell.truncatesLastVisibleLine = YES;
+    return label;
+}
+
+// How many lines of kQuickLine a text takes in a width, capped: an explicit break always counts.
+static NSInteger QVLineCount(NSString *text, NSFont *font, CGFloat width, NSInteger maxLines) {
+    if (text.length == 0) {
+        return 0;
+    }
+    NSAttributedString *measured = [[NSAttributedString alloc] initWithString:text attributes:@{ NSFontAttributeName: font }];
+    CGRect bounds = [measured boundingRectWithSize:CGSizeMake(MAX(width - 4.0, 40.0), 10000.0)
+                                            options:(NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine)
+                                            context:nil];
+    NSInteger explicit = 1;
+    for (NSUInteger index = 0; index < text.length; index += 1) {
+        if ([text characterAtIndex:index] == '\n') {
+            explicit += 1;
+        }
+    }
+    NSInteger wrapped = (NSInteger)ceil(bounds.size.height / kQuickLine);
+    return MIN(maxLines, MAX(1, MAX(explicit, wrapped)));
+}
+
+static CGFloat QVTextWidth(NSString *text, NSFont *font) {
+    return ceil([text sizeWithAttributes:@{ NSFontAttributeName: font }].width);
+}
+
+// The height a text wraps to in a width, as the label of that width draws it.
+static CGFloat QVTextHeight(NSString *text, NSFont *font, CGFloat width) {
+    NSAttributedString *measured = [[NSAttributedString alloc] initWithString:text attributes:@{ NSFontAttributeName: font }];
+    CGRect bounds = [measured boundingRectWithSize:CGSizeMake(MAX(width - 4.0, 40.0), 10000.0)
+                                            options:NSStringDrawingUsesLineFragmentOrigin
+                                            context:nil];
+    return ceil(bounds.size.height);
+}
+
+// The words up to a cut never end on their punctuation: the ellipsis of the cut says the end.
+static NSString *QVTrimForCut(NSString *text) {
+    NSMutableCharacterSet *marks = [[NSCharacterSet whitespaceAndNewlineCharacterSet] mutableCopy];
+    [marks addCharactersInString:@",;:.!?…"];
+    return [text stringByTrimmingCharactersInSet:marks];
+}
+
+// The longest run of whole words of a line that fits a height with its ellipsis.
+static NSString *QVCut(NSString *line, NSFont *font, CGFloat width, CGFloat room) {
+    NSArray<NSString *> *words = [line componentsSeparatedByString:@" "];
+    NSInteger low = 1;
+    NSInteger high = (NSInteger)words.count;
+    NSString *best = nil;
+    while (low <= high) {
+        NSInteger middle = (low + high) / 2;
+        NSString *head = [[words subarrayWithRange:NSMakeRange(0, (NSUInteger)middle)] componentsJoinedByString:@" "];
+        NSString *candidate = [QVTrimForCut(head) stringByAppendingString:@"…"];
+        if (QVTextHeight(candidate, font, width) <= room + 0.5) {
+            best = candidate;
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return best ?: @"…";
+}
+
+// Keeps a text within a number of lines and marks the cut itself. A field asked to truncate
+// adds its ellipsis after the last whole line it keeps, which doubles a full stop that ends it.
+static NSString *QVClipped(NSString *text, NSFont *font, CGFloat width, NSInteger maxLines) {
+    CGFloat room = maxLines * kQuickLine;
+    NSMutableArray<NSString *> *kept = [NSMutableArray array];
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    for (NSUInteger index = 0; index < lines.count; index += 1) {
+        NSString *line = lines[index];
+        CGFloat height = QVTextHeight(line, font, width);
+        BOOL fits = (height <= room + 0.5);
+        BOOL last = (index + 1 == lines.count);
+        if (fits && (last || (room - height >= kQuickLine - 0.5))) {
+            [kept addObject:line];
+            room -= height;
+            continue;
+        }
+        [kept addObject:QVCut(line, font, width, MAX(room, kQuickLine))];
+        break;
+    }
+    return [kept componentsJoinedByString:@"\n"];
+}
+
+static CGFloat QVChipWidth(NSString *title) {
+    return QVTextWidth(title, QVFont(12.0, NSFontWeightMedium)) + 2.0 * kRowChipPadding;
+}
+
+static CGFloat QVDecisionWidth(NSString *title) {
+    return QVTextWidth(title, QVFont(12.0, NSFontWeightSemibold)) + 2.0 * kRowDecisionPadding;
+}
+
+// The colour of the dot of a row. A row that waits for the owner wears Signal Yellow and is drawn
+// as an open ring (QVDotIsOpen), as on the Slime: there, no word sits beside the dot, and the grey
+// of the idle ones would hide the very thing the owner is needed for. The ring is a thin stroke and
+// takes the mark of the theme (darkened on a light one); the filled dots keep the signal fills.
+static NSColor *QVDotColor(ThinnyQuickState state) {
+    if ([state isEqualToString:ThinnyQuickStateWaiting]) {
+        return QVColor(ThinnyConsoleTokenMarkYellow);
+    }
+    if ([state isEqualToString:ThinnyQuickStateRunning] || [state isEqualToString:ThinnyQuickStatePlanning]) {
+        return QVYellow();
+    }
+    if ([state isEqualToString:ThinnyQuickStateFailed]) {
+        return QVRed();
+    }
+    if ([state isEqualToString:ThinnyQuickStateDone]) {
+        return QVGreen();
+    }
+    return QVGrey();
+}
+
+static BOOL QVDotIsOpen(ThinnyQuickState state) {
+    return [state isEqualToString:ThinnyQuickStateWaiting];
+}
+
+// The state word is a glyph on the row: the marks of the theme, darkened on a light ground, except
+// the red one whose token already darkens with the theme.
+static NSColor *QVWordColor(ThinnyQuickState state) {
+    if ([state isEqualToString:ThinnyQuickStateRunning] || [state isEqualToString:ThinnyQuickStatePlanning]) {
+        return QVColor(ThinnyConsoleTokenMarkYellow);
+    }
+    if ([state isEqualToString:ThinnyQuickStateWaiting]) {
+        return QVYellowText();
+    }
+    if ([state isEqualToString:ThinnyQuickStateFailed]) {
+        return QVRedText();
+    }
+    if ([state isEqualToString:ThinnyQuickStateDone]) {
+        return QVColor(ThinnyConsoleTokenMarkGreen);
+    }
+    return QVFaint();
+}
+
+// The faint line under a title: the lead, the state word in its colour, then a time.
+static NSAttributedString *QVTail(ThinnyQuickRow *row) {
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] init];
+    NSDictionary *faint = @{ NSFontAttributeName: QVFont(11.0, NSFontWeightRegular), NSForegroundColorAttributeName: QVFaint() };
+    NSDictionary *word = @{ NSFontAttributeName: QVFont(11.0, NSFontWeightSemibold), NSForegroundColorAttributeName: QVWordColor(row.state) };
+    if (row.tailLead.length > 0) {
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:row.tailLead attributes:faint]];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:@" · " attributes:faint]];
+    }
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:row.tailWord ?: @"" attributes:word]];
+    if (row.tailRest.length > 0) {
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:row.tailRest attributes:faint]];
+    }
+    return text;
+}
+
+static void QVAnimate(void) {
+    [CATransaction begin];
+    [CATransaction setAnimationDuration:kQuickMotion];
+    [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithControlPoints:0.2 :0.0 :0.0 :1.0]];
+}
 
 @interface ThinnyDrawerPanel : NSPanel
+@property (nonatomic, copy, nullable) void (^onEscape)(void);
 @end
 
 @implementation ThinnyDrawerPanel
@@ -18,6 +271,12 @@ static const CGFloat kDrawerHeight = 464.0;
 }
 - (BOOL)canBecomeMainWindow {
     return NO;
+}
+// Escape comes up the responder chain from the field or the button that has the focus.
+- (void)cancelOperation:(id)sender {
+    if (self.onEscape) {
+        self.onEscape();
+    }
 }
 @end
 
@@ -30,12 +289,202 @@ static const CGFloat kDrawerHeight = 464.0;
 }
 @end
 
-@interface ThinnyActionButton : NSButton
+// What a control of the quick view hands back with its click.
+@protocol ThinnyQuickPayload <NSObject>
 @property (nonatomic, copy, nullable) NSString *payloadId;
 @property (nonatomic, copy, nullable) NSString *payloadAction;
 @end
 
-@implementation ThinnyActionButton
+@interface ThinnyQuickButton (Payload) <ThinnyQuickPayload>
+@end
+
+// One row of the reading column: a dot, a title, a faint line of state, an optional excerpt, and
+// what there is to click on the right.
+@interface ThinnyQuickRowView : ThinnyFlippedView <ThinnyQuickPayload>
+@property (nonatomic, copy, nullable) NSString *payloadId;
+@property (nonatomic, copy, nullable) NSString *payloadAction;
+- (instancetype)initWithRow:(ThinnyQuickRow *)row
+                     target:(id)target
+               rowSelector:(SEL)rowSelector
+          approvalSelector:(SEL)approvalSelector;
+@end
+
+@implementation ThinnyQuickRowView {
+    BOOL _hovered;
+    NSTrackingArea *_hoverArea;
+    __weak id _target;
+    SEL _selector;
+}
+
+- (ThinnyQuickButton *)chipTitled:(NSString *)title row:(ThinnyQuickRow *)row target:(id)target selector:(SEL)selector {
+    ThinnyQuickButton *chip = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStyleChip title:title target:target action:selector];
+    chip.payloadId = row.sessionId;
+    chip.payloadAction = row.action;
+    return chip;
+}
+
+- (instancetype)initWithRow:(ThinnyQuickRow *)row
+                     target:(id)target
+               rowSelector:(SEL)rowSelector
+          approvalSelector:(SEL)approvalSelector {
+    self = [super initWithFrame:NSMakeRect(0, 0, kRowWidth, kRowDetailTop)];
+    if (!self) {
+        return self;
+    }
+    self.wantsLayer = YES;
+    self.layer.cornerRadius = kRowRadius;
+    self.payloadId = row.sessionId;
+    self.payloadAction = row.action;
+    _target = target;
+    _selector = rowSelector;
+
+    BOOL isRoutine = [row.kind isEqualToString:ThinnyQuickKindRoutine];
+    NSString *chipTitle = row.action ? ThinnyT([row.action isEqualToString:ThinnyQuickActionReport] ? ThinnyTextQuickReport : ThinnyTextOpen) : nil;
+    CGFloat chipWidth = chipTitle ? QVChipWidth(chipTitle) : 0.0;
+
+    NSView *dot = [[NSView alloc] initWithFrame:NSMakeRect(kRowPadX, kRowPadTop + (kRowLine1Height - kRowDotSize) / 2.0, kRowDotSize, kRowDotSize)];
+    dot.wantsLayer = YES;
+    dot.layer.cornerRadius = kRowDotSize / 2.0;
+    if (QVDotIsOpen(row.state)) {
+        // The ring of 2 px is drawn inside the 8 px of the dot, which keeps the width of every row.
+        dot.layer.borderWidth = 2.0;
+        dot.layer.borderColor = QVDotColor(row.state).CGColor;
+    } else {
+        dot.layer.backgroundColor = QVDotColor(row.state).CGColor;
+    }
+    [self addSubview:dot];
+
+    // Line 1: the title, and at its right the next run of a task or the chip of a conversation.
+    CGFloat rightWidth = 0.0;
+    if (isRoutine) {
+        NSTextField *meta = QVLabel(QVTabular(QVFont(12.0, NSFontWeightSemibold)), QVFaint(), 1);
+        meta.alignment = NSTextAlignmentRight;
+        meta.stringValue = row.meta ?: @"";
+        // The field keeps 2 px on each side of its text: the frame is 8 px wider than the words.
+        CGFloat metaWidth = MIN(kRowTextWidth * 0.6, QVTextWidth(row.meta ?: @"", meta.font) + 8.0);
+        meta.frame = NSMakeRect(kRowWidth - kRowPadX - metaWidth, kRowPadTop + (kRowLine1Height - kQuickLine) / 2.0, metaWidth, kQuickLine);
+        [self addSubview:meta];
+        rightWidth = metaWidth + kQuickPad / 2.0;
+    } else if (chipTitle) {
+        ThinnyQuickButton *chip = [self chipTitled:chipTitle row:row target:target selector:rowSelector];
+        [chip setFrame:NSMakeRect(kRowWidth - kRowPadX - chipWidth, kRowPadTop, chipWidth, kRowChipHeight)];
+        [self addSubview:chip];
+        rightWidth = chipWidth + kQuickPad / 2.0;
+    }
+
+    NSTextField *title = QVLabel(QVFont(14.0, NSFontWeightSemibold), QVInk(), 1);
+    title.stringValue = row.title ?: @"";
+    title.frame = NSMakeRect(kRowTextX, kRowPadTop + (kRowLine1Height - kRowTitleHeight) / 2.0, kRowTextWidth - rightWidth, kRowTitleHeight);
+    [self addSubview:title];
+
+    // Line 2: the project and the agent (or the rhythm), the state word in its colour, a time.
+    CGFloat tailWidth = kRowTextWidth;
+    BOOL chipBesideDetail = (isRoutine && chipTitle && row.detail.length > 0);
+    if (isRoutine && chipTitle && row.detail.length == 0) {
+        ThinnyQuickButton *chip = [self chipTitled:chipTitle row:row target:target selector:rowSelector];
+        [chip setFrame:NSMakeRect(kRowWidth - kRowPadX - chipWidth, kRowTailTop + (kQuickLine - kRowChipHeight) / 2.0, chipWidth, kRowChipHeight)];
+        [self addSubview:chip];
+        tailWidth -= chipWidth + kQuickPad / 2.0;
+    }
+    NSTextField *tail = QVLabel(QVFont(11.0, NSFontWeightRegular), QVFaint(), 1);
+    tail.attributedStringValue = QVTail(row);
+    tail.frame = NSMakeRect(kRowTextX, kRowTailTop, tailWidth, kQuickLine);
+    [self addSubview:tail];
+
+    // Then the tool a permission is asked for, and the excerpt or the step.
+    CGFloat y = kRowDetailTop;
+    if (row.detailLead.length > 0) {
+        NSTextField *lead = QVLabel([NSFont monospacedSystemFontOfSize:12.0 weight:NSFontWeightSemibold], QVYellowText(), 1);
+        lead.stringValue = row.detailLead;
+        lead.frame = NSMakeRect(kRowTextX, y, kRowTextWidth, kQuickLine);
+        [self addSubview:lead];
+        y += kQuickLine + 4.0;
+    }
+    if (row.detail.length > 0) {
+        CGFloat detailWidth = kRowTextWidth - (chipBesideDetail ? chipWidth + kQuickPad / 2.0 : 0.0);
+        NSString *detailText = QVClipped(row.detail, QVBodyFont(), detailWidth, 2);
+        NSInteger lines = QVLineCount(detailText, QVBodyFont(), detailWidth, 2);
+        NSTextField *detail = QVLabel(QVBodyFont(), QVMuted(), 2);
+        detail.stringValue = detailText;
+        detail.frame = NSMakeRect(kRowTextX, y, detailWidth, lines * kQuickLine);
+        [self addSubview:detail];
+        if (chipBesideDetail) {
+            ThinnyQuickButton *chip = [self chipTitled:chipTitle row:row target:target selector:rowSelector];
+            [chip setFrame:NSMakeRect(kRowWidth - kRowPadX - chipWidth, y + (kQuickLine - kRowChipHeight) / 2.0, chipWidth, kRowChipHeight)];
+            [self addSubview:chip];
+        }
+        y += lines * kQuickLine + 4.0;
+    }
+    if (row.approvalId.length > 0) {
+        y += 4.0;
+        CGFloat denyWidth = QVDecisionWidth(ThinnyT(ThinnyTextDeny));
+        CGFloat allowWidth = QVDecisionWidth(ThinnyT(ThinnyTextAllow));
+        ThinnyQuickButton *deny = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStyleSecondary title:ThinnyT(ThinnyTextDeny) target:target action:approvalSelector];
+        deny.payloadId = row.approvalId;
+        deny.payloadAction = @"deny";
+        [deny setFrame:NSMakeRect(kRowWidth - kRowPadX - denyWidth, y, denyWidth, kRowDecisionHeight)];
+        ThinnyQuickButton *allow = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStylePrimary title:ThinnyT(ThinnyTextAllow) target:target action:approvalSelector];
+        allow.payloadId = row.approvalId;
+        allow.payloadAction = @"allow";
+        [allow setFrame:NSMakeRect(NSMinX(deny.frame) - kQuickPad / 2.0 - allowWidth, y, allowWidth, kRowDecisionHeight)];
+        [self addSubview:deny];
+        [self addSubview:allow];
+        y += kRowDecisionHeight;
+    }
+    self.frame = NSMakeRect(0, 0, kRowWidth, y + kRowPadBottom);
+    return self;
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_hoverArea) {
+        [self removeTrackingArea:_hoverArea];
+        _hoverArea = nil;
+    }
+    if (!self.payloadAction) {
+        return;
+    }
+    _hoverArea = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                               options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect)
+                                                 owner:self
+                                              userInfo:nil];
+    [self addTrackingArea:_hoverArea];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    _hovered = YES;
+    [self paintHover];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    _hovered = NO;
+    [self paintHover];
+}
+
+- (void)paintHover {
+    QVAnimate();
+    self.layer.backgroundColor = (_hovered && self.payloadAction) ? QVColor(ThinnyConsoleTokenStripHover).CGColor : nil;
+    [CATransaction commit];
+}
+
+// The whole row answers like its chip: a wider target for the same action.
+- (void)mouseUp:(NSEvent *)event {
+    if (!self.payloadAction) {
+        return;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    id target = _target;
+    if (NSPointInRect(point, self.bounds) && target) {
+        [NSApp sendAction:_selector to:target from:self];
+    }
+}
+
+- (void)resetCursorRects {
+    if (self.payloadAction) {
+        [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]];
+    }
+}
+
 @end
 
 @interface SlimePanelController () <SlimeCanvasViewDelegate, NSTextFieldDelegate>
@@ -51,19 +500,31 @@ static const CGFloat kDrawerHeight = 464.0;
 @property (nonatomic, copy) NSString *currentVoiceState;
 @property (nonatomic, copy) NSString *jarvisText;
 @property (nonatomic, assign) BOOL jarvisTextIsLive;
-// YES while the Jarvis line is still the greeting shown at launch, which follows the language
-// and the assistant name; the first transcript or reply replaces it for good.
+// YES until the first transcript or reply: the greeting is not shown in the quick view.
 @property (nonatomic, assign) BOOL jarvisTextIsGreeting;
 
-// Persistent drawer controls
-@property (nonatomic, strong) NSTextField *moodLabel;
-@property (nonatomic, strong) NSButton *langButton;
-@property (nonatomic, strong) NSTextField *jarvisOutputLabel;
-@property (nonatomic, strong) NSTextField *jarvisHeaderLabel;
-@property (nonatomic, strong) NSButton *voiceButton;
-@property (nonatomic, strong) NSTextField *promptField;
+// The quick view, built on first open.
+@property (nonatomic, strong) ThinnyFlippedView *quickRoot;
+@property (nonatomic, strong) NSTextField *nameLabel;
+@property (nonatomic, strong) NSTextField *statusLine;
+@property (nonatomic, strong) NSTextField *jarvisLine;
+@property (nonatomic, strong) NSView *headerDivider;
+@property (nonatomic, strong) ThinnyQuickButton *langChip;
+@property (nonatomic, strong) ThinnyQuickButton *dashboardChip;
+@property (nonatomic, strong) ThinnyQuickButton *closeChip;
 @property (nonatomic, strong) NSScrollView *listScrollView;
-@property (nonatomic, strong) ThinnyFlippedView *listDocumentView;
+@property (nonatomic, strong) ThinnyFlippedView *listDocument;
+@property (nonatomic, assign) CGFloat listContentHeight;
+@property (nonatomic, strong) NSView *footBand;
+@property (nonatomic, strong) NSView *composerShell;
+@property (nonatomic, strong) ThinnyQuickButton *voiceButton;
+@property (nonatomic, strong) NSTextField *promptField;
+@property (nonatomic, strong) ThinnyQuickButton *sendButton;
+// The relative times of the rows are said again every minute while the view is open.
+@property (nonatomic, strong, nullable) NSTimer *refreshTimer;
+@property (nonatomic, assign) BOOL needsLayout;
+// Whether the composer field holds the focus: its shell border reads stronger then.
+@property (nonatomic, assign) BOOL composerFocused;
 @end
 
 @implementation SlimePanelController
@@ -74,13 +535,22 @@ static const CGFloat kDrawerHeight = 464.0;
         _currentState = [ThinnySlimeState defaultState];
         _currentSettings = [ThinnySettingsState defaultSettings];
         _currentVoiceState = @"idle";
+        _jarvisText = @"";
         _jarvisTextIsGreeting = YES;
-        _jarvisText = ThinnyT(ThinnyTextReady);
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onConsolePaletteChanged:)
+                                                     name:ThinnyConsolePaletteDidChangeNotification
+                                                   object:nil];
         [self buildSlimePanel];
-        // The drawer is built lazily on first open: it is closed most of the time and its
-        // panel + controls + session list would otherwise sit in memory for nothing.
+        // The quick view is built lazily on first open: it is closed most of the time and its
+        // panel, controls and rows would otherwise sit in memory for nothing.
     }
     return self;
+}
+
+- (void)dealloc {
+    [_refreshTimer invalidate];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)ensureDrawerBuilt {
@@ -88,45 +558,7 @@ static const CGFloat kDrawerHeight = 464.0;
         return;
     }
     [self buildDrawerPanel];
-    // The drawer was just created: bring it up to date with everything received so far
-    [self applyStateToDrawer];
-    [self applySettingsToDrawer];
-    [self applyVoiceStateToDrawer];
-    [self applyJarvisTextToDrawer];
-}
-
-#pragma mark - Color Palette (Flat, Opaque, Neutral Borders)
-
-- (NSColor *)colorSurfaceBg {
-    return [NSColor colorWithSRGBRed:0.075 green:0.086 blue:0.106 alpha:1.0]; // #13161b
-}
-
-- (NSColor *)colorCardBg {
-    return [NSColor colorWithSRGBRed:0.102 green:0.122 blue:0.153 alpha:1.0]; // #1a1f27
-}
-
-- (NSColor *)colorButtonBg {
-    return [NSColor colorWithSRGBRed:0.133 green:0.157 blue:0.200 alpha:1.0]; // #222833
-}
-
-- (NSColor *)colorAccentButtonBg {
-    return [NSColor colorWithSRGBRed:0.165 green:0.460 blue:0.420 alpha:1.0]; // flat teal
-}
-
-- (NSColor *)colorDangerButtonBg {
-    return [NSColor colorWithSRGBRed:0.490 green:0.180 blue:0.190 alpha:1.0]; // flat muted crimson
-}
-
-- (NSColor *)colorBorderNeutral {
-    return [NSColor colorWithSRGBRed:0.165 green:0.188 blue:0.231 alpha:1.0]; // #2a303b
-}
-
-- (NSColor *)colorTextPrimary {
-    return [NSColor colorWithSRGBRed:0.930 green:0.945 blue:0.965 alpha:1.0];
-}
-
-- (NSColor *)colorTextSecondary {
-    return [NSColor colorWithSRGBRed:0.575 green:0.620 blue:0.690 alpha:1.0];
+    [self layoutQuickView];
 }
 
 #pragma mark - Build Floating Slime Panel
@@ -182,53 +614,23 @@ static const CGFloat kDrawerHeight = 464.0;
     [defaults setDouble:(double)origin.y forKey:kPrefSlimeOriginY];
 }
 
-#pragma mark - Build Opaque Flat Drawer Panel
+#pragma mark - Build the Quick View
 
-- (NSButton *)makeFlatButtonWithTitle:(NSString *)title
-                                frame:(NSRect)frame
-                           background:(NSColor *)bgColor
-                               target:(id)target
-                               action:(SEL)action {
-    ThinnyActionButton *btn = [[ThinnyActionButton alloc] initWithFrame:frame];
-    btn.bordered = NO;
-    btn.bezelStyle = NSBezelStyleRegularSquare;
-    btn.wantsLayer = YES;
-    btn.layer.backgroundColor = bgColor.CGColor;
-    btn.layer.borderColor = [self colorBorderNeutral].CGColor;
-    btn.layer.borderWidth = 1.0;
-    btn.layer.cornerRadius = 4.0;
-    btn.target = target;
-    btn.action = action;
-
-    NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
-    para.alignment = NSTextAlignmentCenter;
-    NSAttributedString *attr = [[NSAttributedString alloc] initWithString:title attributes:@{
-        NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName: [self colorTextPrimary],
-        NSParagraphStyleAttributeName: para
-    }];
-    btn.attributedTitle = attr;
-    return btn;
+- (NSView *)hairlineWithColor:(NSColor *)color {
+    NSView *line = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, 1.0)];
+    line.wantsLayer = YES;
+    line.layer.backgroundColor = color.CGColor;
+    return line;
 }
 
-- (NSTextField *)makeLabelWithText:(NSString *)text
-                             frame:(NSRect)frame
-                              font:(NSFont *)font
-                             color:(NSColor *)color {
-    NSTextField *label = [[NSTextField alloc] initWithFrame:frame];
-    label.stringValue = text ?: @"";
-    label.font = font;
-    label.textColor = color;
-    label.editable = NO;
-    label.selectable = NO;
-    label.bezeled = NO;
-    label.drawsBackground = NO;
-    label.lineBreakMode = NSLineBreakByTruncatingTail;
-    return label;
+- (ThinnyQuickButton *)chipWithTitle:(NSString *)title action:(SEL)action {
+    ThinnyQuickButton *chip = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStyleChip title:title target:self action:action];
+    chip.cornerRadius = 6.0;
+    return chip;
 }
 
 - (void)buildDrawerPanel {
-    NSRect frame = NSMakeRect(0, 0, kDrawerWidth, kDrawerHeight);
+    NSRect frame = NSMakeRect(0, 0, kQuickViewWidth, 320.0);
     ThinnyDrawerPanel *panel = [[ThinnyDrawerPanel alloc] initWithContentRect:frame
                                                                     styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
                                                                       backing:NSBackingStoreBuffered
@@ -236,143 +638,322 @@ static const CGFloat kDrawerHeight = 464.0;
     panel.level = NSStatusWindowLevel;
     panel.collectionBehavior = (NSWindowCollectionBehaviorCanJoinAllSpaces |
                                 NSWindowCollectionBehaviorFullScreenAuxiliary);
-    panel.opaque = YES;
-    panel.backgroundColor = [self colorSurfaceBg];
+    // The 12 px corners are those of the view: nothing is drawn behind them.
+    panel.opaque = NO;
+    panel.backgroundColor = [NSColor clearColor];
     panel.hasShadow = YES;
     panel.hidesOnDeactivate = NO;
-    panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    panel.animationBehavior = NSWindowAnimationBehaviorNone;
+    panel.appearance = QVPanelAppearance();
+    __weak SlimePanelController *weakSelf = self;
+    panel.onEscape = ^{
+        [weakSelf closeDrawer];
+    };
 
-    ThinnyFlippedView *root = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kDrawerWidth, kDrawerHeight)];
+    ThinnyFlippedView *root = [[ThinnyFlippedView alloc] initWithFrame:frame];
     root.wantsLayer = YES;
-    root.layer.backgroundColor = [self colorSurfaceBg].CGColor;
-    root.layer.borderColor = [self colorBorderNeutral].CGColor;
+    root.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    root.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
     root.layer.borderWidth = 1.0;
-    root.layer.cornerRadius = 8.0;
+    root.layer.cornerRadius = 12.0;
     root.layer.masksToBounds = YES;
     panel.contentView = root;
+    self.quickRoot = root;
 
-    // 1. Header bar (y = 0..48, padding 16 left/right)
-    NSView *header = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kDrawerWidth, 48)];
-    header.wantsLayer = YES;
-    header.layer.backgroundColor = [self colorCardBg].CGColor;
-    [root addSubview:header];
+    // 1. The identity: the name over one line that counts what is at work.
+    self.nameLabel = QVLabel(QVFont(13.0, NSFontWeightSemibold), QVInk(), 1);
+    self.statusLine = QVLabel(QVTabular(QVFont(11.0, NSFontWeightRegular)), QVFaint(), 1);
+    self.jarvisLine = QVLabel(QVBodyFont(), QVMuted(), 2);
+    self.headerDivider = [self hairlineWithColor:QVColor(ThinnyConsoleTokenLine)];
+    self.langChip = [self chipWithTitle:@"FR" action:@selector(onToggleLanguageClicked:)];
+    self.dashboardChip = [self chipWithTitle:ThinnyT(ThinnyTextDashboard) action:@selector(onDashboardClicked:)];
+    self.closeChip = [self chipWithTitle:ThinnyT(ThinnyTextClose) action:@selector(onCloseDrawerClicked:)];
+    for (NSView *view in @[self.nameLabel, self.statusLine, self.jarvisLine, self.headerDivider, self.langChip, self.dashboardChip, self.closeChip]) {
+        [root addSubview:view];
+    }
 
-    NSView *headerDivider = [[NSView alloc] initWithFrame:NSMakeRect(0, 47, kDrawerWidth, 1)];
-    headerDivider.wantsLayer = YES;
-    headerDivider.layer.backgroundColor = [self colorBorderNeutral].CGColor;
-    [header addSubview:headerDivider];
+    // 2. The reading column: conversations at work, then the automatic tasks.
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, 100.0)];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.drawsBackground = NO;
+    scroll.borderType = NSNoBorder;
+    scroll.scrollerStyle = NSScrollerStyleOverlay;
+    ThinnyFlippedView *document = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, 100.0)];
+    scroll.documentView = document;
+    self.listScrollView = scroll;
+    self.listDocument = document;
+    [root addSubview:scroll];
 
-    NSTextField *titleLabel = [self makeLabelWithText:@"ThinnyTT"
-                                                frame:NSMakeRect(16, 8, 96, 18)
-                                                 font:[NSFont systemFontOfSize:13.5 weight:NSFontWeightSemibold]
-                                                color:[self colorTextPrimary]];
-    [header addSubview:titleLabel];
+    // 3. The composer of Jarvis, docked at the foot on the ground tone.
+    self.footBand = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, kQuickFootHeight)];
+    self.footBand.wantsLayer = YES;
+    self.footBand.layer.backgroundColor = QVColor(ThinnyConsoleTokenGround).CGColor;
+    [root addSubview:self.footBand];
 
-    self.moodLabel = [self makeLabelWithText:@"Idle"
-                                       frame:NSMakeRect(16, 26, 130, 15)
-                                        font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                       color:[self colorTextSecondary]];
-    [header addSubview:self.moodLabel];
+    self.composerShell = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(kQuickPad, kQuickPad, kQuickViewWidth - 2.0 * kQuickPad, 56.0)];
+    self.composerShell.wantsLayer = YES;
+    self.composerShell.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.composerShell.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
+    self.composerShell.layer.borderWidth = 1.0;
+    self.composerShell.layer.cornerRadius = 16.0;
+    self.composerShell.layer.shadowColor = [NSColor blackColor].CGColor;
+    self.composerShell.layer.shadowOpacity = 0.3;
+    self.composerShell.layer.shadowRadius = 6.0;
+    self.composerShell.layer.shadowOffset = CGSizeMake(0.0, -4.0);
+    [self.footBand addSubview:self.composerShell];
 
-    self.langButton = [self makeFlatButtonWithTitle:@"FR"
-                                              frame:NSMakeRect(kDrawerWidth - 196, 11, 36, 26)
-                                         background:[self colorButtonBg]
-                                             target:self
-                                             action:@selector(onToggleLanguageClicked:)];
-    [header addSubview:self.langButton];
+    self.voiceButton = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStyleVoice title:ThinnyT(ThinnyTextSpeak) target:self action:@selector(onToggleVoiceClicked:)];
+    self.voiceButton.cornerRadius = 18.0;
+    self.voiceButton.imagePosition = NSImageLeading;
+    self.voiceButton.imageScaling = NSImageScaleProportionallyDown;
 
-    NSButton *dashboardBtn = [self makeFlatButtonWithTitle:ThinnyT(ThinnyTextDashboard)
-                                                     frame:NSMakeRect(kDrawerWidth - 152, 11, 82, 26)
-                                                background:[self colorButtonBg]
-                                                    target:self
-                                                    action:@selector(onDashboardClicked:)];
-    [header addSubview:dashboardBtn];
-
-    NSButton *closeBtn = [self makeFlatButtonWithTitle:ThinnyT(ThinnyTextClose)
-                                                 frame:NSMakeRect(kDrawerWidth - 62, 11, 46, 26)
-                                            background:[self colorButtonBg]
-                                                target:self
-                                                action:@selector(onCloseDrawerClicked:)];
-    [header addSubview:closeBtn];
-
-    // 2. Live Jarvis box (y = 56..168)
-    NSView *jarvisBox = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(16, 56, kDrawerWidth - 32, 108)];
-    jarvisBox.wantsLayer = YES;
-    jarvisBox.layer.backgroundColor = [self colorCardBg].CGColor;
-    jarvisBox.layer.borderColor = [self colorBorderNeutral].CGColor;
-    jarvisBox.layer.borderWidth = 1.0;
-    jarvisBox.layer.cornerRadius = 6.0;
-    [root addSubview:jarvisBox];
-
-    // Wide enough for the longest assistant name, up to the voice button
-    self.jarvisHeaderLabel = [self makeLabelWithText:ThinnyT(ThinnyTextJarvis)
-                                               frame:NSMakeRect(12, 8, 264, 16)
-                                                font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold]
-                                               color:[self colorTextSecondary]];
-    [jarvisBox addSubview:self.jarvisHeaderLabel];
-
-    self.voiceButton = [self makeFlatButtonWithTitle:ThinnyT(ThinnyTextSpeak)
-                                               frame:NSMakeRect((kDrawerWidth - 32) - 76, 6, 64, 24)
-                                          background:[self colorAccentButtonBg]
-                                              target:self
-                                              action:@selector(onToggleVoiceClicked:)];
-    [jarvisBox addSubview:self.voiceButton];
-
-    self.jarvisOutputLabel = [self makeLabelWithText:self.jarvisText
-                                               frame:NSMakeRect(12, 30, (kDrawerWidth - 32) - 24, 34)
-                                                font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular]
-                                               color:[self colorTextPrimary]];
-    self.jarvisOutputLabel.maximumNumberOfLines = 2;
-    self.jarvisOutputLabel.usesSingleLineMode = NO;
-    self.jarvisOutputLabel.cell.wraps = YES;
-    [jarvisBox addSubview:self.jarvisOutputLabel];
-
-    NSTextField *promptInput = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 70, (kDrawerWidth - 32) - 84, 26)];
-    promptInput.placeholderString = ThinnyT(ThinnyTextAskJarvis);
-    promptInput.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
-    promptInput.textColor = [self colorTextPrimary];
-    promptInput.backgroundColor = [self colorSurfaceBg];
-    promptInput.drawsBackground = YES;
+    NSTextField *promptInput = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 100.0, 40.0)];
+    promptInput.font = QVFont(13.0, NSFontWeightRegular);
+    promptInput.textColor = QVInk();
+    promptInput.backgroundColor = [NSColor clearColor];
+    promptInput.drawsBackground = NO;
     promptInput.bezeled = NO;
+    promptInput.bordered = NO;
     promptInput.focusRingType = NSFocusRingTypeNone;
-    promptInput.wantsLayer = YES;
-    promptInput.layer.borderColor = [self colorBorderNeutral].CGColor;
-    promptInput.layer.borderWidth = 1.0;
-    promptInput.layer.cornerRadius = 4.0;
+    promptInput.lineBreakMode = NSLineBreakByTruncatingTail;
+    promptInput.usesSingleLineMode = YES;
     promptInput.delegate = self;
     promptInput.target = self;
     promptInput.action = @selector(onSubmitPromptAction:);
     self.promptField = promptInput;
-    [jarvisBox addSubview:promptInput];
 
-    NSButton *sendBtn = [self makeFlatButtonWithTitle:ThinnyT(ThinnyTextSend)
-                                                frame:NSMakeRect((kDrawerWidth - 32) - 64, 70, 52, 26)
-                                           background:[self colorButtonBg]
-                                               target:self
-                                               action:@selector(onSubmitPromptAction:)];
-    [jarvisBox addSubview:sendBtn];
+    self.sendButton = [ThinnyQuickButton buttonWithStyle:ThinnyQuickButtonStylePrimary title:ThinnyT(ThinnyTextSend) target:self action:@selector(onSubmitPromptAction:)];
+    self.sendButton.cornerRadius = 12.0;
 
-    // 3. Scrollable Approvals + Open Sessions list (y = 176..kDrawerHeight-16)
-    CGFloat scrollY = 176.0;
-    CGFloat scrollH = kDrawerHeight - scrollY - 16.0;
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(16, scrollY, kDrawerWidth - 32, scrollH)];
-    scroll.hasVerticalScroller = YES;
-    scroll.autohidesScrollers = YES;
-    scroll.drawsBackground = YES;
-    scroll.backgroundColor = [self colorSurfaceBg];
-    scroll.borderType = NSNoBorder;
-
-    ThinnyFlippedView *docView = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kDrawerWidth - 32, scrollH)];
-    docView.wantsLayer = YES;
-    docView.layer.backgroundColor = [self colorSurfaceBg].CGColor;
-    scroll.documentView = docView;
-
-    self.listScrollView = scroll;
-    self.listDocumentView = docView;
-    [root addSubview:scroll];
+    for (NSView *view in @[self.voiceButton, self.promptField, self.sendButton]) {
+        [self.composerShell addSubview:view];
+    }
 
     self.drawerPanel = panel;
-    [self rebuildScrollableContent];
+}
+
+// The words that never depend on the state: they follow the language only.
+- (void)refreshStaticTitles {
+    self.langChip.title = ThinnyInterfaceLanguage().uppercaseString;
+    self.dashboardChip.title = ThinnyT(ThinnyTextDashboard);
+    self.dashboardChip.toolTip = ThinnyT(ThinnyTextOpenWindow);
+    self.closeChip.title = ThinnyT(ThinnyTextClose);
+    self.closeChip.toolTip = ThinnyT(ThinnyTextQuickCloseHint);
+    self.sendButton.title = ThinnyT(ThinnyTextSend);
+    for (ThinnyQuickButton *chip in @[self.langChip, self.dashboardChip, self.closeChip, self.sendButton]) {
+        [chip refreshAppearance];
+    }
+    NSFont *font = QVFont(13.0, NSFontWeightRegular);
+    self.promptField.placeholderAttributedString = [[NSAttributedString alloc] initWithString:ThinnyT(ThinnyTextAskJarvis)
+                                                                                      attributes:@{
+                                                                                          NSFontAttributeName: font,
+                                                                                          NSForegroundColorAttributeName: QVFaint(),
+                                                                                      }];
+}
+
+- (NSString *)quickJarvisLine {
+    if (self.jarvisTextIsGreeting || self.jarvisText.length == 0) {
+        return nil;
+    }
+    NSString *text = ThinnyQuickPlain(self.jarvisText);
+    if (text.length == 0) {
+        return nil;
+    }
+    // What the dictation hears is quoted, so it never reads as a reply.
+    return self.jarvisTextIsLive ? ThinnyTF(ThinnyTextQuickHeard, text) : text;
+}
+
+- (void)layoutQuickView {
+    if (!self.drawerPanel) {
+        return;
+    }
+    CGFloat width = kQuickViewWidth;
+    [self refreshStaticTitles];
+
+    // The header follows its content: the Jarvis line comes and goes.
+    self.nameLabel.stringValue = self.currentSettings.assistantName.length > 0 ? self.currentSettings.assistantName : @"Jarvis";
+    self.statusLine.stringValue = ThinnyQuickStatusLine(self.currentState, self.currentVoiceState, [NSDate date]);
+    CGFloat headerWidth = width - 2.0 * kQuickPad;
+    NSString *line = [self quickJarvisLine];
+    if (line) {
+        line = QVClipped(line, QVBodyFont(), headerWidth, 2);
+    }
+    self.jarvisLine.stringValue = line ?: @"";
+    self.jarvisLine.hidden = (line == nil);
+    NSInteger lineCount = line ? QVLineCount(line, QVBodyFont(), headerWidth, 2) : 0;
+    self.jarvisLine.frame = NSMakeRect(kQuickPad, kQuickJarvisTop, headerWidth, lineCount * kQuickLine);
+    CGFloat headerHeight = kQuickJarvisTop + (lineCount > 0 ? lineCount * kQuickLine + kQuickHeaderGap : 0.0);
+
+    // The chips sit in the band of the name, on the scale; the name stays clear of them by 8.
+    CGFloat right = width - kQuickPad;
+    for (ThinnyQuickButton *chip in @[self.closeChip, self.dashboardChip, self.langChip]) {
+        CGFloat chipWidth = [chip fittingWidthWithPadding:kRowChipPadding];
+        [chip setFrame:NSMakeRect(right - chipWidth, kQuickPad, chipWidth, kQuickIdentityBand)];
+        right -= chipWidth + 4.0;
+    }
+    self.nameLabel.frame = NSMakeRect(kQuickPad, kQuickPad + (kQuickIdentityBand - kQuickLine) / 2.0, right - 8.0 - kQuickPad, kQuickLine);
+    self.statusLine.frame = NSMakeRect(kQuickPad, kQuickStatusTop, headerWidth, kQuickStatusLine);
+    self.headerDivider.frame = NSMakeRect(0, headerHeight - 1.0, width, 1.0);
+
+    // The column takes what it needs, up to the height of the screen less its margins.
+    NSClipView *clip = self.listScrollView.contentView;
+    CGFloat keptOffset = clip.bounds.size.height > 0.0 ? clip.bounds.origin.y : 0.0;
+    [self rebuildList];
+    NSScreen *screen = self.slimePanel.screen ?: [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
+    NSRect visible = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
+    CGFloat maxHeight = MIN(kQuickViewMaxHeight, visible.size.height - 32.0);
+    CGFloat listHeight = MAX(kQuickViewMinListHeight, MIN(self.listContentHeight, maxHeight - headerHeight - kQuickFootHeight));
+    CGFloat totalHeight = headerHeight + listHeight + kQuickFootHeight;
+
+    self.listScrollView.frame = NSMakeRect(0, headerHeight, width, listHeight);
+    self.listDocument.frame = NSMakeRect(0, 0, width, MAX(self.listContentHeight, listHeight));
+    // A row that changed under the reader does not send him back to the top.
+    [clip scrollToPoint:NSMakePoint(0.0, MAX(0.0, MIN(keptOffset, self.listContentHeight - listHeight)))];
+    [self.listScrollView reflectScrolledClipView:clip];
+
+    self.footBand.frame = NSMakeRect(0, headerHeight + listHeight, width, kQuickFootHeight);
+    [self layoutComposer];
+    self.quickRoot.frame = NSMakeRect(0, 0, width, totalHeight);
+    [self applyPanelHeight:totalHeight];
+    self.needsLayout = NO;
+}
+
+- (void)addHeading:(NSString *)title count:(NSInteger)count atY:(CGFloat *)y {
+    NSTextField *label = QVLabel(QVFont(12.0, NSFontWeightSemibold), QVFaint(), 1);
+    label.stringValue = title;
+    NSTextField *number = QVLabel(QVTabular(QVFont(12.0, NSFontWeightRegular)), QVFaint(), 1);
+    number.alignment = NSTextAlignmentRight;
+    number.stringValue = count > 0 ? [@((long)count) stringValue] : @"";
+    CGFloat numberWidth = QVTextWidth(number.stringValue, number.font) + 4.0;
+    label.frame = NSMakeRect(kQuickPad, *y, kQuickViewWidth - 2.0 * kQuickPad - numberWidth - 8.0, kQuickLine);
+    number.frame = NSMakeRect(kQuickViewWidth - kQuickPad - numberWidth, *y, numberWidth, kQuickLine);
+    [self.listDocument addSubview:label];
+    [self.listDocument addSubview:number];
+    *y += kQuickLine + 4.0;
+}
+
+- (void)addRow:(ThinnyQuickRow *)model atY:(CGFloat *)y {
+    ThinnyQuickRowView *row = [[ThinnyQuickRowView alloc] initWithRow:model
+                                                                 target:self
+                                                           rowSelector:@selector(onRowActionClicked:)
+                                                        approvalSelector:@selector(onApprovalActionClicked:)];
+    row.frame = NSMakeRect(kQuickPad / 2.0, *y, kRowWidth, row.frame.size.height);
+    [self.listDocument addSubview:row];
+    *y += row.frame.size.height;
+}
+
+// Draws the column again from the state: at most a score of rows, each a handful of views.
+- (void)rebuildList {
+    for (NSView *view in self.listDocument.subviews) {
+        [view removeFromSuperview];
+    }
+    NSMutableArray<ThinnyQuickRow *> *conversations = [NSMutableArray array];
+    NSMutableArray<ThinnyQuickRow *> *routines = [NSMutableArray array];
+    for (ThinnyQuickRow *model in ThinnyQuickRows(self.currentState, [NSDate date])) {
+        if ([model.kind isEqualToString:ThinnyQuickKindRoutine]) {
+            [routines addObject:model];
+        } else {
+            [conversations addObject:model];
+        }
+    }
+
+    CGFloat y = 8.0;
+    if (conversations.count > 0) {
+        [self addHeading:ThinnyT(ThinnyTextQuickConversations) count:conversations.count atY:&y];
+        for (ThinnyQuickRow *model in conversations) {
+            [self addRow:model atY:&y];
+        }
+        y += 8.0;
+    }
+    [self addHeading:ThinnyT(ThinnyTextQuickRoutines) count:routines.count atY:&y];
+    if (routines.count == 0) {
+        NSTextField *empty = QVLabel(QVBodyFont(), QVMuted(), 3);
+        CGFloat textWidth = kQuickViewWidth - 2.0 * kQuickPad;
+        empty.stringValue = QVClipped(ThinnyT(ThinnyTextQuickNoRoutines), QVBodyFont(), textWidth, 3);
+        empty.frame = NSMakeRect(kQuickPad, y, textWidth, QVLineCount(empty.stringValue, QVBodyFont(), textWidth, 3) * kQuickLine);
+        [self.listDocument addSubview:empty];
+        y += empty.frame.size.height;
+    } else {
+        for (ThinnyQuickRow *model in routines) {
+            [self addRow:model atY:&y];
+        }
+    }
+    self.listContentHeight = y + 2.0 * kQuickPad;
+}
+
+- (void)layoutComposer {
+    self.composerShell.frame = NSMakeRect(kQuickPad, kQuickPad, kQuickViewWidth - 2.0 * kQuickPad, 56.0);
+    [self updateVoiceButton];
+    CGFloat voiceWidth = [self.voiceButton fittingWidthWithPadding:12.0];
+    self.voiceButton.frame = NSMakeRect(kQuickPad, 10.0, voiceWidth, 36.0);
+    CGFloat sendWidth = [self.sendButton fittingWidthWithPadding:kQuickPad];
+    self.sendButton.frame = NSMakeRect(kQuickViewWidth - 2.0 * kQuickPad - 4.0 - sendWidth, 8.0, sendWidth, 40.0);
+    CGFloat fieldX = kQuickPad + voiceWidth + 8.0;
+    self.promptField.frame = NSMakeRect(fieldX, 8.0, kQuickViewWidth - 2.0 * kQuickPad - fieldX - 8.0 - sendWidth - 4.0, 40.0);
+}
+
+- (void)updateVoiceButton {
+    BOOL listening = [self.currentVoiceState isEqualToString:@"listening"];
+    BOOL speaking = [self.currentVoiceState isEqualToString:@"speaking"];
+    self.voiceButton.style = listening ? ThinnyQuickButtonStyleDanger
+                                       : (speaking ? ThinnyQuickButtonStyleSecondary : ThinnyQuickButtonStyleVoice);
+    NSImage *glyph = [NSImage imageWithSystemSymbolName:((listening || speaking) ? @"stop.fill" : @"mic.fill") accessibilityDescription:nil];
+    self.voiceButton.image = [glyph imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:12.0 weight:NSFontWeightSemibold]];
+    self.voiceButton.title = ThinnyT(listening ? ThinnyTextStop : (speaking ? ThinnyTextInterrupt : ThinnyTextSpeak));
+    [self.voiceButton refreshAppearance];
+}
+
+- (void)applyPanelHeight:(CGFloat)height {
+    if (ABS(self.drawerPanel.frame.size.height - height) < 0.5) {
+        return;
+    }
+    if (!self.isDrawerOpen) {
+        [self.drawerPanel setContentSize:NSMakeSize(kQuickViewWidth, height)];
+        return;
+    }
+    // Above the Slime its lower edge stays on the Slime: the view grows or shrinks upward.
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = kQuickMotion;
+        [self.drawerPanel setFrame:[self quickViewFrameWithHeight:height] display:YES animate:YES];
+    }];
+}
+
+- (NSRect)quickViewFrameWithHeight:(CGFloat)height {
+    NSRect slimeFrame = self.slimePanel.frame;
+    NSScreen *screen = self.slimePanel.screen ?: [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
+    NSRect visible = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
+    CGFloat width = kQuickViewWidth;
+    CGFloat margin = 8.0;
+
+    // Above the Slime, aligned to its right edge, inside the visible frame.
+    CGFloat x = MAX(visible.origin.x + margin, MIN(NSMaxX(slimeFrame) - width, NSMaxX(visible) - width - margin));
+    CGFloat y = NSMaxY(slimeFrame) + margin;
+    if (y + height > NSMaxY(visible) - margin) {
+        // Not enough room above: beside the Slime, else under it.
+        CGFloat besideX = (NSMinX(slimeFrame) - width - margin >= visible.origin.x + margin)
+            ? NSMinX(slimeFrame) - width - margin
+            : NSMaxX(slimeFrame) + margin;
+        CGFloat besideY = MAX(visible.origin.y + margin, MIN(NSMinY(slimeFrame), NSMaxY(visible) - height - margin));
+        if (besideX + width <= NSMaxX(visible) - margin) {
+            x = besideX;
+            y = besideY;
+        } else {
+            y = MAX(visible.origin.y + margin, NSMinY(slimeFrame) - height - margin);
+        }
+    }
+    return NSMakeRect(x, y, width, height);
+}
+
+- (void)setComposerFocused:(BOOL)focused {
+    _composerFocused = focused;
+    QVAnimate();
+    self.composerShell.layer.borderColor = (focused ? QVFaint() : QVColor(ThinnyConsoleTokenLineStrong)).CGColor;
+    [CATransaction commit];
+    if (focused) {
+        // The caret of the fields of the console is yellow: the mark, darkened on a light theme.
+        ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVColor(ThinnyConsoleTokenMarkYellow);
+    }
 }
 
 #pragma mark - Visibility & Positioning
@@ -410,29 +991,31 @@ static const CGFloat kDrawerHeight = 464.0;
                               NSWindowCollectionBehaviorFullScreenAuxiliary |
                               NSWindowCollectionBehaviorStationary);
     hud.opaque = YES;
-    hud.backgroundColor = [self colorSurfaceBg];
+    hud.backgroundColor = QVColor(ThinnyConsoleTokenSurface);
     hud.hasShadow = NO;
     hud.hidesOnDeactivate = NO;
     hud.ignoresMouseEvents = YES;
+    hud.appearance = QVPanelAppearance();
 
     NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 220, 32)];
     root.wantsLayer = YES;
-    root.layer.backgroundColor = [self colorSurfaceBg].CGColor;
-    root.layer.borderColor = [self colorBorderNeutral].CGColor;
+    root.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    root.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
     root.layer.borderWidth = 1.0;
-    root.layer.cornerRadius = 6.0;
+    root.layer.cornerRadius = 8.0;
+    root.layer.masksToBounds = YES;
     hud.contentView = root;
 
     NSView *dot = [[NSView alloc] initWithFrame:NSMakeRect(10, 12, 8, 8)];
     dot.wantsLayer = YES;
     dot.layer.cornerRadius = 4.0;
-    dot.layer.backgroundColor = [NSColor colorWithSRGBRed:0.20 green:0.72 blue:0.46 alpha:1.0].CGColor;
+    dot.layer.backgroundColor = QVGreen().CGColor;
     [root addSubview:dot];
 
     NSTextField *lbl = [NSTextField labelWithString:@""];
-    lbl.frame = NSMakeRect(24, 7, 186, 18);
-    lbl.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-    lbl.textColor = [self colorTextPrimary];
+    lbl.frame = NSMakeRect(24, 8, 186, 16);
+    lbl.font = QVFont(12.0, NSFontWeightMedium);
+    lbl.textColor = QVInk();
     lbl.lineBreakMode = NSLineBreakByTruncatingTail;
     lbl.maximumNumberOfLines = 1;
     [root addSubview:lbl];
@@ -461,7 +1044,7 @@ static const CGFloat kDrawerHeight = 464.0;
 
     [self.statusHudPanel setFrame:NSMakeRect(x, y, hudWidth, hudHeight) display:YES];
     self.statusHudPanel.contentView.frame = NSMakeRect(0, 0, hudWidth, hudHeight);
-    self.statusHudLabel.frame = NSMakeRect(24, 7, hudWidth - 34, 18);
+    self.statusHudLabel.frame = NSMakeRect(24, 8, hudWidth - 34, 16);
 }
 
 - (void)refreshStatusHud {
@@ -493,11 +1076,11 @@ static const CGFloat kDrawerHeight = 464.0;
     [self ensureStatusHudBuilt];
     self.statusHudLabel.stringValue = sub;
 
-    NSColor *dotColor = [NSColor colorWithSRGBRed:0.20 green:0.72 blue:0.46 alpha:1.0];
+    NSColor *dotColor = QVGreen();
     if ([mood isEqualToString:@"error"] || [lower containsString:@"erreur"] || [lower containsString:@"error"]) {
-        dotColor = [NSColor colorWithSRGBRed:0.82 green:0.30 blue:0.30 alpha:1.0];
+        dotColor = QVRed();
     } else if ([mood isEqualToString:@"needs_approval"]) {
-        dotColor = [NSColor colorWithSRGBRed:0.88 green:0.60 blue:0.16 alpha:1.0];
+        dotColor = QVYellow();
     }
     self.statusHudDot.layer.backgroundColor = dotColor.CGColor;
 
@@ -516,53 +1099,72 @@ static const CGFloat kDrawerHeight = 464.0;
 }
 
 - (void)repositionDrawerRelativeToSlime {
-    NSRect slimeFrame = self.slimePanel.frame;
-    NSScreen *screen = self.slimePanel.screen ?: [NSScreen mainScreen] ?: [[NSScreen screens] firstObject];
-    NSRect visible = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
+    [self.drawerPanel setFrame:[self quickViewFrameWithHeight:self.drawerPanel.frame.size.height] display:YES];
+}
 
-    // Prefer placing above the Slime, aligned to its right edge, clamped cleanly inside visibleFrame
-    CGFloat x = NSMaxX(slimeFrame) - kDrawerWidth;
-    if (x < visible.origin.x + 8.0) {
-        x = slimeFrame.origin.x;
+#pragma mark - Console Palette
+
+// The console changed its theme under panels that may be built: the static chrome of the drawer is
+// repainted here, the rows are rebuilt by the next layout (their labels take the palette at build
+// time), and the HUD follows its own restyle. Closed, the drawer is repainted before it is shown.
+- (void)onConsolePaletteChanged:(NSNotification *)notification {
+    [self restyleDrawerPanel];
+    [self restyleStatusHud];
+    [self requestLayout];
+    [self refreshStatusHud];
+}
+
+- (void)restyleDrawerPanel {
+    if (!self.drawerPanel) {
+        return;
     }
-    if (x + kDrawerWidth > NSMaxX(visible) - 8.0) {
-        x = NSMaxX(visible) - kDrawerWidth - 8.0;
+    self.drawerPanel.appearance = QVPanelAppearance();
+    self.quickRoot.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.quickRoot.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
+    self.headerDivider.layer.backgroundColor = QVColor(ThinnyConsoleTokenLine).CGColor;
+    self.footBand.layer.backgroundColor = QVColor(ThinnyConsoleTokenGround).CGColor;
+    self.composerShell.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.composerShell.layer.borderColor =
+        (_composerFocused ? QVFaint() : QVColor(ThinnyConsoleTokenLineStrong)).CGColor;
+    self.nameLabel.textColor = QVInk();
+    self.statusLine.textColor = QVFaint();
+    self.jarvisLine.textColor = QVMuted();
+    self.promptField.textColor = QVInk();
+    if (_composerFocused && self.promptField.currentEditor) {
+        ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVColor(ThinnyConsoleTokenMarkYellow);
     }
-    x = MAX(visible.origin.x + 8.0, x);
+    // The chips read the palette in their own style, and the placeholder keeps its faint ink.
+    [self refreshStaticTitles];
+}
 
-    CGFloat yAbove = NSMaxY(slimeFrame) + 8.0;
-    CGFloat yBelow = slimeFrame.origin.y - kDrawerHeight - 8.0;
-    CGFloat y = yAbove;
-
-    if (yAbove + kDrawerHeight > NSMaxY(visible) - 8.0) {
-        if (yBelow >= visible.origin.y + 8.0) {
-            y = yBelow;
-        } else {
-            // Try placing to the left or right of the Slime
-            y = MAX(visible.origin.y + 8.0, MIN(slimeFrame.origin.y, NSMaxY(visible) - kDrawerHeight - 8.0));
-            CGFloat xLeft = slimeFrame.origin.x - kDrawerWidth - 8.0;
-            CGFloat xRight = NSMaxX(slimeFrame) + 8.0;
-            if (xLeft >= visible.origin.x + 8.0) {
-                x = xLeft;
-            } else if (xRight + kDrawerWidth <= NSMaxX(visible) - 8.0) {
-                x = xRight;
-            }
-        }
+- (void)restyleStatusHud {
+    if (!self.statusHudPanel) {
+        return;
     }
-
-    [self.drawerPanel setFrame:NSMakeRect(x, y, kDrawerWidth, kDrawerHeight) display:YES];
+    self.statusHudPanel.appearance = QVPanelAppearance();
+    self.statusHudPanel.backgroundColor = QVColor(ThinnyConsoleTokenSurface);
+    self.statusHudPanel.contentView.layer.backgroundColor = QVColor(ThinnyConsoleTokenSurface).CGColor;
+    self.statusHudPanel.contentView.layer.borderColor = QVColor(ThinnyConsoleTokenLineStrong).CGColor;
+    self.statusHudLabel.textColor = QVInk();
 }
 
 - (void)openDrawer {
     [self ensureDrawerBuilt];
+    if (self.needsLayout) {
+        [self layoutQuickView];
+    }
     [self.statusHudPanel orderOut:nil];
     [self repositionDrawerRelativeToSlime];
     [self.drawerPanel makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+    [self startRefreshTimer];
 }
 
 - (void)closeDrawer {
     // Safe when the drawer was never built (nil receiver)
+    [self.refreshTimer invalidate];
+    self.refreshTimer = nil;
+    [self.drawerPanel makeFirstResponder:nil];
     [self.drawerPanel orderOut:nil];
     [self refreshStatusHud];
 }
@@ -570,121 +1172,46 @@ static const CGFloat kDrawerHeight = 464.0;
 - (void)toggleDrawer {
     if (self.isDrawerOpen) {
         [self closeDrawer];
-    } else {
-        [self openDrawer];
+        return;
+    }
+    [self openDrawer];
+    // He clicked the Slime to talk to the assistant: the field takes his words at once.
+    [self.drawerPanel makeFirstResponder:self.promptField];
+}
+
+- (void)startRefreshTimer {
+    [self.refreshTimer invalidate];
+    self.refreshTimer = [NSTimer timerWithTimeInterval:60.0
+                                                target:self
+                                              selector:@selector(onRefreshTimer)
+                                              userInfo:nil
+                                               repeats:YES];
+    self.refreshTimer.tolerance = 8.0;
+    // On the common modes, so a finger kept on the field or a scroller does not hold it back.
+    [[NSRunLoop mainRunLoop] addTimer:self.refreshTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)onRefreshTimer {
+    if (self.isDrawerOpen) {
+        [self layoutQuickView];
     }
 }
 
 #pragma mark - State Updates
 
-- (NSString *)displayMoodTitle:(NSString *)mood {
-    if ([mood isEqualToString:@"listening"]) return ThinnyT(ThinnyTextListening);
-    if ([mood isEqualToString:@"speaking"]) return ThinnyT(ThinnyTextSpeaking);
-    if ([mood isEqualToString:@"thinking"]) return ThinnyT(ThinnyTextThinking);
-    if ([mood isEqualToString:@"needs_approval"]) return ThinnyT(ThinnyTextApprovalNeeded);
-    if ([mood isEqualToString:@"error"]) return ThinnyT(ThinnyTextError);
-    if ([mood isEqualToString:@"working"]) return ThinnyT(ThinnyTextWorking);
-    if ([mood isEqualToString:@"standby"]) return ThinnyT(ThinnyTextStandby);
-    return ThinnyT(ThinnyTextIdle);
-}
-
-- (NSString *)displayAgentName:(NSString *)agentType {
-    // Agent names are brand names and stay identical in French and English
-    NSString *lower = agentType.lowercaseString;
-    if ([lower isEqualToString:@"claude"]) return @"Claude";
-    if ([lower isEqualToString:@"zcode"]) return @"ZCode";
-    if ([lower isEqualToString:@"hermes"]) return @"Hermes";
-    if ([lower isEqualToString:@"acp"]) return @"ACP";
-    return agentType.length > 0 ? agentType : ThinnyT(ThinnyTextAgent);
-}
-
-- (NSString *)displaySessionStatus:(NSString *)status {
-    if ([status isEqualToString:@"running"]) return ThinnyT(ThinnyTextRunning);
-    if ([status isEqualToString:@"waiting_approval"]) return ThinnyT(ThinnyTextWaitingApproval);
-    if ([status isEqualToString:@"completed"]) return ThinnyT(ThinnyTextCompleted);
-    if ([status isEqualToString:@"error"]) return ThinnyT(ThinnyTextError);
-    if ([status isEqualToString:@"archived"]) return ThinnyT(ThinnyTextArchived);
-    return ThinnyT(ThinnyTextIdle);
-}
-
-- (NSColor *)statusBadgeColor:(NSString *)status {
-    if ([status isEqualToString:@"running"]) {
-        return [NSColor colorWithSRGBRed:0.20 green:0.72 blue:0.46 alpha:1.0];
-    }
-    if ([status isEqualToString:@"waiting_approval"]) {
-        return [NSColor colorWithSRGBRed:0.88 green:0.60 blue:0.16 alpha:1.0];
-    }
-    if ([status isEqualToString:@"error"]) {
-        return [NSColor colorWithSRGBRed:0.82 green:0.30 blue:0.30 alpha:1.0];
-    }
-    if ([status isEqualToString:@"completed"]) {
-        return [NSColor colorWithSRGBRed:0.46 green:0.62 blue:0.74 alpha:1.0];
-    }
-    return [self colorTextSecondary];
-}
-
-- (void)refreshHeaderState {
-    NSString *effectiveMood = ![self.currentVoiceState isEqualToString:@"idle"]
-        ? self.currentVoiceState
-        : (self.currentState.mood ?: @"idle");
-
-    NSString *subtitle = self.currentState.subtitle;
-    if (subtitle.length == 0) {
-        // Standby names the phrase to say; the other moods repeat their title
-        subtitle = [effectiveMood isEqualToString:@"standby"] ? ThinnyT(ThinnyTextWakeHint) : [self displayMoodTitle:effectiveMood];
-    }
-    self.moodLabel.stringValue = [NSString stringWithFormat:@"%@ - %@",
-                                  [self displayMoodTitle:effectiveMood], subtitle];
-
-    NSString *lang = (self.currentSettings.language ?: @"fr").uppercaseString;
-    if ([lang isEqualToString:@"AUTO"]) {
-        lang = @"AUTO";
-    }
-    [self updateButtonTitle:self.langButton title:lang background:[self colorButtonBg]];
-
-    BOOL listening = [self.currentVoiceState isEqualToString:@"listening"];
-    BOOL speaking = [self.currentVoiceState isEqualToString:@"speaking"];
-    NSString *voiceLabel = listening ? ThinnyT(ThinnyTextStop) : (speaking ? ThinnyT(ThinnyTextInterrupt) : ThinnyT(ThinnyTextSpeak));
-    NSColor *voiceBg = listening ? [self colorDangerButtonBg] : [self colorAccentButtonBg];
-    [self updateButtonTitle:self.voiceButton title:voiceLabel background:voiceBg];
-}
-
-- (void)refreshLocalizedStrings {
-    // Static labels that are built once and would otherwise keep the language of the first build
-    self.promptField.placeholderString = ThinnyT(ThinnyTextAskJarvis);
-    self.jarvisHeaderLabel.stringValue = ThinnyT(ThinnyTextJarvis);
-    if (self.jarvisTextIsGreeting) {
-        self.jarvisText = ThinnyT(ThinnyTextReady);
-        [self applyJarvisTextToDrawer];
-    }
-    [self refreshHeaderState];
-    [self rebuildScrollableContent];
-}
-
-- (void)updateButtonTitle:(NSButton *)button title:(NSString *)title background:(NSColor *)bgColor {
-    button.layer.backgroundColor = bgColor.CGColor;
-    NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
-    para.alignment = NSTextAlignmentCenter;
-    button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
-        NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName: [self colorTextPrimary],
-        NSParagraphStyleAttributeName: para
-    }];
-}
-
-// Every update below keeps the state in sync (the Slime depends on it) but only refreshes
-// drawer widgets when the drawer has actually been built.
+// Every update keeps the state in sync (the Slime depends on it) and draws the quick view again
+// when it is open; closed, it only remembers that a draw is owed.
 
 - (void)updateSlimeState:(ThinnySlimeState *)state {
     self.currentState = state ?: [ThinnySlimeState defaultState];
     self.slimeView.slimeState = self.currentState;
-    [self applyStateToDrawer];
+    [self requestLayout];
     [self refreshStatusHud];
 }
 
 - (void)updateSettings:(ThinnySettingsState *)settings {
     self.currentSettings = settings ?: [ThinnySettingsState defaultSettings];
-    [self applySettingsToDrawer];
+    [self requestLayout];
 }
 
 - (void)updateVoiceState:(NSString *)voiceState {
@@ -694,7 +1221,7 @@ static const CGFloat kDrawerHeight = 464.0;
     } else {
         self.slimeView.moodOverride = self.currentVoiceState;
     }
-    [self applyVoiceStateToDrawer];
+    [self requestLayout];
 }
 
 - (void)updateAudioLevel:(float)level {
@@ -705,203 +1232,19 @@ static const CGFloat kDrawerHeight = 464.0;
     self.jarvisText = text ?: @"";
     self.jarvisTextIsLive = isLive;
     self.jarvisTextIsGreeting = NO;
-    [self applyJarvisTextToDrawer];
+    [self requestLayout];
 }
 
-- (void)applyStateToDrawer {
-    if (!self.drawerPanel) {
-        return;
-    }
-    [self refreshHeaderState];
-    [self rebuildScrollableContent];
+- (void)refreshLocalizedStrings {
+    [self.slimeView refreshLocalization];
+    [self requestLayout];
 }
 
-- (void)applySettingsToDrawer {
-    if (!self.drawerPanel) {
-        return;
+- (void)requestLayout {
+    self.needsLayout = YES;
+    if (self.drawerPanel && self.isDrawerOpen) {
+        [self layoutQuickView];
     }
-    [self refreshHeaderState];
-}
-
-- (void)applyVoiceStateToDrawer {
-    if (!self.drawerPanel) {
-        return;
-    }
-    [self refreshHeaderState];
-}
-
-- (void)applyJarvisTextToDrawer {
-    if (!self.drawerPanel || !self.jarvisOutputLabel) {
-        return;
-    }
-    if (self.jarvisTextIsLive) {
-        self.jarvisOutputLabel.stringValue = [NSString stringWithFormat:@"%@: %@", ThinnyT(ThinnyTextListening), self.jarvisText];
-    } else {
-        self.jarvisOutputLabel.stringValue = self.jarvisText;
-    }
-}
-
-#pragma mark - Rebuild Approvals & Open Sessions List
-
-- (void)rebuildScrollableContent {
-    for (NSView *sub in [self.listDocumentView.subviews copy]) {
-        [sub removeFromSuperview];
-    }
-
-    CGFloat contentWidth = self.listScrollView.bounds.size.width;
-    CGFloat y = 0.0;
-
-    // Pending Approvals section
-    NSArray<ThinnyApprovalItem *> *approvals = self.currentState.pendingApprovals ?: @[];
-    if (approvals.count > 0) {
-        NSTextField *appHeader = [self makeLabelWithText:ThinnyTF(ThinnyTextApprovalCount, @(approvals.count))
-                                                   frame:NSMakeRect(0, y, contentWidth, 16)
-                                                    font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold]
-                                                   color:[NSColor colorWithSRGBRed:0.90 green:0.65 blue:0.22 alpha:1.0]];
-        [self.listDocumentView addSubview:appHeader];
-        y += 22.0;
-
-        for (ThinnyApprovalItem *item in approvals) {
-            CGFloat cardH = 74.0;
-            NSView *card = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, y, contentWidth, cardH)];
-            card.wantsLayer = YES;
-            card.layer.backgroundColor = [self colorCardBg].CGColor;
-            card.layer.borderColor = [self colorBorderNeutral].CGColor;
-            card.layer.borderWidth = 1.0;
-            card.layer.cornerRadius = 6.0;
-
-            NSString *head = [NSString stringWithFormat:@"%@ - %@",
-                              item.toolName, [self displayAgentName:item.agentType]];
-            NSTextField *nameLbl = [self makeLabelWithText:head
-                                                     frame:NSMakeRect(10, 8, contentWidth - 20, 16)
-                                                      font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold]
-                                                     color:[self colorTextPrimary]];
-            [card addSubview:nameLbl];
-
-            NSTextField *descLbl = [self makeLabelWithText:item.itemDescription
-                                                     frame:NSMakeRect(10, 26, contentWidth - 20, 15)
-                                                      font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                                     color:[self colorTextSecondary]];
-            [card addSubview:descLbl];
-
-            ThinnyActionButton *allowBtn = (ThinnyActionButton *)[self makeFlatButtonWithTitle:ThinnyT(ThinnyTextAllow)
-                                                                                         frame:NSMakeRect(10, 44, 68, 22)
-                                                                                    background:[self colorAccentButtonBg]
-                                                                                        target:self
-                                                                                        action:@selector(onApprovalActionClicked:)];
-            allowBtn.payloadId = item.approvalId;
-            allowBtn.payloadAction = @"allow";
-            [card addSubview:allowBtn];
-
-            ThinnyActionButton *denyBtn = (ThinnyActionButton *)[self makeFlatButtonWithTitle:ThinnyT(ThinnyTextDeny)
-                                                                                        frame:NSMakeRect(86, 44, 68, 22)
-                                                                                   background:[self colorDangerButtonBg]
-                                                                                       target:self
-                                                                                       action:@selector(onApprovalActionClicked:)];
-            denyBtn.payloadId = item.approvalId;
-            denyBtn.payloadAction = @"deny";
-            [card addSubview:denyBtn];
-
-            [self.listDocumentView addSubview:card];
-            y += cardH + 8.0;
-        }
-        y += 8.0;
-    }
-
-    // Open Sessions (In Slime)
-    NSArray<ThinnySessionItem *> *sessions = self.currentState.activeSessions ?: @[];
-    NSTextField *sessHeader = [self makeLabelWithText:ThinnyTF(ThinnyTextOpenSessions, @(sessions.count))
-                                                frame:NSMakeRect(0, y, contentWidth, 16)
-                                                 font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold]
-                                                color:[self colorTextSecondary]];
-    [self.listDocumentView addSubview:sessHeader];
-    y += 22.0;
-
-    if (sessions.count == 0) {
-        NSView *emptyCard = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, y, contentWidth, 48)];
-        emptyCard.wantsLayer = YES;
-        emptyCard.layer.backgroundColor = [self colorCardBg].CGColor;
-        emptyCard.layer.borderColor = [self colorBorderNeutral].CGColor;
-        emptyCard.layer.borderWidth = 1.0;
-        emptyCard.layer.cornerRadius = 6.0;
-
-        NSTextField *emptyLbl = [self makeLabelWithText:ThinnyT(ThinnyTextNoSessions)
-                                                  frame:NSMakeRect(12, 16, contentWidth - 24, 16)
-                                                   font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular]
-                                                  color:[self colorTextSecondary]];
-        [emptyCard addSubview:emptyLbl];
-        [self.listDocumentView addSubview:emptyCard];
-        y += 56.0;
-    } else {
-        for (ThinnySessionItem *session in sessions) {
-            CGFloat cardH = 78.0;
-            NSView *card = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, y, contentWidth, cardH)];
-            card.wantsLayer = YES;
-            card.layer.backgroundColor = [self colorCardBg].CGColor;
-            card.layer.borderColor = [self colorBorderNeutral].CGColor;
-            card.layer.borderWidth = 1.0;
-            card.layer.cornerRadius = 6.0;
-
-            NSTextField *titleLbl = [self makeLabelWithText:session.title
-                                                      frame:NSMakeRect(10, 8, contentWidth - 102, 16)
-                                                       font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold]
-                                                      color:[self colorTextPrimary]];
-            [card addSubview:titleLbl];
-
-            NSTextField *statusLbl = [self makeLabelWithText:[self displaySessionStatus:session.status]
-                                                       frame:NSMakeRect(contentWidth - 90, 8, 80, 16)
-                                                        font:[NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium]
-                                                       color:[self statusBadgeColor:session.status]];
-            statusLbl.alignment = NSTextAlignmentRight;
-            [card addSubview:statusLbl];
-
-            NSString *meta = [NSString stringWithFormat:@"%@ - %@",
-                              session.projectName, [self displayAgentName:session.agentType]];
-            NSTextField *metaLbl = [self makeLabelWithText:meta
-                                                     frame:NSMakeRect(10, 26, contentWidth - 20, 15)
-                                                      font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                                     color:[self colorTextSecondary]];
-            [card addSubview:metaLbl];
-
-            // 3 always-visible flat action buttons: Open, Close, Archive
-            CGFloat btnY = 47.0;
-            CGFloat btnW = 66.0;
-            CGFloat btnH = 22.0;
-
-            ThinnyActionButton *openBtn = (ThinnyActionButton *)[self makeFlatButtonWithTitle:ThinnyT(ThinnyTextOpen)
-                                                                                        frame:NSMakeRect(10, btnY, btnW, btnH)
-                                                                                   background:[self colorButtonBg]
-                                                                                       target:self
-                                                                                       action:@selector(onSessionActionClicked:)];
-            openBtn.payloadId = session.sessionId;
-            openBtn.payloadAction = @"open";
-            [card addSubview:openBtn];
-
-            ThinnyActionButton *closeBtn = (ThinnyActionButton *)[self makeFlatButtonWithTitle:ThinnyT(ThinnyTextClose)
-                                                                                         frame:NSMakeRect(10 + btnW + 8, btnY, btnW, btnH)
-                                                                                    background:[self colorButtonBg]
-                                                                                        target:self
-                                                                                        action:@selector(onSessionActionClicked:)];
-            closeBtn.payloadId = session.sessionId;
-            closeBtn.payloadAction = @"close";
-            [card addSubview:closeBtn];
-
-            ThinnyActionButton *archiveBtn = (ThinnyActionButton *)[self makeFlatButtonWithTitle:ThinnyT(ThinnyTextArchive)
-                                                                                           frame:NSMakeRect(10 + (btnW + 8) * 2, btnY, btnW, btnH)
-                                                                                      background:[self colorButtonBg]
-                                                                                          target:self
-                                                                                          action:@selector(onSessionActionClicked:)];
-            archiveBtn.payloadId = session.sessionId;
-            archiveBtn.payloadAction = @"archive";
-            [card addSubview:archiveBtn];
-
-            [self.listDocumentView addSubview:card];
-            y += cardH + 8.0;
-        }
-    }
-
-    CGFloat finalH = MAX(y, self.listScrollView.bounds.size.height);
-    self.listDocumentView.frame = NSMakeRect(0, 0, contentWidth, finalH);
 }
 
 #pragma mark - Button & TextField Actions
@@ -913,6 +1256,8 @@ static const CGFloat kDrawerHeight = 464.0;
 }
 
 - (void)onDashboardClicked:(id)sender {
+    // The window takes over: the quick view gives it the floor.
+    [self closeDrawer];
     if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestOpenDashboardWithSessionId:)]) {
         [self.delegate slimePanel:self didRequestOpenDashboardWithSessionId:nil];
     }
@@ -939,31 +1284,24 @@ static const CGFloat kDrawerHeight = 464.0;
     }
 }
 
-- (void)onApprovalActionClicked:(ThinnyActionButton *)sender {
+// A row, its chip, or the chip of a mission: the session or its report opens in the window.
+- (void)onRowActionClicked:(id<ThinnyQuickPayload>)sender {
+    if (sender.payloadAction.length == 0) {
+        return;
+    }
+    [self closeDrawer];
+    NSString *sessionId = sender.payloadId.length > 0 ? sender.payloadId : nil;
+    if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestOpenDashboardWithSessionId:)]) {
+        [self.delegate slimePanel:self didRequestOpenDashboardWithSessionId:sessionId];
+    }
+}
+
+- (void)onApprovalActionClicked:(id<ThinnyQuickPayload>)sender {
     if (sender.payloadId.length == 0 || sender.payloadAction.length == 0) {
         return;
     }
     if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestResolveApproval:decision:)]) {
         [self.delegate slimePanel:self didRequestResolveApproval:sender.payloadId decision:sender.payloadAction];
-    }
-}
-
-- (void)onSessionActionClicked:(ThinnyActionButton *)sender {
-    if (sender.payloadId.length == 0 || sender.payloadAction.length == 0) {
-        return;
-    }
-    if ([sender.payloadAction isEqualToString:@"open"]) {
-        if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestOpenDashboardWithSessionId:)]) {
-            [self.delegate slimePanel:self didRequestOpenDashboardWithSessionId:sender.payloadId];
-        }
-    } else if ([sender.payloadAction isEqualToString:@"close"]) {
-        if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestCloseSession:)]) {
-            [self.delegate slimePanel:self didRequestCloseSession:sender.payloadId];
-        }
-    } else if ([sender.payloadAction isEqualToString:@"archive"]) {
-        if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestArchiveSession:)]) {
-            [self.delegate slimePanel:self didRequestArchiveSession:sender.payloadId];
-        }
     }
 }
 
@@ -997,6 +1335,16 @@ static const CGFloat kDrawerHeight = 464.0;
     if ([self.delegate respondsToSelector:@selector(slimePanelDidRequestHideSlime:)]) {
         [self.delegate slimePanelDidRequestHideSlime:self];
     }
+}
+
+#pragma mark - NSTextFieldDelegate
+
+- (void)controlTextDidBeginEditing:(NSNotification *)notification {
+    [self setComposerFocused:YES];
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    [self setComposerFocused:NO];
 }
 
 #pragma mark - SlimeCanvasViewDelegate

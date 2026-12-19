@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import type { ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket } from "bun";
 import {
   ASSISTANT_KEY_VAR,
   DEFAULT_DAEMON_PORT,
@@ -16,32 +16,54 @@ import {
   type LanguageCode,
   type MemoryArea,
   type MemoryStage,
+  type ProjectBranches,
   type ResolvedLanguage,
   type ServerEvent,
+  type SpecialistsOverview,
   type ThinnySettings,
+  type WorkStage,
 } from "@thinnytt/shared";
-import { MAX_FACT_CHARS, isRecordableFact } from "./assistant-memory";
+import { AssistantFollowUps } from "./assistant-followups";
+import { MAX_FACT_CHARS, isRecordableFact, isSafeFact } from "./assistant-memory";
+import {
+  MemoryByokKeyStore,
+  buildByokProvidersPayload,
+  isByokProviderId,
+  resolveByokKey,
+  byokSlotModel,
+  type ByokKeyStore,
+} from "./byok";
+import { testProviderKey } from "./llm-client";
+import { readBuildStamp } from "./build-stamp";
+import { mergeProjectSkills, noteKey } from "./project-scope";
 import {
   buildMemoryImportPrompt,
   classifyMemoryArea,
   exportMemoryMarkdown,
+  matchImportedProject,
   parseImportedMemoryText,
 } from "./memory-transfer";
 import { buildScheduleIdeas } from "./schedule-ideas";
 import { buildUsageReport, monthRange, usageReportToCsv } from "./usage-report";
 import { ConnectorsService, memoryConnectorStores, type ConnectorStores } from "./connectors";
+import type { HostLookup } from "./public-host";
 import { ThinnyDatabase } from "./db";
 import { JarvisSupervisor } from "./jarvis";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
 import { buildModelsCatalog } from "./models-catalog";
 import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
-import { ThinnyOrchestrator, type VoiceState } from "./orchestrator";
+import { SessionBusyError, SessionDeletedError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
+import { toolModels } from "./specialist-design";
+import { RemoteAccess } from "./remote-access";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
 import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
+import { TtsEngine, validateTtsSettingsPatch } from "./tts";
+import { TtsVoiceStore } from "./tts-voices";
+import { handleTtsRoute } from "./tts-routes";
 
 export interface DaemonServerOptions {
   port?: number;
@@ -63,12 +85,22 @@ export interface DaemonServerOptions {
   assistantMemory?: boolean;
   /** Keeps the key of the assistant. The daemon entry gives the Keychain of the machine. */
   secrets?: SecretStore;
+  /** Keeps one key per BYOK provider. The daemon entry gives the Keychain of the machine. */
+  byokKeys?: ByokKeyStore;
   /** Keeps the secrets of the connectors (Telegram, Outlook). Memory only when omitted. */
   connectorStores?: ConnectorStores;
   /** Stand-in for `fetch` used by the connectors in tests. */
   connectorsFetch?: Fetcher;
+  /** Stand-in for the DNS the connectors use to check a host before a request. The real one when omitted. */
+  connectorsDnsLookup?: HostLookup;
   /** How long a channel waits before looking again without a token, or after a refusal. */
   connectorsIdleMs?: number;
+  /** Serves the paired phones on a second ear. On by default: the settings alone say whether it listens. */
+  remoteAccess?: boolean;
+  /** The interfaces of the second ear. Every one by default; the tests keep it to this machine. */
+  remoteHostname?: string;
+  /** The engine of the voice. Built on the home of the owner when absent. */
+  tts?: TtsEngine;
 }
 
 export interface DaemonServerHandle {
@@ -80,6 +112,12 @@ export interface DaemonServerHandle {
   hookSecret: string;
   orchestrator: ThinnyOrchestrator;
   jarvis: JarvisSupervisor;
+  /** What a turn of the conversation launched and still waits to be told. Null when the assistant was handed over. */
+  followUps: AssistantFollowUps | null;
+  /** The engine of the voice. */
+  tts: TtsEngine;
+  /** The second ear of the daemon, the one the phones talk to. */
+  remote: RemoteAccess;
   stop: () => Promise<void>;
 }
 
@@ -88,6 +126,7 @@ interface WsClientData {
 }
 
 const VERSION = "0.1.0";
+const BUILD = readBuildStamp();
 
 function generateRandomHex(bytes = 32): string {
   const buf = new Uint8Array(bytes);
@@ -141,6 +180,16 @@ async function parseJsonBody(req: Request): Promise<Record<string, unknown>> {
   return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
 }
 
+/** The answer of a write on the branches: the branches when it went, its code and reason when it did not. */
+function branchAnswer(
+  req: Request,
+  outcome: { ok: true; branches: ProjectBranches } | { ok: false; status: 400 | 404 | 409 | 502; error: string } | null,
+): Response {
+  if (!outcome) return jsonResponse(req, { error: "Project not found" }, 404);
+  if (outcome.ok) return jsonResponse(req, { branches: outcome.branches });
+  return jsonResponse(req, { error: outcome.error }, outcome.status);
+}
+
 function mimeTypeForExt(filePath: string): string {
   switch (extname(filePath).toLowerCase()) {
     case ".html":
@@ -156,6 +205,8 @@ function mimeTypeForExt(filePath: string): string {
       return "image/svg+xml";
     case ".png":
       return "image/png";
+    case ".webmanifest":
+      return "application/manifest+json; charset=utf-8";
     case ".ico":
       return "image/x-icon";
     case ".woff2":
@@ -250,14 +301,54 @@ export async function createDaemonServer(
     new ThinnyOrchestrator({
       db: new ThinnyDatabase(dbPath),
       autoDiscoverOnInit: options.autoDiscoverOnInit ?? true,
+      // The sessions of the other agents are read again twice a minute while the daemon runs.
+      discoverIntervalMs: 30_000,
       scheduler: true,
       skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
     });
+  // A base in memory is a daemon of test: its engine of the voice stays out of the home of the
+  // owner. On a base on disk the voices sit next to the base, like the workspace and the socket
+  // of Computer Use, so a daemon of a test writes next to its base and never in the home of the
+  // owner; for the daemon of the owner that place is ~/.thinnytt/tts.
+  const ttsMemoryBase = !orchestrator.db.dbPath || orchestrator.db.dbPath === ":memory:";
+  const ttsRoot = ttsMemoryBase ? tmpdir() : homedir();
+  const tts =
+    options.tts ??
+    new TtsEngine({
+      homeDir: ttsRoot,
+      voices: new TtsVoiceStore(orchestrator.db, ttsMemoryBase ? join(tmpdir(), "thinnytt", "tts") : join(dirname(resolve(orchestrator.db.dbPath)), "tts")),
+      settings: () => orchestrator.db.getSettings(),
+    });
+  // The keys BYOK follow the same rule as the key of the assistant: a server created without a
+  // store keeps them in memory and never reads the Keychain of the machine.
+  const byokKeys: ByokKeyStore = options.byokKeys ?? new MemoryByokKeyStore();
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
-  const jarvis = options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true });
+  const jarvis =
+    options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
   // The model of the assistant chooses the skills of an order among those its words preselected.
   if (!options.jarvis) {
     orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+    // The same model writes the profile of a specialist the first time an order needs one.
+    orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+  }
+  // The model of the assistant also reads the turns that end in a project, for the memory of that project.
+  if (!options.jarvis) {
+    orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
+  }
+  // What a turn of the conversation launches outlives its reply: a session at work, a command
+  // still running. It is told when it ends, aloud, and what still waits survives a restart.
+  const followUps = options.jarvis
+    ? null
+    : new AssistantFollowUps({
+        db: orchestrator.db,
+        computerUse: orchestrator.computerUse,
+        answer: (question, outcome, language) => jarvis.followUpAnswer(question, outcome, language),
+        // What the assistant starts by itself stays silent; this, the owner asked to be told.
+        announce: (text, language) => jarvis.announce(text, { language, quiet: false }),
+      });
+  if (followUps) {
+    jarvis.followUps = followUps;
+    followUps.start();
   }
   // The model requests read their keys in the environment of the daemon: the key saved in the
   // settings is put there at start. A server created without a store (a test, an isolated
@@ -272,6 +363,7 @@ export async function createDaemonServer(
     jarvis,
     stores: options.connectorStores ?? memoryConnectorStores(),
     fetch: options.connectorsFetch,
+    dnsLookup: options.connectorsDnsLookup,
     idleMs: options.connectorsIdleMs,
   });
   connectors.start();
@@ -310,7 +402,9 @@ export async function createDaemonServer(
     return false;
   };
 
-  const server = Bun.serve<WsClientData>({
+  // Typed by hand: the second ear below asks this server to answer, which would make the two
+  // types depend on each other.
+  const server: Server<WsClientData> = Bun.serve<WsClientData>({
     hostname,
     port: requestedPort,
     websocket: {
@@ -365,6 +459,7 @@ export async function createDaemonServer(
           version: VERSION,
           pid: process.pid,
           agentsDetected: agents,
+          build: BUILD,
         });
       }
 
@@ -393,6 +488,8 @@ export async function createDaemonServer(
           const result = await orchestrator.ingestHookEvent(source, body);
           return jsonResponse(req, { ok: true, ...result }, 200);
         } catch (err) {
+          // The agent speaks of a session its owner deleted: it is answered, so it does not tell it again.
+          if (err instanceof SessionDeletedError) return jsonResponse(req, { ok: true, ignored: err.code }, 200);
           return jsonResponse(
             req,
             { error: err instanceof Error ? err.message : "Invalid hook payload" },
@@ -408,7 +505,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, connectors);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, byokKeys, connectors, remote, tts);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -428,7 +525,9 @@ export async function createDaemonServer(
   // The port is bound: the agents can now be given the Computer Use tools through the daemon.
   // Without the socket, they simply get none; Jarvis keeps its own access.
   let computerUseSocket: ComputerUseSocketServer | null = null;
-  if (options.computerUseSocket !== false) {
+  // The screen belongs to macOS: elsewhere (a Linux server, a container) there is none to act on,
+  // and the agents get no Computer Use tools rather than tools that would fail.
+  if (options.computerUseSocket !== false && process.platform === "darwin") {
     const socketServer = new ComputerUseSocketServer({
       path: computerUseSocketPath(orchestrator.db.dbPath),
       service: orchestrator.computerUse,
@@ -446,6 +545,25 @@ export async function createDaemonServer(
 
   const boundPort = server.port ?? requestedPort;
   const startedAt = new Date().toISOString();
+
+  // The second ear of the daemon: the phones. It listens only when the settings say so, and it
+  // hands what it receives to the first ear in this process.
+  const remote = new RemoteAccess({
+    db: orchestrator.db,
+    upstream: { port: boundPort, token, answer: (request) => server.fetch(request) },
+    port: orchestrator.db.getSettings().remoteAccessPort,
+    hostname: options.remoteHostname,
+  });
+  // `THINNY_REMOTE_ACCESS` has two words. `false` keeps the second ear closed whatever the
+  // settings say: a daemon of test, a copy of a base. `true` opens it even where the settings
+  // closed it: a machine reached by the phone alone, as in a container, has no other console.
+  const remoteWanted = process.env.THINNY_REMOTE_ACCESS;
+  if (options.remoteAccess ?? remoteWanted !== "false") {
+    const settings = orchestrator.db.getSettings();
+    await remote.sync(
+      remoteWanted === "true" ? { remoteAccessEnabled: true, remoteAccessPort: settings.remoteAccessPort } : settings,
+    );
+  }
 
   const shouldWriteDaemonJson =
     options.writeDaemonJson ?? process.env.THINNY_WRITE_DAEMON_JSON !== "false";
@@ -477,6 +595,15 @@ export async function createDaemonServer(
     }
   }
 
+  // The voice is warm when the page opens, and the drafts of yesterday are gone.
+  void tts.prewarm();
+  // A cleanup never keeps the daemon from starting: what stayed goes at the next start.
+  try {
+    tts.cleanDrafts();
+  } catch (error) {
+    console.error(`[tts] the drafts were not cleaned: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   return {
     port: boundPort,
     hostname,
@@ -486,7 +613,16 @@ export async function createDaemonServer(
     hookSecret,
     orchestrator,
     jarvis,
+    followUps,
+    tts,
     stop: async () => {
+      try {
+        await tts.stop();
+      } catch (err) {
+        console.error("[tts] the engine did not stop cleanly:", err);
+      }
+      // Nothing more is told once the daemon stops: what still waits is read by the next one.
+      followUps?.stop();
       unsubscribeEvents();
       for (const ws of clients) {
         try {
@@ -500,12 +636,72 @@ export async function createDaemonServer(
       jarvis.stopMemory();
       await connectors.stop();
       computerUseSocket?.stop();
+      await remote.stop();
       server.stop(true);
       if (ownedOrchestrator) {
         await orchestrator.shutdown();
       }
     },
+    remote,
   };
+}
+
+/**
+ * One route of the keys BYOK: saved, forgotten, or judged by a minimal request to its provider.
+ * A key is written to the Keychain and read back for a request; it is never answered, never
+ * logged, and the failure of a test quotes nothing of the provider body that carries it.
+ */
+async function handleByokKeyRoute(
+  req: Request,
+  method: string,
+  providerId: string,
+  testing: boolean,
+  orchestrator: ThinnyOrchestrator,
+  byokKeys: ByokKeyStore,
+): Promise<Response> {
+  const id = providerId.trim().toLowerCase();
+  if (!isByokProviderId(id)) {
+    return jsonResponse(req, { error: "Unknown provider", saved: false }, 404);
+  }
+  if (method === "PUT") {
+    const body = await parseJsonBody(req);
+    const value = typeof body.value === "string" ? body.value.trim() : "";
+    if (!isValidSecretValue(value)) {
+      return jsonResponse(req, { error: "Key refused", saved: false }, 400);
+    }
+    try {
+      await byokKeys.set(id, value);
+    } catch {
+      return jsonResponse(req, { error: "Keychain unavailable", saved: false }, 500);
+    }
+    return jsonResponse(req, { saved: true });
+  }
+  if (method === "DELETE") {
+    await byokKeys.delete(id);
+    return jsonResponse(req, { saved: false });
+  }
+  if (method === "POST" && testing) {
+    const body = await parseJsonBody(req);
+    // The key typed in the field is judged before it is saved; the saved one is judged otherwise.
+    const typed = typeof body.value === "string" ? body.value.trim() : "";
+    const key = typed || (await resolveByokKey(byokKeys, process.env, id))?.key || "";
+    const model = typeof body.model === "string" ? body.model.trim() : "";
+    if (!key) {
+      return jsonResponse(req, { ok: false, status: null, latencyMs: 0, error: "No key to test" });
+    }
+    if (!model) {
+      return jsonResponse(req, { ok: false, status: null, latencyMs: 0, error: "No model to test with" });
+    }
+    const settings = orchestrator.db.getSettings();
+    const result = await testProviderKey({
+      providerId: id,
+      apiKey: key,
+      model,
+      baseUrl: settings.byokCustomBaseUrl,
+    });
+    return jsonResponse(req, result);
+  }
+  return jsonResponse(req, { error: "Method not allowed" }, 405);
 }
 
 async function handleApiRequest(
@@ -516,8 +712,28 @@ async function handleApiRequest(
   orchestrator: ThinnyOrchestrator,
   jarvis: JarvisSupervisor,
   secrets: SecretStore,
+  byokKeys: ByokKeyStore,
   connectors: ConnectorsService,
+  remote: RemoteAccess,
+  tts: TtsEngine,
 ): Promise<Response> {
+  // Keys BYOK: one per provider, in the Keychain of the machine. The daemon says which are there,
+  // never what they are, and answers a test with the verdict of the provider alone.
+  const byokKeyMatch = pathname.match(/^\/api\/byok\/keys\/([^/]+)$/);
+  if (byokKeyMatch) {
+    return await handleByokKeyRoute(req, method, byokKeyMatch[1]!, false, orchestrator, byokKeys);
+  }
+  const byokTestMatch = pathname.match(/^\/api\/byok\/keys\/([^/]+)\/test$/);
+  if (byokTestMatch) {
+    return await handleByokKeyRoute(req, method, byokTestMatch[1]!, true, orchestrator, byokKeys);
+  }
+  if (method === "GET" && pathname === "/api/byok/providers") {
+    return jsonResponse(
+      req,
+      await buildByokProvidersPayload(orchestrator.db.getSettings(), byokKeys, process.env),
+    );
+  }
+
   if (pathname.startsWith("/api/connectors/")) {
     const reply = await connectors.handleApi(method, pathname, () => parseJsonBody(req), url.searchParams);
     if (reply) return jsonResponse(req, reply.body, reply.status);
@@ -529,6 +745,13 @@ async function handleApiRequest(
       ...orchestrator.getSnapshot(),
       pendingProposal: jarvis.getPendingProposal(),
     });
+  }
+
+  // GET /api/slime-state
+  // What the floating Slime shows, and nothing else: the native shell asks for it again when a
+  // scheduled task or a mission changes, since the event of the Slime does not follow those.
+  if (method === "GET" && pathname === "/api/slime-state") {
+    return jsonResponse(req, { slimeState: orchestrator.getSlimeState() });
   }
 
   // Schedule ideas (curated + project + conversation derived)
@@ -563,7 +786,7 @@ async function handleApiRequest(
     );
     const turns = orchestrator.db.listTurnUsageWithSessions(range.startIso, range.endIso).map((t) => ({
       ...t,
-      isScheduled: scheduledSessionIds.has(t.sessionId),
+      isScheduled: t.sessionId !== null && scheduledSessionIds.has(t.sessionId),
     }));
     const jarvisInputs = orchestrator.db
       .listJarvisMessagesInRange(range.startIso, range.endIso)
@@ -639,6 +862,323 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true, id });
   }
 
+  // The journal of a project: what runs, what waits for the owner, and what was done
+  const projectJournalMatch = pathname.match(/^\/api\/projects\/([^/]+)\/journal$/);
+  if (method === "GET" && projectJournalMatch) {
+    const journal = await orchestrator.journalOf(decodeURIComponent(projectJournalMatch[1]!));
+    if (!journal) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { journal });
+  }
+
+  // The inspection of a project: its summary, its sessions, its skills, its report
+  const projectInspectMatch = pathname.match(/^\/api\/projects\/([^/]+)\/inspect$/);
+  if (method === "GET" && projectInspectMatch) {
+    const inspection = await orchestrator.inspectProject(decodeURIComponent(projectInspectMatch[1]!));
+    if (!inspection) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { inspection });
+  }
+
+  // The report of a project as the console draws it: built from the folder now, and whether the
+  // file on disk still matches it
+  const projectReportViewMatch = pathname.match(/^\/api\/projects\/([^/]+)\/report$/);
+  if (method === "GET" && projectReportViewMatch) {
+    const report = await orchestrator.projectReportOf(decodeURIComponent(projectReportViewMatch[1]!));
+    if (!report) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { report });
+  }
+
+  // The architecture report of a project, written again at the ask of the owner
+  const projectReportMatch = pathname.match(/^\/api\/projects\/([^/]+)\/report$/);
+  if (method === "POST" && projectReportMatch) {
+    const report = await orchestrator.regenerateProjectReport(decodeURIComponent(projectReportMatch[1]!));
+    if (!report) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { report });
+  }
+
+  // What the owner sets on a project itself
+  const projectPatchMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+  if (method === "PATCH" && projectPatchMatch) {
+    const outcome = orchestrator.patchProject(decodeURIComponent(projectPatchMatch[1]!), await parseJsonBody(req));
+    if (!outcome) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!outcome.ok) {
+      return jsonResponse(req, { error: outcome.error }, 400);
+    }
+    orchestrator.emit({ type: "project.updated", payload: outcome.project });
+    return jsonResponse(req, { project: outcome.project });
+  }
+
+  // The commits of the branch of a project, as a changelog
+  const projectChangelogMatch = pathname.match(/^\/api\/projects\/([^/]+)\/changelog$/);
+  if (method === "GET" && projectChangelogMatch) {
+    const changelog = await orchestrator.changelogOf(decodeURIComponent(projectChangelogMatch[1]!));
+    if (!changelog) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { changelog });
+  }
+
+  // The branches of a project: read, or a branch created
+  const projectBranchesMatch = pathname.match(/^\/api\/projects\/([^/]+)\/branches$/);
+  if (projectBranchesMatch && (method === "GET" || method === "POST")) {
+    const id = decodeURIComponent(projectBranchesMatch[1]!);
+    if (method === "GET") {
+      const branches = await orchestrator.branchesOf(id);
+      if (!branches) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      return jsonResponse(req, { branches });
+    }
+    const body = await parseJsonBody(req);
+    return branchAnswer(
+      req,
+      await orchestrator.createProjectBranch(id, {
+        name: typeof body.name === "string" ? body.name : "",
+        from: typeof body.from === "string" ? body.from : undefined,
+      }),
+    );
+  }
+
+  // A branch switched to (or followed from the remote), pushed, the remote read again
+  const branchActionMatch = pathname.match(/^\/api\/projects\/([^/]+)\/branches\/(switch|push|fetch)$/);
+  if (method === "POST" && branchActionMatch) {
+    const id = decodeURIComponent(branchActionMatch[1]!);
+    const body = await parseJsonBody(req);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const outcome =
+      branchActionMatch[2] === "switch"
+        ? await orchestrator.switchProjectBranch(id, name)
+        : branchActionMatch[2] === "push"
+          ? await orchestrator.pushProjectBranch(id, name)
+          : await orchestrator.fetchProjectBranches(id);
+    return branchAnswer(req, outcome);
+  }
+
+  // A local branch deleted
+  const branchDeleteMatch = pathname.match(/^\/api\/projects\/([^/]+)\/branches\/([^/]+)$/);
+  if (method === "DELETE" && branchDeleteMatch) {
+    return branchAnswer(
+      req,
+      await orchestrator.deleteProjectBranch(decodeURIComponent(branchDeleteMatch[1]!), decodeURIComponent(branchDeleteMatch[2]!)),
+    );
+  }
+
+  // The actions of a project: listed (aligned on their sessions first), or created
+  const projectActionsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/actions$/);
+  if (projectActionsMatch && (method === "GET" || method === "POST")) {
+    const id = decodeURIComponent(projectActionsMatch[1]!);
+    if (method === "GET") {
+      const view = await orchestrator.actionsOf(id);
+      if (!view) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      return jsonResponse(req, view);
+    }
+    const body = await parseJsonBody(req);
+    const outcome = orchestrator.createAction(id, {
+      title: typeof body.title === "string" ? body.title : "",
+      details: typeof body.details === "string" ? body.details : undefined,
+      stage: body.stage === null ? null : typeof body.stage === "string" ? (body.stage as WorkStage) : undefined,
+      branch: body.branch === null ? null : typeof body.branch === "string" ? body.branch : undefined,
+    });
+    if (!outcome) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!outcome.ok) {
+      return jsonResponse(req, { error: outcome.error }, 400);
+    }
+    return jsonResponse(req, { action: outcome.action });
+  }
+
+  // One action: changed, moved, launched, deleted
+  const actionMatch = pathname.match(/^\/api\/actions\/([^/]+)(?:\/(move|launch))?$/);
+  if (actionMatch) {
+    const id = decodeURIComponent(actionMatch[1]!);
+    const part = actionMatch[2];
+    if (method === "PATCH" && !part) {
+      const body = await parseJsonBody(req);
+      const outcome = orchestrator.updateAction(id, {
+        title: typeof body.title === "string" ? body.title : undefined,
+        details: typeof body.details === "string" ? body.details : undefined,
+        stage: body.stage === null ? null : typeof body.stage === "string" ? (body.stage as WorkStage) : undefined,
+        branch: body.branch === null ? null : typeof body.branch === "string" ? body.branch : undefined,
+      });
+      if (!outcome) {
+        return jsonResponse(req, { error: "Action not found" }, 404);
+      }
+      if (!outcome.ok) {
+        return jsonResponse(req, { error: outcome.error }, 400);
+      }
+      return jsonResponse(req, { action: outcome.action });
+    }
+    if (method === "POST" && part === "move") {
+      const body = await parseJsonBody(req);
+      const outcome = await orchestrator.moveAction(id, typeof body.status === "string" ? body.status : "", typeof body.position === "number" ? body.position : null);
+      if (!outcome) {
+        return jsonResponse(req, { error: "Action not found" }, 404);
+      }
+      if (!outcome.ok) {
+        return jsonResponse(req, { error: outcome.error }, 400);
+      }
+      return jsonResponse(req, { actions: outcome.view.actions, doneMore: outcome.view.doneMore, sessions: outcome.view.sessions });
+    }
+    if (method === "POST" && part === "launch") {
+      const outcome = await orchestrator.launchAction(id);
+      if (!outcome.ok) {
+        return jsonResponse(req, { error: outcome.error }, outcome.status);
+      }
+      return jsonResponse(req, { action: outcome.action, session: outcome.session });
+    }
+    if (method === "DELETE" && !part) {
+      return orchestrator.deleteAction(id) ? jsonResponse(req, { ok: true }) : jsonResponse(req, { error: "Action not found" }, 404);
+    }
+  }
+
+  // What a project made of the skills, and the text of one of them
+  const skillUsageMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/usage$/);
+  if (method === "GET" && skillUsageMatch) {
+    const usage = orchestrator.skillUsageOf(decodeURIComponent(skillUsageMatch[1]!));
+    if (!usage) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { usage });
+  }
+
+  const skillContentMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/content$/);
+  if (method === "GET" && skillContentMatch) {
+    const read = orchestrator.skillContentOf(decodeURIComponent(skillContentMatch[1]!), {
+      name: url.searchParams.get("name") ?? undefined,
+      path: url.searchParams.get("path") ?? undefined,
+    });
+    if (!read) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!read.ok) {
+      return jsonResponse(req, { error: read.reason }, 404);
+    }
+    return jsonResponse(req, { skill: read.skill });
+  }
+
+  // What a project works with in the skill base
+  const projectSkillsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills$/);
+  if (method === "PATCH" && projectSkillsMatch) {
+    const id = decodeURIComponent(projectSkillsMatch[1]!);
+    const current = orchestrator.db.getProject(id)?.skills;
+    if (!current) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    // The body names its keys, or holds them under `skills`: each one present is replaced. When a
+    // body holds both, `skills` wins: the console sends one shape or the other.
+    const body = (await parseJsonBody(req)) as Record<string, unknown>;
+    const patch = body.skills && typeof body.skills === "object" && !Array.isArray(body.skills) ? (body.skills as Record<string, unknown>) : body;
+    const merged = mergeProjectSkills(current, patch);
+    // Only the notes the request carries are judged: a note already stored that the request does
+    // not send is the owner's, and is kept as it is.
+    const carried = patch.notes && typeof patch.notes === "object" && !Array.isArray(patch.notes) ? (patch.notes as Record<string, unknown>) : {};
+    const unsafe = Object.keys(carried).find((name) => {
+      const text = merged.notes?.[noteKey(name)];
+      return text !== undefined && !isSafeFact(text);
+    });
+    if (unsafe) {
+      return jsonResponse(req, { error: `The note on "${noteKey(unsafe)}" is refused: it gives away a key or hides an order` }, 400);
+    }
+    const project = orchestrator.db.setProjectSkills(id, merged);
+    if (!project) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    orchestrator.emit({ type: "project.updated", payload: project });
+    return jsonResponse(req, { project });
+  }
+
+  // An order as the agent will read it: computed, never sent
+  const previewOrderMatch = pathname.match(/^\/api\/projects\/([^/]+)\/preview-order$/);
+  if (method === "POST" && previewOrderMatch) {
+    const body = await parseJsonBody(req);
+    const order = typeof body.order === "string" ? body.order : "";
+    if (!order.trim()) {
+      return jsonResponse(req, { error: "An order is needed" }, 400);
+    }
+    // A tool an unknown name would reach no adapter for: refused before anything reads it. The
+    // mapped record binds the names to the union: a tool added to `AgentType` without a line here
+    // is a compile error, never a 400 to a tool the daemon has.
+    const agentTools: { [K in AgentType]: K } = { claude: "claude", zcode: "zcode", hermes: "hermes", acp: "acp" };
+    const agentType = typeof body.agentType === "string" ? body.agentType : undefined;
+    if (agentType !== undefined && !(Object.values(agentTools) as string[]).includes(agentType)) {
+      return jsonResponse(req, { error: "agentType must be one of the tools" }, 400);
+    }
+    const preview = orchestrator.previewOrder(decodeURIComponent(previewOrderMatch[1]!), {
+      order,
+      sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
+      agentType: agentType as AgentType | undefined,
+    });
+    if (!preview) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, preview);
+  }
+
+  // The context files of the folder of a project, read and never written
+  const contextFilesMatch = pathname.match(/^\/api\/projects\/([^/]+)\/context-files$/);
+  if (method === "GET" && contextFilesMatch) {
+    const files = orchestrator.contextFilesOf(decodeURIComponent(contextFilesMatch[1]!));
+    if (!files) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { files });
+  }
+
+  const contextFileMatch = pathname.match(/^\/api\/projects\/([^/]+)\/context-files\/([^/]+)$/);
+  if (method === "GET" && contextFileMatch) {
+    const file = orchestrator.contextFileContentOf(decodeURIComponent(contextFileMatch[1]!), decodeURIComponent(contextFileMatch[2]!));
+    if (!file) {
+      return jsonResponse(req, { error: "File not found" }, 404);
+    }
+    return jsonResponse(req, { file });
+  }
+
+  // The memory of a project: what is kept about it, and read before each of its orders
+  const projectMemoryMatch = pathname.match(/^\/api\/projects\/([^/]+)\/memory$/);
+  const projectFactMatch = pathname.match(/^\/api\/projects\/([^/]+)\/memory\/([^/]+)$/);
+  if (projectMemoryMatch && (method === "GET" || method === "POST" || method === "DELETE")) {
+    const id = decodeURIComponent(projectMemoryMatch[1]!);
+    if (!orchestrator.db.getProject(id)) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (method === "GET") {
+      return jsonResponse(req, { facts: orchestrator.db.listAssistantFacts(200, { projectId: id }) });
+    }
+    if (method === "DELETE") {
+      return jsonResponse(req, { cleared: orchestrator.db.clearProjectFacts(id) });
+    }
+    const body = await parseJsonBody(req);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    // The same rule as for a fact read from a turn: a note goes back to the model with every order
+    // of the project, so it never carries a key, a password or an order.
+    if (!text || text.length > MAX_FACT_CHARS || !isSafeFact(text)) {
+      return jsonResponse(req, { error: "Fact refused" }, 400);
+    }
+    const fact = orchestrator.db.addAssistantFactItem({ text, source: "user", projectId: id });
+    return jsonResponse(req, { fact }, 201);
+  }
+
+  // One fact is forgotten from its own project only.
+  if (method === "DELETE" && projectFactMatch) {
+    const fact = orchestrator.db.getAssistantFact(decodeURIComponent(projectFactMatch[2]!));
+    if (!fact || fact.projectId !== decodeURIComponent(projectFactMatch[1]!)) {
+      return jsonResponse(req, { error: "Fact not found" }, 404);
+    }
+    return jsonResponse(req, { ok: orchestrator.db.deleteAssistantFact(fact.id) });
+  }
+
   // Sessions
   if (method === "GET" && pathname === "/api/sessions") {
     const activeOnly = url.searchParams.get("activeOnly") === "true";
@@ -686,6 +1226,22 @@ async function handleApiRequest(
   }
 
   const sessionDetailMatch = pathname.match(/^\/api\/sessions\/([^/]+)$/);
+  // The owner deletes a session: refused, with its code, while a turn of the session runs.
+  if (method === "DELETE" && sessionDetailMatch) {
+    const id = decodeURIComponent(sessionDetailMatch[1]!);
+    try {
+      const deleted = orchestrator.deleteSession(id);
+      if (!deleted) {
+        return jsonResponse(req, { error: "Session not found" }, 404);
+      }
+      return jsonResponse(req, { ok: true, id });
+    } catch (err) {
+      if (err instanceof SessionBusyError) {
+        return jsonResponse(req, { error: err.message, code: err.code }, 409);
+      }
+      throw err;
+    }
+  }
   if (method === "GET" && sessionDetailMatch) {
     const id = decodeURIComponent(sessionDetailMatch[1]!);
     const detail = await orchestrator.getSessionDetail(id);
@@ -712,9 +1268,8 @@ async function handleApiRequest(
         const skipSkills = Array.isArray(body.skipSkills)
           ? body.skipSkills.filter((name): name is string => typeof name === "string")
           : [];
-        // The skills are chosen first: a model may be asked, and the turn waits for that alone.
-        const skills = await orchestrator.orderSkills(id, prompt, skipSkills);
-        const result = orchestrator.sendMessageToSession(id, prompt, { skipSkills, skills });
+        // The specialist and the skills are chosen first: a model may be asked, and the turn waits for that alone.
+        const result = await orchestrator.dispatchOrder(id, prompt, { skipSkills });
         return jsonResponse(req, { session: result.session }, 202);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Failed to send message";
@@ -1017,8 +1572,82 @@ async function handleApiRequest(
     });
   }
 
+  // With `project`, the id of a project: the single skills of that project come first, and the
+  // automatic choice looks only in what the project works with.
   if (method === "GET" && pathname === "/api/skills/match") {
-    return jsonResponse(req, { skills: orchestrator.skillBase.present(orchestrator.matchSkills(url.searchParams.get("q") ?? "")) });
+    const skills = orchestrator.matchSkills(url.searchParams.get("q") ?? "", url.searchParams.get("project"));
+    return jsonResponse(req, { skills: orchestrator.skillBase.present(skills) });
+  }
+
+  // The specialists: what the daemon wrote for the lines of work met so far, and what each tool can
+  // start with. The owner reads the list, changes a specialist by hand, writes a new one, or forgets it.
+  if (method === "GET" && pathname === "/api/specialists") {
+    const settings = orchestrator.db.getSettings();
+    const projectId = url.searchParams.get("project");
+    return jsonResponse(req, {
+      specialists: orchestrator.specialists.list(true),
+      enabled: settings.specialistAgents,
+      modelChoice: settings.specialistModelChoice,
+      models: {
+        claude: [...toolModels("claude")],
+        zcode: [...toolModels("zcode")],
+        hermes: [...toolModels("hermes")],
+        acp: [],
+      },
+      ...(projectId ? { use: orchestrator.db.specialistUseOf(projectId) } : {}),
+    } satisfies SpecialistsOverview);
+  }
+
+  // A specialist written by hand
+  if (method === "POST" && pathname === "/api/specialists") {
+    const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+    const list = (value: unknown): string[] | undefined => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined);
+    const body = (await parseJsonBody(req)) as Record<string, unknown>;
+    const outcome = orchestrator.createSpecialistByHand({
+      name: text(body.name) ?? "",
+      domain: text(body.domain),
+      mission: text(body.mission),
+      instructions: text(body.instructions),
+      triggers: list(body.triggers),
+      skills: list(body.skills),
+    });
+    if (!outcome.ok) {
+      return jsonResponse(req, { error: outcome.error }, 400);
+    }
+    return jsonResponse(req, { specialist: outcome.specialist });
+  }
+
+  const specialistMatch = pathname.match(/^\/api\/specialists\/([^/]+)$/);
+  if (specialistMatch && (method === "PATCH" || method === "DELETE")) {
+    const id = decodeURIComponent(specialistMatch[1]!);
+    if (!orchestrator.db.getSpecialist(id)) {
+      return jsonResponse(req, { error: "Specialist not found" }, 404);
+    }
+    const body = method === "PATCH" ? ((await parseJsonBody(req)) as Record<string, unknown>) : {};
+    const now = new Date().toISOString();
+    const patch: Parameters<ThinnyDatabase["updateSpecialist"]>[1] = {};
+    if (typeof body.name === "string") patch.name = body.name;
+    if (typeof body.model === "string") patch.model = body.model;
+    if (body.tier === "fast" || body.tier === "balanced" || body.tier === "powerful") patch.tier = body.tier;
+    if (method === "DELETE") patch.retiredAt = now;
+    else if (body.retired === true) patch.retiredAt = now;
+    else if (body.retired === false) patch.retiredAt = null;
+    if (typeof body.domain === "string") patch.domain = body.domain;
+    if (typeof body.mission === "string") patch.mission = body.mission;
+    if (typeof body.instructions === "string") patch.instructions = body.instructions;
+    // A specialist without trigger is never routed: an empty list, once filtered, is refused.
+    if (Array.isArray(body.triggers)) {
+      const triggers = body.triggers.filter((item): item is string => typeof item === "string");
+      if (triggers.length === 0) return jsonResponse(req, { error: "At least one trigger is needed" }, 400);
+      patch.triggers = triggers;
+    }
+    // A skill named here must be in the base, as on creation.
+    if (Array.isArray(body.skills)) {
+      patch.skills = body.skills.filter((item): item is string => typeof item === "string");
+      const unknown = patch.skills.find((name) => !orchestrator.skillBase.find(name.trim()));
+      if (unknown !== undefined) return jsonResponse(req, { error: `Unknown skill: ${unknown.trim()}` }, 400);
+    }
+    return jsonResponse(req, { specialist: orchestrator.db.updateSpecialist(id, patch) });
   }
 
   // Key of the assistant: kept in the Keychain. The daemon says whether one is saved, never
@@ -1048,21 +1677,58 @@ async function handleApiRequest(
   if (method === "POST" && pathname === "/api/assistant/memory/import") {
     const body = await parseJsonBody(req);
     const rawText = typeof body.text === "string" ? body.text : "";
-    const parsed = parseImportedMemoryText(rawText);
+    // An export of ThinnyTT carries notes the base already judged once: it is read whole. A list
+    // pasted from elsewhere keeps the limit of a list.
+    const fromThinny = /^#\s+(?:Mémoire ThinnyTT|ThinnyTT Memory)\s*\(/.test(rawText.trim());
+    const parsed = parseImportedMemoryText(rawText, fromThinny ? 2000 : 80);
     let added = 0;
+    // A note already kept there, and not archived, is left as it is: an export imported again into
+    // the base it came from changes nothing.
+    let kept = 0;
+    // The notes of the projects of an export go back to their project on this machine. A project
+    // that is not here leaves its notes out, and the answer says which.
+    const projects = orchestrator.db.listProjects();
+    const restored = new Map<string, { id: string; name: string; added: number }>();
+    const unknown = new Map<string, { name: string; path: string | null; notes: number }>();
     for (const item of parsed.accepted) {
+      let found: { id: string; name: string } | null = null;
+      if (item.project) {
+        found = matchImportedProject(item.project, projects);
+        if (!found) {
+          const key = `${item.project.name}\n${item.project.path ?? ""}`;
+          unknown.set(key, {
+            name: item.project.name,
+            path: item.project.path,
+            notes: (unknown.get(key)?.notes ?? 0) + 1,
+          });
+          continue;
+        }
+      }
+      if (orchestrator.db.findActiveAssistantFact(item.text, found?.id ?? null)) {
+        kept += 1;
+        continue;
+      }
       const saved = orchestrator.db.addAssistantFactItem({
         text: item.text,
         source: "user",
         area: item.area,
-        stage: "stated",
+        // The stage and the day of expiry an export of ThinnyTT gave, or those of a note written by hand.
+        stage: item.stage ?? "stated",
+        expiresAt: item.expiresAt ?? null,
+        projectId: found?.id ?? null,
       });
-      if (saved) added += 1;
+      if (!saved) continue;
+      added += 1;
+      if (found) {
+        restored.set(found.id, { id: found.id, name: found.name, added: (restored.get(found.id)?.added ?? 0) + 1 });
+      }
     }
     return jsonResponse(req, {
       added,
       skipped: parsed.skipped,
+      kept,
       facts: orchestrator.db.listAssistantFacts(200, { includeArchived: true }),
+      projects: { restored: [...restored.values()], unknown: [...unknown.values()] },
     });
   }
 
@@ -1077,6 +1743,15 @@ async function handleApiRequest(
       learnedSkills: orchestrator.db.listLearnedSkills(),
       standingInstruction: settings.standingInstruction,
       language,
+      // What is kept about the projects travels with the rest.
+      projects: orchestrator.db
+        .listProjects()
+        .map((project) => ({
+          name: project.name,
+          path: project.path,
+          facts: orchestrator.db.listAssistantFacts(200, { projectId: project.id }),
+        }))
+        .filter((project) => project.facts.length > 0),
     });
     return new Response(md, {
       status: 200,
@@ -1315,6 +1990,21 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true });
   }
 
+  // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it
+  // reaches the first ear. The owner reads the state, asks for a code, revokes a phone.
+  if (pathname === "/api/remote" && (method === "GET" || method === "POST")) {
+    if (method === "POST") {
+      if (!remote.listening) return jsonResponse(req, { error: "Remote access is off" }, 409);
+      remote.issuePairingCode();
+    }
+    return jsonResponse(req, { remote: remote.overview() });
+  }
+  const remoteDeviceMatch = pathname.match(/^\/api\/remote\/devices\/([^/]+)$/);
+  if (remoteDeviceMatch && method === "DELETE") {
+    remote.revokeDevice(remoteDeviceMatch[1]!);
+    return jsonResponse(req, { remote: remote.overview() });
+  }
+
   // Settings
   if (method === "GET" && pathname === "/api/settings") {
     return jsonResponse(req, { settings: orchestrator.db.getSettings() });
@@ -1333,8 +2023,19 @@ async function handleApiRequest(
         );
       }
     }
+    const ttsProblem = validateTtsSettingsPatch(body);
+    if (ttsProblem) {
+      return jsonResponse(req, { error: ttsProblem }, 400);
+    }
     const prev = orchestrator.db.getSettings();
     const updated = orchestrator.updateSettings(body);
+    if (body.voiceMode !== undefined || body.ttsVoice !== undefined) {
+      void tts.prewarm();
+    }
+    // The second ear follows its two settings at once.
+    if (body.remoteAccessEnabled !== undefined || body.remoteAccessPort !== undefined) {
+      await remote.sync(updated);
+    }
     let agents = orchestrator.getSnapshot().agents;
     if (
       (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||
@@ -1344,6 +2045,24 @@ async function handleApiRequest(
     }
     return jsonResponse(req, { settings: updated, agents });
   }
+
+  const ttsResponse = await handleTtsRoute(
+    {
+      engine: tts,
+      voices: tts.voices as TtsVoiceStore,
+      currentVoice: () => orchestrator.db.getSettings().ttsVoice,
+      currentLanguage: () => (orchestrator.db.getSettings().language === "en" ? "en" : "fr"),
+      setCurrentVoice: (voice) => void orchestrator.updateSettings({ ttsVoice: voice }),
+      json: (body, status) => jsonResponse(req, body, status),
+      parseJson: (request) => parseJsonBody(request),
+      audio: (bytes, status = 200) =>
+        new Response(bytes as Uint8Array<ArrayBuffer>, { status, headers: { "Content-Type": "audio/wav", ...corsHeaders(req) } }),
+    },
+    req,
+    method,
+    pathname,
+  );
+  if (ttsResponse) return ttsResponse;
 
   // Voice endpoints
   if (method === "POST" && pathname === "/api/voice/state") {

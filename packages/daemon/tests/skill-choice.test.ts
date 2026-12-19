@@ -14,6 +14,7 @@ import {
   skillChoiceRequest,
 } from "../src/skill-choice";
 import { SKILL_NOTE_PREFIX, SkillBase, type SkillCandidate } from "../src/skill-base";
+import { withoutSpecialist } from "./support/brief";
 
 const candidate = (name: string, named = false): SkillCandidate => ({
   name,
@@ -222,7 +223,8 @@ describe("the orchestrator and a model that chooses the skills", () => {
 
     // Asked once, with the order and its candidates as the base ranked them.
     expect(asked).toEqual([{ order: ORDER, candidates: TWINS }]);
-    expect(adapter.prompts[0]!.startsWith("[ThinnyTT skills]")).toBe(true);
+    // The order goes to a specialist first: its block is set aside to read what the skills say.
+    expect(withoutSpecialist(adapter.prompts[0]!).startsWith("[ThinnyTT skills]")).toBe(true);
     expect(adapter.prompts[0]).toContain("1. redis-patterns: ");
     expect(adapter.prompts[0]).not.toContain("plug/redis-patterns");
     expect(note(db, session.id)).toBe(`${SKILL_NOTE_PREFIX}redis-patterns`);
@@ -358,6 +360,30 @@ describe("the assistant choosing the skills with its model", () => {
         expect(String(request.messages[1]!.content)).toContain("2. redis-patterns: Redis data structure patterns");
         expect(request.max_tokens).toBeLessThanOrEqual(600);
         expect(note(db, db.listSessions()[0]!.id)).toBe(`${SKILL_NOTE_PREFIX}redis-patterns`);
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("asks Z.ai without its reasoning: a short structured answer must not be cut by it", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const model = modelServer(() => '["redis-patterns"]');
+      try {
+        const { orchestrator, db } = await start();
+        db.updateSettings({
+          jarvisProvider: "openai-compatible",
+          jarvisBaseUrl: "https://api.z.ai/api/coding/paas/v4",
+          language: "fr",
+          jarvisModel: "glm-5.3-flash",
+        });
+        const jarvis = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
+        orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+        await orchestrator.createSession({ cwd: "/tmp/skill-demo", agentType: "claude", prompt: ORDER });
+
+        expect(model.requests).toHaveLength(1);
+        expect((model.requests[0] as { thinking?: unknown }).thinking).toEqual({ type: "disabled" });
       } finally {
         model.restore();
       }

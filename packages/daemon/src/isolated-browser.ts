@@ -585,6 +585,27 @@ function createPipeHandle(
   };
 }
 
+/** What Chrome of this Mac is started with. `profileDir` is its HOME too. */
+export function chromeRunnerArgs(profileDir: string): string[] {
+  return [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    `--user-data-dir=${profileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
+    "--disable-default-apps",
+    "--disable-sync",
+    "--password-store=basic",
+    // The profile is the HOME of this Chrome, where macOS finds no keychain: without this, Chrome asks
+    // for one to store its encryption key, and a system dialog holds it until someone answers.
+    "--use-mock-keychain",
+    "--disable-background-networking",
+    "about:blank",
+  ];
+}
+
 function createDefaultLauncher(runner: IsolatedBrowserRunner): BrowserLauncher {
   return {
     start(context: BrowserLaunchContext): BrowserProcessHandle {
@@ -596,20 +617,7 @@ function createDefaultLauncher(runner: IsolatedBrowserRunner): BrowserLauncher {
         if (!context.profileDir) {
           throw new Error("Profile directory is required for Chrome runner");
         }
-        const args = [
-          "--headless=new",
-          "--remote-debugging-pipe",
-          `--user-data-dir=${context.profileDir}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--disable-extensions",
-          "--disable-component-extensions-with-background-pages",
-          "--disable-default-apps",
-          "--disable-sync",
-          "--password-store=basic",
-          "--disable-background-networking",
-          "about:blank",
-        ];
+        const args = chromeRunnerArgs(context.profileDir);
         const env: Record<string, string> = {
           HOME: context.profileDir,
           TMPDIR: context.profileDir,

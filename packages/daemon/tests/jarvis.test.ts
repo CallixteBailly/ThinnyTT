@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ASSISTANT_KEY_VAR, type AgentAvailability, type AgentType, type JarvisProvider, type ServerEvent } from "@thinnytt/shared";
+import { ASSISTANT_KEY_VAR, type AgentAvailability, type AgentType, type JarvisProvider, type JarvisReplyDelta, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { JarvisSupervisor, answerNameQuestion, detectLanguage } from "../src/jarvis";
@@ -528,7 +528,42 @@ describe("JarvisSupervisor and the key of its model", () => {
         expect(model.calls.length).toBe(1);
         expect(model.calls[0]!.url).toBe(ZAI_CODING);
         expect(model.calls[0]!.authorization).toBe(`Bearer ${SAVED}`);
-        expect(model.calls[0]!.model).toBe("glm-5.3-flash");
+        // "Comment ça va ?" is small talk: it takes the light model the provider lends.
+        expect(model.calls[0]!.model).toBe("glm-4.5-air");
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("a long reply of the model is read to its end: whole, without emoji nor addresses", async () => {
+    await withoutKeyVariables(async () => {
+      // Longer than the 220 characters that cut every story before 2026-12-16.
+      const evenings = Array.from(
+        { length: 6 },
+        (_, index) =>
+          `Le soir venu, le lampadaire numéro ${index + 1} s'alluma seul au bord de la lande, et personne ne sut jamais pourquoi.`,
+      );
+      const story = `Avec plaisir ! 😊\n\n**Le lampadaire**\n\n${evenings.join("\n\n")}\n\nLa suite est [là](https://example.com/suite). ✨`;
+      const model = modelServer(story);
+      try {
+        process.env[ASSISTANT_KEY_VAR] = SAVED;
+        const { db, jarvis } = await start("auto");
+        db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
+        const spoken: string[] = [];
+        orchestrator!.onEvent((event: ServerEvent) => {
+          if (event.type === "jarvis.speak") spoken.push(event.payload.speechText);
+        });
+
+        const reply = await jarvis.handleMessage({ text: "Raconte-moi une histoire", source: "voice", language: "fr" });
+        const expected = `Avec plaisir ! Le lampadaire ${evenings.join(" ")} La suite est là.`;
+        expect(reply.replyText).toBe(story);
+        expect(reply.speechText.length).toBeGreaterThan(600);
+        expect(reply.speechText).toBe(expected);
+        // The same whole text goes to the speakers, and is kept with the message: a replay reads it all.
+        expect(spoken).toEqual([expected]);
+        const kept = db.listJarvisMessages().filter((message) => message.role === "jarvis");
+        expect(kept[kept.length - 1]!.speechText).toBe(expected);
       } finally {
         model.restore();
       }
@@ -728,6 +763,244 @@ describe("JarvisSupervisor and the key of its model", () => {
       expect(reply.replyText).toBe("D'accord, je n'en fais rien.");
       expect(reply.actions).toEqual([]);
       expect(db.listMissions()).toEqual([]);
+    });
+  });
+});
+
+describe("JarvisSupervisor and the two lanes of its model", () => {
+  const KEY_VARS = [
+    "JARVIS_LLM_API_KEY",
+    "ZAI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "JARVIS_LLM_BASE_URL",
+    "THINNY_FAST_MODEL",
+    "THINNY_DEEP_MODEL",
+    "THINNY_ROUTE_LLM_FALLBACK",
+    ASSISTANT_KEY_VAR,
+  ] as const;
+  const SAVED = "fake-saved-key-for-tests";
+
+  async function withoutKeyVariables<T>(run: () => Promise<T>): Promise<T> {
+    const backup = KEY_VARS.map((name) => [name, process.env[name]] as const);
+    for (const name of KEY_VARS) delete process.env[name];
+    try {
+      return await run();
+    } finally {
+      for (const [name, value] of backup) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }
+
+  async function start(provider: JarvisProvider = "auto") {
+    const db = new ThinnyDatabase(":memory:");
+    db.updateSettings({ jarvisProvider: provider, language: "fr", jarvisModel: "glm-5.3-flash" });
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: { claude: new MockAdapter("claude"), hermes: new MockAdapter("hermes") },
+    });
+    await orchestrator.init();
+    return { db, jarvis: new JarvisSupervisor(orchestrator) };
+  }
+
+  type ModelCall = { url: string; model: string };
+
+  // Stands in for the model: records the request and answers plain JSON, as before the streams.
+  function modelServer(content: string): { calls: ModelCall[]; restore: () => void } {
+    const real = globalThis.fetch;
+    const calls: ModelCall[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model: string };
+      calls.push({ url: String(input), model: body.model });
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    return { calls, restore: () => void (globalThis.fetch = real) };
+  }
+
+  // The same stand-in, answering as a provider that streams: one response per request, each as
+  // its events, served in order.
+  function streamServer(responses: readonly (readonly string[])[]): { calls: ModelCall[]; restore: () => void } {
+    const real = globalThis.fetch;
+    const calls: ModelCall[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { model: string; stream?: boolean };
+      calls.push({ url: String(input), model: body.model });
+      expect(body.stream).toBe(true);
+      const events = responses[Math.min(calls.length - 1, responses.length - 1)]!;
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const event of events) controller.enqueue(encoder.encode(event));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    return { calls, restore: () => void (globalThis.fetch = real) };
+  }
+
+  test("a simple question takes the light model, a reasoning order the deep one", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const model = modelServer("Réponse.");
+      try {
+        const { jarvis } = await start();
+        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await jarvis.handleMessage({
+          text: "Analyse l'architecture du démon et propose une refonte",
+          source: "text",
+          language: "fr",
+        });
+        // The light lane comes from the defaults of the provider, the deep lane from the settings.
+        expect(model.calls.map((call) => call.model)).toEqual(["glm-4.5-air", "glm-5.3-flash"]);
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("the environment names both models, over the settings and the defaults", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      process.env.THINNY_FAST_MODEL = "glm-air-de-test";
+      process.env.THINNY_DEEP_MODEL = "glm-deep-de-test";
+      const model = modelServer("Réponse.");
+      try {
+        const { jarvis } = await start();
+        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await jarvis.handleMessage({
+          text: "Analyse l'architecture du démon et propose une refonte",
+          source: "text",
+          language: "fr",
+        });
+        expect(model.calls.map((call) => call.model)).toEqual(["glm-air-de-test", "glm-deep-de-test"]);
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("a streamed reply is read to its end, and its pieces go out as they come", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const model = streamServer([
+        [
+          `data: ${JSON.stringify({ choices: [{ delta: { role: "assistant" } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "Bien " } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "et toi ?" } }] })}\n\n`,
+          "data: [DONE]\n\n",
+        ],
+      ]);
+      try {
+        const { db, jarvis } = await start();
+        db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
+        const deltas: JarvisReplyDelta[] = [];
+        const spoken: string[] = [];
+        orchestrator!.onEvent((event: ServerEvent) => {
+          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
+          if (event.type === "jarvis.speak") spoken.push(event.payload.speechText);
+        });
+
+        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "voice", language: "fr" });
+        expect(reply.replyText).toBe("Bien et toi ?");
+        expect(deltas).toEqual([{ delta: "Bien ", language: "fr" }, { delta: "et toi ?", language: "fr" }]);
+        // The whole reply stays the one the voice reads: nothing is said twice.
+        expect(spoken).toEqual(["Bien et toi ?"]);
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("what the model says before its tools is taken back, and the final answer stands", async () => {
+    await withoutKeyVariables(async () => {
+      process.env[ASSISTANT_KEY_VAR] = SAVED;
+      const listProjects = `data: ${JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                { index: 0, id: "call-1", type: "function", function: { name: "list_projects", arguments: "" } },
+              ],
+            },
+          },
+        ],
+      })}\n\n`;
+      const model = streamServer([
+        [
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "Je regarde." } }] })}\n\n`,
+          listProjects,
+          "data: [DONE]\n\n",
+        ],
+        [`data: ${JSON.stringify({ choices: [{ delta: { content: "Il y a deux projets." } }] })}\n\n`, "data: [DONE]\n\n"],
+      ]);
+      try {
+        const { db, jarvis } = await start();
+        db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
+        const deltas: JarvisReplyDelta[] = [];
+        orchestrator!.onEvent((event: ServerEvent) => {
+          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
+        });
+
+        const reply = await jarvis.handleMessage({ text: "Quels sont mes projets ?", source: "voice", language: "fr" });
+        expect(reply.replyText).toBe("Il y a deux projets.");
+        expect(reply.actions.map((action) => action.tool)).toEqual(["list_projects"]);
+        expect(deltas).toEqual([
+          { delta: "Je regarde.", language: "fr" },
+          { delta: "", language: "fr", reset: true },
+          { delta: "Il y a deux projets.", language: "fr" },
+        ]);
+      } finally {
+        model.restore();
+      }
+    });
+  });
+
+  test("an Anthropic reply streams the same way", async () => {
+    await withoutKeyVariables(async () => {
+      process.env.ANTHROPIC_API_KEY = "fake-anthropic-key-for-tests";
+      const block = (index: number, extra: string) =>
+        `event: ${extra}\ndata: ${JSON.stringify({ type: extra, index })}\n\n`;
+      const model = streamServer([
+        [
+          'event: message_start\ndata: {"type":"message_start","message":{}}\n\n',
+          `event: content_block_start\ndata: ${JSON.stringify({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+          })}\n\n`,
+          `event: content_block_delta\ndata: ${JSON.stringify({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "Bonjour !" },
+          })}\n\n`,
+          block(0, "content_block_stop"),
+          'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ],
+      ]);
+      try {
+        const { db, jarvis } = await start("anthropic");
+        db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
+        const deltas: JarvisReplyDelta[] = [];
+        orchestrator!.onEvent((event: ServerEvent) => {
+          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
+        });
+
+        const reply = await jarvis.handleMessage({ text: "Salut", source: "voice", language: "fr" });
+        expect(reply.replyText).toBe("Bonjour !");
+        expect(deltas).toEqual([{ delta: "Bonjour !", language: "fr" }]);
+        expect(model.calls[0]!.url).toBe("https://api.anthropic.com/v1/messages");
+      } finally {
+        model.restore();
+      }
     });
   });
 });

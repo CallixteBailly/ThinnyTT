@@ -33,7 +33,7 @@ import { FicheBoard } from "./FicheBoard";
 import { ComputerUseFeed } from "./ComputerUseFeed";
 import { SessionPage, type GoalAction } from "./SessionPage";
 import { SimpleBoard } from "./SimpleBoard";
-import type { ComposerSkills } from "./chat/FollowUpComposer";
+import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
 import { JarvisBand } from "./JarvisBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
 
@@ -78,7 +78,10 @@ export interface ConsoleShellProps {
     decision: "allow" | "deny"
   ) => void | Promise<void>;
   onOpenNewSession: (projectId?: string, initialCwd?: string) => void;
-  onOpenSettings: () => void;
+  /** Opens the settings in the centre. */
+  onSelectSettings?: () => void;
+  /** True while the settings are the active centre view (lights the rail entry). */
+  settingsActive?: boolean;
   onSubmitJarvis: (text: string, source: "voice" | "text") => void | Promise<void>;
   onDiscoverSessions: () => void | Promise<void>;
   /** Opens the Jarvis conversation thread from the rail. */
@@ -121,6 +124,8 @@ export interface ConsoleShellProps {
   commands?: readonly SessionCommandDescriptor[];
   /** Skills of the base, briefed with the orders of the selected session. */
   skills?: Omit<ComposerSkills, "pinned">;
+  /** The stage of the order being typed, and the model it will run with. Null while nothing is typed. */
+  stageOf?: (order: string) => ComposerStage | null;
   /** Short outcome of the last command typed in the composer. */
   commandReply?: string | null;
   goalBusy?: boolean;
@@ -208,7 +213,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onCancelSession,
   onResolveApproval,
   onOpenNewSession,
-  onOpenSettings,
+  onSelectSettings,
+  settingsActive = false,
   onSubmitJarvis,
   onDiscoverSessions,
   onSendSessionMessage,
@@ -231,6 +237,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   selectedUsage,
   commands,
   skills,
+  stageOf,
   commandReply = null,
   goalBusy = false,
   onLoadSpill,
@@ -339,7 +346,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
           lang={lang}
           assistantName={assistantName}
           onSelectProject={onSelectProject}
-          onOpenSettings={onOpenSettings}
+          onSelectSettings={onSelectSettings}
+          settingsActive={settingsActive}
           onOpenNewSession={() =>
             onOpenNewSession(
               selectedGroup?.project?.id,
@@ -656,6 +664,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               gitBranch={selectedSession ? gitBranchBySession[selectedSession.id] ?? null : null}
               commands={commands}
               skills={skills}
+              stageOf={stageOf}
               commandReply={commandReply}
               goalBusy={goalBusy}
               onLoadSpill={onLoadSpill}

@@ -12,7 +12,6 @@
  * private or reserved machine, before every request. What n8n answers is data to read, never
  * instructions to follow.
  */
-import { lookup } from "node:dns/promises";
 import {
   ConnectorError,
   connectorErrorMessage,
@@ -21,7 +20,7 @@ import {
   readJsonBody,
   serviceRequest,
 } from "./connector-error";
-import { isPrivateOrReservedAddress } from "./net-guard";
+import { assertPublicHostName, clearPublicHostCache, lookupHost, type HostLookup } from "./public-host";
 import type { Fetcher } from "./telegram";
 
 /** The environment variable that holds the API key when there is no Keychain entry. */
@@ -35,8 +34,6 @@ export const N8N_BASE_URL_VAR = "THINNY_N8N_BASE_URL";
 
 /** The suffix every address of the settings screen must end with: the instances of n8n Cloud. */
 const CLOUD_SUFFIX = ".app.n8n.cloud";
-/** How long a positive answer about a host stays good, in the cache of the module. */
-const HOST_CACHE_TTL_MS = 60_000;
 /** How long the answer of `status` stays good before the instance is asked again. */
 const STATUS_TTL_MS = 60_000;
 /** The number of rows one page of the API brings back, the largest the API takes. */
@@ -74,7 +71,7 @@ export interface N8nConnectorOptions {
   /** The clock, for the caches of the status and of the hosts. The time of the runtime when not given. */
   now?: () => number;
   /** How the host of the address is resolved, for the check of the public net. The DNS when not given. */
-  dnsLookup?: (host: string) => Promise<{ address: string; family: number }[]>;
+  dnsLookup?: HostLookup;
   /** The variables of the environment the connector reads its address override from. */
   env?: Record<string, string | undefined>;
 }
@@ -142,51 +139,24 @@ export function validateN8nBaseUrl(raw: string, options?: { allowCustomHost?: bo
   return `https://${host}`;
 }
 
-/** The answers about a host the module already checked, with the moment each was given. */
-const publicHosts = new Map<string, number>();
-
 /** Forgets the cached answers about the hosts: a test calls it between its cases. */
 export function clearN8nHostCache(): void {
-  publicHosts.clear();
-}
-
-function defaultDnsLookup(host: string): Promise<{ address: string; family: number }[]> {
-  return lookup(host, { all: true });
+  clearPublicHostCache();
 }
 
 /**
  * Resolves the host of the origin and refuses it when any address it resolves to is loopback,
  * private or reserved, or when the name does not resolve. A positive answer is kept for a minute,
- * per host, so the check does not turn into its own traffic.
+ * per host, by the check every connector shares, so the check does not turn into its own traffic.
  */
-export async function assertPublicN8nHost(
-  baseUrl: string,
-  dnsLookup: (host: string) => Promise<{ address: string; family: number }[]> = defaultDnsLookup,
-): Promise<void> {
+export async function assertPublicN8nHost(baseUrl: string, dnsLookup: HostLookup = lookupHost): Promise<void> {
   let host: string;
   try {
     host = new URL(baseUrl).hostname.toLowerCase();
   } catch {
     throw new ConnectorError("The address of the n8n instance is not a URL");
   }
-  const checkedAt = publicHosts.get(host);
-  const now = Date.now();
-  if (checkedAt !== undefined && now - checkedAt < HOST_CACHE_TTL_MS) return;
-  let records: { address: string; family: number }[];
-  try {
-    records = await dnsLookup(host);
-  } catch {
-    throw new ConnectorError("The host of n8n did not resolve");
-  }
-  if (!Array.isArray(records) || records.length === 0) {
-    throw new ConnectorError("The host of n8n resolved to no address");
-  }
-  for (const record of records) {
-    if (isPrivateOrReservedAddress(record.address)) {
-      throw new ConnectorError("The host of n8n resolved to a private or reserved address");
-    }
-  }
-  publicHosts.set(host, now);
+  await assertPublicHostName(host, "n8n", dnsLookup);
 }
 
 /** True when the value is shaped as an id of a workflow or of an execution of n8n. */
@@ -302,7 +272,7 @@ function idText(value: unknown): string {
 export class N8nConnector {
   private readonly fetcher: Fetcher;
   private readonly now: () => number;
-  private readonly dnsLookup: (host: string) => Promise<{ address: string; family: number }[]>;
+  private readonly dnsLookup: HostLookup;
   private readonly env: Record<string, string | undefined>;
   private statusCache: { at: number; result: N8nStatus } | null = null;
   private lastError: string | null = null;
@@ -313,7 +283,7 @@ export class N8nConnector {
   ) {
     this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
     this.now = options.now ?? (() => Date.now());
-    this.dnsLookup = options.dnsLookup ?? defaultDnsLookup;
+    this.dnsLookup = options.dnsLookup ?? lookupHost;
     this.env = options.env ?? process.env;
   }
 

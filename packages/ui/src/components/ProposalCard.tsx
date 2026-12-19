@@ -1,7 +1,13 @@
 import React, { useState } from "react";
-import type { ApprovalRequest, PendingProposal } from "@thinnytt/shared";
+import {
+  OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
+  OPEN_CONNECTOR_GATE_TEXT,
+  type ApprovalRequest,
+  type PendingProposal,
+} from "@thinnytt/shared";
 import { AGENT_LABELS, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { openConnectorCallLines } from "../openConnectorCall";
 import { describeTiming } from "../scheduleLabels";
 import { IconAlert, IconCheck } from "./Icons";
 import { IconShield } from "./NodIcons";
@@ -10,6 +16,17 @@ export interface ProposalCardProps {
   proposal: PendingProposal;
   lang: UiLang;
   onDecide: (id: string, accepted: boolean) => Promise<void>;
+}
+
+/**
+ * The rule a waiting tool cites, in the language of the console. The two rules ThinnyTT makes
+ * by itself for OpenConnector are written in English in the daemon: they are said here in the
+ * words of the page. A rule of the owner is shown as the owner wrote it.
+ */
+export function proposalRuleText(lang: UiLang, ruleText: string): string {
+  if (ruleText === OPEN_CONNECTOR_DESTRUCTIVE_TEXT) return ntr(lang, "proposalGateOpenConnectorDestructive");
+  if (ruleText === OPEN_CONNECTOR_GATE_TEXT) return ntr(lang, "proposalGateOpenConnector");
+  return ruleText;
 }
 
 /**
@@ -29,6 +46,9 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
         : proposal.kind === "tool"
           ? ntr(lang, "proposalTitleTool")
           : ntr(lang, "proposalTitleMission");
+
+  // A call of OpenConnector waits with its account and its input: the card shows both.
+  const call = proposal.openConnectorCall ? openConnectorCallLines(lang, proposal.openConnectorCall) : null;
 
   const decide = async (accepted: boolean) => {
     if (state !== "waiting" || expired) return;
@@ -54,13 +74,30 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
       <p className="nod-action-card-title">{proposal.title}</p>
       {proposal.ruleText ? (
         <p className="nod-action-card-detail">
-          {ntr(lang, "proposalRuleLabel")} : {proposal.ruleText}
+          {ntr(lang, "proposalRuleLabel")}
+          {lang === "fr" ? " : " : ": "}
+          {proposalRuleText(lang, proposal.ruleText)}
         </p>
       ) : (
         proposal.detail &&
         proposal.detail.trim() !== proposal.title.trim() && (
           <p className="nod-action-card-detail">{proposal.detail}</p>
         )
+      )}
+      {/* A call of OpenConnector shows what the owner says yes to: the account, and the input as it leaves. */}
+      {call && (
+        <div className="nod-action-card-call">
+          <p className="nod-action-card-meta">{call.account}</p>
+          {call.input ? (
+            <>
+              <p className="nod-action-card-meta">{ntr(lang, "proposalCallInput")}</p>
+              <pre className="nod-action-card-args">{call.input}</pre>
+            </>
+          ) : (
+            <p className="nod-action-card-meta">{ntr(lang, "proposalCallNoInput")}</p>
+          )}
+          {call.more && <p className="nod-action-card-meta">{call.more}</p>}
+        </div>
       )}
       {proposal.timing && (
         <p className="nod-action-card-meta">{describeTiming(proposal.timing, lang)}</p>

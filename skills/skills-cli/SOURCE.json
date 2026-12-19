@@ -1,0 +1,19 @@
+{
+  "id": "skills-cli",
+  "name": "Skills CLI",
+  "repository": "https://github.com/vercel-labs/skills",
+  "license": "MIT",
+  "version": null,
+  "tag": null,
+  "commit": "589a5553fa12fdb489a2b551c3a289f4db7ad4c4",
+  "syncedAt": "2026-12-15T21:47:52.102Z",
+  "count": 1,
+  "description": null,
+  "requirement": {
+    "tools": [
+      "npx"
+    ],
+    "install": null,
+    "optional": true
+  }
+}

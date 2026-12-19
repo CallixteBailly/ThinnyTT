@@ -12,6 +12,7 @@ import type {
 } from "../src/isolated-browser";
 import {
   IsolatedBrowserService,
+  chromeRunnerArgs,
   isPublicHttpUrl,
   resolveDockerImageName,
   validateBrowserUrl,
@@ -536,6 +537,16 @@ describe("the isolated browser session over a fake transport", () => {
     expect(service.status().running).toBe(true);
     await service.close();
     expect(service.status().running).toBe(false);
+  });
+});
+
+describe("what Chrome of this Mac is started with", () => {
+  test("keeps its encryption key out of the Keychain, since its HOME has none", () => {
+    // With a real Keychain lookup, macOS opened a dialog ("A keychain cannot be found to store Chrome")
+    // and held the browser until someone answered it.
+    const args = chromeRunnerArgs("/tmp/thinny-browser-example");
+    expect(args).toContain("--use-mock-keychain");
+    expect(args).toContain("--user-data-dir=/tmp/thinny-browser-example");
   });
 });
 

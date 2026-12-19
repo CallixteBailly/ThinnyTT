@@ -1,0 +1,864 @@
+/* ============ The tabs of a project: Rapport, Actions, Compétences et agents, Contexte ============ */
+/*
+  What the four tabs draw beyond the grammar they share with the Journal (the sections, their heads,
+  the empty lines and the hairlines stay in console.css). A body carries the tones of its shell:
+  the Simple shows it on the ground, the Expert on the surface of its panel. A card is then always one
+  step lighter than the page, a recessed block one step darker.
+*/
+
+.nod-project > .seg { margin-top: var(--sp-2); }
+
+.report-tab,
+.kban,
+.report-sections,
+.ctx {
+  --tab-page: var(--console-ground);
+  --tab-card: var(--console-surface);
+  --tab-well: var(--console-well);
+  container: tabs / inline-size;
+  padding-top: var(--sp-6);
+}
+
+.panel > .report-tab,
+.panel > .kban,
+.panel > .report-sections,
+.panel > .ctx {
+  --tab-page: var(--console-surface);
+  --tab-card: var(--console-strip);
+  --tab-well: var(--console-ground);
+  padding-top: 0;
+}
+
+.nod-project > .journal { padding-top: var(--sp-6); }
+
+/* In the Expert, the tabs of a project and its two buttons share the head of the page: on a narrow
+   panel the row wraps instead of widening the page */
+.project-head-actions { flex: 0 1 auto; flex-wrap: wrap; white-space: normal; }
+
+.report-tab,
+.report-sections,
+.kban,
+.skse { display: flex; flex-direction: column; gap: var(--sp-6); }
+
+/* The sections of a tab: a second row of tabs, quiet and closed by a hairline, kept under the hand
+   while the tab scrolls. The hairline is the lower edge of the bar, so the page scrolls under it
+   and comes out right below the line. */
+.ptabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: var(--sp-2) 0 0;
+  background: var(--tab-page);
+}
+
+.ptabs::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-bottom: 1px solid var(--console-line);
+}
+
+.ptab {
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--console-text-faint);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+
+.ptab:hover { color: var(--console-text); background: var(--console-strip); }
+.ptab.is-on { color: var(--console-text); background: var(--console-strip); }
+
+/* A disclosure opens with the chevron of the console, never with the marker of the browser */
+.ptab-chevron {
+  flex: none;
+  color: var(--console-text-faint);
+  transition: transform var(--speed) var(--ease);
+}
+
+details[open] > summary .ptab-chevron,
+[aria-expanded="true"] > .ptab-chevron { transform: rotate(90deg); }
+
+/* The action of a whole section sits at the right of its head */
+.journal-head > .btn,
+.journal-head > .mini-btn {
+  align-self: center;
+  margin-left: auto;
+}
+
+/* ============ The summary of a project and the state of its report ============ */
+
+.journal-subhead {
+  margin: 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--console-text-muted);
+}
+
+.journal-subhead .journal-count { margin-left: var(--sp-2); }
+
+/* Facts side by side, a hairline between two and no box inside a box */
+.inspect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  background: var(--console-line);
+  border-radius: var(--radius);
+}
+
+/* The name of a branch is long: its field takes two tracks where six fit on the row */
+.inspect-field.is-wide { grid-column: span 2; }
+
+@container tabs (max-width: 760px) {
+  .inspect-field.is-wide { grid-column: auto; }
+}
+
+/* In the tables of the tabs a path or a branch breaks rather than widening the page */
+.table .report-mono { overflow-wrap: anywhere; }
+
+.inspect-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--tab-page);
+}
+
+.inspect-field-label { font-size: var(--fs-11); color: var(--console-text-faint); }
+
+.inspect-field-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-14);
+  color: var(--console-text);
+}
+
+.inspect-field-value.is-mono { font-family: var(--font-mono); font-size: var(--fs-12); }
+
+.inspect-actions { display: flex; gap: var(--sp-2); }
+
+/* ============ The tab Rapport: the report drawn and the changelog ============ */
+/* Its own name too: `.report` is the report of a session (session-page.css). */
+
+.report-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.report-label,
+.report-state { font-size: var(--fs-12); color: var(--console-text-muted); }
+
+.report-when { font-size: var(--fs-12); color: var(--console-text); }
+
+.report-actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+/* Its own name: `.report-head` is the head of the report of a session (session-page.css). */
+.report-path {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--console-text-faint);
+  overflow-wrap: anywhere;
+}
+
+.report-count {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  color: var(--console-text-muted);
+}
+
+.report-stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--sp-6);
+}
+
+.stack-list { list-style: none; margin: 0; padding: 0; }
+
+.stack-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 80px;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-12);
+}
+
+.stack-name { color: var(--console-text); }
+
+.stack-track {
+  display: block;
+  height: var(--sp-1);
+  overflow: hidden;
+  background: var(--console-well);
+  border-radius: var(--radius-pill);
+}
+
+.stack-bar { display: block; height: 100%; background: var(--console-raise); border-radius: var(--radius-pill); }
+
+.stack-count { color: var(--console-text-faint); text-align: right; }
+
+.report-mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--console-text-muted);
+}
+
+/* A search and the filters that narrow the same list share one row */
+.report-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* A field of these tabs: the field of the console, at the width of a search */
+.report-search,
+.brs-input {
+  width: 240px;
+  height: 36px;
+  padding: 0 var(--sp-2);
+  background: var(--console-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  color: var(--console-text);
+  font-size: var(--fs-14);
+  transition: border-color var(--speed) var(--ease);
+}
+
+.report-search::placeholder,
+.brs-input::placeholder { color: var(--console-text-faint); }
+
+.report-search:focus,
+.brs-input:focus {
+  outline: none;
+  border-color: var(--console-text-faint);
+}
+
+/* Filters drawn as chips: a filter is not a switch, so it takes no frame around the row */
+.report-filters,
+.clog-filters { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: auto; }
+
+.report-filters > .seg-btn,
+.clog-filters > .seg-btn { background: transparent; color: var(--console-text-muted); }
+
+.report-filters > .seg-btn:hover,
+.clog-filters > .seg-btn:hover { color: var(--console-text); background: var(--console-strip); }
+
+.report-filters > .seg-btn.is-on,
+.clog-filters > .seg-btn.is-on { color: var(--console-text); background: var(--console-strip-active); }
+
+/* ============ The report of a project, drawn: the graph and the tree ============ */
+
+.graph { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* The drawing is read at its own size: it never grows past it, and shrinks only so far */
+.graph-wrap {
+  display: flex;
+  overflow: auto;
+  max-height: 520px;
+  background: var(--tab-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-lg);
+}
+
+.graph-svg {
+  display: block;
+  flex: none;
+  margin: auto;
+}
+
+.graph-node rect { fill: var(--console-strip); stroke: var(--console-line-strong); stroke-width: 1; }
+.graph-node text { fill: var(--console-text); font-family: var(--font-mono); font-size: var(--fs-12); }
+.graph-node .graph-sub { fill: var(--console-text-faint); font-size: var(--fs-11); }
+.graph-node.is-implicit rect { stroke: var(--console-line); stroke-dasharray: 4 4; }
+.graph-node:focus rect,
+.graph-node.is-focus rect { stroke: var(--mark-yellow); }
+.graph-node:focus { outline: none; }
+.graph-edge { fill: none; stroke: var(--console-text-faint); stroke-width: 1; transition: opacity var(--speed) var(--ease); }
+.graph-edge.is-implements { stroke-dasharray: 6 4; }
+.graph-edge.is-dim { opacity: 0.25; }
+.graph-arrow { fill: var(--console-text-faint); }
+.graph-line { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
+
+/* The tree of the folder: bounded, so the sections after it stay within reach */
+.rtree-scroll { max-height: 416px; overflow: auto; }
+.rtree { list-style: none; margin: 0; padding-left: var(--sp-4); }
+.rtree-dir > .rtree { padding-left: var(--sp-4); }
+
+.rtree-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--console-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--speed) var(--ease);
+}
+
+/* The chevron sits in a box of 16 px: the name of the folder starts 24 px in, on the scale */
+.rtree-toggle .ptab-chevron { flex: none; width: var(--sp-4); height: var(--sp-4); }
+
+.rtree-toggle:hover { background: var(--console-strip); }
+.rtree-name { font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 600; }
+.rtree-count { margin-left: var(--sp-2); font-size: var(--fs-11); color: var(--console-text-faint); }
+
+/* A file starts under the name of its folder, past the chevron of the folder */
+.rtree-file {
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-6);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.rtree-more { padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-6); font-size: var(--fs-12); color: var(--console-text-faint); }
+
+/* ============ The section Changelog: the commits of the branch, typed and grouped by day ============ */
+
+.clog { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+.clog-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-6);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.clog-band b { margin-left: var(--sp-1); font-weight: 600; color: var(--console-text); }
+
+.clog-band .mini-btn.is-on { color: var(--console-text); background: var(--console-strip-active); }
+
+.clog-list { list-style: none; margin: 0; padding: 0; }
+.clog-item { border-bottom: 1px solid var(--console-line); }
+
+.clog-line {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--sp-2) 0;
+  background: transparent;
+  border: 0;
+  color: var(--console-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--speed) var(--ease);
+}
+
+.clog-line:hover { background: var(--console-strip); }
+.clog-type { font-size: var(--fs-12); color: var(--console-text-muted); }
+.clog-subject { font-size: var(--fs-14); }
+
+.clog-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--console-text-faint);
+  white-space: nowrap;
+}
+
+.clog-day-label {
+  margin: var(--sp-4) 0 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--console-text-muted);
+}
+
+/* The detail of an entry starts where the subject starts in .clog-line: its first column, the type, is 112px wide. */
+.clog-detail { padding: 0 0 var(--sp-2) 112px; font-size: var(--fs-12); color: var(--console-text-muted); }
+.clog-detail p { margin: 0 0 var(--sp-1); }
+
+.clog-body {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2);
+  overflow-wrap: anywhere;
+  background: var(--console-well);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--console-text);
+}
+
+/* ============ The section Branches: the production and the branches of a project ============ */
+
+.brs { display: flex; flex-direction: column; gap: var(--sp-6); }
+
+.brs .notice p { margin: 0; overflow-wrap: anywhere; }
+.brs .notice p + p { margin-top: var(--sp-1); }
+
+.brs-production {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.brs-line { margin: 0; font-size: var(--fs-14); color: var(--console-text); }
+.brs-line b { font-family: var(--font-mono); font-weight: 600; }
+.brs-service { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
+.brs-set { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--console-text-muted); }
+.brs-set > span { white-space: nowrap; }
+/* The select of the console fills its row by default: here the row is as wide as its content, so it
+   would squeeze the label. It takes a fixed width instead. */
+.brs-set .cselect { flex: none; width: 240px; }
+
+.brs-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+/* A new branch on one row: its name, where it starts, the button, then the remote at the far end */
+.brs-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-4);
+}
+
+.brs-fetch { margin-left: auto; }
+
+.brs-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.brs-hint { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
+
+.brs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 0;
+}
+
+.brs-main { min-width: 0; }
+.brs-name { font-family: var(--font-mono); font-size: var(--fs-14); font-weight: 600; color: var(--console-text); overflow-wrap: anywhere; }
+.brs-marks { font-size: var(--fs-12); color: var(--console-text-muted); }
+.brs-subject { margin-top: var(--sp-1); font-size: var(--fs-12); color: var(--console-text); }
+
+.brs-actions,
+.brs-remote-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+
+.brs-remote-row { justify-content: space-between; padding: var(--sp-2) 0; }
+
+.brs-summary {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  width: 100%;
+  padding: var(--sp-2) 0;
+  list-style: none;
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+  cursor: pointer;
+  transition: color var(--speed) var(--ease);
+}
+
+.brs-summary::-webkit-details-marker { display: none; }
+.brs-summary:hover { color: var(--console-text); }
+
+/* ============ The tab Actions: the board and its cards ============ */
+
+/* A line to create: the field takes the room, the switch of the view stands at the far end */
+.kban-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.kban-add .report-search {
+  flex: 1 1 240px;
+  width: auto;
+  max-width: 480px;
+}
+
+.kban-add .seg { margin-left: auto; }
+
+.kban-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+/* A column has no box: its head closes on a hairline, like a group of the Journal. The fill of a
+   drop reaches 8px around it, and the content stays on the line of the grid. */
+.kcol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 128px;
+  margin: calc(-1 * var(--sp-2));
+  padding: var(--sp-2);
+  border-radius: var(--radius-lg);
+  transition: background var(--speed) var(--ease), box-shadow var(--speed) var(--ease);
+}
+
+.kcol.is-over {
+  background: var(--tab-well);
+  box-shadow: inset 0 0 0 1px var(--console-line-strong);
+}
+
+.kcol-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0;
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--console-line);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.kcol-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kcol-empty { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-12); color: var(--console-text-faint); }
+
+/* A card is a tonal fiche: one step lighter than the page, no border */
+.kcard {
+  --console-chip: var(--console-raise);
+  --console-chip-hover: var(--console-raise-hover);
+  --console-chip-active: var(--console-raise-hover);
+  position: relative;
+  padding: var(--sp-4);
+  background: var(--tab-card);
+  border-radius: var(--radius-lg);
+  transition: opacity var(--speed) var(--ease);
+}
+
+.kcard.is-dragging { opacity: 0.5; }
+
+.kcard-title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--console-text);
+  overflow-wrap: anywhere;
+}
+
+/* A finished action wears the check of the console and lets its title rest */
+.kcard.is-done .kcard-title { font-weight: 400; color: var(--console-text-muted); }
+
+.kcard-check {
+  flex: none;
+  margin-top: var(--sp-1);
+  color: var(--mark-green);
+}
+
+.kcard-details {
+  display: -webkit-box;
+  margin-top: var(--sp-1);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.kcard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-11);
+  color: var(--console-text-faint);
+}
+
+.kchip {
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-11);
+  line-height: var(--sp-6);
+  color: var(--console-text-muted);
+  background: var(--console-well);
+  border-radius: var(--radius-pill);
+}
+
+.kcard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+
+/* The menu of a card is an overlay: it covers the board and moves nothing */
+.kmenu { position: relative; }
+
+.kmenu > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 24px;
+  padding: 0 var(--sp-2);
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--console-chip);
+  color: var(--console-text-muted);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+
+.kmenu > summary::-webkit-details-marker { display: none; }
+.kmenu > summary:hover { color: var(--console-text); background: var(--console-chip-hover); }
+
+.kmenu-panel {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 208px;
+  padding: var(--sp-1);
+  background: var(--console-surface);
+  border: 1px solid var(--console-line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+}
+
+.kmenu-panel .mini-btn {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius);
+  background: transparent;
+  white-space: normal;
+  text-align: left;
+}
+
+.kmenu-panel .mini-btn:hover { background: var(--console-strip-hover); }
+
+.kmenu-panel .mini-btn.btn-danger {
+  background: var(--signal-red-dim);
+  color: var(--signal-red-text);
+}
+
+.kmenu-panel .mini-btn.btn-danger:hover { background: var(--signal-red-hover); }
+
+/* The editor of an action: its fields side by side, the long ones and the buttons on the whole width */
+.kedit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--sp-4);
+}
+
+.kedit .brs-field { min-width: 0; }
+.kedit .is-wide,
+.kedit .kcard-actions { grid-column: 1 / -1; }
+.kedit textarea { min-height: 72px; }
+/* In a form, the label of a line of chips sits on its first line, not at the middle of the block */
+.kedit .skse-row { align-items: flex-start; }
+.kedit .skse-row > .skse-state { line-height: var(--sp-6); }
+
+.klist-title { overflow-wrap: anywhere; }
+
+/* On the right half of the board the menu of a card opens toward the inside of the page: from
+   there it would leave the frame */
+@container tabs (min-width: 761px) {
+  .kcol:nth-child(n + 3) .kmenu-panel { right: 0; left: auto; }
+}
+
+@container tabs (min-width: 461px) and (max-width: 760px) {
+  .kcol:nth-child(2n) .kmenu-panel { right: 0; left: auto; }
+}
+
+@container tabs (max-width: 760px) {
+  .kban-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container tabs (max-width: 460px) {
+  .kban-board { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============ The sessions of a project: the section Sessions of the tab Actions ============ */
+/*
+  The groups and the rows are those of the Journal (console.css). A state has one colour everywhere:
+  the chip of the head, the count of its group, and the chip of its rows.
+*/
+
+.ksess {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.ksess-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+/* A state as a tonal chip: the dim signal under, its text above */
+.kstate {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-12);
+  line-height: var(--sp-6);
+  border-radius: var(--radius-pill);
+}
+
+.kstate .dot { width: 6px; height: 6px; }
+
+.kstate.is-running { color: var(--signal-yellow-text); background: var(--signal-yellow-dim); }
+.kstate.is-waiting { color: var(--console-text-muted); background: var(--tab-well); }
+.kstate.is-error { color: var(--signal-red-text); background: var(--signal-red-dim); }
+.kstate.is-done { color: var(--signal-green-text); background: var(--signal-green-dim); }
+
+/* A state nothing waits in stays readable, and rests */
+.ksess-legend .kstate.is-zero { opacity: 0.55; }
+
+/* The mark of a group sits on the line of its name, and its count wears its colour */
+.journal-head > .dot { align-self: center; }
+.journal-count.is-running { color: var(--signal-yellow-text); }
+.journal-count.is-waiting { color: var(--console-text-muted); }
+.journal-count.is-error { color: var(--signal-red-text); }
+.journal-count.is-done { color: var(--signal-green-text); }
+
+/* The second click, the one that deletes, is the only danger of the section */
+.ksess .mini-btn.btn-danger { background: var(--signal-red-dim); color: var(--signal-red-text); }
+.ksess .mini-btn.btn-danger:hover { background: var(--signal-red-hover); }
+
+/* On a narrow page the actions of a row pass under it, side by side */
+@container tabs (max-width: 640px) {
+  .ksess .jrow { flex-direction: column; gap: var(--sp-2); }
+  .ksess .jrow-tail { flex-direction: row; align-items: center; }
+}
+
+/* A count on a section tab: plain text, red when it waits for the owner */
+.ptab-count { margin-left: var(--sp-1); font-weight: 600; color: var(--console-text-faint); }
+.ptab-count.is-alert { color: var(--signal-red-text); }
+
+/* ============ The skills of a project: the editor of the scope, the use, the agents ============ */
+
+.skse-list { list-style: none; margin: 0; padding: 0; }
+
+.skse-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--console-line);
+}
+
+.skse-row:last-child { border-bottom: 0; }
+
+.skse-main { display: flex; flex-direction: column; flex: 1 1 240px; min-width: 0; }
+.skse-desc { font-size: var(--fs-12); color: var(--console-text-muted); }
+.skse-state { font-size: var(--fs-12); color: var(--console-text-muted); }
+
+.skse-switch { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); color: var(--console-text); }
+
+/* The checkbox of a source takes the accent of the console */
+.skse-switch input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--signal-yellow);
+}
+
+.skse-note {
+  width: 100%;
+  min-height: 72px;
+  padding: var(--sp-2);
+  background: var(--console-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  color: var(--console-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.skread-body { font-size: var(--fs-14); }
+
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); flex: 1 1 240px; }
+
+.chip-input {
+  width: 160px;
+  height: 24px;
+  padding: 0 var(--sp-1);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--console-line-strong);
+  color: var(--console-text);
+  font: inherit;
+  font-size: var(--fs-12);
+}
+
+/* ============ The tab Contexte: the instructions, the models by stage, an order as it leaves ============ */
+
+.ctx { display: flex; flex-direction: column; gap: var(--sp-6); }
+.ctx-instructions { min-height: 132px; }
+.ctx-order { min-height: 56px; }
+.ctx-preview { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4); }
+.ctx-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-14); }
+.ctx-facts dt { color: var(--console-text-muted); }
+.ctx-facts dd { margin: 0; }
+.ctx-blocks { margin: 0; padding-left: var(--sp-6); font-size: var(--fs-14); }
+.ctx-block { display: flex; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-1) 0; border-bottom: 1px solid var(--console-line); }
+.ctx-block:last-child { border-bottom: 0; }
+.ctx-prompt summary { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-14); color: var(--console-text); cursor: pointer; }
+.ctx-prompt pre { max-height: 360px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-2); background: var(--console-well); border: 1px solid var(--console-line); border-radius: var(--radius); white-space: pre-wrap; font-size: var(--fs-12); }
+.ctx-table-wrap { overflow-x: auto; }
+.ctx-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+.ctx-table th, .ctx-table td { padding: var(--sp-2); border-bottom: 1px solid var(--console-line); text-align: left; font-weight: 400; }
+.ctx-table thead th { color: var(--console-text-muted); font-size: var(--fs-12); }

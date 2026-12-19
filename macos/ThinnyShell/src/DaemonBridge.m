@@ -8,6 +8,9 @@ static const NSInteger kThinnyDefaultPort = 47321;
 @property (nonatomic, copy, readwrite, nullable) NSString *daemonToken;
 @property (nonatomic, assign, readwrite) BOOL isConnected;
 @property (nonatomic, strong) NSURLSession *httpSession;
+// The synthesis of the voice waits as long as the daemon: it answers in one body once the whole
+// sentence is made (a model cold, a long sentence), up to its budget of 120 s.
+@property (nonatomic, strong) NSURLSession *ttsSession;
 @property (nonatomic, strong) NSURLSession *wsSession;
 @property (nonatomic, strong, nullable) NSURLSessionWebSocketTask *wsTask;
 @property (nonatomic, strong, nullable) NSTask *managedDaemonTask;
@@ -15,6 +18,8 @@ static const NSInteger kThinnyDefaultPort = 47321;
 @property (nonatomic, assign) BOOL isStopping;
 @property (nonatomic, assign) NSTimeInterval reconnectDelay;
 @property (nonatomic, assign) NSInteger pollAttempts;
+// YES while a refresh of the slime state is owed, between now and the end of a burst of events.
+@property (nonatomic, assign) BOOL slimeRefreshPending;
 @end
 
 @implementation DaemonBridge
@@ -29,6 +34,11 @@ static const NSInteger kThinnyDefaultPort = 47321;
         httpConfig.timeoutIntervalForRequest = 30.0;
         httpConfig.timeoutIntervalForResource = 60.0;
         _httpSession = [NSURLSession sessionWithConfiguration:httpConfig];
+
+        NSURLSessionConfiguration *ttsConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        ttsConfig.timeoutIntervalForRequest = 130.0;
+        ttsConfig.timeoutIntervalForResource = 300.0;
+        _ttsSession = [NSURLSession sessionWithConfiguration:ttsConfig];
 
         NSURLSessionConfiguration *wsConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         _wsSession = [NSURLSession sessionWithConfiguration:wsConfig delegate:self delegateQueue:nil];
@@ -516,6 +526,27 @@ didOpenWithProtocol:(nullable NSString *)protocol {
             if (approval && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveApprovalCreated:)]) {
                 [self.delegate daemonBridge:self didReceiveApprovalCreated:approval];
             }
+        } else if ([type isEqualToString:@"schedule.updated"] ||
+                   [type isEqualToString:@"schedule.deleted"] ||
+                   [type isEqualToString:@"jarvis.mission_updated"] ||
+                   [type isEqualToString:@"approval.resolved"]) {
+            // The event of the Slime does not follow the tasks, the missions or a permission that
+            // was answered elsewhere: the state is asked for again.
+            [self scheduleSlimeStateRefresh];
+        }
+    });
+}
+
+// A burst of changes costs one request.
+- (void)scheduleSlimeStateRefresh {
+    if (self.slimeRefreshPending) {
+        return;
+    }
+    self.slimeRefreshPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self.slimeRefreshPending = NO;
+        if (self.isConnected) {
+            [self fetchSlimeState];
         }
     });
 }
@@ -639,6 +670,20 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     }];
 }
 
+// The state of the Slime alone, with its tasks and their last run: what the quick view shows.
+- (void)fetchSlimeState {
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/slime-state" method:@"GET" body:nil];
+    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
+        if (error || ![json[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
+            return;
+        }
+        ThinnySlimeState *state = [ThinnySlimeState fromDictionary:json[@"slimeState"]];
+        if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+            [self.delegate daemonBridge:self didReceiveSlimeState:state];
+        }
+    }];
+}
+
 - (void)sendJarvisMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
@@ -661,30 +706,6 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     NSURLRequest *req = [self authorizedRequestForPath:path
                                                 method:@"POST"
                                                   body:@{ @"decision": decision ?: @"deny" }];
-    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
-        if (completion) {
-            completion(error == nil, error);
-        }
-    }];
-}
-
-- (void)closeSession:(NSString *)sessionId
-          completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
-    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
-    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/close", encodedId];
-    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
-    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
-        if (completion) {
-            completion(error == nil, error);
-        }
-    }];
-}
-
-- (void)archiveSession:(NSString *)sessionId
-            completion:(void (^ _Nullable)(BOOL ok, NSError * _Nullable error))completion {
-    NSString *encodedId = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: sessionId;
-    NSString *path = [NSString stringWithFormat:@"/api/sessions/%@/archive", encodedId];
-    NSURLRequest *req = [self authorizedRequestForPath:path method:@"POST" body:@{}];
     [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
         if (completion) {
             completion(error == nil, error);
@@ -778,6 +799,79 @@ didOpenWithProtocol:(nullable NSString *)protocol {
                 outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
                                              code:httpResp.statusCode
                                          userInfo:@{ NSLocalizedDescriptionKey: @"Cloud TTS unavailable" }];
+            }
+        }
+        if (!audio && !outErr) {
+            outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                         code:-3
+                                     userInfo:@{ NSLocalizedDescriptionKey: @"No audio payload returned" }];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(audio, outErr);
+        });
+    }];
+    [task resume];
+}
+
+- (void)synthesizeQwenSpeech:(NSString *)text
+                    language:(nullable NSString *)language
+                  completion:(void (^)(NSData * _Nullable audioData, NSError * _Nullable error))completion {
+    NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"text": text ?: @""
+    }];
+    if (language.length > 0) {
+        body[@"language"] = language;
+    }
+    NSMutableURLRequest *req = [self authorizedRequestForPath:@"/api/tts/synthesize" method:@"POST" body:body];
+    // No timeoutInterval on the request: NSURLSession follows the configuration of ttsSession
+    // (measured on this bridge: a request left at its default of 60 s waited as long as the session).
+    NSURLSessionDataTask *task = [self.ttsSession dataTaskWithRequest:req
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSData *audio = nil;
+        NSError *outErr = error;
+        if (!outErr && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+            if (httpResp.statusCode >= 200 && httpResp.statusCode < 300 && data.length > 0) {
+                audio = data;
+            } else {
+                NSString *code = @"";
+                id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([obj isKindOfClass:[NSDictionary class]]) {
+                    code = ThinnySafeString(obj[@"code"], @"");
+                }
+                outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                             code:httpResp.statusCode
+                                         userInfo:@{ NSLocalizedDescriptionKey: @"Qwen3-TTS synthesis refused",
+                                                     @"TtsCode": code }];
+            }
+        }
+        if (!audio && !outErr) {
+            outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                         code:-3
+                                     userInfo:@{ NSLocalizedDescriptionKey: @"No audio payload returned" }];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(audio, outErr);
+        });
+    }];
+    [task resume];
+}
+
+- (void)fetchDaemonAudioAtPath:(NSString *)path
+                    completion:(void (^)(NSData * _Nullable audioData, NSError * _Nullable error))completion {
+    NSURLRequest *req = [self authorizedRequestForPath:path method:@"GET" body:nil];
+    NSURLSessionDataTask *task = [self.httpSession dataTaskWithRequest:req
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSData *audio = nil;
+        NSError *outErr = error;
+        if (!outErr && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+            if (httpResp.statusCode >= 200 && httpResp.statusCode < 300 && data.length > 0) {
+                audio = data;
+            } else {
+                outErr = [NSError errorWithDomain:@"ThinnyVoiceError"
+                                             code:httpResp.statusCode
+                                         userInfo:@{ NSLocalizedDescriptionKey: @"Audio unavailable" }];
             }
         }
         if (!audio && !outErr) {

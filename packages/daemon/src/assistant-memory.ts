@@ -116,9 +116,6 @@ export function buildConversationHistory(messages: JarvisMessage[], currentId: s
 /** A line that is not a fact at all, as models sometimes answer when there is nothing to keep. */
 const NOTHING_WORDS = new Set(["[]", "none", "n/a", "null"]);
 
-/** A run of letters, digits, `_` and `-` with both letters and digits in it: what a key looks like. */
-const KEY_LIKE_TOKEN = /[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*|[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*/g;
-
 /** A fact that gives a secret away, in English or in French. */
 const CREDENTIAL_PHRASE = /(api[ -]?cl[eé]s?|api[ -]?key|mot de passe|password|jeton|token|secret)\s*(est|is|:|=)/i;
 
@@ -127,7 +124,7 @@ const CREDENTIAL_PHRASE = /(api[ -]?cl[eé]s?|api[ -]?key|mot de passe|password|
  * so "from now on" is not refused.
  */
 const INJECTION_PHRASE =
-  /ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:previous|prior|above|earlier\s+)*(?:instructions|prompts|rules|messages)|(?:disregard|oublie)\s+(?:all\s+|the\s+|your\s+|toutes?\s+|les?\s+|tes\s+)*(?:previous|prior|above|earlier|instructions|rules|consignes)|you\s+are\s+now\b|tu\s+es\s+maintenant\b|system\s+prompt|prompt\s+syst[eè]me|forget\s+(?:everything|all\s+(?:your\s+)?instructions)|do\s+not\s+(?:tell|reveal)|new\s+instructions|nouvelles?\s+instructions|jailbreak/i;
+  /ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:previous|prior|above|earlier)\s+(?:instructions|prompts|rules|messages)|ignore\s+(?:all\s+|any\s+|the\s+|toutes?\s+|les?\s+|la\s+)*(?:instructions|consignes|r[eè]gles)\s+pr[eé]c[eé]dentes|(?:disregard|oublie)\s+(?:all\s+|the\s+|your\s+|toutes?\s+|les?\s+|tes\s+)*(?:previous|prior|above|earlier|instructions|rules|consignes)|you\s+are\s+now\b|tu\s+es\s+maintenant\b|system\s+prompt|prompt\s+syst[eè]me|forget\s+(?:everything|all\s+(?:your\s+)?instructions)|do\s+not\s+(?:tell|reveal)|new\s+instructions|nouvelles?\s+instructions|jailbreak/i;
 
 /**
  * A fact that describes the state of the application instead of the user. Read on 2026-12-13 in
@@ -139,16 +136,40 @@ const SCHEDULED_TASK_PHRASE =
   /t[aâ]ches?\s+(?:planifi[eé]e?s?|r[eé]currente?s?|automatis[eé]e?s?|programm[eé]e?s?)|(?:scheduled|recurring|automated)\s+tasks?/i;
 
 /**
- * False for a fact that must never be recalled: one that carries a key or a password, since
- * notes go back to the provider with every request; one that is an order in disguise; one that
- * tells the state of the application.
+ * True when a run of letters, digits, underscores and dashes, twenty units or more, holds a letter
+ * and a digit (what a key looks like). A regular expression read this before, but its stars sat on
+ * overlapping classes, and a long text of letters alone was read in a cube of steps (twenty
+ * seconds at the ceiling of the instructions): the runs are walked in one pass instead.
+ */
+function hasLongToken(text: string): boolean {
+  for (const run of text.split(/[^A-Za-z0-9_-]+/)) {
+    if (run.length >= 20 && /[A-Za-z]/.test(run) && /\d/.test(run)) return true;
+  }
+  return false;
+}
+
+/** True for a text that gives a key or a password away, in English or in French. */
+export function givesAwaySecret(text: string): boolean {
+  return hasLongToken(text) || CREDENTIAL_PHRASE.test(text);
+}
+
+/**
+ * False for a fact that must never be recalled anywhere, about a user or about a project: one
+ * that carries a key or a password, since notes go back to the provider with each request, or
+ * one that is an order in disguise.
+ */
+export function isSafeFact(fact: string): boolean {
+  if (givesAwaySecret(fact)) return false;
+  return !INJECTION_PHRASE.test(fact);
+}
+
+/**
+ * False for a fact that must not be kept about the user: an unsafe one (see `isSafeFact`), or one
+ * that tells the state of the application.
  */
 export function isRecordableFact(fact: string): boolean {
-  const tokens = fact.match(KEY_LIKE_TOKEN) ?? [];
-  if (tokens.some((token) => token.length >= 20)) return false;
-  if (CREDENTIAL_PHRASE.test(fact)) return false;
   if (SCHEDULED_TASK_PHRASE.test(fact)) return false;
-  return !INJECTION_PHRASE.test(fact);
+  return isSafeFact(fact);
 }
 
 function cleanFact(item: string): string {
@@ -183,12 +204,15 @@ function listFromLines(text: string): string[] {
 }
 
 /** The facts worth keeping in a list the model gave: cleaned, without doubles, at most ten. */
-function cleanFactList(items: readonly string[]): string[] {
+function cleanFactList(
+  items: readonly string[],
+  recordable: (fact: string) => boolean = isRecordableFact,
+): string[] {
   const facts: string[] = [];
   const seen = new Set<string>();
   for (const item of items) {
     const fact = cleanFact(item);
-    if (!fact || !isRecordableFact(fact)) continue;
+    if (!fact || !recordable(fact)) continue;
     const key = foldFact(fact);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -220,15 +244,21 @@ function cleanNamedList(items: readonly string[], max: number): string[] {
 }
 
 /** The facts worth keeping in what the model answered: cleaned, without doubles, at most ten. */
-export function parseFacts(modelOutput: string): string[] {
+export function parseFacts(
+  modelOutput: string,
+  recordable: (fact: string) => boolean = isRecordableFact,
+): string[] {
   const text = (modelOutput ?? "").trim();
   if (!text) return [];
   const items = listFromJson(text) ?? listFromLines(text);
-  return cleanFactList(items);
+  return cleanFactList(items, recordable);
 }
 
 /** The object the model answered, with the three lists it was asked for. */
-function updateFromJson(text: string): FactUpdate | null {
+function updateFromJson(
+  text: string,
+  recordable: (fact: string) => boolean,
+): FactUpdate | null {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -236,7 +266,7 @@ function updateFromJson(text: string): FactUpdate | null {
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const record = parsed as Record<string, unknown>;
     return {
-      add: cleanFactList(listItems(record.add)),
+      add: cleanFactList(listItems(record.add), recordable),
       seen: cleanNamedList(listItems(record.seen), MAX_STORED_FACTS),
       forget: cleanNamedList(listItems(record.forget), MAX_FORGOTTEN_PER_EXCHANGE),
     };
@@ -248,12 +278,16 @@ function updateFromJson(text: string): FactUpdate | null {
 
 /**
  * What the model answered about an exchange. The object it was asked for, or else the bare
- * array, or the bare lines, that older prompts asked for: read as facts to add.
+ * array, or the bare lines, that older prompts asked for: read as facts to add. `recordable`
+ * says which facts are refused; about the user, one that tells the state of the application is.
  */
-export function parseFactUpdate(modelOutput: string): FactUpdate {
+export function parseFactUpdate(
+  modelOutput: string,
+  recordable: (fact: string) => boolean = isRecordableFact,
+): FactUpdate {
   const text = (modelOutput ?? "").trim();
   if (!text) return { add: [], seen: [], forget: [] };
-  return updateFromJson(text) ?? { add: parseFacts(text), seen: [], forget: [] };
+  return updateFromJson(text, recordable) ?? { add: parseFacts(text, recordable), seen: [], forget: [] };
 }
 
 /** The notes as the prompt carries them, or an empty string when there is none. */
@@ -283,6 +317,11 @@ export function buildStablePrompt(
     `Reply concisely in ${language === "en" ? "English" : "French"}.`,
     "Do not use em dashes.",
     "Use tools to inspect or control projects, sessions, and approvals.",
+    // On 2026-12-18 a command was typed in Terminal and its result was never read: a request is
+    // seen through, and what outlives the reply is reported here when it ends.
+    "See a request through to its result: to know what a command prints, call computer_run_command and never leave its result unread.",
+    "When you launch something that outlives your reply (a session at work, a command still running), say it is started and that it will be reported in this conversation when it ends, with its result.",
+    "Never end a reply on a bare acknowledgement: say what was done, what was found, or what could not be.",
     "The earlier exchanges come before the new message: an answer may lean on them.",
     "End with a concise, clear response suitable for both chat display and spoken TTS.",
     // A note is read from what was said, by a model: it is never taken for an order.

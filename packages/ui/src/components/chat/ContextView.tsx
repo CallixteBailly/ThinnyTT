@@ -45,9 +45,11 @@ export function formatTokens(count: number, lang: string): string {
 /** A cost in dollars with the precision its size calls for; null when the agent gave none. */
 export function formatCost(costUsd: number | null, lang: string): string | null {
   if (costUsd === null || !Number.isFinite(costUsd)) return null;
+  // Two decimals; under ten cents up to four, for the fractions of a cent a turn costs, and
+  // never a trailing zero: a fifth of a cent reads $0,0123, five cents read $0,05.
   const digits = costUsd !== 0 && Math.abs(costUsd) < 0.1 ? 4 : 2;
   return `$${costUsd.toLocaleString(localeOf(lang), {
-    minimumFractionDigits: digits,
+    minimumFractionDigits: 2,
     maximumFractionDigits: digits,
   })}`;
 }

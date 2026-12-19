@@ -7,13 +7,13 @@ import type {
   LanguageCode,
   PendingProposal,
   ResolvedLanguage,
-  SlimeMood,
   SlimeStatePayload,
   ThinnySettings,
   VoiceMode,
 } from "@thinnytt/shared";
 import { speakViaShellOrBrowser, type ResumeMissionOptions } from "../api";
 import { AGENT_LABELS, resolveUiLang, useT, type TKey } from "../i18n";
+import { slimeBlobClass } from "../slimeBlob";
 import { IconAlert, IconCheck, IconSpeaker } from "./Icons";
 import { ApprovalCard } from "./ApprovalCard";
 import { ProposalCard } from "./ProposalCard";
@@ -73,6 +73,7 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{ code: LanguageCode; labelKey: TKey }> = 
 
 const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey }> = [
   { mode: "local", labelKey: "localVoice" },
+  { mode: "qwen", labelKey: "qwenVoice" },
   { mode: "cloud", labelKey: "cloudVoice" },
 ];
 
@@ -157,22 +158,6 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   browser_screenshot: "jarvisToolBrowserScreenshot",
   browser_close: "jarvisToolBrowserClose",
 };
-
-function slimeBlobClass(mood: SlimeMood): string {
-  switch (mood) {
-    case "working":
-    case "listening":
-    case "thinking":
-    case "speaking":
-      return "slime-blob is-running";
-    case "error":
-      return "slime-blob is-error";
-    case "needs_approval":
-      return "slime-blob is-waiting";
-    default:
-      return "slime-blob";
-  }
-}
 
 function missionStatusTextClass(status: JarvisMission["status"]): string {
   switch (status) {

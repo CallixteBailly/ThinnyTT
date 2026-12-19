@@ -38,8 +38,12 @@ export interface LiveBuffers {
   running?: boolean;
 }
 
-/** Errors used to be stored as plain system notes starting with a fixed prefix. */
-const LEGACY_ERROR_PREFIX = /^(?:unexpected error|error|turn timed out)\s*:?\s*/i;
+/**
+ * Errors used to be stored as plain system notes starting with a fixed prefix and a colon. A
+ * message that merely begins with one of these words ("Turn timed out after 10 min ...") is a
+ * sentence of the daemon: it stays whole.
+ */
+const LEGACY_ERROR_PREFIX = /^(?:unexpected error|error|turn timed out):\s*/i;
 
 export function isToolMessage(message: SessionMessage): boolean {
   return (
@@ -70,8 +74,9 @@ export function buildTranscript(messages: SessionMessage[], live: LiveBuffers = 
       state.agent = { type: "agent", id: `turn-${turns.length}-${createdAt}`, createdAt, endedAt: createdAt, parts: [] };
       turns.push(state.agent);
     }
-    // The turn ends with its last message.
-    state.agent.endedAt = createdAt;
+    // The turn ends with its last message. What the running turn streams carries no date of its own:
+    // opening the stream must not erase when the stored messages were last written.
+    if (isDated(createdAt)) state.agent.endedAt = createdAt;
     return state.agent;
   };
   const closeAgent = () => {
@@ -140,6 +145,26 @@ export function buildTranscript(messages: SessionMessage[], live: LiveBuffers = 
   }
 
   return turns;
+}
+
+/** Whether a time of the transcript is a real one: the turn a running session opens before its first content carries an empty date. */
+function isDated(iso: string): boolean {
+  const ms = Date.parse(iso);
+  return !Number.isNaN(ms) && ms > 0;
+}
+
+/**
+ * When something was last written at a turn: the time of its last entry or, for a turn that has
+ * written nothing yet, that of the nearest entry before it. Null when nothing is dated.
+ */
+export function lastHeardAt(turns: readonly TranscriptTurn[], index: number): string | null {
+  for (let i = index; i >= 0; i -= 1) {
+    const turn = turns[i];
+    if (!turn) continue;
+    const at = turn.type === "agent" ? turn.endedAt : turn.createdAt;
+    if (isDated(at)) return at;
+  }
+  return null;
 }
 
 /** Answer text of an agent turn, as the reader would copy it. */

@@ -17,7 +17,10 @@ export interface ConsoleRailProps {
   /** What the interface calls the assistant (the rail entry carries its first letters). */
   assistantName?: string;
   onSelectProject: (groupKey: string) => void;
-  onOpenSettings: () => void;
+  /** Opens the settings in the centre. */
+  onSelectSettings?: () => void;
+  /** True while the settings are the active centre view. */
+  settingsActive?: boolean;
   onOpenNewSession: () => void;
   /** Opens the Jarvis conversation thread (the console is the default view). */
   onSelectJarvis?: () => void;
@@ -52,7 +55,8 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
   lang,
   assistantName = DEFAULT_ASSISTANT_NAME,
   onSelectProject,
-  onOpenSettings,
+  onSelectSettings,
+  settingsActive = false,
   onOpenNewSession,
   onSelectJarvis,
   jarvisActive = false,
@@ -167,15 +171,20 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
 
       <div className="rail-spacer" />
 
-      <button
-        type="button"
-        className="rail-btn"
-        title={t("settings")}
-        aria-label={t("settings")}
-        onClick={onOpenSettings}
-      >
-        <IconSettings size={16} />
-      </button>
+      {/* The settings are a view of the centre, like the schedules and the usage: the entry
+          lights while the view is open */}
+      {onSelectSettings && (
+        <button
+          type="button"
+          className={`rail-btn${settingsActive ? " is-on" : ""}`}
+          title={t("settings")}
+          aria-label={t("settings")}
+          aria-pressed={settingsActive}
+          onClick={onSelectSettings}
+        >
+          <IconSettings size={16} />
+        </button>
+      )}
 
       <button
         type="button"

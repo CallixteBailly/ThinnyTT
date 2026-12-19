@@ -1,0 +1,22 @@
+# ThinnyTT as a service of a Linux user.
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp notes/thinnytt.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now thinnytt
+#   journalctl --user -u thinnytt -f
+#
+# The archive is unpacked in the home folder (~/thinnytt-linux-x64). Installed elsewhere, change
+# ExecStart. A machine kept running after its user logs out needs `loginctl enable-linger`.
+[Unit]
+Description=ThinnyTT, the orchestrator of coding agents
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/thinnytt-linux-x64/thinny-daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

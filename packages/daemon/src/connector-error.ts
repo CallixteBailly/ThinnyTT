@@ -12,6 +12,11 @@ export class ConnectorError extends Error {
     message: string,
     /** The HTTP status the service answered, when it answered one. */
     public readonly status: number | null = null,
+    /**
+     * What the service calls this refusal, or what the connector calls it when the service says it
+     * in a sentence: a route acts on the code, never on the words of the message.
+     */
+    public readonly code: string | null = null,
   ) {
     super(message);
     this.name = "ConnectorError";
@@ -34,13 +39,70 @@ export interface ServiceRequestOptions {
   timeoutMs?: number;
   /** What the failure says when the service gives no reason of its own. */
   fallbackMessage?: string;
+  /**
+   * Reads the reason of a refusal in the body of an answer that failed. What it returns, cut to one
+   * line, becomes the message of the error; null or undefined keeps the default one. The body is
+   * data from the service: it is never followed.
+   */
+  readRefusal?: (body: unknown, status: number) => string | null | undefined;
+  /**
+   * Reads what the service calls its refusal in the body of an answer that failed: it becomes the
+   * code of the error. Null or undefined leaves none.
+   */
+  refusalCode?: (body: unknown) => string | null | undefined;
+  /**
+   * The secrets that travelled in the request. A service that writes one back in its refusal has
+   * a mark standing there instead, in the message of the error.
+   */
+  redact?: readonly string[];
+}
+
+/** The shortest text treated as a secret to cut: a shorter one could be a word of the answer. */
+const SECRET_MIN_CHARS = 8;
+/** What stands in a text where a secret stood. */
+const HIDDEN = "[hidden]";
+
+/** One text with the secrets cut out of it. A secret shorter than eight characters is left alone. */
+export function redactText(text: string, secrets?: readonly string[]): string {
+  if (!secrets) return text;
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length >= SECRET_MIN_CHARS && out.includes(secret)) out = out.split(secret).join(HIDDEN);
+  }
+  return out;
+}
+
+/**
+ * An answer of a service with its secrets cut out of every string, the keys of its objects
+ * included. The answer is rebuilt; nothing of it is kept.
+ */
+export function redactJson<T>(value: T, secrets?: readonly string[]): T {
+  if (!secrets || secrets.every((secret) => secret.length < SECRET_MIN_CHARS)) return value;
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "string") return redactText(node, secrets);
+    if (Array.isArray(node)) return node.map(walk);
+    if (node && typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, inner] of Object.entries(node as Record<string, unknown>)) {
+        out[redactText(key, secrets)] = walk(inner);
+      }
+      return out;
+    }
+    return node;
+  };
+  try {
+    return walk(value) as T;
+  } catch {
+    // An answer nested too deep for the walk: the same cut on its text, read again.
+    return JSON.parse(redactText(JSON.stringify(value), secrets)) as T;
+  }
 }
 
 /**
  * One request to an outside service. `input` is an address built from a literal origin of the
  * module that calls, with every interpolated part validated before. A redirect is never followed
  * (it could carry the key to another host), the request ends by itself when the service stays
- * silent, and a refusal of the service is a `ConnectorError`.
+ * silent, and a refusal of the service is a `ConnectorError` that quotes none of its secrets.
  */
 export async function serviceRequest(
   fetcher: Fetcher,
@@ -61,18 +123,81 @@ export async function serviceRequest(
     throw new ConnectorError(timedOut ? "The service did not answer in time" : fallback);
   }
   if (!response.ok) {
-    throw new ConnectorError(`${fallback} (HTTP ${response.status})`, response.status);
+    // Without a reader the body stays unread: the failure says the status and nothing of the service.
+    if (!options.readRefusal && !options.refusalCode) {
+      throw new ConnectorError(`${fallback} (HTTP ${response.status})`, response.status);
+    }
+    const read = await readRefusal(response);
+    let reason: string | null | undefined = null;
+    let code: string | null | undefined = null;
+    try {
+      reason = options.readRefusal?.(read.body, response.status);
+      code = options.refusalCode?.(read.body);
+    } catch {
+      reason = null;
+    }
+    const found = typeof reason === "string" ? reason.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+    const line = found || (read.json ? null : read.line);
+    throw new ConnectorError(
+      redactText(line ?? `${fallback} (HTTP ${response.status})`, options.redact),
+      response.status,
+      typeof code === "string" && code.trim() ? code.trim().slice(0, 80) : null,
+    );
   }
   return response;
+}
+
+/**
+ * The body of a refusal: as JSON when it parses, and as one line of text when it is short and not
+ * a page. A gateway that answers "invalid token" in plain text is read by its line.
+ */
+async function readRefusal(response: Response): Promise<{ body: unknown; json: boolean; line: string | null }> {
+  const text = (await readBodyText(response, 200_000)).trim();
+  let body: unknown = null;
+  try {
+    if (text) {
+      body = JSON.parse(text) as unknown;
+      return { body, json: true, line: null };
+    }
+  } catch {
+    // Not JSON: the reader says what it finds in nothing, and the line of text may speak after it.
+  }
+  const line = text.replace(/\s+/g, " ").trim();
+  return { body: null, json: false, line: line && line.length <= 200 && !line.startsWith("<") ? line : null };
 }
 
 /** Largest body read from a service, in characters: an answer beyond it is cut. */
 const BODY_MAX_CHARS = 2_000_000;
 
-/** Reads the body of an answer as text, bounded. An empty answer reads as an empty string. */
+/**
+ * Reads the body of an answer as text, bounded: the reading stops at the limit, and the rest of
+ * the answer is dropped without being held. An empty answer reads as an empty string.
+ */
 export async function readBodyText(response: Response, maxChars = BODY_MAX_CHARS): Promise<string> {
-  const text = await response.text();
-  return text.length > maxChars ? text.slice(0, maxChars) : text;
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  const collect = (chunk: string): boolean => {
+    out += chunk;
+    if (out.length <= maxChars) return false;
+    out = out.slice(0, maxChars);
+    return true;
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (collect(decoder.decode(value, { stream: true }))) {
+        await reader.cancel().catch(() => undefined);
+        return out;
+      }
+    }
+    collect(decoder.decode());
+    return out;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** The JSON of an answer, or null when the body is empty or is not JSON. */

@@ -11,7 +11,6 @@ import {
   type ProjectRecord,
   type ResolvedLanguage,
   type ScheduleRecord,
-  type SlimeMood,
   type SlimeStatePayload,
   type ThinnySettings,
   type UsageReport,
@@ -25,9 +24,11 @@ import {
   type VoiceSessionController,
 } from "../api";
 import { AGENT_LABELS, statusLabel, formatRelativeTime } from "../projectUtils";
-import type { UiLang } from "../i18n";
+import { failureLine } from "../failureLine";
+import { tr, type UiLang } from "../i18n";
+import { slimeBlobClass } from "../slimeBlob";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
-import { IconChevronLeft, IconClock, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
+import { IconChevronLeft, IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
 import {
   IconChart,
   IconChat,
@@ -44,7 +45,7 @@ import { InlineApprovalCard, ProposalCard } from "./ProposalCard";
 import { TaskChip, TaskStack } from "./TaskStack";
 import { formatUsd } from "./UsagePanel";
 
-export type SimpleSection = "chat" | "tasks" | "usage" | "memory";
+export type SimpleSection = "chat" | "projects" | "tasks" | "usage" | "memory" | "settings";
 
 export interface SimpleWorkspaceProps {
   lang: UiLang;
@@ -67,10 +68,13 @@ export interface SimpleWorkspaceProps {
   tasksContent: React.ReactNode;
   usageContent: React.ReactNode;
   memoryContent: React.ReactNode;
+  /** The projects and the journal of the one that is open. */
+  projectsContent: React.ReactNode;
+  /** The settings of the console: the last section, the one the sidebar foot opens. */
+  settingsContent: React.ReactNode;
   sessionContent: React.ReactNode;
   onChangeSection: (section: SimpleSection) => void;
   onChangeMode: (mode: ExperienceMode) => void;
-  onOpenSettings: () => void;
   onToggleLanguage: (lang: UiLang) => void;
   onSendJarvis: (text: string, source: "voice" | "text") => Promise<void>;
   onDecideProposal: (id: string, accepted: boolean) => Promise<void>;
@@ -81,15 +85,6 @@ export interface SimpleWorkspaceProps {
   onRetrySession: (sessionId: string) => Promise<void>;
   onStopMission: (missionId: string) => Promise<void>;
   onResumeMission: (missionId: string, opts?: ResumeMissionOptions) => Promise<void>;
-}
-
-function slimeClass(mood: SlimeMood, listening: boolean): string {
-  if (mood === "error") return "slime-blob is-error";
-  if (mood === "needs_approval") return "slime-blob is-waiting";
-  if (mood === "working" || mood === "thinking" || mood === "speaking" || listening) {
-    return "slime-blob is-running";
-  }
-  return "slime-blob is-idle";
 }
 
 /**
@@ -118,10 +113,11 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   tasksContent,
   usageContent,
   memoryContent,
+  projectsContent,
+  settingsContent,
   sessionContent,
   onChangeSection,
   onChangeMode,
-  onOpenSettings,
   onToggleLanguage,
   onSendJarvis,
   onDecideProposal,
@@ -204,15 +200,12 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
         } else if (e.key.toLowerCase() === "b") {
           e.preventDefault();
           setSidebarCollapsed((v) => !v);
-        } else if (e.key === ",") {
-          e.preventDefault();
-          onOpenSettings();
         }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onBackFromSession, onChangeSection, onOpenSettings]);
+  }, [onBackFromSession, onChangeSection]);
 
   const sendText = async (text: string, source: "voice" | "text" = "text") => {
     const clean = text.trim();
@@ -271,7 +264,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
           <aside className="nod-sidebar" aria-label={assistantName}>
             <div className="nod-sidebar-top">
               <div className="nod-brand">
-                <div className={slimeClass(slimeState.mood, listening)} aria-hidden="true" />
+                <div className={slimeBlobClass(slimeState.mood, listening)} aria-hidden="true" />
                 <div className="nod-brand-copy">
                   <b>{assistantName}</b>
                   {(() => {
@@ -330,6 +323,19 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
               >
                 <IconChat size={15} />
                 <span>{ntr(lang, "navChat")}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`nod-nav-btn${section === "projects" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "projects" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("projects");
+                }}
+              >
+                <IconFolder size={15} />
+                <span>{ntr(lang, "navProjects")}</span>
               </button>
 
               <button
@@ -397,8 +403,12 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
             <div className="nod-sidebar-foot">
               <button
                 type="button"
-                className="nod-nav-btn"
-                onClick={onOpenSettings}
+                className={`nod-nav-btn${section === "settings" && !showSessionPage ? " is-on" : ""}`}
+                aria-current={section === "settings" && !showSessionPage ? "page" : undefined}
+                onClick={() => {
+                  onBackFromSession();
+                  onChangeSection("settings");
+                }}
               >
                 <IconSettings size={15} />
                 <span>{ntr(lang, "navSettings")}</span>
@@ -436,7 +446,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <IconSidebar size={14} />
               </button>
               <div className="nod-brand-inline">
-                <div className={slimeClass(slimeState.mood, listening)} aria-hidden="true" />
+                <div className={slimeBlobClass(slimeState.mood, listening)} aria-hidden="true" />
                 <b>{assistantName}</b>
               </div>
               <div className="nod-collapsed-spacer" />
@@ -467,7 +477,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <div className="nod-chat-column">
                   {jarvisMessages.length === 0 ? (
                     <section className="nod-welcome">
-                      <div className={`nod-welcome-orb ${slimeClass(slimeState.mood, listening)}`} aria-hidden="true" />
+                      <div className={`nod-welcome-orb ${slimeBlobClass(slimeState.mood, listening)}`} aria-hidden="true" />
                       <h1>{ntr(lang, "welcomeTitle")}</h1>
                       <p className="nod-welcome-hint">{ntr(lang, "welcomeHint")}</p>
 
@@ -681,6 +691,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 </div>
               </div>
             </div>
+          ) : section === "projects" ? (
+            <div className="nod-section-scroll">{projectsContent}</div>
           ) : section === "tasks" ? (
             <div className="nod-section-scroll">
               <header className="nod-section-header">
@@ -711,8 +723,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                             <b>{session.title || session.projectName}</b>
                             <span className="nod-chip">{AGENT_LABELS[session.agentType]}</span>
                           </div>
-                          {session.lastSummary && (
-                            <p className="nod-item-text">{session.lastSummary}</p>
+                          {(session.lastSummary || failureLine(session, lang)) && (
+                            <p className="nod-item-text">{failureLine(session, lang) ?? session.lastSummary}</p>
                           )}
                           <div className="nod-item-meta">
                             <span>{statusLabel(lang, session.status)}</span>
@@ -765,6 +777,14 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <p>{ntr(lang, "usageSubtitle")}</p>
               </header>
               {usageContent}
+            </div>
+          ) : section === "settings" ? (
+            <div className="nod-section-settings">
+              <header className="nod-section-header">
+                <h1>{ntr(lang, "navSettings")}</h1>
+                <p>{tr(lang, "settingsApplyAtOnce")}</p>
+              </header>
+              {settingsContent}
             </div>
           ) : (
             <div className="nod-section-scroll">

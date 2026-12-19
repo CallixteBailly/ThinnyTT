@@ -9,8 +9,11 @@ export interface ComputerUseToolSchema {
 /**
  * The Computer Use tools, as Jarvis and the MCP server given to the agents both expose them.
  * A tool call ends in `ComputerUseService.executeAction`, which checks and clamps every field.
+ * `vision` false for a model that cannot read an image (the assistant): the screenshot then says
+ * what it is worth to it, instead of telling it to look at a file it will never see.
  */
-export function computerUseToolSchemas(): ComputerUseToolSchema[] {
+export function computerUseToolSchemas(options: { vision?: boolean; command?: boolean } = {}): ComputerUseToolSchema[] {
+  const seesImages = options.vision !== false;
   return [
     {
       name: "computer_status",
@@ -45,8 +48,9 @@ export function computerUseToolSchemas(): ComputerUseToolSchema[] {
     },
     {
       name: "computer_screenshot",
-      description:
-        "Capture a screenshot of the display or of a specific windowId. Returns the PNG file path with its size: read that file as an image to see it.",
+      description: seesImages
+        ? "Capture a screenshot of the display or of a specific windowId. Returns the PNG file path with its size: read that file as an image to see it."
+        : "Save a screenshot of the display as a PNG file, for the user to open. You cannot see images, so this tells you nothing: to read what is on screen use computer_read_ui.",
       input_schema: {
         type: "object",
         properties: { windowId: { type: "number" } },
@@ -93,13 +97,45 @@ export function computerUseToolSchemas(): ComputerUseToolSchema[] {
     },
     {
       name: "computer_batch",
-      description: "Execute a sequence of Computer Use actions (open_url, wait, click_element, click, type, key, scroll) in one fast call with live progress streamed to ThinnyTT.",
+      description:
+        "Execute a sequence of Computer Use actions in one fast call with live progress streamed to ThinnyTT. " +
+        "Each step names its \"action\" and carries the fields of that action.",
       input_schema: {
         type: "object",
         properties: {
           steps: {
             type: "array",
-            items: { type: "object" },
+            description:
+              'Each step is an object with "action" and the fields of that action: open_app (app), open_url (url, app), ' +
+              "wait (delayMs), click_element (query, role, index, app), click (x, y, button, clicks), move (x, y), " +
+              'type (text, pressEnter, clear), key (combo, as "return" or "cmd+c"), scroll (x, y, dx, dy). ' +
+              'Example: [{"action":"type","text":"ls -la","pressEnter":true},{"action":"wait","delayMs":800},{"action":"key","combo":"return"}]',
+            items: {
+              type: "object",
+              properties: {
+                action: {
+                  type: "string",
+                  enum: ["open_app", "open_url", "wait", "click_element", "click", "move", "type", "key", "scroll"],
+                },
+                app: { type: "string" },
+                url: { type: "string" },
+                query: { type: "string" },
+                role: { type: "string" },
+                index: { type: "number" },
+                x: { type: "number" },
+                y: { type: "number" },
+                button: { type: "string", enum: ["left", "right"] },
+                clicks: { type: "number" },
+                text: { type: "string" },
+                clear: { type: "boolean" },
+                pressEnter: { type: "boolean" },
+                combo: { type: "string" },
+                dx: { type: "number" },
+                dy: { type: "number" },
+                delayMs: { type: "number" },
+              },
+              required: ["action"],
+            },
           },
           defaultDelayMs: { type: "number" },
           stopOnError: { type: "boolean" },
@@ -165,6 +201,33 @@ export function computerUseToolSchemas(): ComputerUseToolSchema[] {
         },
       },
     },
+    // The assistant has no shell of its own: this is how it knows what a command printed. The
+    // agents have one, so the tool is lent only when asked for.
+    ...(options.command
+      ? [
+          {
+            name: "computer_run_command",
+            description:
+              "Run a shell command in the Terminal, in front of the user, and return what it printed. " +
+              "Use this instead of typing in the Terminal yourself whenever the answer is in what a command prints " +
+              "(sizes, listings, versions, the result of a script). One line only, and nothing interactive " +
+              "(no editor, no password prompt). When the command has not ended when the wait runs out, " +
+              "the result says that it runs still.",
+            input_schema: {
+              type: "object",
+              properties: {
+                command: { type: "string", description: "The command, on one line (400 characters at most)." },
+                app: { type: "string", description: "The terminal application that runs it (Terminal by default)." },
+                waitMs: {
+                  type: "number",
+                  description: "How long to wait for its end, in milliseconds (60000 by default, 300000 at most).",
+                },
+              },
+              required: ["command"],
+            },
+          },
+        ]
+      : []),
   ];
 }
 
@@ -206,7 +269,7 @@ const CALLABLE_ACTIONS = new Set<ComputerUseActionName>([
 ]);
 
 export function isComputerUseTool(toolName: string): boolean {
-  return Object.hasOwn(TOOL_ACTIONS, toolName) || toolName === "computer_batch";
+  return Object.hasOwn(TOOL_ACTIONS, toolName) || toolName === "computer_batch" || toolName === "computer_run_command";
 }
 
 function optionalText(value: unknown): string | undefined {
@@ -215,6 +278,16 @@ function optionalText(value: unknown): string | undefined {
 
 function optionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** The combo a key asks for: a string, or tokens given as a list. */
+function comboOf(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    const tokens = value.filter((token): token is string => typeof token === "string" && token.trim().length > 0);
+    return tokens.length > 0 ? tokens.join("+") : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -247,7 +320,9 @@ export function computerUseActionRequest(input: unknown): ComputerUseActionReque
     text: optionalText(record.text),
     clear: record.clear === true,
     pressEnter: record.pressEnter === true,
-    combo: optionalText(record.combo),
+    // The key comes under whatever name the model gave it: a combo left empty pressed nothing.
+    combo:
+      comboOf(record.combo) ?? comboOf(record.key) ?? comboOf(record.keys) ?? comboOf(record.shortcut),
     delayMs: optionalNumber(record.delayMs),
     maxDepth: optionalNumber(record.maxDepth),
     maxNodes: optionalNumber(record.maxNodes),
@@ -265,17 +340,39 @@ export function computerRequestFromTool(toolName: string, args: unknown): Comput
   return computerUseActionRequest({ ...recordOf(args), action });
 }
 
-/** The batch behind a `computer_batch` call. A step that is not a valid action is left out. */
-export function computerBatchFromTool(args: unknown): { steps: ComputerUseActionRequest[]; stopOnError: boolean; defaultDelayMs?: number } {
+/**
+ * The batch behind a `computer_batch` call. A step that is not a valid action is left out, and
+ * said in `dropped` with the fields it came with: before 2026-12-18 a model that sent its steps
+ * in another shape only read "Batch steps array is empty", three times in a row.
+ */
+export function computerBatchFromTool(args: unknown): {
+  steps: ComputerUseActionRequest[];
+  dropped: string[];
+  stopOnError: boolean;
+  defaultDelayMs?: number;
+} {
   const record = recordOf(args);
   const rawSteps = Array.isArray(record.steps) ? record.steps : [];
   const steps: ComputerUseActionRequest[] = [];
+  const dropped: string[] = [];
   for (const raw of rawSteps) {
     const step = computerUseActionRequest(raw);
-    if (step) steps.push(step);
+    if (step) {
+      steps.push(step);
+      continue;
+    }
+    const record = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    if (!record) dropped.push("a step that is not an object");
+    else if (typeof record.action === "string" && record.action.trim()) {
+      dropped.push(`a step with an unknown action "${record.action.trim().slice(0, 40)}"`);
+    } else {
+      const fields = Object.keys(record).join(", ");
+      dropped.push(fields ? `a step without "action" (fields: ${fields})` : 'a step without "action"');
+    }
   }
   return {
     steps,
+    dropped,
     stopOnError: record.stopOnError !== false,
     defaultDelayMs: optionalNumber(record.defaultDelayMs),
   };

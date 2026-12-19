@@ -6,15 +6,40 @@ import type { AgentAvailability, AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { memoryConnectorStores } from "../src/connectors";
 import { ThinnyDatabase } from "../src/db";
+import { OPEN_CONNECTOR_DESTRUCTIVE_TEXT, OPEN_CONNECTOR_GATE_TEXT } from "../src/policy-guard";
+import type { HostLookup } from "../src/public-host";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import type { Fetcher } from "../src/telegram";
+import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 
 // Invented keys, written in two parts so that they read as none: they open nothing.
 const LINEAR_KEY = ["fake-linear-api", "key-for-tests-only-0000"].join("_");
 const COMPOSIO_KEY = ["fake-composio", "key-for-tests-only-0000"].join("-");
 const ACCOUNT_ID = "ca-gmail-0001";
 const REDIRECT = "https://backend.composio.dev/redirect/ca-gmail-0001";
+const OC_TOKEN = ["fake-openconnector", "token-for-tests-only-0000"].join("_");
+const OC_PROVIDER_KEY = ["fake-github", "key-for-tests-only-0000"].join("-");
+const OC_HOST = "connector.oomol.com";
+const OC_REQUEST = "req-12345678";
+const OC_ISSUE = "github.create_issue";
+const OC_ISSUE_INPUT = { owner: "a", repo: "b", title: "Ship" };
+
+/** Every name of the OpenConnector runtime resolves to a public one: no DNS is asked. */
+const PUBLIC_DNS: HostLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+
+const OC_TOOLS = [
+  "openconnector_list_connections",
+  "openconnector_find_services",
+  "openconnector_search_actions",
+  "openconnector_action_guide",
+  "openconnector_run_action",
+];
+
+const ocEnvelope = (data: unknown, meta: Record<string, unknown> = {}) => ({ success: true, message: "OK", data, meta });
+const ocRefusal = (message: string, errorCode: string) => ({ success: false, message, data: null, errorCode, meta: {} });
+// Invented too, and written in two parts: the administrator token of a runtime of the owner.
+const OC_ADMIN = ["fake-openconnector", "admin-for-tests-only-0000"].join("_");
 
 /** Writes down each order and answers with a fixed text. */
 class RecordingAdapter implements AgentAdapter {
@@ -42,17 +67,86 @@ class RecordingAdapter implements AgentAdapter {
 }
 
 /**
- * Stands in for the outside services: records each call, answers as Linear, Notion, n8n and
- * Composio would. Nothing leaves this function.
+ * Stands in for the outside services: records each call, answers as Linear, Notion, n8n,
+ * Composio and the OpenConnector runtime would. Nothing leaves this function.
  */
 function servicesApi() {
-  const calls: Array<{ host: string; path: string; method: string }> = [];
+  const calls: Array<{
+    host: string;
+    path: string;
+    query: string;
+    method: string;
+    headers: Record<string, string>;
+    body: string | undefined;
+  }> = [];
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetcher: Fetcher = async (input, init) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
-    calls.push({ host: url.host, path: url.pathname, method });
+    calls.push({
+      host: url.host,
+      path: url.pathname,
+      query: url.search,
+      method,
+      headers: Object.fromEntries(new Headers(init?.headers)),
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    if (url.host === OC_HOST) {
+      // The routes that manage accounts want the administrator token, as a runtime of the owner does.
+      const managed = [
+        "/v1/connections/github/connect",
+        "/v1/connections/github/connect/api-key",
+        `/v1/connection-requests/${OC_REQUEST}`,
+      ].includes(url.pathname);
+      if (managed && new Headers(init?.headers).get("authorization") !== `Bearer ${OC_ADMIN}`) {
+        return json(ocRefusal("A valid administrator bearer token is required.", "unauthorized"), 401);
+      }
+      switch (url.pathname) {
+        case "/v1/apps":
+          // The connection of a service that needs no account is listed by the runtime, and is not an account.
+          return json(
+            ocEnvelope([
+              { id: "hackernews:default", service: "hackernews", alias: "default", status: "active", authType: "no_auth", isDefault: true },
+              { id: "github:work", service: "github", alias: "work", status: "active", authType: "oauth2", isDefault: true },
+            ]),
+          );
+        case "/v1/providers":
+          return json(ocEnvelope([{ service: "github", displayName: "GitHub", authTypes: ["oauth2", "api_key"] }]));
+        case "/v1/actions":
+          return json(
+            ocEnvelope([
+              { id: "github.list_repositories", service: "github", description: "List repositories.", operationType: "read" },
+              { id: OC_ISSUE, service: "github", description: "Create an issue.", operationType: "write" },
+              { id: "github.delete_repository", service: "github", description: "Delete a repository.", operationType: "destructive" },
+            ]),
+          );
+        // As on the real runtime: a read gives the definition of the action, a POST runs it.
+        case "/v1/actions/github.list_repositories":
+          return method === "GET"
+            ? json(ocEnvelope({ id: "github.list_repositories", service: "github", description: "List repositories.", operationType: "read" }))
+            : json(ocEnvelope([{ name: "thinny" }]));
+        case `/v1/actions/${OC_ISSUE}`:
+          return method === "GET"
+            ? json(ocEnvelope({ id: OC_ISSUE, service: "github", description: "Create an issue.", operationType: "write" }))
+            : json(ocEnvelope({ number: 7 }, { executionId: "e1" }));
+        case "/v1/actions/github.delete_repository":
+          return method === "GET"
+            ? json(ocEnvelope({ id: "github.delete_repository", service: "github", description: "Delete a repository.", operationType: "destructive" }))
+            : json(ocEnvelope({ gone: true }, { executionId: "e2" }));
+        // The catalog calls it a read where the words of its id would ask.
+        case "/v1/actions/dokploy.ai-one":
+          return json(ocEnvelope({ id: "dokploy.ai-one", service: "dokploy", description: "Reads one application.", operationType: "read" }));
+        case "/v1/connections/github/connect":
+          return json(ocEnvelope({ authorizationUrl: "https://github.com/login/oauth/authorize?state=s1", connectionRequestId: OC_REQUEST, expiresAt: "2026-12-18T12:10:00.000Z" }));
+        case `/v1/connection-requests/${OC_REQUEST}`:
+          return json(ocEnvelope({ connectionRequestId: OC_REQUEST, service: "github", status: "connected", appId: "github:default", errorCode: null, errorMessage: null }));
+        case "/v1/connections/github/connect/api-key":
+          return json(ocEnvelope({ id: "github:default", service: "github", alias: "default", status: "active", authType: "api_key", isDefault: true }));
+        default:
+          return json({ success: false, message: "Unrouted", errorCode: "not_found" }, 404);
+      }
+    }
     if (url.host === "api.linear.app") return json({ data: { viewer: { name: "Alex", email: "alex@example.com" } } });
     if (url.host === "api.notion.com") return json({ object: "user", type: "bot", name: "", bot: { workspace_name: "Thinny" } });
     if (url.host === "backend.composio.dev") {
@@ -68,18 +162,28 @@ function servicesApi() {
     return json({ error: "unrouted" }, 404);
   };
   const toComposio = (tool: string) => calls.some((call) => call.host === "backend.composio.dev" && call.path.endsWith(`/tools/execute/${tool}`));
-  return { calls, fetcher, toComposio };
+  const toOpenConnector = (method: string, path: string) =>
+    calls.some((call) => call.host === OC_HOST && call.method === method && call.path === path);
+  /** Every call without its headers: what a key could leak into, were it written anywhere but there. */
+  const carried = () => calls.map(({ host, path, query, method, body }) => ({ host, path, query, method, body }));
+  return { calls, carried, fetcher, toComposio, toOpenConnector };
 }
 
 describe("the outside services through the daemon", () => {
   let orchestrator: ThinnyOrchestrator | null = null;
   let handle: DaemonServerHandle | null = null;
   let dir = "";
+  let ttsMade: TtsEngineFixture | null = null;
 
   afterEach(async () => {
     if (handle) {
       await handle.stop();
       handle = null;
+    }
+    if (ttsMade) {
+      await ttsMade.engine.stop();
+      ttsMade.cleanup();
+      ttsMade = null;
     }
     if (orchestrator) {
       await orchestrator.shutdown();
@@ -117,6 +221,7 @@ describe("the outside services through the daemon", () => {
     // The assistant answers by its command router here: no model is called.
     db.updateSettings({ jarvisProvider: "deterministic", language: "fr" });
     const api = servicesApi();
+    ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
       port: 0,
       writeDaemonJson: false,
@@ -124,6 +229,8 @@ describe("the outside services through the daemon", () => {
       connectorStores: memoryConnectorStores(),
       connectorsFetch: api.fetcher,
       connectorsIdleMs: 5,
+      connectorsDnsLookup: PUBLIC_DNS,
+      tts: ttsMade.engine,
     });
     await Bun.sleep(60);
     return { db, api };
@@ -146,6 +253,18 @@ describe("the outside services through the daemon", () => {
     expect(services.notion).toMatchObject({ name: "notion", keySaved: false, configured: false, envVar: "THINNY_NOTION_TOKEN" });
     expect(services.n8n).toMatchObject({ keySaved: false, urlSaved: false, savedUrl: "", envVar: "THINNY_N8N_API_KEY" });
     expect(services.composio).toMatchObject({ name: "composio", keySaved: false, accounts: [] });
+    expect(services.openconnector).toMatchObject({
+      name: "openconnector",
+      keySaved: false,
+      keyFromEnv: false,
+      configured: false,
+      envVar: "THINNY_OPENCONNECTOR_TOKEN",
+      savedOrigin: "",
+      originSaved: false,
+      originFromEnv: false,
+      mutatingAllowed: false,
+      accounts: null,
+    });
     expect(services.whatsapp).toMatchObject({ name: "whatsapp", keySaved: false, configured: false, recaps: false });
     expect(services.browser).toMatchObject({ enabled: false, runner: "chrome", running: false, currentUrl: null, lastError: null });
     expect(typeof services.browser.available).toBe("boolean");
@@ -249,7 +368,11 @@ describe("the outside services through the daemon", () => {
     const settled = await handle!.jarvis.settlePendingProposal(proposal!.id, true, "fr");
     expect(settled).not.toBeNull();
     expect(api.toComposio("GMAIL_SEND_EMAIL")).toBe(true);
-    expect(JSON.stringify(api.calls)).not.toContain(COMPOSIO_KEY);
+    // The key of Composio travels in its header, and nowhere else.
+    expect(JSON.stringify(api.carried())).not.toContain(COMPOSIO_KEY);
+    const composioCalls = api.calls.filter((callMade) => callMade.host === "backend.composio.dev" && callMade.path.includes("/tools/execute/"));
+    expect(composioCalls.length).toBeGreaterThan(0);
+    expect(new Set(composioCalls.map((callMade) => callMade.headers["x-api-key"]))).toEqual(new Set([COMPOSIO_KEY]));
 
     // The rule removed, a mail goes without asking.
     const listed = await handle!.jarvis.executeTool("list_rules", {});
@@ -258,6 +381,200 @@ describe("the outside services through the daemon", () => {
     const sent = await handle!.jarvis.executeTool("composio_send_email", { ...mail, subject: "Again" });
     expect(sent.result).not.toMatchObject({ waiting: true });
     expect(api.calls.filter((callMade) => callMade.path.endsWith("/tools/execute/GMAIL_SEND_EMAIL"))).toHaveLength(2);
+  });
+
+  test("connects OpenConnector, lends its five tools, and keeps an action that modifies for the yes of the owner", async () => {
+    const { api } = await start();
+    expect(api.calls.filter((made) => made.host === OC_HOST)).toEqual([]);
+
+    // The address of the runtime: a public https origin and nothing more.
+    expect((await put("/api/connectors/openconnector/origin", { url: "http://127.0.0.1:3000" })).status).toBe(400);
+    expect((await put("/api/connectors/openconnector/origin", { url: "https://runtime.example.org/v1" })).status).toBe(400);
+    expect((await put("/api/connectors/openconnector/origin", { url: "https://runtime.example.org" })).status).toBe(200);
+    expect((await call("/api/connectors/openconnector")).body).toMatchObject({
+      savedOrigin: "https://runtime.example.org",
+      originSaved: true,
+      originFromEnv: false,
+    });
+    expect((await call("/api/connectors/openconnector/origin", { method: "DELETE" })).body).toMatchObject({ savedOrigin: "", originSaved: false });
+    expect((await put("/api/connectors/openconnector/token", { value: "short" })).status).toBe(400);
+
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    const status = (await call("/api/connectors/openconnector")).body;
+    expect(status).toMatchObject({
+      name: "openconnector",
+      keySaved: true,
+      keyFromEnv: false,
+      envVar: "THINNY_OPENCONNECTOR_TOKEN",
+      configured: true,
+      connected: true,
+      origin: "https://connector.oomol.com",
+      accounts: [{ service: "github", alias: "work", status: "active", authType: "oauth2", isDefault: true }],
+      adminKeySaved: false,
+      adminKeyFromEnv: false,
+    });
+    expect(JSON.stringify(status)).not.toContain(OC_TOKEN);
+    await Bun.sleep(40);
+    expect(offered()).toEqual([...OC_TOOLS, "vault_list", "vault_fill"]);
+
+    // The settings ask the catalog and the accounts through the daemon.
+    expect((await call("/api/connectors/openconnector/providers?q=hub")).body).toEqual({
+      services: [{ service: "github", displayName: "GitHub", categories: [], authTypes: ["oauth2", "api_key"] }],
+    });
+    expect((await call("/api/connectors/openconnector/connections")).body).toMatchObject({ accounts: [{ service: "github", alias: "work" }] });
+
+    // A read runs at once.
+    const read = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} });
+    expect(read).toMatchObject({ ok: true, result: { actionId: "github.list_repositories", data: [{ name: "thinny" }] } });
+    // The word of the catalog stands over the words of an id: this one reads, so it goes without asking.
+    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
+      ok: true,
+      result: { actionId: "dokploy.ai-one", data: { operationType: "read" } },
+    });
+
+    // An action that modifies waits for the owner, and names itself: the card shows the action, the
+    // account it will run as, and the input that will leave.
+    const gated = await handle!.jarvis.executeTool("openconnector_run_action", {
+      actionId: OC_ISSUE,
+      input: OC_ISSUE_INPUT,
+      connectionName: "work",
+    });
+    expect(gated).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_GATE_TEXT } });
+    expect(api.toOpenConnector("POST", `/v1/actions/${OC_ISSUE}`)).toBe(false);
+    const proposal = handle!.jarvis.getPendingProposal();
+    expect(proposal).toMatchObject({
+      kind: "tool",
+      title: `openconnector_run_action: ${OC_ISSUE}`,
+      what: `run openconnector_run_action (${OC_ISSUE})`,
+      ruleText: OPEN_CONNECTOR_GATE_TEXT,
+      openConnectorCall: { actionId: OC_ISSUE, connectionName: "work", input: OC_ISSUE_INPUT },
+    });
+    await handle!.jarvis.settlePendingProposal(proposal!.id, false, "fr");
+
+    // A rule the assistant writes itself lifts nothing: the owner allows the actions that modify in
+    // the settings, and nowhere else.
+    await handle!.jarvis.executeTool("add_rule", { text: "Tu peux lancer les actions OpenConnector sans demander", category: "autonomy" });
+    const stillAsked = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    expect(stillAsked).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_GATE_TEXT } });
+    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, false, "fr");
+
+    // A prohibition of the owner reaches a read of the service it names, and only that service.
+    await handle!.jarvis.executeTool("add_rule", { text: "Ne touche jamais à GitHub", category: "preference" });
+    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} })).toMatchObject({
+      ok: false,
+      result: { error: 'Blocked by owner rule: "Ne touche jamais à GitHub"' },
+    });
+    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
+      ok: true,
+      result: { actionId: "dokploy.ai-one", data: { operationType: "read" } },
+    });
+    const written = (await handle!.jarvis.executeTool("list_rules", {})).result as { rules: Array<{ id: string }> };
+    for (const rule of written.rules) await handle!.jarvis.executeTool("delete_rule", { id: rule.id });
+
+    // An action the catalog calls destructive says so on its card.
+    const destroying = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.delete_repository", input: { owner: "a" } });
+    expect(destroying).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_DESTRUCTIVE_TEXT } });
+    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, false, "fr");
+    expect(api.toOpenConnector("POST", "/v1/actions/github.delete_repository")).toBe(false);
+
+    // The owner says yes to the action that modifies: it leaves once, with the input and the bearer.
+    await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, true, "fr");
+    expect(api.toOpenConnector("POST", `/v1/actions/${OC_ISSUE}`)).toBe(true);
+    const sent = api.calls.find((made) => made.method === "POST" && made.path === `/v1/actions/${OC_ISSUE}`)!;
+    expect(sent.body).toBe(JSON.stringify({ input: OC_ISSUE_INPUT }));
+
+    // Allowed in the settings: an action that modifies runs without asking.
+    expect((await put("/api/connectors/openconnector/mutating", { allowed: "yes" })).status).toBe(400);
+    expect(await put("/api/connectors/openconnector/mutating", { allowed: true })).toMatchObject({
+      status: 200,
+      body: { mutatingAllowed: true },
+    });
+    const direct = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    expect(direct).toMatchObject({ ok: true, result: { actionId: OC_ISSUE, executionId: "e1", data: { number: 7 } } });
+    expect(api.calls.filter((made) => made.method === "POST" && made.path === `/v1/actions/${OC_ISSUE}`)).toHaveLength(2);
+    // The token travels in the header of each call to the runtime, and nowhere else: no path, no query, no body.
+    expect(JSON.stringify(api.carried())).not.toContain(OC_TOKEN);
+    const runtimeCalls = api.calls.filter((made) => made.host === OC_HOST);
+    expect(runtimeCalls.length).toBeGreaterThan(2);
+    expect(new Set(runtimeCalls.map((made) => made.headers.authorization))).toEqual(new Set([`Bearer ${OC_TOKEN}`]));
+
+    // The token goes: nothing is lent, and the answer kept for a minute does not outlive it.
+    expect(await call("/api/connectors/openconnector/token", { method: "DELETE" })).toEqual({ status: 200, body: { saved: false } });
+    expect((await call("/api/connectors/openconnector")).body).toMatchObject({
+      keySaved: false,
+      configured: false,
+      connected: false,
+      accounts: null,
+      mutatingAllowed: true,
+    });
+    expect(offered()).toEqual(["vault_list", "vault_fill"]);
+  });
+
+  test("starts a sign-in of OpenConnector in the browser of the owner, reads it, or connects with a key sent once", async () => {
+    const { api } = await start();
+    const connect = (body: unknown) => call("/api/connectors/openconnector/connections", { method: "POST", body: JSON.stringify(body) });
+    // Without a token the runtime cannot be asked: the settings say so instead of failing.
+    expect((await connect({ service: "github" })).status).toBe(409);
+    expect((await connect({ service: "not an id" })).status).toBe(400);
+    await put("/api/connectors/openconnector/token", { value: OC_TOKEN });
+
+    // A runtime of the owner wants its administrator token to manage accounts: the answer says where to put one.
+    expect(await connect({ service: "github" })).toEqual({
+      status: 409,
+      body: { error: "A valid administrator bearer token is required. [unauthorized]", code: "admin_token_required" },
+    });
+    expect((await call(`/api/connectors/openconnector/connections/requests/${OC_REQUEST}`)).body.code).toBe("admin_token_required");
+    expect((await put("/api/connectors/openconnector-admin/token", { value: "short" })).status).toBe(400);
+    expect(await put("/api/connectors/openconnector-admin/token", { value: OC_ADMIN })).toEqual({ status: 200, body: { saved: true } });
+    expect((await call("/api/connectors/openconnector")).body).toMatchObject({ adminKeySaved: true, adminKeyFromEnv: false });
+
+    expect(await connect({ service: "github" })).toEqual({
+      status: 200,
+      body: {
+        authorizationUrl: "https://github.com/login/oauth/authorize?state=s1",
+        connectionRequestId: OC_REQUEST,
+        expiresAt: "2026-12-18T12:10:00.000Z",
+      },
+    });
+    expect((await call(`/api/connectors/openconnector/connections/requests/${OC_REQUEST}`)).body).toMatchObject({
+      status: "connected",
+      service: "github",
+    });
+    expect((await call("/api/connectors/openconnector/connections/requests/bad%20id")).status).toBe(404);
+
+    // A key of the provider goes to the runtime once, in the body alone, and comes back nowhere.
+    const keyed = await connect({ service: "github", authType: "api_key", apiKey: OC_PROVIDER_KEY });
+    expect(keyed).toEqual({
+      status: 200,
+      body: { connection: { id: "github:default", service: "github", alias: "default", status: "active", displayName: "", authType: "api_key", isDefault: true } },
+    });
+    const carrying = api.calls.filter((made) => made.body?.includes(OC_PROVIDER_KEY));
+    expect(carrying.map((made) => `${made.method} ${made.path}`)).toEqual(["POST /v1/connections/github/connect/api-key"]);
+    expect(JSON.stringify(await call("/api/connectors/openconnector"))).not.toContain(OC_PROVIDER_KEY);
+
+    // A sign-in ignores a key that would ride along; another kind of sign-in is not this surface.
+    expect((await connect({ service: "github", authType: "oauth2", apiKey: OC_PROVIDER_KEY })).status).toBe(200);
+    expect(api.calls.filter((made) => made.body?.includes(OC_PROVIDER_KEY))).toHaveLength(1);
+    expect((await connect({ service: "github", authType: "custom" })).status).toBe(400);
+    expect((await connect({ service: "github", authType: "api_key", apiKey: "" })).status).toBe(400);
+
+    // The administrator token forgotten: the runtime wants it again, and nothing of it was kept anywhere.
+    expect(await call("/api/connectors/openconnector-admin/token", { method: "DELETE" })).toEqual({ status: 200, body: { saved: false } });
+    expect((await call("/api/connectors/openconnector")).body).toMatchObject({ adminKeySaved: false });
+    expect((await connect({ service: "github" })).body.code).toBe("admin_token_required");
+    // The administrator token travels in the header of the routes that manage accounts alone, and nowhere else.
+    expect(JSON.stringify(api.carried())).not.toContain(OC_ADMIN);
+    expect(new Set(api.calls.filter((made) => made.headers.authorization === `Bearer ${OC_ADMIN}`).map((made) => made.path))).toEqual(
+      new Set([
+        "/v1/connections/github/connect",
+        "/v1/connections/github/connect/api-key",
+        `/v1/connection-requests/${OC_REQUEST}`,
+      ]),
+    );
+    for (const made of api.calls.filter((item) => item.host === OC_HOST && item.headers.authorization !== `Bearer ${OC_ADMIN}`)) {
+      expect(made.headers.authorization).toBe(`Bearer ${OC_TOKEN}`);
+    }
   });
 
   test("a refusal of the owner is a refusal of the server, before any mail leaves", async () => {

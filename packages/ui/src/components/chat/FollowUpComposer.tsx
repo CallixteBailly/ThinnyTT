@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BaseSkill } from "@thinnytt/shared";
+import type { BaseSkill, WorkStage } from "@thinnytt/shared";
 import type { SessionCommandDescriptor } from "../../api";
 import { IconSend, IconStop } from "../Icons";
 import { useT, type TKey } from "../../i18n";
@@ -32,11 +32,29 @@ export interface ComposerSkills {
   base: readonly BaseSkill[];
   pinned: readonly string[];
   auto: boolean;
+  /** The single skills of the project of the session: they go with every order, and are set in the settings. */
+  fromProject?: readonly string[];
   onMatch: (order: string) => Promise<BaseSkill[]>;
   onSearch: (query: string) => Promise<BaseSkill[]>;
   onPin: (name: string) => void | Promise<void>;
   onUnpin: (name: string) => void | Promise<void>;
 }
+
+/** The stage of the order being typed, and the model it will run with. */
+export interface ComposerStage {
+  stage: WorkStage;
+  model: string | null;
+  fromStage: boolean;
+}
+
+/** The interface key of each stage, as ActionsBoard maps them. */
+const STAGE_KEYS = {
+  plan: "stagePlan",
+  implementation: "stageImplementation",
+  tests: "stageTests",
+  review: "stageReview",
+  docs: "stageDocs",
+} as const;
 
 /** The usage and the description of a command in the interface language. */
 export function describeCommand(
@@ -61,6 +79,8 @@ interface FollowUpComposerProps {
   commands?: readonly SessionCommandDescriptor[];
   /** Skills of the base, briefed with the orders. Nothing is shown without them. */
   skills?: ComposerSkills;
+  /** The stage of the order being typed, and the model it will run with. Null while nothing is typed. */
+  stageOf?: (order: string) => ComposerStage | null;
   onSend: (text: string, options?: { skipSkills?: string[] }) => void | Promise<void>;
   onCancel: () => void | Promise<void>;
 }
@@ -72,6 +92,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   sending,
   commands = [],
   skills,
+  stageOf,
   onSend,
   onCancel,
 }) => {
@@ -81,6 +102,8 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   // Skills set aside for the order being typed, passed on when it is sent.
   const skippedSkills = useRef<string[]>([]);
+  // The stage the order being typed names, and the model it will run with. Null while nothing is typed.
+  const stageHint = useMemo(() => (stageOf ? stageOf(value.trim()) : null), [stageOf, value]);
 
   useLayoutEffect(() => {
     const field = fieldRef.current;
@@ -152,6 +175,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
         <SkillBar
           draft={value}
           pinned={skills.pinned}
+          fromProject={skills.fromProject}
           base={skills.base}
           auto={skills.auto}
           onMatch={skills.onMatch}
@@ -164,6 +188,13 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
           returnFocus={() => fieldRef.current?.focus()}
         />
       )}
+
+      {stageHint ? (
+        <p className="composer-stage">
+          {t("composerStage", { stage: t(STAGE_KEYS[stageHint.stage]) })}
+          {stageHint.model ? ` · ${t("composerStageModel", { model: stageHint.model })}` : ""}
+        </p>
+      ) : null}
 
       <textarea
         ref={fieldRef}

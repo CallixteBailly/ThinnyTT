@@ -108,7 +108,7 @@ describe("The facts grid of a session report", () => {
     // The stored session cost backs the summary of the Context tab when it gives none.
     const stored = { ...session, lastTurnMs: null, costUsd: 0.05 };
     const withStored = reportFacts(stored, undefined, null, "fr", "", NOW);
-    expect(factOf(withStored, "cost").value).toBe("$0,0500");
+    expect(factOf(withStored, "cost").value).toBe("$0,05");
     expect(factOf(withStored, "duration").value).toBe("-");
   });
 

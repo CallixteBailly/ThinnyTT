@@ -140,10 +140,11 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
           tasksContent: createElement("div", null, "TasksSlot"),
           usageContent: createElement("div", null, "UsageSlot"),
           memoryContent: createElement("div", null, "MemorySlot"),
+          projectsContent: createElement("div", null, "ProjectsSlot"),
+          settingsContent: createElement("div", null, "SettingsSlot"),
           sessionContent: null,
           onChangeSection: () => undefined,
           onChangeMode: () => undefined,
-          onOpenSettings: () => undefined,
           onToggleLanguage: () => undefined,
           onSendJarvis: async () => undefined,
           onDecideProposal: async () => undefined,
@@ -161,6 +162,10 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
     expect(html).toContain("nod-shell");
     expect(html).toContain("nod-starter-grid");
     expect(html).toContain("nod-mode-switch");
+    // The projects have their entry in the sidebar, right after the chat.
+    expect(html.indexOf('<span>Discuter</span>')).toBeGreaterThan(-1);
+    expect(html.indexOf('<span>Projets</span>')).toBeGreaterThan(html.indexOf('<span>Discuter</span>'));
+    expect(html.indexOf('<span>Projets</span>')).toBeLessThan(html.indexOf('<span>Tâches</span>'));
     expect(html).toContain("Brief matinal a 08:30");
     expect(html).toContain("Run git status");
     expect(html).toContain("nod-task-bar");
@@ -344,7 +349,7 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
           onCancelSession: () => undefined,
           onResolveApproval: () => undefined,
           onOpenNewSession: () => undefined,
-          onOpenSettings: () => undefined,
+          onSelectSettings: () => undefined,
           onSubmitJarvis: () => undefined,
           onDiscoverSessions: () => undefined,
         })
