@@ -216,11 +216,12 @@ describe("The Simple theme of the dashboard", () => {
         },
       ]
     );
-    // Three groups in the order of the reader's attention, each with its count.
-    expect(html).toContain('<h2 class="board-head"><span>À valider</span><span>1</span></h2>');
-    expect(html).toContain('<h2 class="board-head"><span>En échec</span><span>1</span></h2>');
-    expect(html).toContain('<h2 class="board-head"><span>En cours</span><span>1</span></h2>');
-    expect((html.match(/<article class="srow">/g) ?? []).length).toBe(3);
+    // Three groups in the order of the reader's attention, each with its count. Each head and each
+    // row carries the name the script of motion reads (elementMotion.ts).
+    expect(html).toContain('<h2 class="board-head" data-move="head:waiting"><span>À valider</span><span>1</span></h2>');
+    expect(html).toContain('<h2 class="board-head" data-move="head:failed"><span>En échec</span><span>1</span></h2>');
+    expect(html).toContain('<h2 class="board-head" data-move="head:running"><span>En cours</span><span>1</span></h2>');
+    expect((html.match(/<article class="srow" data-sid="/g) ?? []).length).toBe(3);
     expect(html).toContain("Attend ton accord : computer_write");
     expect(html).toContain("En échec : 2 tests échouent");
     expect(html).toContain("En cours : lit le dossier skills");

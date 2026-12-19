@@ -28,6 +28,7 @@ import { AGENT_LABELS, statusLabel, formatRelativeTime } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { slimeBlobClass } from "../slimeBlob";
+import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
 import { IconChevronLeft, IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
 import {
@@ -139,6 +140,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   const [voiceError, setVoiceError] = useState("");
   const voiceRef = useRef<VoiceSessionController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const openListRef = useRef<HTMLUListElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
 
   const assistantName = settings.assistantName || DEFAULT_ASSISTANT_NAME;
 
@@ -146,6 +149,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
     () => sessions.filter(isSessionVisibleInSlime),
     [sessions],
   );
+  // In the view of the tasks, the dot of an open session announces its change of state.
+  useDotPulse(openListRef);
   const runningSessions = useMemo(
     () => openSessions.filter((s) => s.status === "running"),
     [openSessions],
@@ -158,6 +163,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
     () => missions.filter((m) => m.status === "running" || m.status === "planning" || m.status === "waiting_human"),
     [missions],
   );
+  // In the thread, the dot of a mission card announces its change of state the same way.
+  useDotPulse(threadRef);
   const starterCards = useMemo(
     () => buildStarterCards(lang, projects[0]?.name ?? null),
     [lang, projects],
@@ -511,7 +518,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                       </div>
                     </section>
                   ) : (
-                    <div className="nod-thread">
+                    <div className="nod-thread" ref={threadRef}>
                       {jarvisMessages.map((msg) => {
                         const isUser = msg.role === "user";
                         const sessionActions = msg.actions.filter((a) => Boolean(a.sessionId));
@@ -589,7 +596,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   ))}
 
                   {activeMissions.map((mission) => (
-                    <section key={mission.id} className="nod-action-card">
+                    <section key={mission.id} className="nod-action-card" data-sid={`mission:${mission.id}`}>
                       <div className="nod-action-card-head">
                         <i
                           className={`dot ${mission.status === "waiting_human" ? "dot-waiting" : "dot-running"}`}
@@ -719,9 +726,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 {openSessions.length === 0 ? (
                   <p className="field-hint">{ntr(lang, "simpleTasksEmpty")}</p>
                 ) : (
-                  <ul className="nod-card-list">
+                  <ul className="nod-card-list" ref={openListRef}>
                     {openSessions.slice(0, 8).map((session) => (
-                      <li key={session.id} className="nod-item-card">
+                      <li key={session.id} className="nod-item-card" data-session-id={session.id}>
                         <div className="nod-item-main">
                           <div className="nod-item-head">
                             <i

@@ -510,7 +510,9 @@ describe("The rules of the interface", () => {
     expect(declaring(".nod-chart-hit", "pointer-events")).toEqual(["all"]);
     expect(declaring(".nod-chart-point.is-sel", "fill")).toEqual(["var(--mark-yellow)"]);
     const panel = read("src/components/UsagePanel.tsx");
-    expect(panel).toContain('className={`nod-chart-point${isSelected ? " is-sel" : ""}`}');
+    // A marker on a day that spent; the chosen day is one element that travels (the cursor).
+    expect(panel).toContain('className="nod-chart-point"');
+    expect(panel).toContain('className="nod-chart-point is-sel nod-chart-cursor"');
     expect(panel).toContain('className="nod-chart-hit"');
   });
 

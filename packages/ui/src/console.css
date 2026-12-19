@@ -109,6 +109,12 @@
   /* The press: a standalone button gives two per cent for 120 ms (The Press Rule, at the end of this file) */
   --press: 0.98;
   --speed-press: 120ms;
+  /* The motion of what changes place (The Motion Rule, at the end of this file): three durations,
+     none over 200 ms, and one curve of arrival. motion.ts holds the same values for the script. */
+  --motion-fast: 120ms;
+  --motion: 160ms;
+  --motion-slow: 200ms;
+  --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Themed browser surfaces: these ship defaults that belong to no design system */
@@ -3817,11 +3823,22 @@ details[open] > summary .disclosure-chevron {
   fill: var(--mark-yellow);
 }
 
-/* The target of the pointer on every day, marker or not: invisible, and wider than a marker */
+/* The target of a click on every day, marker or not: invisible, and wider than a marker. The
+   pointer passing over a day lights a faint disc, by its fill alone, a step more when pressed:
+   nothing moves on hover, the day is chosen by the click. */
 .nod-chart-hit {
-  fill: transparent;
+  fill: var(--mark-yellow);
+  fill-opacity: 0;
   pointer-events: all;
   cursor: pointer;
+}
+
+.nod-chart-hit:hover {
+  fill-opacity: 0.16;
+}
+
+.nod-chart-hit:active {
+  fill-opacity: 0.3;
 }
 
 .nod-chart-readout {
@@ -6732,4 +6749,81 @@ label.set-row-label {
 .journal-empty,
 .field-hint {
   text-wrap-style: pretty;
+}
+
+/* ---- The motion of the console (The Motion Rule, DESIGN.md) ----
+   What changes place moves to its place. Nothing moves on hover, nothing follows the scroll, and
+   no duration goes over 200 ms. Under Reduce Motion (above) the state changes and nothing moves.
+   The script that moves a row or a choice is motion.ts and elementMotion.ts; these are its styles. */
+
+/* A group whose active choice glides. The copy of the active colour is placed in the group and
+   passes behind its choices, so it never hides their text. The tabs of a project are already
+   placed (they stick). The switch of the workspace is not one of them: it changes the whole page. */
+.seg,
+.settings-tabs {
+  position: relative;
+  isolation: isolate;
+}
+
+.slide-ghost {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* While the copy travels, the active choice shows no colour of its own: the two never stack. */
+.seg.is-sliding > .is-on,
+.settings-tabs.is-sliding > .is-on,
+.ptabs.is-sliding > .is-on {
+  background: transparent;
+}
+
+/* The Simple board is the frame of the copies of its rows. The copy is the row itself, drawn
+   again on the surface of the centre, so it covers what it passes; its tone says that it is the
+   one moving. It takes no pointer and keeps no focus. */
+.board {
+  position: relative;
+}
+
+.row-ghost {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--console-surface);
+}
+
+.row-ghost > .srow,
+.row-ghost > .fold-row {
+  background: var(--console-strip-hover);
+}
+
+/* The row that travels waits at its place, hidden, and shows when its copy lands. */
+.srow.is-travelling,
+.fold-row.is-travelling {
+  visibility: hidden;
+}
+
+/* An approval arrives from four pixels above, already readable. Each approval is its own card.
+   In the Simple thread, every card that asks for the reader (an approval, a proposal, a mission
+   to decide) is a card of action and arrives the same way. */
+.approval,
+.nod-action-card {
+  transition: opacity var(--motion) var(--ease-arrive), transform var(--motion) var(--ease-arrive);
+}
+
+@starting-style {
+  .approval,
+  .nod-action-card {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* The marker of the chosen day is one element from one chosen day to the next: it travels along
+   the curve. The day is chosen by a click, never by the pointer passing. A choice that appears
+   where there was none is a new element, and does not come from the origin. */
+.nod-chart-cursor {
+  transform-box: view-box;
+  transition: transform var(--motion-fast) var(--ease-arrive);
 }

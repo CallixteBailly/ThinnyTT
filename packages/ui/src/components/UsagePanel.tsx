@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import type { UsageDailyPoint, UsageLedgerEntry, UsageReport } from "@thinnytt/shared";
 import { AGENT_LABELS, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { useTweenedNumber } from "../motion";
 import { IconChevron } from "./Icons";
 import { IconDownload, IconEdit } from "./NodIcons";
 import { formatClock } from "./chat/transcript";
@@ -105,6 +106,8 @@ export const UsageSpendChart: React.FC<{
 
   const yTicks = [0, maxY * 0.5, maxY];
 
+  const chosen = selectedDay ? (actualPoints.find((p) => p.pt.day === selectedDay.day) ?? null) : null;
+
   return (
     <div className="nod-chart-card">
       <div className="nod-chart-head">
@@ -175,32 +178,33 @@ export const UsageSpendChart: React.FC<{
 
         {actualPath && <path d={actualPath} className="nod-chart-line" />}
 
-        {actualPoints.map((p) => {
-          const isSelected = selectedDay?.day === p.pt.day;
-          const marked = isSelected || p.pt.spentUsd > 0;
-          return (
-            <g key={p.pt.day}>
-              {/* A marker only where it says something: the selected day, or a day that spent */}
-              {marked && (
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={isSelected ? 4.5 : 3}
-                  className={`nod-chart-point${isSelected ? " is-sel" : ""}`}
-                />
-              )}
-              {/* Every day keeps a target for the pointer, marker or not */}
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={8}
-                className="nod-chart-hit"
-                onMouseEnter={() => setSelectedDay(p.pt)}
-                onClick={() => setSelectedDay(p.pt)}
-              />
-            </g>
-          );
-        })}
+        {actualPoints.map((p) => (
+          <g key={p.pt.day}>
+            {/* A marker only where it says something: a day that spent */}
+            {p.pt.spentUsd > 0 && <circle cx={p.x} cy={p.y} r={3} className="nod-chart-point" />}
+            {/* Every day keeps a target for a click, marker or not. A click alone chooses the day:
+                the pointer passing over a day moves nothing, it only lights a faint disc. */}
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={8}
+              className="nod-chart-hit"
+              onClick={() => setSelectedDay(p.pt)}
+            />
+          </g>
+        ))}
+
+        {/* The chosen day, in yellow: one element from the first chosen day to the next, under a
+            name of its own, so that every move travels along the curve. A choice that appears
+            where there was none mounts a new element, which cannot come from anywhere. */}
+        {chosen && (
+          <circle
+            key="chosen"
+            r={4.5}
+            className="nod-chart-point is-sel nod-chart-cursor"
+            style={{ transform: `translate(${chosen.x}px, ${chosen.y}px)` }}
+          />
+        )}
 
         <text x={padLeft} y={height - 6} textAnchor="start" className="nod-chart-axis">
           1
@@ -251,6 +255,11 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
   const [checkInDraft, setCheckInDraft] = useState("");
   const [savingLimits, setSavingLimits] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  // The figures roll to their new value from the value they show; no limit set stays as it was.
+  const todayUsd = useTweenedNumber(report?.todayUsd ?? null);
+  const spentUsd = useTweenedNumber(report?.spentUsd ?? null);
+  const projectedMonthUsd = useTweenedNumber(report?.projectedMonthUsd ?? null);
+  const remainingUsd = useTweenedNumber(report?.remainingUsd ?? null);
 
   const openLimitEditor = () => {
     setLimitDraft(report?.monthlyBudgetUsd != null ? String(report.monthlyBudgetUsd) : "");
@@ -404,21 +413,21 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
           <div className="nod-kpi-grid">
             <div className="nod-kpi">
               <span>{ntr(lang, "usageToday")}</span>
-              <b>{formatUsd(report.todayUsd, lang)}</b>
+              <b>{formatUsd(todayUsd ?? 0, lang)}</b>
             </div>
             <div className="nod-kpi">
               <span>{ntr(lang, "usageThisMonth")}</span>
-              <b>{formatUsd(report.spentUsd, lang)}</b>
+              <b>{formatUsd(spentUsd ?? 0, lang)}</b>
             </div>
             <div className="nod-kpi">
               <span>{ntr(lang, "usageProjected")}</span>
-              <b>{formatUsd(report.projectedMonthUsd, lang)}</b>
+              <b>{formatUsd(projectedMonthUsd ?? 0, lang)}</b>
             </div>
             <div className="nod-kpi">
               <span>{ntr(lang, "usageRemaining")}</span>
               <b>
-                {report.remainingUsd !== null
-                  ? formatUsd(report.remainingUsd, lang)
+                {remainingUsd !== null
+                  ? formatUsd(remainingUsd, lang)
                   : ntr(lang, "usageUnlimited")}
               </b>
             </div>

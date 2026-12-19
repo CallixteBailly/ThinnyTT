@@ -247,7 +247,11 @@
       { "name": "speed", "value": "150ms", "purpose": "The one duration of the system: colour, border, opacity, chevron rotation, the fold of the Simple board, the entry fade of a changed view. 0ms under prefers-reduced-motion." },
       { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "The one curve, paired with speed on every transition." },
       { "name": "speed-press", "value": "120ms", "purpose": "The duration of the press of a standalone button: shorter than speed, so the control answers the hand at once. The movement is declared under prefers-reduced-motion: no-preference alone; under Reduce Motion the tone answers and nothing moves." },
-      { "name": "press", "value": "0.98", "purpose": "The scale of a standalone button while it is pressed: two per cent, never on hover. Rows, tabs, segments and chips change tone and never move." }
+      { "name": "press", "value": "0.98", "purpose": "The scale of a standalone button while it is pressed: two per cent, never on hover. Rows, tabs, segments and chips change tone and never move." },
+      { "name": "motion-fast", "value": "120ms", "purpose": "The shortest arrival: the marker of the chosen day in the chart of the usage following the curve, a row of the Simple board fading where it stood." },
+      { "name": "motion", "value": "160ms", "purpose": "The common arrival: a row that arrives or makes room, the active fill carried from one choice to the next, the figures of the budget rolling, a card of approval arriving." },
+      { "name": "motion-slow", "value": "200ms", "purpose": "The longest duration of the system: a session of the Simple board travelling to its group, a state dot announcing its change once. Nothing goes over 200ms." },
+      { "name": "ease-arrive", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The curve of arrival, an exponential ease-out, paired with the three motion durations. Every scripted movement asks prefers-reduced-motion first and is cut under Reduce Motion (The Motion Rule, DESIGN.md)." }
     ],
     "breakpoints": [
       { "name": "window-list-narrow", "value": "max-width: 980px", "purpose": "The session list narrows from 280px to 240px." },

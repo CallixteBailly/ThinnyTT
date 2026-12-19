@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import type { ApprovalRequest, JarvisMission } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { AGENT_LABELS, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { useDotPulse } from "../elementMotion";
 import { formatRelativeTime } from "../projectUtils";
 import { IconArrowRight, IconChevron, IconStop } from "./Icons";
 
@@ -44,6 +45,9 @@ export const TaskStack: React.FC<TaskStackProps> = ({
 
   const activeCount = running.length + activeMissions.length;
   const waitingCount = Math.max(waiting.length, pendingApprovals.length);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // The dot of the bar, and the dot of a row of the popover, announce their change of state.
+  useDotPulse(rootRef);
 
   if (activeCount === 0 && waitingCount === 0) return null;
 
@@ -64,7 +68,7 @@ export const TaskStack: React.FC<TaskStackProps> = ({
   }
 
   return (
-    <div className="nod-task-stack">
+    <div className="nod-task-stack" ref={rootRef}>
       {open && (
         <div className="nod-task-popover" role="region" aria-label={ntr(lang, "taskStackTitle")}>
           <div className="nod-task-popover-head">
@@ -83,7 +87,7 @@ export const TaskStack: React.FC<TaskStackProps> = ({
 
           <ul className="nod-task-list">
             {running.map((session) => (
-              <li key={session.id} className="nod-task-item">
+              <li key={session.id} className="nod-task-item" data-session-id={session.id}>
                 <i className="dot dot-running" aria-hidden="true" />
                 <div className="nod-task-item-body">
                   <span className="nod-task-item-title">{session.title || session.projectName}</span>
@@ -116,7 +120,7 @@ export const TaskStack: React.FC<TaskStackProps> = ({
             ))}
 
             {waiting.map((session) => (
-              <li key={session.id} className="nod-task-item">
+              <li key={session.id} className="nod-task-item" data-session-id={session.id}>
                 <i className="dot dot-waiting" aria-hidden="true" />
                 <div className="nod-task-item-body">
                   <span className="nod-task-item-title">{session.title || session.projectName}</span>
@@ -140,7 +144,7 @@ export const TaskStack: React.FC<TaskStackProps> = ({
             ))}
 
             {activeMissions.map((mission) => (
-              <li key={mission.id} className="nod-task-item">
+              <li key={mission.id} className="nod-task-item" data-sid={`mission:${mission.id}`}>
                 <i
                   className={`dot ${mission.status === "waiting_human" ? "dot-waiting" : "dot-running"}`}
                   aria-hidden="true"
@@ -200,6 +204,7 @@ export const TaskStack: React.FC<TaskStackProps> = ({
       <button
         type="button"
         className="nod-task-bar"
+        data-sid="stack"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >

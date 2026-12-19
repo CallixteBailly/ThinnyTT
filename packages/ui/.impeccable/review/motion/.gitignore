@@ -1,0 +1,4 @@
+# The built specimens are not kept in the repository: the four sources beside rebuild them.
+site-before/
+site-after/
+site-noflag/
