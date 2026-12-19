@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-85 -23 540 540">
+  <defs>
+    <linearGradient id="seatable-gradient" x1="0" y1="1206.99" x2="1" y2="1206.99" gradientTransform="translate(113852.8 -38927.12) rotate(-109.05) scale(99.62 -99.62)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8000" />
+      <stop offset="1" stop-color="#ec2837" />
+    </linearGradient>
+  </defs>
+  <path fill="url(#seatable-gradient)" fill-rule="evenodd" d="M45.53,377.5l116.44,116.44,167.37-167.37c30.37-30.37,30.37-79.61,0-109.98l-61.45-61.46-1.1-1.1-183.86,183.46,1.29,1.29-38.7,38.7Z" />
+  <path fill="#ff8000" fill-rule="evenodd" d="M84.23,338.8l222.37-222.35L190.15,0,22.78,167.37c-30.37,30.37-30.37,79.61,0,109.98l61.45,61.45Z" />
+</svg>

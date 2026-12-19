@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="DealNews">
+  <rect width="256" height="256" rx="42" fill="#fff"/>
+  <path d="M56 74a126 126 0 0 1 126 126" fill="none" stroke="#72a1d5" stroke-width="17" stroke-linecap="round"/>
+  <path d="M56 116a84 84 0 0 1 84 84" fill="none" stroke="#72a1d5" stroke-width="17" stroke-linecap="round"/>
+  <circle cx="57" cy="199" r="13" fill="#2c65af"/>
+  <path d="M56 56h75c38 0 69 31 69 69v75" fill="none" stroke="#2c65af" stroke-width="17" stroke-linecap="round" opacity=".2"/>
+</svg>

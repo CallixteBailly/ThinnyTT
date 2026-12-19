@@ -244,12 +244,10 @@ function serveStaticUi(uiDir: string, pathname: string, rawUrl: string): Respons
   }
 
   if (existsSync(candidate) && statSync(candidate).isFile()) {
-    return new Response(Bun.file(candidate), {
-      status: 200,
-      headers: {
-        "Content-Type": mimeTypeForExt(candidate),
-      },
-    });
+    const headers: Record<string, string> = { "Content-Type": mimeTypeForExt(candidate) };
+    // A vector opened as a document would run in the origin of the console: shown, it paints, and does nothing else.
+    if (extname(candidate).toLowerCase() === ".svg") headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'";
+    return new Response(Bun.file(candidate), { status: 200, headers });
   }
 
   // SPA fallback to index.html for client-side routes without file extension

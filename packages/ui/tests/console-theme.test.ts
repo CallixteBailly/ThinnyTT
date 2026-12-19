@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_SETTINGS, type ConsoleTheme, type ThinnySettings } from "@thinnytt/shared";
+import { consoleThemeMode, DEFAULT_SETTINGS, type ConsoleTheme, type ThinnySettings } from "@thinnytt/shared";
 import {
   APPEARANCE_STORAGE_KEY,
   CONSOLE_THEME_LIST,
@@ -295,9 +295,9 @@ describe("The first paint of the page", () => {
     for (const appearance of appearances) {
       for (const systemDark of [true, false]) {
         const painted = firstPaint({ __THINNY_APPEARANCE__: appearance, __THINNY_SYSTEM_DARK__: systemDark });
-        expect(painted, JSON.stringify([appearance, systemDark])).toEqual({
-          "data-theme": resolveConsoleTheme(appearance, systemDark).theme,
-        });
+        const theme = resolveConsoleTheme(appearance, systemDark).theme;
+        // The ground of the theme is written from its name, once and for all: what depends on it waits for nothing.
+        expect(painted, JSON.stringify([appearance, systemDark])).toEqual({ "data-theme": theme, "data-theme-mode": consoleThemeMode(theme) });
       }
     }
   });
@@ -312,15 +312,17 @@ describe("The first paint of the page", () => {
     expect(firstPaint(browser(JSON.stringify(choice), false))["data-theme"]).toBe("sepia");
   });
 
-  test("leaves the page to its root when nothing is known, or what is known is broken", () => {
+  test("leaves the page to its root, a dark theme, when nothing is known, or what is known is broken", () => {
     const browser = (stored: () => string | null) => ({
       localStorage: { getItem: stored },
       matchMedia: () => ({ matches: false }),
     });
-    expect(firstPaint(browser(() => null))).toEqual({});
-    expect(firstPaint(browser(() => "{not json"))).toEqual({});
-    expect(firstPaint(browser(() => { throw new Error("refused"); }))).toEqual({});
-    expect(firstPaint({ matchMedia: () => ({ matches: false }) })).toEqual({});
-    expect(firstPaint({ __THINNY_APPEARANCE__: { scheme: "auto", light: 4 }, __THINNY_SYSTEM_DARK__: true })).toEqual({});
+    // No theme is named: the root paints. Its ground is said all the same, for what depends on it.
+    const root = { "data-theme-mode": "dark" };
+    expect(firstPaint(browser(() => null))).toEqual(root);
+    expect(firstPaint(browser(() => "{not json"))).toEqual(root);
+    expect(firstPaint(browser(() => { throw new Error("refused"); }))).toEqual(root);
+    expect(firstPaint({ matchMedia: () => ({ matches: false }) })).toEqual(root);
+    expect(firstPaint({ __THINNY_APPEARANCE__: { scheme: "auto", light: 4 }, __THINNY_SYSTEM_DARK__: true })).toEqual(root);
   });
 });

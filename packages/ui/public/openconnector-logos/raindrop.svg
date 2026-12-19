@@ -1,0 +1,19 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
+  <defs>
+    <path id="a" d="M9.5.917C14.747.917 19 5.17 19 10.417v9.5H9.5a9.5 9.5 0 1 1 0-19Z"/>
+    <path id="c" d="M0 19.917v-9.5C0 5.17 4.253.917 9.5.917s9.5 4.253 9.5 9.5-4.253 9.5-9.5 9.5Z"/>
+  </defs>
+  <g fill="none" fill-rule="evenodd" transform="translate(5 9)">
+    <path fill="#0B7ED0" d="M28.192 3.7a12.387 12.387 0 0 1 0 17.863L19 30l-9.192-8.437a12.387 12.387 0 0 1 0-17.863 13.277 13.277 0 0 1 18.384 0Z"/>
+    <g transform="translate(0 10.083)">
+      <mask id="b" fill="#fff"><use xlink:href="#a"/></mask>
+      <use xlink:href="#a" fill="#2CD4ED"/>
+      <path fill="#0DB4E2" d="M28.192-6.384a12.387 12.387 0 0 1 0 17.864L19 19.917l-9.192-8.437a12.387 12.387 0 0 1 0-17.864 13.277 13.277 0 0 1 18.384 0Z" mask="url(#b)"/>
+    </g>
+    <g transform="translate(19 10.083)">
+      <mask id="d" fill="#fff"><use xlink:href="#c"/></mask>
+      <use xlink:href="#c" fill="#3169FF"/>
+      <path fill="#3153FF" d="M9.192-6.384a12.387 12.387 0 0 1 0 17.864L0 19.917l-9.192-8.437a12.387 12.387 0 0 1 0-17.864 13.277 13.277 0 0 1 18.384 0Z" mask="url(#d)"/>
+    </g>
+  </g>
+</svg>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentAvailability, AgentType, ServerEvent } from "@thinnytt/shared";
@@ -319,6 +319,40 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(eventTypes.has("slime.state")).toBe(true);
 
     ws.close();
+  });
+
+  test("serves the files of the interface as it holds them, and a vector with a policy that lets it paint and do nothing else", async () => {
+    const uiDir = mkdtempSync(join(tmpdir(), "thinny-ui-test-"));
+    tempDirs.push(uiDir);
+    writeFileSync(join(uiDir, "index.html"), "<!doctype html><html><body>ThinnyUI</body></html>", "utf8");
+    mkdirSync(join(uiDir, "openconnector-logos"));
+    writeFileSync(join(uiDir, "openconnector-logos", "a.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>', "utf8");
+    writeFileSync(join(uiDir, "openconnector-logos", "b.png"), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+
+    const db = new ThinnyDatabase(":memory:");
+    handle = await createDaemonServer({
+      port: 0,
+      writeDaemonJson: false,
+      uiDir,
+      orchestrator: new ThinnyOrchestrator({
+        db,
+        autoDiscoverOnInit: false,
+        adapters: { claude: new InstantMockAdapter("claude") },
+      }),
+    });
+
+    const page = await fetch(`${handle.baseUrl}/`);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("content-security-policy")).toBeNull();
+    // Opened as a document, a vector would run in the origin of the console if ever it held a script: it may only paint.
+    const vector = await fetch(`${handle.baseUrl}/openconnector-logos/a.svg`);
+    expect(vector.status).toBe(200);
+    expect(vector.headers.get("content-type")).toBe("image/svg+xml");
+    expect(vector.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    const image = await fetch(`${handle.baseUrl}/openconnector-logos/b.png`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("content-security-policy")).toBeNull();
   });
 
   test("exposes POST /api/sessions/:id/retry and POST /api/jarvis/missions/:id/resume for error recovery", async () => {

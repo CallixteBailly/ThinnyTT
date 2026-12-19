@@ -2,6 +2,7 @@ import React from "react";
 import { openExternalUrl, type OpenConnectorServicePayload } from "../../api";
 import { useLang } from "../../i18n";
 import { itr } from "../../integrationsStrings";
+import { OpenConnectorLogo } from "./OpenConnectorLogo";
 import { SettingRow } from "./primitives";
 
 /** How a service of the catalog connects from here: a sign-in, a key, or neither of the two. */
@@ -20,7 +21,7 @@ export function openConnectorWays(service: Pick<OpenConnectorServicePayload, "au
  * next to them once the service is added, or when an account of it is already there (a sign-in,
  * or its key sent once to the runtime), and the row says how it ended. The list adds what it knows
  * of the service: how many actions it has, the titles that answered a search, and its site, which
- * its name opens in the browser.
+ * its name opens in the browser. Its logo stands at the left of its name.
  */
 export const OpenConnectorServiceRow: React.FC<{
   service: OpenConnectorServicePayload;
@@ -96,24 +97,28 @@ export const OpenConnectorServiceRow: React.FC<{
   const lines = [text, ...(titles ?? [])].filter(Boolean);
   return (
     <SettingRow
+      labelClassName="oc-service-head"
       label={
-        site ? (
-          <a
-            className="oc-service-name"
-            href={site}
-            title={itr(lang, "ocCatalogSite", { service: name })}
-            onClick={(event) => {
-              event.preventDefault();
-              openExternalUrl(site);
-            }}
-            // A click on the wheel opens the address nowhere: the site opens from the name alone.
-            onAuxClick={(event) => event.preventDefault()}
-          >
-            {name}
-          </a>
-        ) : (
-          name
-        )
+        <>
+          <OpenConnectorLogo service={service.service} name={name} />
+          {site ? (
+            <a
+              className="oc-service-name"
+              href={site}
+              title={itr(lang, "ocCatalogSite", { service: name })}
+              onClick={(event) => {
+                event.preventDefault();
+                openExternalUrl(site);
+              }}
+              // A click on the wheel opens the address nowhere: the site opens from the name alone.
+              onAuxClick={(event) => event.preventDefault()}
+            >
+              {name}
+            </a>
+          ) : (
+            name
+          )}
+        </>
       }
       htmlFor={keyOpen ? keyId : undefined}
       description={

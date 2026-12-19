@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 28 28" role="img" aria-label="TabAPI logo">
+  <rect width="28" height="28" rx="7" fill="#325ef0"/>
+  <svg x="5.5" y="5.5" width="17" height="17" viewBox="0 0 24 24" fill="none">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M3.5 9.9c0-1.32 1.07-2.4 2.4-2.4h3.36c.33 0 .65-.12.9-.34l1.63-1.47c.25-.22.57-.34.9-.34h3.41c1.33 0 2.4 1.08 2.4 2.4v8.35c0 1.32-1.07 2.4-2.4 2.4H5.9a2.4 2.4 0 0 1-2.4-2.4V9.9Zm3.9 1.75h9.2v1.6H7.4v-1.6Zm0 3.3h6.1v1.6H7.4v-1.6Z" fill="#fff"/>
+  </svg>
+</svg>
