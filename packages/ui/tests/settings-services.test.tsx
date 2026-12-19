@@ -4,12 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS } from "@thinnytt/shared";
 import type { KeyServiceStatusPayload, OpenConnectorStatusPayload, ServicesStatusPayload } from "../src/api";
 import {
-  OC_RESULTS_SHOWN,
   OpenConnectorServiceRow,
   ServicesPaneBody,
   openConnectorAccountLine,
+  openConnectorListEpoch,
   openConnectorRuntimeLine,
-  openConnectorSearchNote,
   openConnectorWays,
 } from "../src/components/settings/ServicesPane";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
@@ -54,6 +53,7 @@ const ocIdle: OpenConnectorStatusPayload = {
   adminKeySaved: false,
   adminKeyFromEnv: false,
   mutatingAllowed: false,
+  added: [],
   accounts: null,
   accountError: null,
 };
@@ -211,25 +211,61 @@ describe("the outside services tab", () => {
     expect(html).not.toContain("<li");
   });
 
-  test("gives OpenConnector its group: token, runtime in use, accounts, the search of its catalog, and a switch at rest", () => {
+  test("gives OpenConnector its group: token, runtime in use, accounts, the list of its services, and a switch at rest", () => {
     const html = renderBody(makeServices());
     expect(html).toMatch(/set-group-title">OpenConnector</);
     expect(html).toContain("OpenConnector prête à l'assistant le catalogue entier de son runtime");
     for (const id of ["set-openconnector-key", "set-openconnector-origin", "set-openconnector-find", "set-openconnector-mutating"]) {
       expect(html).toContain(`id="${id}"`);
     }
-    // Without a token, the runtime is the gateway OOMOL hosts, nothing was asked of it, and its catalog cannot be searched yet.
+    // Without a token, the runtime is the gateway OOMOL hosts, nothing was asked of it.
     expect(html).toContain(
       "Runtime déclaré : https://connector.oomol.com. Sans jeton API, rien n'est demandé pour l'instant."
     );
-    expect(html).toMatch(/id="set-openconnector-find"[\s\S]*?<button type="button" class="btn btn-sm" disabled=""/);
+    // The list of the services is being read all the same: it is the one carried in the app, and
+    // nothing on it needs the runtime. Its search has no button: it filters as it is typed.
+    expect(html).toContain("Lecture de la liste des services…");
+    expect(html).not.toContain(">Chercher<");
+    expect(html).not.toContain(">Afficher plus de services<");
     // The switch rests off: an action that modifies waits for the owner.
     expect(html).toMatch(/id="set-openconnector-mutating"[^>]*role="switch"/);
     expect(html).not.toMatch(/id="set-openconnector-mutating"[^>]*checked/);
     expect(html).not.toContain("Oublier l'adresse");
-    // Without a token, nothing is said of accounts.
+    // Without a token, nothing is said of accounts. ("Sans compte" alone is the name of a filter.)
     expect(html).not.toContain("Aucun compte connecté");
-    expect(html).not.toContain("Sans compte");
+    expect(html).not.toContain("Sans compte : utilisable");
+    // No service was added: the block of the added services stands nowhere (the rows of the list, and
+    // their "Ajouter", come once the list is read: a row of it is tested apart).
+    expect(html).not.toContain("Services ajoutés");
+  });
+
+  test("reads the list again for the token, the address and the accounts, and never for a service added", () => {
+    // A mark does not take the list back to its first page: only the block of the added services reads again for one.
+    expect(openConnectorListEpoch({ ...ocIdle, added: ["github", "slack"] })).toBe(openConnectorListEpoch(ocIdle));
+    expect(openConnectorListEpoch({ ...ocIdle, configured: true, keySaved: true })).not.toBe(openConnectorListEpoch(ocIdle));
+    expect(openConnectorListEpoch({ ...ocIdle, savedOrigin: "https://runtime.example.org" })).not.toBe(openConnectorListEpoch(ocIdle));
+    const account = { id: "c1", service: "github", alias: "work", status: "active", displayName: "GitHub", authType: "oauth2", isDefault: true };
+    expect(openConnectorListEpoch({ ...ocIdle, accounts: [account] })).not.toBe(openConnectorListEpoch({ ...ocIdle, accounts: [] }));
+    expect(openConnectorListEpoch(null)).toBe(openConnectorListEpoch(null));
+  });
+
+  test("stands the added services above the list, and says what is missing before the assistant can use them", () => {
+    const html = renderBody(makeServices({ openconnector: { ...ocIdle, added: ["github", "slack", "hackernews"] } }));
+    expect(html.indexOf("Services ajoutés")).toBeLessThan(html.indexOf('id="set-openconnector-find"'));
+    expect(html).toContain("3 services ajoutés. L'assistant cherche d'abord parmi ces services.");
+    expect(html).toContain("Le jeton d'OpenConnector n'est pas enregistré : l'assistant ne peut pas encore utiliser ces services.");
+    // The rows of the block are read after the first drawing: the head says so meanwhile.
+    expect(html.match(/Lecture des services ajoutés…/g)).toHaveLength(1);
+    expect(html).not.toContain(">Retirer<");
+    // With the token in place, nothing is said to be missing.
+    const ready = renderBody(
+      makeServices({ openconnector: { ...ocIdle, configured: true, keySaved: true, added: ["github", "slack", "hackernews"] } }),
+    );
+    expect(ready).toContain("3 services ajoutés.");
+    expect(ready).not.toContain("n'est pas enregistré");
+    expect(renderBody(makeServices({ openconnector: { ...ocIdle, added: ["github"] } }), "en")).toContain(
+      "1 service added. The assistant looks among these services first.",
+    );
   });
 
   test("says of OpenConnector which runtime it goes to, the size of its catalog, and each account on a line", () => {
@@ -335,19 +371,6 @@ describe("the outside services tab", () => {
     );
     expect(down).toContain(`Runtime déclaré : ${url}. Il ne répond pas pour l'instant.`);
   });
-
-  test("says when a search of the catalog lists only part of what it found", () => {
-    const services = Array.from({ length: OC_RESULTS_SHOWN + 1 }, (_, index) => ({ service: `svc${index}` }));
-    expect(openConnectorSearchNote("fr", null)).toBe("");
-    expect(openConnectorSearchNote("fr", { services: [], query: "zzz" })).toBe("Aucun service ne répond à « zzz ».");
-    expect(openConnectorSearchNote("fr", { services: services.slice(0, OC_RESULTS_SHOWN), query: "git" })).toBe("");
-    expect(openConnectorSearchNote("fr", { services, query: "git" })).toBe(
-      "12 services affichés sur 13. Précise la recherche pour voir les autres."
-    );
-    expect(openConnectorSearchNote("en", { services, query: "git" })).toBe(
-      "12 of 13 services shown. Narrow the search to see the others."
-    );
-  });
 });
 
 describe("a service of the OpenConnector catalog", () => {
@@ -359,11 +382,14 @@ describe("a service of the OpenConnector catalog", () => {
     const el: ReactElement = createElement(OpenConnectorServiceRow, {
       service: GITHUB,
       connected: false,
+      // A service the owner added: what connects it stands on its row.
+      added: true,
       configured: true,
       busy: false,
       waiting: false,
       keyOpen: false,
       keyValue: "",
+      onRemove: () => undefined,
       onSignIn: () => undefined,
       onToggleKey: () => undefined,
       onSendKey: () => undefined,
@@ -374,18 +400,52 @@ describe("a service of the OpenConnector catalog", () => {
     ).replaceAll("&#x27;", "'");
   }
 
+  test("offers Ajouter on a service not added yet, and what connects it once it is added", () => {
+    const fresh = renderRow({ added: false });
+    // One button alone: the ways to connect an account come with the mark. It names its service.
+    expect(fresh.match(/<button/g)).toHaveLength(1);
+    expect(fresh).toContain(">Ajouter<");
+    expect(fresh).toContain('aria-label="Ajouter GitHub"');
+    expect(fresh).not.toContain(">Connecter GitHub<");
+    expect(fresh).not.toContain("Ajouté");
+    // Added: the mark, the way to take it out, and the two ways to connect an account.
+    const added = renderRow({});
+    expect(added).toMatch(/<span class="oc-added-mark">Ajouté<\/span>/);
+    expect(added.match(/>Retirer</g)).toHaveLength(1);
+    expect(added).toContain('aria-label="Retirer GitHub"');
+    expect(added).toContain(">Connecter GitHub<");
+    expect(added).toContain(">Utiliser une clé API<");
+    // Taken out, and added again: nothing waits for the runtime.
+    expect(renderRow({ added: false, configured: false })).toMatch(/<button type="button" class="btn btn-sm"[^>]*>Ajouter</);
+    // In English.
+    const en = renderRow({}, "en");
+    expect(en).toContain(">Added<");
+    expect(en.match(/>Remove</g)).toHaveLength(1);
+    expect(renderRow({ added: false }, "en")).toContain('aria-label="Add GitHub"');
+    expect(renderRow({}, "en")).toContain('aria-label="Remove GitHub"');
+    // The field of the key keeps an id of its own on the block of the added services, where the same service can stand too.
+    expect(renderRow({ keyOpen: true, scope: "added" })).toContain('id="set-openconnector-key-added-github"');
+    // A service without a way of its own is added all the same, and says where it connects from.
+    const news = renderRow({ service: NEWS });
+    expect(news).toContain(">Retirer<");
+    expect(news).not.toContain(">Connecter");
+    expect(renderRow({ service: ODD })).toContain("Ce service se connecte depuis la console du runtime.");
+    // While something runs, or a sign-in is followed, the mark cannot be taken out.
+    expect(renderRow({ busy: true })).toMatch(/<button type="button" class="btn btn-sm" disabled=""[^>]*>Retirer</);
+  });
+
   test("offers a sign-in, or a key sent once, by what it accepts", () => {
     const closed = renderRow({});
     expect(closed).toContain(">Connecter GitHub<");
     // The button names what it does, and closes the field once it is open.
     expect(closed).toContain(">Utiliser une clé API<");
-    // With the token in place, both stand ready.
-    expect(closed).not.toMatch(/disabled=""/);
+    // With the token in place, all three stand ready.
+    expect(closed.match(/<button type="button" class="btn btn-sm" disabled=""[^>]*>(Connecter GitHub|Utiliser une clé API|Retirer)/g)).toBeNull();
     expect(closed).not.toContain('type="password"');
     expect(closed).not.toContain("console du runtime");
 
     const open = renderRow({ keyOpen: true });
-    expect(open).toContain('id="set-openconnector-key-github"');
+    expect(open).toContain('id="set-openconnector-key-list-github"');
     expect(open).toContain(">Masquer la clé API<");
     expect(open).not.toContain(">Utiliser une clé API<");
     expect(open).toContain('placeholder="Colle la clé de GitHub ici"');
@@ -396,10 +456,10 @@ describe("a service of the OpenConnector catalog", () => {
     // A service without an account needs none, and one with its own credentials goes through the console.
     const news = renderRow({ service: NEWS });
     expect(news).toContain("Sans compte : utilisable dès que le jeton du runtime est en place.");
-    expect(news).not.toContain("<button");
+    expect(news).not.toContain(">Connecter");
     const odd = renderRow({ service: ODD });
     expect(odd).toContain("Ce service se connecte depuis la console du runtime.");
-    expect(odd).not.toContain("<button");
+    expect(odd).not.toContain(">Connecter");
   });
 
   test("waits for the token of the runtime, and follows one sign-in at a time", () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import type { AgentAvailability, AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { memoryConnectorStores } from "../src/connectors";
 import { ThinnyDatabase } from "../src/db";
+import { bundledCatalog } from "../src/openconnector-catalog";
 import { OPEN_CONNECTOR_DESTRUCTIVE_TEXT, OPEN_CONNECTOR_GATE_TEXT } from "../src/policy-guard";
 import type { HostLookup } from "../src/public-host";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -22,6 +23,8 @@ const OC_TOKEN = ["fake-openconnector", "token-for-tests-only-0000"].join("_");
 const OC_PROVIDER_KEY = ["fake-github", "key-for-tests-only-0000"].join("-");
 const OC_HOST = "connector.oomol.com";
 const OC_REQUEST = "req-12345678";
+/** A sign-in that stays waiting on the side of the runtime. */
+const OC_PENDING = "req-87654321";
 const OC_ISSUE = "github.create_issue";
 const OC_ISSUE_INPUT = { owner: "a", repo: "b", title: "Ship" };
 
@@ -66,11 +69,14 @@ class RecordingAdapter implements AgentAdapter {
   }
 }
 
+/** What the fake OpenConnector runtime refuses or adds: `appsFail` says nothing to the read of the accounts, `providersFail` to its catalog, `extra` is a service only it lists. */
+type RuntimeFaults = { appsFail?: boolean; providersFail?: boolean; extra?: string };
+
 /**
  * Stands in for the outside services: records each call, answers as Linear, Notion, n8n,
  * Composio and the OpenConnector runtime would. Nothing leaves this function.
  */
-function servicesApi() {
+function servicesApi(runtime: RuntimeFaults = {}) {
   const calls: Array<{
     host: string;
     path: string;
@@ -98,12 +104,15 @@ function servicesApi() {
         "/v1/connections/github/connect",
         "/v1/connections/github/connect/api-key",
         `/v1/connection-requests/${OC_REQUEST}`,
+        `/v1/connection-requests/${OC_PENDING}`,
       ].includes(url.pathname);
       if (managed && new Headers(init?.headers).get("authorization") !== `Bearer ${OC_ADMIN}`) {
         return json(ocRefusal("A valid administrator bearer token is required.", "unauthorized"), 401);
       }
       switch (url.pathname) {
         case "/v1/apps":
+          // A runtime that cannot read its accounts says so: the daemon cannot say it is connected.
+          if (runtime.appsFail) return json(ocRefusal("The accounts could not be read", "internal_error"), 500);
           // The connection of a service that needs no account is listed by the runtime, and is not an account.
           return json(
             ocEnvelope([
@@ -112,7 +121,15 @@ function servicesApi() {
             ]),
           );
         case "/v1/providers":
-          return json(ocEnvelope([{ service: "github", displayName: "GitHub", authTypes: ["oauth2", "api_key"] }]));
+          // A runtime that cannot read its catalog says so, and lists nothing.
+          if (runtime.providersFail) return json(ocRefusal("The catalog could not be read", "internal_error"), 500);
+          return json(
+            ocEnvelope([
+              { service: "github", displayName: "GitHub", authTypes: ["oauth2", "api_key"] },
+              // A service only this runtime lists, when a test asks for one.
+              ...(runtime.extra ? [{ service: runtime.extra, displayName: "Brandnew", authTypes: ["api_key"] }] : []),
+            ]),
+          );
         case "/v1/actions":
           return json(
             ocEnvelope([
@@ -141,6 +158,9 @@ function servicesApi() {
           return json(ocEnvelope({ authorizationUrl: "https://github.com/login/oauth/authorize?state=s1", connectionRequestId: OC_REQUEST, expiresAt: "2026-12-18T12:10:00.000Z" }));
         case `/v1/connection-requests/${OC_REQUEST}`:
           return json(ocEnvelope({ connectionRequestId: OC_REQUEST, service: "github", status: "connected", appId: "github:default", errorCode: null, errorMessage: null }));
+        // A sign-in nobody finished yet.
+        case `/v1/connection-requests/${OC_PENDING}`:
+          return json(ocEnvelope({ connectionRequestId: OC_PENDING, service: "notion", status: "initiated", appId: null, errorCode: null, errorMessage: null }));
         case "/v1/connections/github/connect/api-key":
           return json(ocEnvelope({ id: "github:default", service: "github", alias: "default", status: "active", authType: "api_key", isDefault: true }));
         default:
@@ -176,6 +196,8 @@ describe("the outside services through the daemon", () => {
   let ttsMade: TtsEngineFixture | null = null;
 
   afterEach(async () => {
+    // A test may have moved the clock to show that a pause ended: the clock of the machine comes back.
+    setSystemTime();
     if (handle) {
       await handle.stop();
       handle = null;
@@ -204,7 +226,7 @@ describe("the outside services through the daemon", () => {
   };
   const put = (path: string, body: unknown) => call(path, { method: "PUT", body: JSON.stringify(body) });
 
-  async function start() {
+  async function start(runtime: RuntimeFaults = {}) {
     dir = mkdtempSync(join(tmpdir(), "thinny-integrations-"));
     const db = new ThinnyDatabase(join(dir, "daemon.sqlite"));
     // The adapters are replaced: left real, the discovery would read the sessions of this Mac.
@@ -220,7 +242,7 @@ describe("the outside services through the daemon", () => {
     await orchestrator.init();
     // The assistant answers by its command router here: no model is called.
     db.updateSettings({ jarvisProvider: "deterministic", language: "fr" });
-    const api = servicesApi();
+    const api = servicesApi(runtime);
     ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
       port: 0,
@@ -417,11 +439,9 @@ describe("the outside services through the daemon", () => {
     await Bun.sleep(40);
     expect(offered()).toEqual([...OC_TOOLS, "vault_list", "vault_fill"]);
 
-    // The settings ask the catalog and the accounts through the daemon.
-    expect((await call("/api/connectors/openconnector/providers?q=hub")).body).toEqual({
-      services: [{ service: "github", displayName: "GitHub", categories: [], authTypes: ["oauth2", "api_key"] }],
-    });
+    // The settings ask the accounts through the daemon; the list of the services has its route, read below.
     expect((await call("/api/connectors/openconnector/connections")).body).toMatchObject({ accounts: [{ service: "github", alias: "work" }] });
+    expect((await call("/api/connectors/openconnector/providers")).status).toBe(404);
 
     // A read runs at once.
     const read = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} });
@@ -511,6 +531,105 @@ describe("the outside services through the daemon", () => {
     expect(offered()).toEqual(["vault_list", "vault_fill"]);
   });
 
+  test("lists and searches every service of OpenConnector before any token, then over what the runtime lists", async () => {
+    const { api } = await start();
+    const servicesOf = (page: Record<string, any>) => (page.services as Array<{ service: string }>).map((service) => service.service);
+
+    // Nothing is saved: the bundled list answers, and the runtime is not asked.
+    expect((await fetch(`${handle!.baseUrl}/api/connectors/openconnector/catalog`)).status).toBe(401);
+    const sent = (await call("/api/connectors/openconnector/catalog?q=send+an+email&way=oauth2")).body;
+    expect(sent).toMatchObject({ source: "bundled", offset: 0, limit: 60 });
+    expect(sent.all).toBeGreaterThan(1700);
+    expect(sent.version).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(sent.notice).toContain("OOMOL");
+    expect(sent.scenarios).toContain("developer");
+    expect(servicesOf(sent).length).toBeGreaterThan(5);
+    expect(servicesOf(sent)).toContain("gmail");
+    expect(sent.total).toBeLessThan(sent.all);
+    expect((sent.services as Array<{ authTypes: string[] }>).every((service) => service.authTypes.includes("oauth2"))).toBe(true);
+    expect(sent.actionMatches.gmail?.[0]).toMatch(/^Send an email/);
+    expect(JSON.stringify(sent)).not.toContain("authorization");
+    expect(api.calls.filter((made) => made.host === OC_HOST)).toEqual([]);
+    // The status counts the services it lists.
+    expect((await call("/api/connectors/openconnector")).body).toMatchObject({ serviceCount: sent.all, accounts: null });
+
+    // The page follows what is asked, and stays within bounds: a way and a scenario unknown change nothing.
+    const page = (await call("/api/connectors/openconnector/catalog?offset=1780&limit=100000&way=ftp&scenario=nope")).body;
+    expect(page.services).toHaveLength(sent.all - 1780);
+    expect(page).toMatchObject({ offset: 1780, limit: 200, total: sent.all });
+    expect((await call("/api/connectors/openconnector/catalog?way=connected")).body).toMatchObject({ total: 0, services: [] });
+
+    // A token is saved: the list of the runtime comes over the bundled one, and is asked once.
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    const merged = (await call("/api/connectors/openconnector/catalog?q=github")).body;
+    expect(merged.source).toBe("runtime");
+    expect(merged.services[0]).toMatchObject({
+      service: "github",
+      displayName: "GitHub",
+      authTypes: ["oauth2", "api_key"],
+      scenario: "developer",
+      homepageUrl: "https://github.com",
+      inRuntime: true,
+    });
+    // The count of the actions is the one of the bundled list: the runtime does not give it with its list.
+    expect(merged.services[0].actionCount).toBeGreaterThan(0);
+    expect(merged.all).toBe(sent.all);
+    expect((await call("/api/connectors/openconnector/catalog?q=slack")).body.source).toBe("runtime");
+    expect(api.calls.filter((made) => made.path === "/v1/providers")).toHaveLength(1);
+    // The count of the status follows the list shown, not the one row the runtime answered.
+    expect((await call("/api/connectors/openconnector")).body.serviceCount).toBe(merged.all);
+    // Only the services an account is connected for: the one account the runtime holds.
+    expect(servicesOf((await call("/api/connectors/openconnector/catalog?way=connected&limit=200")).body)).toEqual(["github"]);
+    // The token travels in the header of each call, and nowhere else.
+    expect(JSON.stringify(api.carried())).not.toContain(OC_TOKEN);
+
+    // The token goes: the bundled list answers again, and the runtime is not asked any more.
+    await call("/api/connectors/openconnector/token", { method: "DELETE" });
+    expect((await call("/api/connectors/openconnector/catalog")).body).toMatchObject({ source: "bundled", all: sent.all });
+    expect(api.calls.filter((made) => made.path === "/v1/providers")).toHaveLength(1);
+  });
+
+  test("keeps the bundled list when a configured runtime cannot list its services, and does not ask again at once", async () => {
+    const { api } = await start({ providersFail: true });
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    const slack = (await call("/api/connectors/openconnector/catalog?q=slack")).body;
+    expect(slack).toMatchObject({ source: "bundled" });
+    expect(slack.services[0]).toMatchObject({ service: "slack" });
+    expect(slack.total).toBeGreaterThan(1);
+    expect((await call("/api/connectors/openconnector/catalog?q=github")).body.source).toBe("bundled");
+    expect((await call("/api/connectors/openconnector")).body.serviceCount).toBe(slack.all);
+    expect(api.calls.filter((made) => made.path === "/v1/providers")).toHaveLength(1);
+    // Half a minute later, the catalog of the runtime is asked again.
+    setSystemTime(Date.now() + 31_000);
+    expect((await call("/api/connectors/openconnector/catalog?q=slack")).body.source).toBe("bundled");
+    expect(api.calls.filter((made) => made.path === "/v1/providers")).toHaveLength(2);
+  });
+
+  test("a runtime that stays silent is not asked again for each page, and a token saved again asks it at once", async () => {
+    const { api } = await start({ appsFail: true });
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    await Bun.sleep(40);
+    // How many times the runtime is asked for its accounts while pages of the list are read.
+    const askedForPages = async (...paths: string[]): Promise<number> => {
+      const before = api.calls.length;
+      for (const path of paths) expect((await call(path)).body.source).toBe("bundled");
+      return api.calls.slice(before).filter((made) => made.path === "/v1/apps").length;
+    };
+    // Three pages, one read of the accounts: a search asks a page at every word, and none waits for the runtime.
+    expect(await askedForPages("/api/connectors/openconnector/catalog?q=slack", "/api/connectors/openconnector/catalog?q=github")).toBe(1);
+    expect((await call("/api/connectors/openconnector/catalog?way=connected")).body).toMatchObject({ total: 0, services: [] });
+    expect(api.calls.filter((made) => made.path === "/v1/providers")).toEqual([]);
+    // Another token: the pause of the runtime never covers a change of the owner.
+    expect(await put("/api/connectors/openconnector/token", { value: `${OC_TOKEN}-again` })).toEqual({ status: 200, body: { saved: true } });
+    expect(await askedForPages("/api/connectors/openconnector/catalog?q=slack")).toBe(1);
+    // Another origin: the same.
+    expect((await put("/api/connectors/openconnector/origin", { url: "https://runtime.example.org" })).status).toBe(200);
+    expect(await askedForPages("/api/connectors/openconnector/catalog?q=slack")).toBe(1);
+    // With nothing saved, the runtime is not asked at all, whatever was paused.
+    await call("/api/connectors/openconnector/token", { method: "DELETE" });
+    expect(await askedForPages("/api/connectors/openconnector/catalog")).toBe(0);
+  });
+
   test("starts a sign-in of OpenConnector in the browser of the owner, reads it, or connects with a key sent once", async () => {
     const { api } = await start();
     const connect = (body: unknown) => call("/api/connectors/openconnector/connections", { method: "POST", body: JSON.stringify(body) });
@@ -575,6 +694,103 @@ describe("the outside services through the daemon", () => {
     for (const made of api.calls.filter((item) => item.host === OC_HOST && item.headers.authorization !== `Bearer ${OC_ADMIN}`)) {
       expect(made.headers.authorization).toBe(`Bearer ${OC_TOKEN}`);
     }
+  });
+
+  test("adds a service only the runtime lists, once the runtime answers", async () => {
+    const { api } = await start({ extra: "brandnew" });
+    expect(await call("/api/connectors/openconnector/services/brandnew", { method: "PUT" })).toEqual({
+      status: 400,
+      body: { error: "Service unknown", code: "service_unknown" },
+    });
+    expect(api.calls.filter((made) => made.host === OC_HOST)).toEqual([]);
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    expect(await put("/api/connectors/openconnector/services/brandnew", {})).toMatchObject({ status: 200, body: { added: ["brandnew"] } });
+    const added = (await call("/api/connectors/openconnector/catalog?way=added")).body;
+    expect(added.services.map((service: { service: string }) => service.service)).toEqual(["brandnew"]);
+    expect(added.services[0]).toMatchObject({ added: true, actionCount: null });
+  });
+
+  test("adds a service for the owner and takes it out; a connection never marks, and a runtime out of reach holds nothing back", async () => {
+    const { db, api } = await start();
+    const status = async () => (await call("/api/connectors/openconnector")).body as Record<string, any>;
+    const addedOf = async () => ((await call("/api/connectors/openconnector/catalog?way=added")).body.services as Array<{ service: string }>).map((service) => service.service);
+    expect(await status()).toMatchObject({ added: [], configured: false });
+    expect(await addedOf()).toEqual([]);
+
+    // A service is added before any token: a mark in the settings, and nothing is asked of the runtime.
+    expect(await put("/api/connectors/openconnector/services/slack", {})).toMatchObject({ status: 200, body: { added: ["slack"] } });
+    expect(await put("/api/connectors/openconnector/services/hackernews", {})).toMatchObject({ status: 200, body: { added: ["slack", "hackernews"] } });
+    expect(api.calls.filter((made) => made.host === OC_HOST)).toEqual([]);
+    // Added again: nothing changes, and the order stays the one they came in.
+    expect(await put("/api/connectors/openconnector/services/slack", {})).toMatchObject({ status: 200, body: { added: ["slack", "hackernews"] } });
+
+    // Each row says whether it is one; the filter of the added services keeps them alone.
+    expect((await call("/api/connectors/openconnector/catalog?q=slack")).body.services[0]).toMatchObject({ service: "slack", added: true });
+    expect((await call("/api/connectors/openconnector/catalog?q=github")).body.services[0]).toMatchObject({ service: "github", added: false });
+    expect(await addedOf()).toEqual(["slack", "hackernews"]);
+
+    // A service no list knows is refused, and it enters nothing; nor does anything but a name of the catalog.
+    expect(await call("/api/connectors/openconnector/services/no_such_service_anywhere", { method: "PUT" })).toEqual({
+      status: 400,
+      body: { error: "Service unknown", code: "service_unknown" },
+    });
+    expect((await call("/api/connectors/openconnector/services/no%20pe", { method: "PUT" })).status).toBeGreaterThanOrEqual(400);
+    expect((await call("/api/connectors/openconnector/services/GitHub", { method: "PUT" })).status).toBeGreaterThanOrEqual(400);
+    expect((await call("/api/connectors/openconnector/services/slack", { method: "POST" })).status).toBeGreaterThanOrEqual(400);
+    expect(await status()).toMatchObject({ added: ["slack", "hackernews"] });
+
+    // Taken out: the mark goes, and taking it out again changes nothing.
+    expect(await call("/api/connectors/openconnector/services/slack", { method: "DELETE" })).toMatchObject({ status: 200, body: { added: ["hackernews"] } });
+    expect(await call("/api/connectors/openconnector/services/slack", { method: "DELETE" })).toMatchObject({ status: 200, body: { added: ["hackernews"] } });
+    expect(await addedOf()).toEqual(["hackernews"]);
+
+    // A patch of the settings written by hand keeps the ids alone, each once.
+    db.updateSettings({ openConnectorAdded: ["notion", "Not An Id", "notion"] });
+    expect(db.getSettings().openConnectorAdded).toEqual(["notion"]);
+    expect(await addedOf()).toEqual(["notion"]);
+    await call("/api/connectors/openconnector/services/notion", { method: "DELETE" });
+    expect(await addedOf()).toEqual([]);
+
+    // With a token in place, adding and taking out ask nothing of the runtime: the click of the
+    // settings never waits for a runtime out of reach.
+    expect(await put("/api/connectors/openconnector/token", { value: OC_TOKEN })).toEqual({ status: 200, body: { saved: true } });
+    await Bun.sleep(40);
+    const askedBefore = api.calls.length;
+    expect(await put("/api/connectors/openconnector/services/notion", {})).toMatchObject({ status: 200, body: { added: ["notion"] } });
+    expect(await call("/api/connectors/openconnector/services/notion", { method: "DELETE" })).toMatchObject({ status: 200, body: { added: [] } });
+    expect(api.calls.length).toBe(askedBefore);
+
+    // A connection never marks: the mark is the owner's. An account connected with its key, a
+    // sign-in that ended well, one that has not: none adds a service, and what the runtime answers
+    // about a sign-in is never taken for a name.
+    expect(await put("/api/connectors/openconnector-admin/token", { value: OC_ADMIN })).toEqual({ status: 200, body: { saved: true } });
+    const keyed = await call("/api/connectors/openconnector/connections", {
+      method: "POST",
+      body: JSON.stringify({ service: "github", authType: "api_key", apiKey: OC_PROVIDER_KEY }),
+    });
+    expect(keyed.status).toBe(200);
+    expect(await status()).toMatchObject({ added: [], accounts: [{ service: "github" }] });
+    expect((await call(`/api/connectors/openconnector/connections/requests/${OC_REQUEST}`)).status).toBe(200);
+    expect((await call(`/api/connectors/openconnector/connections/requests/${OC_PENDING}`)).status).toBe(200);
+    expect(await status()).toMatchObject({ added: [] });
+    // The administrator token travels in the header of the routes that manage accounts alone, and nowhere else.
+    expect(JSON.stringify(api.carried())).not.toContain(OC_ADMIN);
+
+    // The assistant is told the added services, and a word that is not a name never reaches it.
+    expect(await put("/api/connectors/openconnector/services/github", {})).toMatchObject({ status: 200, body: { added: ["github"] } });
+    const offered = handle!.jarvis.integrations!.schemas();
+    expect(offered.find((tool) => tool.name === "openconnector_find_services")!.description).toContain("look there first: github.");
+
+    // Two hundred services at most.
+    const listed = bundledCatalog().services.map((service) => service.service);
+    const first = listed.slice(0, 200);
+    db.updateSettings({ openConnectorAdded: first });
+    expect((await call("/api/connectors/openconnector/services/github", { method: "DELETE" })).body).toMatchObject({ added: first.filter((id) => id !== "github") });
+    db.updateSettings({ openConnectorAdded: first });
+    expect(await call(`/api/connectors/openconnector/services/${listed[200]}`, { method: "PUT" })).toEqual({
+      status: 400,
+      body: { error: "Too many services added", code: "added_full" },
+    });
   });
 
   test("a refusal of the owner is a refusal of the server, before any mail leaves", async () => {

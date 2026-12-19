@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { ConnectorError } from "../src/connector-error";
+import { bundledServiceCount } from "../src/openconnector-catalog";
 import { clearPublicHostCache, type HostLookup } from "../src/public-host";
 import type { Fetcher } from "../src/telegram";
 import {
@@ -271,7 +272,7 @@ describe("the OpenConnector connector", () => {
   test("is not configured without a token, and asks nothing", async () => {
     const api = runtime();
     const status = await connector(api, { token: null }).status();
-    expect(status).toEqual({ configured: false, connected: false, origin: null, serviceCount: null, lastError: null });
+    expect(status).toEqual({ configured: false, connected: false, origin: null, serviceCount: bundledServiceCount(), lastError: null });
     expect(api.calls).toHaveLength(0);
     await expect(connector(api, { token: null }).listServices()).rejects.toThrow(/not configured: no token/);
     expect(api.calls).toHaveLength(0);
@@ -313,7 +314,7 @@ describe("the OpenConnector connector", () => {
       configured: true,
       connected: false,
       origin: "https://tunnel.example.org",
-      serviceCount: null,
+      serviceCount: bundledServiceCount(),
       lastError: "The host of OpenConnector resolved to a private or reserved address",
     });
     const result = await failure(() => connector(api, { origin: ORIGIN, dns: privateDns }).listServices());
@@ -408,7 +409,7 @@ describe("the OpenConnector connector", () => {
 
     // The token goes: the next answer says so at once, without asking.
     token = null;
-    expect(await mutable.status()).toEqual({ configured: false, connected: false, origin: null, serviceCount: null, lastError: null });
+    expect(await mutable.status()).toEqual({ configured: false, connected: false, origin: null, serviceCount: bundledServiceCount(), lastError: null });
     await expect(mutable.listConnections()).rejects.toThrow(/not configured/);
 
     // Another token: nothing of the first one is served.
@@ -493,9 +494,10 @@ describe("the OpenConnector connector", () => {
     const api = runtime();
     const subject = connector(api, { origin: ORIGIN });
     const all = await subject.listServices();
+    // The rows carry what the runtime says of a service, and nothing it does not say.
     expect(all).toEqual([
-      { service: "github", displayName: "GitHub", categories: ["developer"], authTypes: ["api_key", "oauth2"] },
-      { service: "hackernews", displayName: "Hacker News", categories: ["communication"], authTypes: ["no_auth"] },
+      { service: "github", displayName: "GitHub", categories: ["developer"], authTypes: ["api_key", "oauth2"], scenario: "developer", homepageUrl: "https://github.com" },
+      { service: "hackernews", displayName: "Hacker News", categories: ["communication"], authTypes: ["no_auth"], scenario: "", homepageUrl: null },
     ]);
     expect(await subject.listServices("git")).toEqual([all[0]]);
     expect((await subject.listServices("HACKER"))[0]!.service).toBe("hackernews");
@@ -503,6 +505,36 @@ describe("the OpenConnector connector", () => {
     expect(await subject.listServices("nothing-like-it")).toEqual([]);
     expect(api.to("/v1/providers")).toHaveLength(1);
     expect(api.to("/v1/providers")[0]!.query).toBe("");
+  });
+
+  test("reads a service as the catalog shows it, and keeps of its home page only an http or https address", async () => {
+    const api = runtime();
+    // The list is kept ten minutes: the clock moves between two answers of the runtime.
+    let clock = 1_000_000;
+    const subject = connector(api, { origin: ORIGIN, now: () => clock });
+    const row = (patch: Record<string, unknown>): Record<string, unknown> => ({ service: "github", displayName: "GitHub", authTypes: ["oauth2"], ...patch });
+    const answer = (rows: unknown[]) => {
+      clock += 11 * 60_000;
+      api.answer(
+        "GET",
+        "/v1/providers",
+        () => new Response(JSON.stringify({ success: true, message: "OK", data: rows }), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+    };
+
+    // A category stands by the name the catalog gives it, else by its id, else as it is written.
+    answer([row({ categories: [{ id: "developer" }, "Source", { id: "tools", displayName: "Tools" }], homepageUrl: "javascript:alert(1)" })]);
+    expect(await subject.listServices()).toEqual([
+      { service: "github", displayName: "GitHub", categories: ["developer", "Source", "Tools"], authTypes: ["oauth2"], scenario: "", homepageUrl: null },
+    ]);
+    // An http or https address is a link, cut of what surrounds it; any other scheme is not shown.
+    answer([row({ homepageUrl: "  https://github.com/open  " })]);
+    expect((await subject.listServices())[0]?.homepageUrl).toBe("https://github.com/open");
+    answer([row({ homepageUrl: "ftp://github.com" })]);
+    expect((await subject.listServices())[0]?.homepageUrl).toBeNull();
+    // A row without a service id is not a service.
+    answer([row({ service: "not an id!" }), { displayName: "No id" }, "a string"]);
+    expect(await subject.listServices()).toEqual([]);
   });
 
   test("lists the actions of one service once, keeping what the assistant needs", async () => {
@@ -858,7 +890,7 @@ describe("the token of the OpenConnector runtime", () => {
     await subject.operation("gitlab.delete_project");
     expect(api.calls.length).toBeGreaterThan(0);
     token = null;
-    expect(await subject.status()).toEqual({ configured: false, connected: false, origin: null, serviceCount: null, lastError: null });
+    expect(await subject.status()).toEqual({ configured: false, connected: false, origin: null, serviceCount: bundledServiceCount(), lastError: null });
     // Another token reads everything again: nothing answers for the one that was there.
     token = "another-fake-openconnector-token-for-tests-only";
     await subject.listServices();

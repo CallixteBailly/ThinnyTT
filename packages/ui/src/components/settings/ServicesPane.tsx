@@ -19,8 +19,12 @@ import {
   watchOpenConnectorSignIn,
   type OpenConnectorWaiting,
 } from "./openConnectorSignIn";
+import { OpenConnectorAdded, OpenConnectorCatalog } from "./OpenConnectorCatalog";
 import { SettingGroup, SettingRow, SwitchRow } from "./primitives";
 import { useServicesStatus } from "./useServicesStatus";
+
+// The row of a service, and what tells how it connects, live beside the list, which needs them too.
+export { OpenConnectorServiceRow, openConnectorWays } from "./OpenConnectorServiceRow";
 
 /**
  * The tab Services: what the daemon lends to the assistant outside of Computer Use. Linear,
@@ -35,9 +39,6 @@ const TOOLKITS: ReadonlyArray<{ toolkit: string; labelKey: IntKey }> = [
   { toolkit: "googlecalendar", labelKey: "toolkitCalendar" },
   { toolkit: "googledrive", labelKey: "toolkitDrive" },
 ];
-
-/** How many services of a search of the OpenConnector catalog are listed, at most. */
-export const OC_RESULTS_SHOWN = 12;
 
 /**
  * What the row of the runtime says of it, by what the daemon answered: the runtime in use when it
@@ -54,19 +55,6 @@ export function openConnectorRuntimeLine(
     status.connected ? "ocRuntime" : status.configured ? "ocRuntimeUnreached" : "ocRuntimeDefault",
     { url }
   );
-}
-
-/** What the row of the search says under its field: nothing found, or more found than listed. */
-export function openConnectorSearchNote(
-  lang: UiLang,
-  search: { services: OpenConnectorServicePayload[]; query: string } | null
-): string {
-  if (!search) return "";
-  if (search.services.length === 0) return itr(lang, "ocSearchNone", { query: search.query });
-  if (search.services.length > OC_RESULTS_SHOWN) {
-    return itr(lang, "ocResultsCapped", { shown: OC_RESULTS_SHOWN, count: search.services.length });
-  }
-  return "";
 }
 
 function knownToolkit(toolkit: string): { toolkit: string; labelKey: IntKey } | undefined {
@@ -87,113 +75,20 @@ export function openConnectorAccountLine(lang: UiLang, account: OpenConnectorAcc
   });
 }
 
-/** How a service of the catalog connects from here: a sign-in, a key, or neither of the two. */
-export function openConnectorWays(service: OpenConnectorServicePayload): { signIn: boolean; apiKey: boolean; noAuth: boolean } {
-  const types = service.authTypes.map((type) => type.toLowerCase());
-  return {
-    signIn: types.includes("oauth2"),
-    apiKey: types.includes("api_key") || types.includes("apikey"),
-    noAuth: types.includes("no_auth") || types.includes("none"),
-  };
-}
-
 /**
- * One service of the catalog, as a search of the settings lists it: what connects it stands on
- * the right (a sign-in, or its key sent once to the runtime), and the row says how it ended.
+ * What makes the list of the services read again: the token, the address and the accounts. Not the
+ * services the owner added: a row reads its mark in the status, so that adding a service from the
+ * third page of the list does not take the list back to its first one.
  */
-export const OpenConnectorServiceRow: React.FC<{
-  service: OpenConnectorServicePayload;
-  connected: boolean;
-  /** False until the token of the runtime is in place: nothing can be asked of it yet. */
-  configured: boolean;
-  busy: boolean;
-  /** A sign-in of another service is being followed: one at a time. */
-  waiting: boolean;
-  /** True when the field of the key of this service is open. */
-  keyOpen: boolean;
-  keyValue: string;
-  note?: string;
-  onSignIn: () => void;
-  onToggleKey: () => void;
-  onKeyChange: (value: string) => void;
-  onSendKey: () => void;
-}> = ({
-  service,
-  connected,
-  configured,
-  busy,
-  waiting,
-  keyOpen,
-  keyValue,
-  note,
-  onSignIn,
-  onToggleKey,
-  onKeyChange,
-  onSendKey,
-}) => {
-  const lang = useLang();
-  const ways = openConnectorWays(service);
-  const name = service.displayName || service.service;
-  const keyId = `set-openconnector-key-${service.service}`;
-  const description = [
-    service.categories.length ? service.categories.join(", ") : "",
-    ways.noAuth ? itr(lang, "ocNoAuth") : "",
-    connected ? itr(lang, "statusConnected") : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <SettingRow
-      label={name}
-      htmlFor={keyOpen ? keyId : undefined}
-      description={description || undefined}
-      note={note || (ways.signIn || ways.apiKey ? "" : itr(lang, "ocOtherAuth"))}
-      live
-      wide={keyOpen}
-    >
-      <div className="set-control">
-        {ways.signIn && (
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy || waiting || !configured}
-            onClick={onSignIn}
-          >
-            {itr(lang, "connectService", { service: name })}
-          </button>
-        )}
-        {ways.apiKey && (
-          <button type="button" className="btn btn-sm" disabled={busy || !configured} onClick={onToggleKey}>
-            {itr(lang, keyOpen ? "ocKeyHide" : "ocKeyToggle")}
-          </button>
-        )}
-        {keyOpen && (
-          <input
-            id={keyId}
-            className="field"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={keyValue}
-            placeholder={itr(lang, "ocKeyPlaceholder", { service: name })}
-            onChange={(event) => onKeyChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && keyValue.trim() && !busy) {
-                event.preventDefault();
-                onSendKey();
-              }
-            }}
-          />
-        )}
-        {keyOpen && (
-          <button type="button" className="btn btn-sm" disabled={busy || keyValue.trim().length === 0} onClick={onSendKey}>
-            {itr(lang, "ocSendKey")}
-          </button>
-        )}
-      </div>
-    </SettingRow>
-  );
-};
+export function openConnectorListEpoch(status: OpenConnectorStatusPayload | null): string {
+  return [
+    Boolean(status?.configured),
+    Boolean(status?.connected),
+    status?.origin ?? "",
+    status?.savedOrigin ?? "",
+    (status?.accounts ?? []).map((account) => account.id).join("|"),
+  ].join("/");
+}
 
 /** What the row of a key reads of the status of its service: the rest of the status is not its business. */
 export type KeyFieldStatus = Pick<KeyServiceStatusPayload, "connected" | "keySaved" | "keyFromEnv" | "lastError" | "viewer" | "botName">;
@@ -321,9 +216,11 @@ export const ServicesPaneBody: React.FC<{
   // provider while it is typed (it leaves at once and is never kept), and the sign-in being followed.
   // A sign-in that was being followed when the tab closed is taken up again.
   const [ocOrigin, setOcOrigin] = useState("");
-  const [ocQuery, setOcQuery] = useState("");
-  const [ocSearched, setOcSearched] = useState("");
-  const [ocResults, setOcResults] = useState<OpenConnectorServicePayload[] | null>(null);
+  // OpenConnector: the address of a runtime of the owner, the key of a provider while it is typed
+  // (it leaves at once and is never kept), the sign-in being followed, and the list of the services,
+  // which starts again from its first page each time the runtime changes.
+  // A sign-in that was being followed when the tab closed is taken up again.
+  const [ocRuntimeVersion, setOcRuntimeVersion] = useState(0);
   const [ocKeyFor, setOcKeyFor] = useState<string | null>(null);
   const [ocKey, setOcKey] = useState("");
   const [ocWaiting, setOcWaiting] = useState<OpenConnectorWaiting | null>(() => openConnectorSignInPending());
@@ -336,6 +233,8 @@ export const ServicesPaneBody: React.FC<{
     if (code === "admin_token_required") return itr(lang, "ocAdminNeeded");
     if (code === "admin_token_refused") return itr(lang, "ocAdminRefused");
     if (code === "runtime_token_refused") return itr(lang, "ocTokenRefused");
+    if (code === "service_unknown") return itr(lang, "ocAddUnknown");
+    if (code === "added_full") return itr(lang, "ocAddFull");
     const text = error instanceof Error && error.message ? error.message : itr(lang, "actionFailed");
     if (/ key refused$/.test(text)) return itr(lang, "keyRefused");
     return text;
@@ -354,11 +253,10 @@ export const ServicesPaneBody: React.FC<{
     }
   };
 
-  // Another token, or another runtime: what was searched, typed, or waited for on the one before
-  // goes, so that nothing typed for it is ever sent to the next.
+  // Another token, or another runtime: what was typed, or waited for on the one before goes, and
+  // the list of the services starts again, so that nothing typed for it is ever sent to the next.
   const resetOcRuntime = () => {
-    setOcResults(null);
-    setOcSearched("");
+    setOcRuntimeVersion((version) => version + 1);
     setOcKeyFor(null);
     setOcKey("");
     setOcWaiting(null);
@@ -416,16 +314,6 @@ export const ServicesPaneBody: React.FC<{
     return itr(lang, "ocOriginCleared");
   };
 
-  const searchOcServices = async () => {
-    const query = ocQuery.trim();
-    if (!query) return;
-    const { services: found } = await api.findOpenConnectorServices(query);
-    setOcResults(found);
-    setOcSearched(query);
-    setOcKeyFor(null);
-    setOcKey("");
-  };
-
   // The sign-in of a service: the page of the provider opens in the browser, then the runtime is
   // asked where it stands until it ends. One sign-in is followed at a time.
   const signInOcService = (service: OpenConnectorServicePayload) => async () => {
@@ -463,6 +351,28 @@ export const ServicesPaneBody: React.FC<{
   const setOcMutating = async (allowed: boolean) => {
     patchOpenConnector(await api.allowOpenConnectorMutating(allowed));
     return itr(lang, "ocMutatingSaved");
+  };
+
+  // A service is added, or taken out: a mark in the settings, which the assistant is told of at
+  // its next turn. An account of it stays connected, and connects as before. The answer is the
+  // list of the marks: the rest of the status stays as it was read.
+  const markOcAdded = (added: string[]) => {
+    setServices((previous) => (previous && previous.openconnector ? { ...previous, openconnector: { ...previous.openconnector, added } } : previous));
+  };
+
+  const addOcService = (service: OpenConnectorServicePayload) => async () => {
+    const { added } = await api.addOpenConnectorService(service.service);
+    markOcAdded(added);
+    return itr(lang, "ocAddedDone", { service: service.displayName || service.service });
+  };
+
+  const removeOcService = (service: OpenConnectorServicePayload) => async () => {
+    const { added } = await api.removeOpenConnectorService(service.service);
+    markOcAdded(added);
+    // The field of its key goes with the mark, if it was open.
+    setOcKeyFor((current) => (current?.endsWith(`:${service.service}`) ? null : current));
+    setOcKey("");
+    return itr(lang, "ocRemovedDone", { service: service.displayName || service.service });
   };
 
   // The watch reads the language and the reload of the moment it was started in, and is not
@@ -554,7 +464,19 @@ export const ServicesPaneBody: React.FC<{
   };
   // Its row stands only where it means something: a runtime the owner hosts, by its address.
   const ocAdminRow = Boolean(openconnector && (openconnector.originSaved || openconnector.originFromEnv || openconnector.adminKeySaved));
-  const ocShown = (ocResults ?? []).slice(0, OC_RESULTS_SHOWN);
+  // The list of the services reads again for what `openConnectorListEpoch` names, and never for a
+  // mark: the block of the added services alone reads again for one.
+  const ocEpoch = openConnectorListEpoch(openconnector);
+  // What is said under a service: the outcome of its connection, of its adding or of its removal,
+  // then a sign-in of it being followed. The list and the block of the added services say the same,
+  // since a service added usually stands past the first page of the list.
+  const ocNoticeOf = (area: string): string =>
+    noticeOf(area) || (area.startsWith("oc:") && ocWaiting?.service === area.slice(3) ? itr(lang, "ocSignInWaiting") : "");
+  // The field of the key of a service is open on one row alone: the one of the list or the one of the block.
+  const ocToggleKey = (scope: "list" | "added", service: string) => {
+    setOcKeyFor(ocKeyFor === `${scope}:${service}` ? null : `${scope}:${service}`);
+    setOcKey("");
+  };
 
   return (
     <div className="settings-column">
@@ -803,66 +725,36 @@ export const ServicesPaneBody: React.FC<{
           live
         />
         {ocOutcome && <SettingRow label={itr(lang, "ocLastSignIn")} description={ocOutcome} live />}
-        <SettingRow
-          label={itr(lang, "ocFindLabel")}
-          htmlFor="set-openconnector-find"
-          note={
-            noticeOf("oc-search") ||
-            openConnectorSearchNote(lang, ocResults ? { services: ocResults, query: ocSearched } : null)
-          }
-          live
-          wide
-        >
-          <div className="set-control">
-            <input
-              id="set-openconnector-find"
-              className="field"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={ocQuery}
-              placeholder={itr(lang, "ocFindPlaceholder")}
-              onChange={(event) => setOcQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && ocQuery.trim() && !busy) {
-                  event.preventDefault();
-                  void run("oc-search", searchOcServices);
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={busy || ocQuery.trim().length === 0 || !openconnector?.configured}
-              onClick={() => void run("oc-search", searchOcServices)}
-            >
-              {itr(lang, "ocSearch")}
-            </button>
-          </div>
-        </SettingRow>
-        {ocShown.map((service) => (
-          <OpenConnectorServiceRow
-            key={service.service}
-            service={service}
-            connected={Boolean(ocAccounts?.some((account) => account.service === service.service))}
-            configured={Boolean(openconnector?.configured)}
-            busy={busy}
-            waiting={Boolean(ocWaiting)}
-            keyOpen={ocKeyFor === service.service}
-            keyValue={ocKey}
-            note={
-              noticeOf(`oc:${service.service}`) ||
-              (ocWaiting?.service === service.service ? itr(lang, "ocSignInWaiting") : "")
-            }
-            onSignIn={() => void run(`oc:${service.service}`, signInOcService(service))}
-            onToggleKey={() => {
-              setOcKeyFor(ocKeyFor === service.service ? null : service.service);
-              setOcKey("");
-            }}
-            onKeyChange={setOcKey}
-            onSendKey={() => void run(`oc:${service.service}`, sendOcKey(service))}
-          />
-        ))}
+        <OpenConnectorAdded
+          status={openconnector}
+          epoch={ocEpoch}
+          busy={busy}
+          waiting={Boolean(ocWaiting)}
+          keyFor={ocKeyFor}
+          keyValue={ocKey}
+          noticeOf={ocNoticeOf}
+          onRemove={(service) => void run(`oc-add:${service.service}`, removeOcService(service))}
+          onSignIn={(service) => void run(`oc:${service.service}`, signInOcService(service))}
+          onToggleKey={ocToggleKey}
+          onKeyChange={setOcKey}
+          onSendKey={(service) => void run(`oc:${service.service}`, sendOcKey(service))}
+        />
+        <OpenConnectorCatalog
+          key={ocRuntimeVersion}
+          status={openconnector}
+          epoch={ocEpoch}
+          busy={busy}
+          waiting={Boolean(ocWaiting)}
+          keyFor={ocKeyFor}
+          keyValue={ocKey}
+          noticeOf={ocNoticeOf}
+          onAdd={(service) => void run(`oc-add:${service.service}`, addOcService(service))}
+          onRemove={(service) => void run(`oc-add:${service.service}`, removeOcService(service))}
+          onSignIn={(service) => void run(`oc:${service.service}`, signInOcService(service))}
+          onToggleKey={ocToggleKey}
+          onKeyChange={setOcKey}
+          onSendKey={(service) => void run(`oc:${service.service}`, sendOcKey(service))}
+        />
         <SwitchRow
           id="set-openconnector-mutating"
           label={itr(lang, "ocMutatingLabel")}

@@ -1076,6 +1076,12 @@ export interface ThinnySettings {
   openConnectorOrigin: string;
   /** When true, the assistant runs an action of OpenConnector that modifies without asking first. Off unless the owner allows it. */
   openConnectorMutatingAllowed: boolean;
+  /**
+   * The services of OpenConnector the owner added from the settings, by their id and in the order
+   * they were added. A mark, and nothing more: the assistant is told these services and looks
+   * there first; an account still connects as before.
+   */
+  openConnectorAdded: string[];
   /** When true, the assistant gets an isolated browser (a throwaway profile) in addition to Computer Use. */
   isolatedBrowserEnabled: boolean;
   /** What runs the isolated browser: a Chromium of the machine, or a container. */
@@ -1881,6 +1887,29 @@ export function normalizeOpenConnectorOriginSetting(value: unknown): string {
   return origin;
 }
 
+/** How many services of OpenConnector the owner can add: past that, the list of the settings would not be read. */
+export const OPEN_CONNECTOR_ADDED_MAX = 200;
+
+/**
+ * The services of OpenConnector the owner added, as the settings keep them: the ids as the
+ * catalog writes them (lower case letters, digits, "_" and "-", 100 signs at most), each once, in
+ * the order they came, and two hundred at most. A raw patch of the settings can carry anything:
+ * what is not such an id is dropped here, so no word of it ever enters a path, a request to the
+ * runtime or the description of a tool.
+ */
+export function normalizeOpenConnectorAddedSetting(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const kept: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const id = entry.trim();
+    if (!/^[a-z0-9_-]{1,100}$/.test(id) || kept.includes(id)) continue;
+    kept.push(id);
+    if (kept.length >= OPEN_CONNECTOR_ADDED_MAX) break;
+  }
+  return kept;
+}
+
 /** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
 /**
  * The endpoint of the custom provider, kept canonical: `http` only for the loopback of the machine
@@ -2002,6 +2031,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   n8nBaseUrl: "",
   openConnectorOrigin: "",
   openConnectorMutatingAllowed: false,
+  openConnectorAdded: [],
   isolatedBrowserEnabled: false,
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,

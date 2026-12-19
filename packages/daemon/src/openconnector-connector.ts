@@ -24,6 +24,7 @@ import {
   serviceRequest,
 } from "./connector-error";
 import { assertPublicHostName, lookupHost, type HostLookup } from "./public-host";
+import { bundledServiceCount, catalogServiceCount, folded, type RuntimeServiceRow } from "./openconnector-catalog";
 import type { Fetcher } from "./telegram";
 import type { OpenConnectorOperation } from "./policy-guard";
 
@@ -137,8 +138,8 @@ export interface OpenConnectorStatus {
    * no origin could be held at all.
    */
   origin: string | null;
-  /** How many services the catalog holds, once they were read. Null before. */
-  serviceCount: number | null;
+  /** How many services the catalog holds: the list the settings show, never null since the app carries one. */
+  serviceCount: number;
   lastError: string | null;
 }
 
@@ -154,12 +155,16 @@ export interface OpenConnectorConnection {
   isDefault: boolean;
 }
 
-/** A service of the catalog. */
-export interface OpenConnectorService {
+/** A service of the catalog, as the runtime names it. */
+export interface OpenConnectorService extends RuntimeServiceRow {
   service: string;
   displayName: string;
   categories: string[];
   authTypes: string[];
+  /** Empty when the runtime does not say. */
+  scenario: string;
+  /** An http or https address, or null. */
+  homepageUrl: string | null;
 }
 
 /** An action of the catalog, with what the assistant needs to call it. */
@@ -296,16 +301,21 @@ function parseService(row: unknown): OpenConnectorService | null {
   if (!service || !isServiceId(service)) return null;
   const categories: string[] = [];
   if (Array.isArray(row.categories)) {
+    // A category is named as the catalog shows it; its id stands in when it has no name.
     for (const category of row.categories.slice(0, 12)) {
-      const label = text(category) ?? (isRecord(category) ? text(category.id) : null);
+      const label = text(category) ?? (isRecord(category) ? text(category.displayName) ?? text(category.id) : null);
       if (label) categories.push(label);
     }
   }
+  // Only an http or https address is shown as a link.
+  const homepage = text(row.homepageUrl, 300);
   return {
     service,
     displayName: text(row.displayName, 120) ?? service,
     categories,
     authTypes: lines(row.authTypes, 40).slice(0, 8),
+    scenario: text(row.scenario, 40) ?? "",
+    homepageUrl: homepage && /^https?:\/\/\S+$/.test(homepage) ? homepage : null,
   };
 }
 
@@ -381,16 +391,6 @@ function dataOf(body: unknown, fallback: string): unknown {
     throw new ConnectorError(refusalOf(body) ?? `${fallback}, and the answer cannot be read`, null, codeOf(body));
   }
   return body.data;
-}
-
-/** A text folded for a search: lower case, without its accents, its signs become spaces. */
-function folded(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
 }
 
 /** The services that answer a search, the closest first: by its id, its name, then its categories. */
@@ -490,7 +490,7 @@ export class OpenConnectorConnector {
     const token = (await this.host.token())?.trim() ?? "";
     if (!token) {
       this.dropCaches();
-      return { configured: false, connected: false, origin: null, serviceCount: null, lastError: null };
+      return { configured: false, connected: false, origin: null, serviceCount: bundledServiceCount(), lastError: null };
     }
     let result: OpenConnectorStatus;
     let held: string | null = null;
@@ -507,13 +507,13 @@ export class OpenConnectorConnector {
         configured: true,
         connected: true,
         origin,
-        serviceCount: this.servicesCache?.scope === scope ? this.servicesCache.value.length : null,
+        serviceCount: catalogServiceCount(this.servicesCache?.scope === scope ? this.servicesCache.value : null),
         lastError: null,
       };
       this.statusCache = { at: this.now(), scope, result };
     } catch (error) {
       this.lastError = isAuthError(error) ? "OpenConnector refused the token" : connectorErrorMessage(error);
-      result = { configured: true, connected: false, origin: held, serviceCount: null, lastError: this.lastError };
+      result = { configured: true, connected: false, origin: held, serviceCount: bundledServiceCount(), lastError: this.lastError };
     }
     return result;
   }

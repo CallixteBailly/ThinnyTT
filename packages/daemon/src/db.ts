@@ -44,6 +44,7 @@ import {
   normalizeMemoryArea,
   normalizeMemoryStage,
   normalizeN8nBaseUrlSetting,
+  normalizeOpenConnectorAddedSetting,
   normalizeOpenConnectorOriginSetting,
   normalizePortSetting,
   normalizeRouteSlotBinding,
@@ -3219,6 +3220,7 @@ export class ThinnyDatabase {
         telegramChats: [...DEFAULT_SETTINGS.telegramChats],
         agentModels: { ...DEFAULT_SETTINGS.agentModels },
         agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
+        openConnectorAdded: [],
       };
     }
     try {
@@ -3237,6 +3239,8 @@ export class ThinnyDatabase {
           ...DEFAULT_SETTINGS.agentBinaries,
           ...(parsed.agentBinaries ?? {}),
         },
+        // Read again on each read: a row written by hand keeps no id the catalog would not know.
+        openConnectorAdded: normalizeOpenConnectorAddedSetting(parsed.openConnectorAdded),
         byokFlash: normalizeRouteSlotBinding(parsed.byokFlash, DEFAULT_SETTINGS.byokFlash),
         byokDeep: normalizeRouteSlotBinding(parsed.byokDeep, DEFAULT_SETTINGS.byokDeep),
       };
@@ -3246,6 +3250,7 @@ export class ThinnyDatabase {
         telegramChats: [...DEFAULT_SETTINGS.telegramChats],
         agentModels: { ...DEFAULT_SETTINGS.agentModels },
         agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
+        openConnectorAdded: [],
       };
     }
   }
@@ -3306,6 +3311,7 @@ export class ThinnyDatabase {
     merged.n8nBaseUrl = normalizeN8nBaseUrlSetting(merged.n8nBaseUrl);
     merged.openConnectorOrigin = normalizeOpenConnectorOriginSetting(merged.openConnectorOrigin);
     merged.openConnectorMutatingAllowed = merged.openConnectorMutatingAllowed === true;
+    merged.openConnectorAdded = normalizeOpenConnectorAddedSetting(merged.openConnectorAdded);
     merged.isolatedBrowserEnabled = merged.isolatedBrowserEnabled === true;
     merged.isolatedBrowserRunner = merged.isolatedBrowserRunner === "docker" ? "docker" : "chrome";
     merged.automaticPreparation = merged.automaticPreparation === true;

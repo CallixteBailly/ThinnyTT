@@ -6097,6 +6097,52 @@ label.set-row-label {
   display: none;
 }
 
+/* The list of the services of OpenConnector: the name of a service opens its site, the titles
+   of the actions that answered a search read as lines under the description, and the choice of
+   a field keeps the width of its names */
+.oc-service-name {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--console-text-faint);
+  text-underline-offset: 2px;
+  transition: color var(--speed-press) var(--ease);
+}
+
+.oc-service-name:hover {
+  color: var(--console-text-muted);
+}
+
+.oc-service-name:active {
+  color: var(--console-text);
+}
+
+.oc-service-title {
+  color: var(--console-text-faint);
+}
+
+.oc-catalog-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+
+/* The six names of the filter of the ways of connecting: on a narrow column they pass to the line whole, never inside a word */
+.oc-catalog-ways {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.oc-catalog-ways .seg-btn {
+  white-space: nowrap;
+}
+
+/* The mark of a service the owner added, next to the button that takes it out */
+.oc-added-mark {
+  color: var(--console-text-muted);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
 /* The bar of the installation of the voice engine, under the step it is on */
 .tts-progress {
   display: flex;

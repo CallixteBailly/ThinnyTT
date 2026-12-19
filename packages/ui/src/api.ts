@@ -465,6 +465,51 @@ export interface OpenConnectorServicePayload {
   authTypes: string[];
 }
 
+/** A service of the OpenConnector catalog, as the list of the settings shows it. */
+export interface OpenConnectorCatalogServicePayload extends OpenConnectorServicePayload {
+  /** An http or https address, or null. */
+  homepageUrl: string | null;
+  /** Empty when neither the list nor the runtime says. */
+  scenario: string;
+  /** Actions counted in the list carried in the app; null for a service only the runtime lists. */
+  actionCount: number | null;
+  reads: number;
+  writes: number;
+  destructive: number;
+  /** False when the runtime answered for the list and did not name this service. */
+  inRuntime: boolean;
+  /** True when the owner added this service from the settings. */
+  added: boolean;
+}
+
+/** What the list of the settings asks: a search, a way of connecting, a field, and a page. */
+export interface OpenConnectorCatalogQuery {
+  q: string;
+  way: string;
+  scenario: string;
+  offset: number;
+  limit: number;
+}
+
+/** A page of the services of OpenConnector: the list carried in the app, with the list of the runtime over it once it answers. */
+export interface OpenConnectorCatalogPayload {
+  source: "bundled" | "runtime";
+  version: string;
+  generatedAt: string;
+  /** The licence of the list carried in the app, and of the names it holds: shown with them. */
+  notice: string;
+  /** Every service of the list, whatever the search and the filters. */
+  all: number;
+  /** The services that answer the search and the filters, before the page is cut. */
+  total: number;
+  offset: number;
+  limit: number;
+  scenarios: string[];
+  services: OpenConnectorCatalogServicePayload[];
+  /** For each service of the page reached through its actions, up to three titles that answered. */
+  actionMatches: Record<string, string[]>;
+}
+
 /** The accounts here are those of the OpenConnector runtime, not those of Composio: the key is replaced. */
 export interface OpenConnectorStatusPayload extends Omit<KeyServiceStatusPayload, "accounts"> {
   /**
@@ -480,6 +525,8 @@ export interface OpenConnectorStatusPayload extends Omit<KeyServiceStatusPayload
   adminKeySaved: boolean;
   adminKeyFromEnv: boolean;
   mutatingAllowed: boolean;
+  /** The services the owner added from the settings, by their id and in the order they were added. */
+  added: string[];
   /** Null when the accounts could not be read, or no token is in place. */
   accounts: OpenConnectorAccountPayload[] | null;
   accountError: string | null;
@@ -1504,11 +1551,34 @@ export const api = {
     });
   },
 
-  /** Searches the catalog of the OpenConnector runtime by a word of a service name or category. */
-  async findOpenConnectorServices(query: string): Promise<{ services: OpenConnectorServicePayload[] }> {
-    return requestJson<{ services: OpenConnectorServicePayload[] }>(
-      `/api/connectors/openconnector/providers?q=${encodeURIComponent(query)}`
-    );
+  /**
+   * Adds a service of OpenConnector to those the owner added: a mark the assistant is told of.
+   * An account still connects by its own way. The answer is the list of the marks.
+   */
+  async addOpenConnectorService(service: string): Promise<{ added: string[] }> {
+    return requestJson<{ added: string[] }>(`/api/connectors/openconnector/services/${encodeURIComponent(service)}`, { method: "PUT" });
+  },
+
+  /** Takes a service out of those the owner added. An account connected for it stays on the runtime. */
+  async removeOpenConnectorService(service: string): Promise<{ added: string[] }> {
+    return requestJson<{ added: string[] }>(`/api/connectors/openconnector/services/${encodeURIComponent(service)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /**
+   * A page of the services of OpenConnector: the list carried in the app, which answers before
+   * any token is saved, with the list of the runtime over it once it answers.
+   */
+  async openConnectorCatalog(query: OpenConnectorCatalogQuery): Promise<OpenConnectorCatalogPayload> {
+    const params = new URLSearchParams({
+      q: query.q,
+      way: query.way,
+      scenario: query.scenario,
+      offset: String(query.offset),
+      limit: String(query.limit),
+    });
+    return requestJson<OpenConnectorCatalogPayload>(`/api/connectors/openconnector/catalog?${params.toString()}`);
   },
 
   /** Asks the runtime for its sign-in page: the owner opens it in their own browser. */
