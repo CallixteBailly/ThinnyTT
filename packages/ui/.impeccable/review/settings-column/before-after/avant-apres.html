@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les réglages en colonne de quinze pages : avant et après</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f5f5f4; color: #1c1c1c; font: 15px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; }
+  main { max-width: 1760px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
+  h2 { margin: 56px 0 16px; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  p { margin: 0 0 16px; max-width: 88ch; }
+  .lead { color: #52525b; }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin: 0 0 24px; }
+  figure { margin: 0 0 24px; }
+  figure img { display: block; height: auto; border: 1px solid #d6d3d1; border-radius: 8px; background: #1c1c1c; }
+  figcaption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #52525b; }
+  figcaption b { color: #1c1c1c; font-weight: 600; }
+  .full img { width: 100%; max-width: 1280px; }
+  .half { flex: 1 1 822px; max-width: 822px; min-width: 0; margin: 0; }
+  .half img { width: 100%; }
+  .half figcaption { max-width: 60ch; }
+  table { border-collapse: collapse; margin: 0 0 24px; font-size: 14px; }
+  th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid #d6d3d1; text-align: left; vertical-align: top; }
+  th { font-weight: 600; color: #52525b; }
+  code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  footer { margin-top: 56px; font-size: 13px; color: #52525b; max-width: 88ch; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Les réglages en colonne de quinze pages : avant et après</h1>
+  <p class="lead">Passe du 19 décembre 2026 au soir, en service depuis 20:19:42. Commit <code>e77e227</code>, fusionné dans main. Le bundle d'avant est gardé dans <code>dist/backup/ThinnyTT-before-settings-column-2026-12-19-2019.app</code>.</p>
+  <p class="lead">« Avant » est le bundle qui tournait jusqu'alors : une rangée de dix onglets, dont quatre tenaient deux sujets chacun. « Après » est le bundle en service : une colonne de quinze pages en quatre groupes, avec une recherche en tête de colonne, dessinée comme T3 Code et Paseo dessinent leurs réglages.</p>
+  <p class="lead">Ce sont de vraies captures de la console, prises dans Chromium à l'échelle 2, dans une fenêtre de 1280 × 900 points (sauf la dernière, à 900 × 600). Les deux consoles tournent sur des démons de répétition, dans des dossiers vierges : aucun de tes réglages n'y figure, et les agents y sont dits absents parce que ces démons ne cherchent que dans le PATH de base du système.</p>
+
+  <h2>1. Les quinze pages et leurs groupes</h2>
+  <table>
+    <tr><th>Groupe</th><th>Pages</th><th>Ce qu'elles tiennent</th></tr>
+    <tr><td>Préférences</td><td>Général, Apparence, Voix, Notifications</td><td>La langue seule ; les couleurs et les thèmes ; la voix de l'assistant ; Telegram et WhatsApp.</td></tr>
+    <tr><td>Agents</td><td>Fournisseurs, Assistant, Agents, Compétences, Projets</td><td>Le modèle et la clé de l'assistant avec les clés des fournisseurs ; son nom, son comportement, ses consignes, sa mémoire ; l'agent d'une nouvelle session, ses modèles, ses programmes, la détection, les spécialistes.</td></tr>
+    <tr><td>Connexions</td><td>Plugins, Contrôle du Mac, Navigateur, Coffre-fort, Appareils</td><td>Les services externes et Outlook ; Computer Use ; le navigateur isolé ; les mots de passe ; le téléphone.</td></tr>
+    <tr><td>Plus</td><td>Usage</td><td>La limite mensuelle, l'alerte par tâche, les heures calmes.</td></tr>
+  </table>
+  <p>Les noms sont ceux que T3 Code et Paseo donnent à la même page quand les deux l'ont (Général, Apparence, Voix, Fournisseurs, Notifications, Projets, Plugins, Navigateur, Appareils), sinon ceux de l'un d'eux (Coffre-fort, Usage, Plus), sinon ceux que ThinnyTT avait déjà (Assistant, Compétences, Contrôle du Mac).</p>
+
+  <h2>2. La page entière</h2>
+  <p>Avant, une rangée de dix onglets, et Général tenait les couleurs, la langue, l'agent d'une nouvelle session et le téléphone. Après, la colonne nomme les quatre groupes ; la page ouverte est en gras sur le fond de la barre, et le point rouge dit ce qui manque (la clé de l'assistant, l'agent d'une nouvelle session).</p>
+  <figure class="full">
+    <img src="before-page.png" width="1280" alt="Réglages avant : une rangée de dix onglets, la page Général ouverte sur les thèmes" loading="lazy">
+    <figcaption><b>Avant</b> · dix onglets en une rangée ; Général empile les thèmes, la langue, l'agent par défaut et le téléphone</figcaption>
+  </figure>
+
+  <figure class="full">
+    <img src="after-page.png" width="1280" alt="Réglages après : la colonne des pages et la page Apparence ouverte" loading="lazy">
+    <figcaption><b>Après</b> · la colonne avec sa recherche et ses quatre groupes ; la page Apparence, ses trois lignes</figcaption>
+  </figure>
+
+  <figure class="full">
+    <img src="after-general.png" width="1280" alt="Réglages après : la page Général, la langue seule" loading="lazy">
+    <figcaption><b>Après</b> · Général ne garde que la langue</figcaption>
+  </figure>
+
+
+  <h2>3. Fournisseurs : le modèle et la clé, avec les clés des fournisseurs</h2>
+  <p>Avant, le modèle et la clé de l'assistant ouvraient l'onglet Assistant, et les clés des fournisseurs avaient leur onglet Clés API. Après, les deux tiennent la première page du groupe Agents : en haut le modèle et la clé de l'assistant, en bas le routage et une ligne par fournisseur.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-assistant.png" width="822" alt="Réglages avant : l'onglet Assistant, le modèle et la clé en haut" loading="lazy">
+      <figcaption><b>Avant</b> · l'onglet Assistant commence par « Modèle et accès »</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="before-cles-api.png" width="822" alt="Réglages avant : l'onglet Clés API" loading="lazy">
+      <figcaption><b>Avant</b> · l'onglet Clés API : le routage, puis une ligne par fournisseur</figcaption>
+    </figure>
+
+  </div>
+  <figure class="full">
+    <img src="after-fournisseurs.png" width="1280" alt="Réglages après : la page Fournisseurs" loading="lazy">
+    <figcaption><b>Après</b> · Fournisseurs : le modèle et la clé de l'assistant, puis le routage et les clés</figcaption>
+  </figure>
+
+
+  <h2>4. Assistant : son nom, son comportement, ses consignes, sa mémoire</h2>
+  <p>La page garde ce qui fait l'assistant, sans son modèle. Les consignes permanentes et le style d'écriture, qu'on ne pouvait régler que dans Mémoire et règles, ont maintenant leur groupe ici. Rien ne change pour l'autre vue : les mêmes réglages, une seconde porte.</p>
+  <figure class="full">
+    <img src="after-assistant.png" width="1280" alt="Réglages après : la page Assistant avec ses consignes" loading="lazy">
+    <figcaption><b>Après</b> · Assistant : Identité, Comportement, Consignes, puis la mémoire</figcaption>
+  </figure>
+
+
+  <h2>5. Agents : l'agent d'une nouvelle session, ses modèles, ses programmes</h2>
+  <p>L'agent par défaut quitte Général pour la première ligne de la page Agents. Les programmes qui lancent chaque agent, que le démon lisait sans que la console les montre, ont leur groupe juste au-dessus du tableau de détection : on voit la cause et ce que la détection en a fait.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="after-agents-1.png" width="822" alt="Réglages après : la page Agents, l'agent par défaut et les modèles" loading="lazy">
+      <figcaption><b>Après</b> · l'agent d'une nouvelle session, puis le modèle de chaque agent</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-agents-2.png" width="822" alt="Réglages après : la page Agents, les programmes et la détection" loading="lazy">
+      <figcaption><b>Après</b> · les programmes de chaque agent, puis le tableau de détection</figcaption>
+    </figure>
+
+  </div>
+
+  <h2>6. Notifications et Plugins</h2>
+  <p>Avant, l'onglet Messages mélangeait Telegram, Outlook et WhatsApp, et Services externes tenait le reste à part. Après, Telegram et WhatsApp forment Notifications, dans Préférences ; Outlook et sa préparation automatique rejoignent les services externes dans Plugins, dans Connexions.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-messages.png" width="822" alt="Réglages avant : l'onglet Messages" loading="lazy">
+      <figcaption><b>Avant</b> · l'onglet Messages : Telegram, puis Outlook, puis WhatsApp</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-notifications.png" width="822" alt="Réglages après : la page Notifications" loading="lazy">
+      <figcaption><b>Après</b> · Notifications : Telegram et WhatsApp</figcaption>
+    </figure>
+
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="before-services.png" width="822" alt="Réglages avant : l'onglet Services externes" loading="lazy">
+      <figcaption><b>Avant</b> · l'onglet Services externes : Linear, Notion, n8n, Composio, OpenConnector</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-plugins.png" width="822" alt="Réglages après : la page Plugins" loading="lazy">
+      <figcaption><b>Après</b> · Plugins : Outlook et la préparation automatique, puis les services externes</figcaption>
+    </figure>
+
+  </div>
+
+  <h2>7. Contrôle du Mac, Navigateur, Coffre-fort, Appareils</h2>
+  <p>Avant, un onglet tenait Computer Use, le navigateur isolé et les mots de passe, et le téléphone était sur Général. Après, chacun a sa page, comme T3 Code sépare Browser et Secrets, et Paseo met Devices à part.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-mac.png" width="822" alt="Réglages avant : l'onglet Contrôle du Mac" loading="lazy">
+      <figcaption><b>Avant</b> · l'onglet Contrôle du Mac : Computer Use, puis le navigateur isolé, puis le coffre-fort</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-mac.png" width="822" alt="Réglages après : la page Contrôle du Mac" loading="lazy">
+      <figcaption><b>Après</b> · Contrôle du Mac : Computer Use seul</figcaption>
+    </figure>
+
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="after-navigateur.png" width="822" alt="Réglages après : la page Navigateur" loading="lazy">
+      <figcaption><b>Après</b> · Navigateur : le navigateur isolé</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-coffre-fort.png" width="822" alt="Réglages après : la page Coffre-fort" loading="lazy">
+      <figcaption><b>Après</b> · Coffre-fort : les mots de passe</figcaption>
+    </figure>
+
+  </div>
+  <figure class="full">
+    <img src="after-appareils.png" width="1280" alt="Réglages après : la page Appareils" loading="lazy">
+    <figcaption><b>Après</b> · Appareils : le téléphone qui commande ce Mac</figcaption>
+  </figure>
+
+
+  <h2>8. Usage : ce qui peut être dépensé, et les heures calmes</h2>
+  <p>La limite mensuelle et l'alerte par tâche ne se réglaient que dans Activité et budget, les heures calmes que dans Mémoire et règles. Les trois ont leur page, sous le groupe Plus. Les deux vues gardent leurs commandes.</p>
+  <figure class="full">
+    <img src="after-usage.png" width="1280" alt="Réglages après : la page Usage" loading="lazy">
+    <figcaption><b>Après</b> · Usage : Limites de dépense, puis Heures calmes</figcaption>
+  </figure>
+
+
+  <h2>9. La recherche</h2>
+  <p>Avant, aucune : il fallait savoir que Telegram vivait sous Messages. Après, une demande réduit la colonne aux pages qui y répondent, avec les mots qui ont répondu. Un mot de la demande est lu comme le début d'un mot de la page, sans les accents, dans les deux langues ; la page dont le nom répond passe en tête. Entrée ouvre la première page trouvée et efface la demande, Échap efface la demande.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="after-recherche-cle-api.png" width="822" alt="Réglages après : la recherche « cle api » et ses deux pages" loading="lazy">
+      <figcaption><b>Après</b> · « cle api » : Fournisseurs (clé, clés, API), puis Plugins (Clé API)</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-recherche-agent.png" width="822" alt="Réglages après : la recherche « AGENT » et ses deux pages" loading="lazy">
+      <figcaption><b>Après</b> · « AGENT » : Agents, puis Assistant</figcaption>
+    </figure>
+
+  </div>
+  <figure class="full">
+    <img src="after-recherche-rien.png" width="1280" alt="Réglages après : une recherche sans résultat" loading="lazy">
+    <figcaption><b>Après</b> · « zzzz » : Aucun réglage trouvé</figcaption>
+  </figure>
+
+
+  <h2>10. Voix, Compétences, Projets</h2>
+  <p>Les trois pages gardent leurs lignes telles quelles ; elles changent de place dans la colonne, rien d'autre.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="after-voix.png" width="822" alt="Réglages après : la page Voix" loading="lazy">
+      <figcaption><b>Après</b> · Voix</figcaption>
+    </figure>
+
+    <figure class="half">
+      <img src="after-competences.png" width="822" alt="Réglages après : la page Compétences" loading="lazy">
+      <figcaption><b>Après</b> · Compétences</figcaption>
+    </figure>
+
+  </div>
+
+  <h2>11. Dans une fenêtre étroite</h2>
+  <p>La fenêtre de l'app descend à 900 × 600. Sous 879 points de large, la colonne repasse au-dessus des pages, en rangées, sans les titres des groupes.</p>
+  <figure class="full">
+    <img src="after-etroit.png" width="1280" alt="Réglages après dans une fenêtre étroite : les pages en rangées au-dessus de la page" loading="lazy">
+    <figcaption><b>Après</b> · 900 × 600 : la recherche, puis les pages en rangées, puis la page Général</figcaption>
+  </figure>
+
+
+  <h2>12. Sur ta console, qui est en anglais</h2>
+  <p>Les captures d'avant et d'après sont en français ; ta console est en anglais, et la colonne y lit Preferences (General, Appearance, Voice, Notifications), Agents (Providers, Assistant, Agents, Skills, Projects), Connections (Plugins, Mac control, Browser, Secrets, Devices) et More (Usage). Cette capture vient du bundle en service, lu sur tes propres réglages ; la barre de l'app est coupée à gauche. Les 61 réglages de ta base sont répondus à l'identique par le démon relancé, les quinze pages se dessinent sans page en erreur, et aucune ne porte de point : rien de ce qu'un point signale ne manque chez toi.</p>
+  <figure class="full">
+    <img src="console-en.png" width="1280" alt="Réglages en service sur ta console, en anglais" loading="lazy">
+    <figcaption><b>En service</b> · ta console en anglais : la colonne et la page General</figcaption>
+  </figure>
+
+
+  <footer>
+    <p>Ce qu'une capture ne montre pas : les flèches du clavier qui marchent d'une page à l'autre, la page active qui glisse d'une page à l'autre, l'enregistrement des quatre réglages nouveaux (les deux limites s'écrivent par la même route que Activité et budget), et tes propres réglages : les deux consoles de répétition partaient d'un dossier vierge.</p>
+    <p>Contrôle que rien ne manque : les 138 libellés de lignes des dix onglets d'avant se retrouvent tous dans les quinze pages d'après (145 lignes avant, 155 après). Deux groupes ont changé de nom, « Modèle et accès » en « Assistant » et « Fournisseurs » en « Clés API » ; sept groupes sont nouveaux, dont ceux des quatre réglages qui n'avaient pas de page.</p>
+  </footer>
+
+</main>
+</body>
+</html>
