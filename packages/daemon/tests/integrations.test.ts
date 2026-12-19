@@ -158,8 +158,8 @@ function browser(pageUrl: string | null, available = true) {
   return { service: service as unknown as IsolatedBrowserService, typed };
 }
 
-const OFF = { isolatedBrowserEnabled: false, isolatedBrowserRunner: "chrome" as const };
-const ON = { isolatedBrowserEnabled: true, isolatedBrowserRunner: "chrome" as const };
+const OFF = { isolatedBrowserEnabled: false, isolatedBrowserRunner: "chrome" as const, openConnectorAdded: [] as string[] };
+const ON = { isolatedBrowserEnabled: true, isolatedBrowserRunner: "chrome" as const, openConnectorAdded: [] as string[] };
 
 function services(overrides: Partial<IntegrationServices> = {}, settings = OFF): IntegrationServices {
   return {

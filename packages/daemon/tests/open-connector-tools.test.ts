@@ -57,9 +57,9 @@ const AI_ONE: OpenConnectorAction = {
 };
 
 const SERVICES: OpenConnectorService[] = [
-  { service: "github", displayName: "GitHub", categories: ["development"], authTypes: ["oauth2", "api_key"] },
-  { service: "gmail", displayName: "Gmail", categories: ["mail"], authTypes: ["oauth2"] },
-  { service: "hackernews", displayName: "Hacker News", categories: ["news"], authTypes: [] },
+  { service: "github", displayName: "GitHub", categories: ["development"], authTypes: ["oauth2", "api_key"], scenario: "developer", homepageUrl: "https://github.com" },
+  { service: "gmail", displayName: "Gmail", categories: ["mail"], authTypes: ["oauth2"], scenario: "communication", homepageUrl: null },
+  { service: "hackernews", displayName: "Hacker News", categories: ["news"], authTypes: [], scenario: "", homepageUrl: null },
 ];
 
 const ACCOUNTS: OpenConnectorConnection[] = [
@@ -109,8 +109,11 @@ function openconnector(options: { configured?: boolean; accountsFail?: boolean }
   return { calls, service: service as unknown as NonNullable<IntegrationServices["openconnector"]> };
 }
 
-/** The tools with OpenConnector alone: no other service, no browser. */
-function tools(services: Partial<IntegrationServices>) {
+/**
+ * The tools with OpenConnector alone: no other service, no browser. The services the owner added
+ * are those of the settings.
+ */
+function tools(services: Partial<IntegrationServices>, added: readonly string[] = []) {
   const all: IntegrationServices = {
     linear: null,
     notion: null,
@@ -119,7 +122,7 @@ function tools(services: Partial<IntegrationServices>) {
     openconnector: null,
     vault: null,
     browser: () => null,
-    settings: () => ({ isolatedBrowserEnabled: false, isolatedBrowserRunner: "chrome" }),
+    settings: () => ({ isolatedBrowserEnabled: false, isolatedBrowserRunner: "chrome", openConnectorAdded: [...added] }),
     ...services,
   };
   return new DaemonIntegrationTools(all);
@@ -234,6 +237,45 @@ describe("the tools OpenConnector lends the assistant", () => {
       expect(found).toMatchObject({ ok: true, result: { count } });
       expect((found!.result as { services: unknown[] }).services).toHaveLength(count);
     }
+  });
+
+  test("tell the assistant which services the owner added, and find those first", async () => {
+    const { service } = openconnector();
+    const subject = tools({ openconnector: service }, ["gmail"]);
+    await subject.refresh();
+    const described = subject.schemas().find((tool) => tool.name === "openconnector_find_services")!.description;
+    // The sentence names the added services and nothing else: GitHub has an account, but was not added.
+    expect(described.split("look there first:")[1]).toBe(" gmail.");
+
+    // Without an added service, the description says nothing about them.
+    const none = tools({ openconnector: service });
+    await none.refresh();
+    expect(none.schemas().find((tool) => tool.name === "openconnector_find_services")!.description).not.toContain("look there first");
+
+    // A long list is cut: thirty names, then how many others.
+    const many = tools({ openconnector: service }, Array.from({ length: 32 }, (_, index) => `service_${index}`));
+    await many.refresh();
+    const cut = many.schemas().find((tool) => tool.name === "openconnector_find_services")!.description;
+    expect(cut).toContain("service_29");
+    expect(cut).not.toContain("service_30");
+    expect(cut).toContain("2 others");
+
+    // A word that is not the name of a service never reaches the assistant, wherever it came from.
+    const dirty = tools({ openconnector: service }, ["ok_id", "Not An Id", "with space", "x".repeat(101)]);
+    await dirty.refresh();
+    const cleaned = dirty.schemas().find((tool) => tool.name === "openconnector_find_services")!.description;
+    expect(cleaned.split("look there first:")[1]).toBe(" ok_id.");
+
+    // The accounts come with the added services, and a search puts an added service first.
+    expect(await subject.perform("openconnector_list_connections", {})).toMatchObject({ ok: true, result: { count: 2, added: ["gmail"] } });
+    expect(await subject.perform("openconnector_find_services", { query: "a", limit: 1 })).toMatchObject({
+      ok: true,
+      result: { count: 1, services: [{ service: "gmail", added: true, connected: false }] },
+    });
+    expect(await subject.perform("openconnector_find_services", { query: "git" })).toMatchObject({
+      ok: true,
+      result: { services: [{ service: "github", added: false, connected: true }] },
+    });
   });
 
   test("search the actions of one service, at most 20, saying which modify", async () => {

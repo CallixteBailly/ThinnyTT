@@ -1,5 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SETTINGS, normalizeOpenConnectorOriginSetting } from "../src/index";
+import { DEFAULT_SETTINGS, normalizeOpenConnectorAddedSetting, normalizeOpenConnectorOriginSetting } from "../src/index";
+
+describe("the services of OpenConnector the owner added, as the settings keep them", () => {
+  test("is an empty list by default", () => {
+    expect(DEFAULT_SETTINGS.openConnectorAdded).toEqual([]);
+  });
+
+  test("keeps the ids as the catalog writes them, in the order they were added, each once", () => {
+    expect(normalizeOpenConnectorAddedSetting(["github", "slack", "notion_workspace"])).toEqual(["github", "slack", "notion_workspace"]);
+    expect(normalizeOpenConnectorAddedSetting(["github", "github", "one_password", "a-b_c9"])).toEqual(["github", "one_password", "a-b_c9"]);
+  });
+
+  test("drops everything else, so a raw patch of the settings keeps no word a path or a prompt would read", () => {
+    expect(normalizeOpenConnectorAddedSetting(["GitHub", "github/../slack", "slack?x=1", "a b", "", "x".repeat(101), 7, null])).toEqual([]);
+    expect(normalizeOpenConnectorAddedSetting("github")).toEqual([]);
+    expect(normalizeOpenConnectorAddedSetting(null)).toEqual([]);
+    expect(normalizeOpenConnectorAddedSetting(undefined)).toEqual([]);
+    expect(normalizeOpenConnectorAddedSetting({ 0: "github" })).toEqual([]);
+  });
+
+  test("keeps two hundred services at most, the first ones", () => {
+    const many = Array.from({ length: 205 }, (_, index) => `service_${index}`);
+    const kept = normalizeOpenConnectorAddedSetting(many);
+    expect(kept).toHaveLength(200);
+    expect(kept[0]).toBe("service_0");
+    expect(kept[199]).toBe("service_199");
+  });
+});
 
 describe("the OpenConnector origin as the settings keep it", () => {
   test("is empty by default, and the modifying actions wait for the owner", () => {

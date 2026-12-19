@@ -7,6 +7,7 @@
  * from time to time, and sends the recap of a scheduled task that has finished.
  */
 import {
+  OPEN_CONNECTOR_ADDED_MAX,
   normalizeDigitsSetting,
   normalizeN8nBaseUrlSetting,
   splitTaskOutput,
@@ -27,6 +28,7 @@ import type { ThinnyOrchestrator } from "./orchestrator";
 import { LINEAR_API_KEY_VAR, LinearConnector } from "./linear-connector";
 import { N8N_API_KEY_VAR, N8N_BASE_URL_VAR, N8nConnector, validateN8nBaseUrl } from "./n8n-connector";
 import { NOTION_TOKEN_VAR, NotionConnector } from "./notion-connector";
+import { CONNECTED_WAY, bundledKnows, searchCatalog, type CatalogPage } from "./openconnector-catalog";
 import {
   OPENCONNECTOR_ADMIN_TOKEN_VAR,
   OPENCONNECTOR_ORIGIN_VAR,
@@ -35,6 +37,7 @@ import {
   isServiceId,
   validateOpenConnectorOrigin,
   type OpenConnectorConnection,
+  type OpenConnectorService,
 } from "./openconnector-connector";
 import type { HostLookup } from "./public-host";
 import {
@@ -80,6 +83,8 @@ export const TELEGRAM_TOKEN_VAR = "THINNY_TELEGRAM_BOT_TOKEN";
 const UNKNOWN_KEEP = 20;
 /** How often what is configured is read again, for the tools the model is offered. */
 const REFRESH_TOOLS_MS = 5 * 60_000;
+/** How long a runtime that could not list its services is left alone by the list and the search. */
+const CATALOG_RETRY_MS = 30_000;
 
 export interface ConnectorStores {
   /** The token of the Telegram bot. */
@@ -179,6 +184,8 @@ export class ConnectorsService {
   private readonly refreshTimer: ReturnType<typeof setInterval> | null;
   private lastError: string | null = null;
   private lastBrowserError: string | null = null;
+  /** When the list of the services may ask the runtime again, after it could not be reached or could not list them. */
+  private catalogRetryAt = 0;
 
   constructor(private readonly options: ConnectorsOptions) {
     this.env = options.env ?? process.env;
@@ -406,12 +413,17 @@ export class ConnectorsService {
       return { status: 200, body: await this.openConnectorStatus() };
     }
     if (pathname === "/api/connectors/openconnector/token") {
-      return this.keyRoute(method, readBody, this.options.stores.openconnector, "OpenConnector");
+      const answer = await this.keyRoute(method, readBody, this.options.stores.openconnector, "OpenConnector");
+      // The list of the services asks the runtime again at once: a pause never covers a change of the token.
+      this.catalogRetryAt = 0;
+      return answer;
     }
     if (pathname === "/api/connectors/openconnector-admin/token") {
       return this.keyRoute(method, readBody, this.options.stores.openconnectorAdmin, "OpenConnector admin");
     }
     if (pathname === "/api/connectors/openconnector/origin" && (method === "PUT" || method === "DELETE")) {
+      // Another runtime, or none: the list of the services asks it again at once.
+      this.catalogRetryAt = 0;
       if (method === "DELETE") {
         this.options.orchestrator.db.updateSettings({ openConnectorOrigin: "" });
         return { status: 200, body: await this.openConnectorStatus() };
@@ -432,9 +444,13 @@ export class ConnectorsService {
       this.options.orchestrator.db.updateSettings({ openConnectorMutatingAllowed: allowed });
       return { status: 200, body: await this.openConnectorStatus() };
     }
-    if (pathname === "/api/connectors/openconnector/providers" && method === "GET") {
-      const query = String(searchParams?.get("q") ?? "").trim().slice(0, 200);
-      return this.openConnectorCall(async () => ({ services: (await this.openconnector.listServices(query)).slice(0, 50) }));
+    // A service is named as the catalog names it, in lower case: nothing else enters a path or the settings.
+    const addedService = pathname.match(/^\/api\/connectors\/openconnector\/services\/([a-z0-9_-]{1,100})$/);
+    if (addedService && addedService[1] && (method === "PUT" || method === "DELETE")) {
+      return this.setOpenConnectorAdded(addedService[1], method === "PUT");
+    }
+    if (pathname === "/api/connectors/openconnector/catalog" && method === "GET") {
+      return { status: 200, body: await this.openConnectorCatalog(searchParams) };
     }
     if (pathname === "/api/connectors/openconnector/connections" && method === "GET") {
       return this.openConnectorCall(async () => ({ accounts: await this.openconnector.listConnections() }));
@@ -698,8 +714,96 @@ export class ConnectorsService {
   }
 
   /**
+   * A page of the services of OpenConnector, for the list and the search of the settings. The
+   * bundled list answers before any token is saved; once the runtime answers, its rows come over
+   * it. A runtime out of reach, or that cannot list its services, leaves the bundled list and is
+   * not asked again for half a minute: a search asks a page at every word, and none waits for a
+   * runtime that says nothing. The filter of the accounts connected reads them, and answers nothing
+   * when they cannot be read. The filter of the services added reads the settings alone.
+   */
+  private async openConnectorCatalog(searchParams: URLSearchParams | null | undefined): Promise<CatalogPage> {
+    const asked = (name: string, fallback: number, max: number): number => {
+      const parsed = Number.parseInt(searchParams?.get(name) ?? "", 10);
+      return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), max) : fallback;
+    };
+    const way = searchParams?.get("way") ?? "";
+    // A runtime that could not be reached just now is left alone.
+    const status = Date.now() >= this.catalogRetryAt ? await this.openconnector.status() : null;
+    if (status && !status.connected) this.catalogRetryAt = Date.now() + CATALOG_RETRY_MS;
+    let runtime: OpenConnectorService[] | null = null;
+    if (status?.connected) {
+      try {
+        runtime = await this.openconnector.listServices("");
+      } catch {
+        this.catalogRetryAt = Date.now() + CATALOG_RETRY_MS;
+      }
+    }
+    let connected: string[] = [];
+    if (way === CONNECTED_WAY && status?.connected) {
+      try {
+        connected = (await this.openconnector.listConnections()).map((account) => account.service);
+      } catch {
+        // Nothing is connected as far as the filter can say.
+      }
+    }
+    return searchCatalog(runtime, {
+      q: searchParams?.get("q") ?? "",
+      way,
+      scenario: searchParams?.get("scenario") ?? "",
+      offset: asked("offset", 0, 1_000_000),
+      limit: asked("limit", 60, 200),
+      connected,
+      // Each row says whether the owner added it, and the way "added" keeps those alone.
+      added: this.options.orchestrator.db.getSettings().openConnectorAdded,
+    });
+  }
+
+  /**
+   * Whether a list knows a service: the one carried in the app, or else the one of the runtime
+   * when it answers (a newer runtime may list a service the bundled list does not know yet).
+   * Nothing else is ever marked: the assistant is told these ids, and the settings show them.
+   */
+  private async knownOpenConnectorService(service: string): Promise<boolean> {
+    if (bundledKnows(service)) return true;
+    const connected = await this.openconnector.status().then(
+      (status) => status.connected,
+      () => false,
+    );
+    if (!connected) return false;
+    return this.openconnector.listServices("").then(
+      (rows) => rows.some((row) => row.service === service),
+      () => false,
+    );
+  }
+
+  /**
+   * Adds a service to those the owner added, or takes it out. The mark is the owner's alone: an
+   * account connects as before, and a connection never marks. The answer is the list of the marks
+   * and nothing else, so that a runtime out of reach never holds back a click of the settings: the
+   * runtime is asked only for a service the bundled list does not know. The list is read again
+   * after it was asked, so that two changes at the same time both stay.
+   */
+  private async setOpenConnectorAdded(service: string, add: boolean): Promise<ApiReply> {
+    if (add && !(await this.knownOpenConnectorService(service))) {
+      return { status: 400, body: { error: "Service unknown", code: "service_unknown" } };
+    }
+    const db = this.options.orchestrator.db;
+    const current = db.getSettings().openConnectorAdded;
+    let added = current;
+    if (add && !current.includes(service)) {
+      if (current.length >= OPEN_CONNECTOR_ADDED_MAX) return { status: 400, body: { error: "Too many services added", code: "added_full" } };
+      added = [...current, service];
+    } else if (!add && current.includes(service)) {
+      added = current.filter((id) => id !== service);
+    }
+    if (added !== current) db.updateSettings({ openConnectorAdded: added });
+    return { status: 200, body: { added } };
+  }
+
+  /**
    * What the settings show of OpenConnector: its state, where its token and its origin come from,
-   * whether the actions that modify are allowed, and its accounts when they can be read.
+   * whether the actions that modify are allowed, the services the owner added, and its accounts
+   * when they can be read.
    */
   private async openConnectorStatus(): Promise<Record<string, unknown>> {
     const status = await this.openconnector.status();
@@ -724,6 +828,7 @@ export class ConnectorsService {
       adminKeySaved,
       adminKeyFromEnv: adminFromEnv,
       mutatingAllowed: settings.openConnectorMutatingAllowed,
+      added: settings.openConnectorAdded,
       accounts,
       accountError,
     };

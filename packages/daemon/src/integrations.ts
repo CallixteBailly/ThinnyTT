@@ -55,7 +55,7 @@ export interface IntegrationServices {
   vault: Pick<VaultService, "secretFor" | "state"> | null;
   /** The isolated browser for a runner, or null when nothing can run it. */
   browser(runner: "chrome" | "docker"): IsolatedBrowserService | null;
-  settings(): Pick<ThinnySettings, "isolatedBrowserEnabled" | "isolatedBrowserRunner">;
+  settings(): Pick<ThinnySettings, "isolatedBrowserEnabled" | "isolatedBrowserRunner" | "openConnectorAdded">;
 }
 
 /** A tool that cannot run as asked: the reason goes to the model in one line. */
@@ -66,6 +66,8 @@ const ACTION_LIMIT = 20;
 const RESULT_TEXT_CHARS = 8000;
 /** The length of the schema of an action, in JSON, that still travels whole to the model. */
 const SCHEMA_CHARS = 12_000;
+/** How many services the owner added are named in the description of a tool. */
+const ADDED_NAMED = 30;
 
 function clip(value: string, max: number): string {
   const text = value.replace(/\s+/g, " ").trim();
@@ -333,6 +335,25 @@ export class DaemonIntegrationTools implements IntegrationTools {
     return this.ready.get(service) === "1";
   }
 
+  /**
+   * The services of OpenConnector the owner added from the settings, as the settings keep them.
+   * Read on each call, so that a service added while the assistant works is known at its next turn.
+   */
+  private addedServices(): string[] {
+    const added = this.services.settings().openConnectorAdded;
+    // Shaped as the catalog names a service, or left out: the list enters the description of a tool.
+    return (Array.isArray(added) ? added : []).filter((id): id is string => typeof id === "string" && /^[a-z0-9_-]{1,100}$/.test(id));
+  }
+
+  /** The sentence that names the added services in the description of a tool. Nothing when there are none. */
+  private addedLine(): string {
+    const added = this.addedServices();
+    if (added.length === 0) return "";
+    const named = added.slice(0, ADDED_NAMED).join(", ");
+    const others = added.length - Math.min(added.length, ADDED_NAMED);
+    return ` The owner added these services in Settings: look there first: ${named}${others ? `, and ${others} others` : ""}.`;
+  }
+
   schemas(): ToolSchema[] {
     const tools: ToolSchema[] = [];
     if (this.has("linear")) {
@@ -470,7 +491,7 @@ export class DaemonIntegrationTools implements IntegrationTools {
         ),
         schema(
           "openconnector_find_services",
-          "Find the services of the OpenConnector catalog by a word of their name or category (github, mail, calendar, notion). Says which ones have a connected account.",
+          `Find the services of the OpenConnector catalog by a word of their name or category (github, mail, calendar, notion). Says which ones have a connected account.${this.addedLine()}`,
           { query: { type: "string" }, limit: { type: "number", description: "How many services at most (25 at most)." } },
           ["query"],
         ),
@@ -666,12 +687,23 @@ export class DaemonIntegrationTools implements IntegrationTools {
       // OpenConnector. An action that modifies is confirmed by the supervisor before it comes here.
       case "openconnector_list_connections": {
         const accounts = await this.openConnector().listConnections();
-        return ok(toolName, { count: accounts.length, accounts: accounts.map(briefAccount) }, `${accounts.length} account(s)`);
+        return ok(
+          toolName,
+          { count: accounts.length, accounts: accounts.map(briefAccount), added: this.addedServices() },
+          `${accounts.length} account(s)`,
+        );
       }
       case "openconnector_find_services": {
         const connector = this.openConnector();
         const query = str(args, "query", 200);
-        const services = (await connector.listServices(query)).slice(0, num(args, "limit", 1, LIST_LIMIT, 12));
+        const limit = num(args, "limit", 1, LIST_LIMIT, 12);
+        // A service the owner added comes before the others of the same answer, and says so.
+        const added = new Set(this.addedServices());
+        const found = await connector.listServices(query);
+        const services = [...found.filter((service) => added.has(service.service)), ...found.filter((service) => !added.has(service.service))].slice(
+          0,
+          limit,
+        );
         // The accounts may be out of reach for this token: the answer then says nothing about them.
         const accounts = await connector.listConnections().catch(() => null);
         return ok(
@@ -680,6 +712,7 @@ export class DaemonIntegrationTools implements IntegrationTools {
             count: services.length,
             services: services.map((service) => ({
               ...service,
+              added: added.has(service.service),
               connected: accounts ? accounts.some((account) => account.service === service.service) : null,
             })),
           },
