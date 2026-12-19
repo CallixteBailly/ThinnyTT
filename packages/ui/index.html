@@ -26,7 +26,11 @@
             choice = JSON.parse(window.localStorage.getItem("thinnytt.appearance") || "null");
           } catch (e) {}
         }
-        if (!choice || typeof choice.dark !== "string" || typeof choice.light !== "string") return;
+        if (!choice || typeof choice.dark !== "string" || typeof choice.light !== "string") {
+          // No appearance kept: the page is painted with the theme of its root, a dark one.
+          document.documentElement.setAttribute("data-theme-mode", "dark");
+          return;
+        }
         var dark = true;
         if (typeof window.__THINNY_SYSTEM_DARK__ === "boolean") {
           dark = window.__THINNY_SYSTEM_DARK__;
@@ -36,6 +40,10 @@
         var theme =
           choice.scheme === "light" ? choice.light : choice.scheme === "dark" ? choice.dark : dark ? choice.dark : choice.light;
         if (theme) document.documentElement.setAttribute("data-theme", theme);
+        // The ground of the theme, as packages/shared reads it from its name: what depends on the ground (a logo
+        // drawn in one tone alone) is right from the first paint, before the daemon has answered.
+        var light = ["light", "sepia", "glacier", "mint"];
+        document.documentElement.setAttribute("data-theme-mode", theme && light.indexOf(theme) >= 0 ? "light" : "dark");
       })();
     </script>
   </head>

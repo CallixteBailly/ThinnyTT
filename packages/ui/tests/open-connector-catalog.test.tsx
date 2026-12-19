@@ -628,6 +628,17 @@ describe("a row of the list", () => {
     expect(renderRow({ homepageUrl: "https://github.com" }, "en")).toContain("Site of GitHub");
   });
 
+  test("shows the logo of a service at the left of its name, and the first letter of its name when the interface carries none", () => {
+    // The GitHub mark is drawn in dark ink alone: the style inverts it on a dark theme. The file is asked for at once: sixty
+    // of them make nothing next to the rest of the page, and a logo that arrives late moves every name under the eye.
+    expect(renderRow({})).toContain('<span class="set-row-label oc-service-head"><img class="oc-logo is-ink" src="openconnector-logos/github.svg" alt="" width="20" height="20"/>GitHub</span>');
+    // With a site, the name alone opens it: the logo stays outside the link.
+    expect(renderRow({ homepageUrl: "https://github.com" })).toMatch(/<img class="oc-logo[^"]*" src="openconnector-logos\/github\.svg"[^>]*><a class="oc-service-name" href="https:\/\/github\.com"/);
+    expect(renderRow({ service: { service: "brandnew", displayName: "Brand New", categories: [], authTypes: ["api_key"] } })).toContain('<span class="oc-logo oc-logo-initial" aria-hidden="true">B</span>Brand New');
+    // The logo says nothing to a reader of the screen: the name stands next to it.
+    expect(renderRow({}).match(/alt=""/g)).toHaveLength(1);
+  });
+
   test("says of a service without an account that it needs none, once, and never that it connects from the console", () => {
     const free = { service: "hackernews", displayName: "Hacker News", categories: ["Social"], authTypes: ["no_auth"] };
     const html = renderRow({ service: free, added: true });

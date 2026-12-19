@@ -6137,6 +6137,44 @@ label.set-row-label {
   color: var(--console-text-faint);
 }
 
+/* The logo of a service, at the left of its name: 20 px, kept whole whatever its shape. A service
+   the interface carries no logo for shows the first letter of its name on a chip */
+.oc-service-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.oc-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.oc-logo-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--console-chip);
+  color: var(--console-text-muted);
+  font-size: var(--fs-11);
+  line-height: 1;
+  font-weight: 600;
+}
+
+/* A logo drawn in one tone alone is inverted where that tone would vanish. The hue comes back
+   with it, so a mark that is not grey keeps its color */
+[data-theme-mode="dark"] .oc-logo.is-ink {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+[data-theme-mode="light"] .oc-logo.is-paper {
+  filter: invert(1) hue-rotate(180deg);
+}
+
 .oc-catalog-select {
   flex: 0 1 auto;
   width: auto;

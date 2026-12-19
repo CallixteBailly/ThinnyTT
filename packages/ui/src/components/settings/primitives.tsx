@@ -158,6 +158,8 @@ export const SettingGroup: React.FC<{
 export const SettingRow: React.FC<{
   /** The name of the setting. A row without one only says how something stands. */
   label?: ReactNode;
+  /** A class for the element that carries the name, when it holds more than a text (a logo beside it). */
+  labelClassName?: string;
   /** Fixes the id of the label, for a control outside this file that names itself through it. */
   labelId?: string;
   htmlFor?: string;
@@ -169,21 +171,22 @@ export const SettingRow: React.FC<{
   /** The control is a field with its buttons: the track widens. */
   wide?: boolean;
   children?: ReactNode;
-}> = ({ label, labelId: givenLabelId, htmlFor, description, note, live = false, wide = false, children }) => {
+}> = ({ label, labelClassName, labelId: givenLabelId, htmlFor, description, note, live = false, wide = false, children }) => {
   const ownLabelId = useId();
   // The label carries an id only where a control names itself through it.
   const labelId = htmlFor || givenLabelId ? givenLabelId ?? ownLabelId : undefined;
   const classes = ["set-row", wide ? "is-wide" : ""].filter(Boolean).join(" ");
+  const labelClass = ["set-row-label", labelClassName].filter(Boolean).join(" ");
   return (
     <div className={classes}>
       <div className="set-row-text">
         {label &&
           (htmlFor ? (
-            <label className="set-row-label" id={labelId} htmlFor={htmlFor}>
+            <label className={labelClass} id={labelId} htmlFor={htmlFor}>
               {label}
             </label>
           ) : (
-            <span className="set-row-label" id={labelId}>
+            <span className={labelClass} id={labelId}>
               {label}
             </span>
           ))}

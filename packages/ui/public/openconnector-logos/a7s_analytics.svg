@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>.bg{fill:#120f10}.fg{fill:#ffffff}.accent{stroke:#e5484d}.dot{fill:#e5484d}</style>
+  <rect class="bg" width="32" height="32" rx="8"/>
+  <path class="fg" d="M8.2 23.5L14.8 8H18.4L23.8 23.5H20.1L18.9 19.6H13.1L11.8 23.5H8.2ZM14.2 16.5H17.9L16.1 11.2L14.2 16.5Z"/>
+  <path class="accent" d="M15.8 8H23.8L18.2 23.5" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="dot" cx="23.8" cy="8.2" r="2.2"/>
+</svg>

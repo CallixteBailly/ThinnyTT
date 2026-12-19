@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" fill="none" viewBox="0 0 32 32">
+  <path fill="url(#cubox-background)" d="M17.295 0c6.649 0 9.973 0 12.039 2.066s2.065 5.39 2.065 12.039v3.19c0 6.649 0 9.973-2.065 12.039s-5.39 2.065-12.04 2.065h-3.19c-6.648 0-9.973 0-12.038-2.065C0 27.268 0 23.944 0 17.294v-3.19C0 7.457 0 4.132 2.066 2.067 4.13 0 7.456 0 14.105 0z"/>
+  <mask id="cubox-mask" width="32" height="32" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha">
+    <path fill="#fff" d="M17.295 0c6.649 0 9.973 0 12.039 2.066s2.065 5.39 2.065 12.039v3.19c0 6.649 0 9.973-2.065 12.039s-5.39 2.065-12.04 2.065h-3.19c-6.648 0-9.973 0-12.038-2.065C0 27.268 0 23.944 0 17.294v-3.19C0 7.457 0 4.132 2.066 2.067 4.13 0 7.456 0 14.105 0z"/>
+  </mask>
+  <g mask="url(#cubox-mask)">
+    <path fill="#02093D" d="M29.037 28.283c-.161 9.44-6.055 9.174-13.524 9.174-7.47 0-11.331-1.604-11.331-9.755 0-8.495 3.861-14.8 11.33-14.8 7.47 0 13.525 6.886 13.525 15.38"/>
+    <ellipse cx="15.476" cy="22.451" fill="#fff" rx="2.482" ry="2.7"/>
+    <ellipse cx="9.729" cy="22.451" fill="#fff" rx="2.401" ry="2.7"/>
+    <ellipse cx="9.141" cy="22.439" fill="#02093D" rx="1.099" ry="1.288"/>
+    <ellipse cx="14.806" cy="22.439" fill="#02093D" rx="1.099" ry="1.288"/>
+  </g>
+  <defs>
+    <linearGradient id="cubox-background" x1="15.7" x2="15.7" y1="0" y2="31.399" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4554FF"/>
+      <stop offset="1" stop-color="#94A0F7"/>
+    </linearGradient>
+  </defs>
+</svg>

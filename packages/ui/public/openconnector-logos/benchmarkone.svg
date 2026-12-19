@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <style>.mark{fill:none;stroke:#2b2b5e}</style>
+  <g class="mark" transform="translate(8 9)" stroke-width="8" stroke-linecap="round">
+    <path d="M35 48 79 4" />
+    <path d="M25 63 67 21" />
+    <path d="M23 78 54 47" />
+    <path d="M34 80 69 45" />
+    <path d="M40 96 82 54" />
+    <path d="M67 97 82 82" />
+  </g>
+</svg>
