@@ -35,6 +35,7 @@ import {
 } from "./byok";
 import { testProviderKey } from "./llm-client";
 import { readBuildStamp } from "./build-stamp";
+import { isKnowledgePart } from "./project-knowledge";
 import { mergeProjectSkills, noteKey } from "./project-scope";
 import {
   buildMemoryImportPrompt,
@@ -1124,6 +1125,36 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "Project not found" }, 404);
     }
     return jsonResponse(req, preview);
+  }
+
+  // A draft of what a project does, or of its schema: asked of the model of the assistant from what
+  // the folder says. Read alone: the owner keeps the draft in the tab Contexte, or not.
+  const knowledgeDraftMatch = pathname.match(/^\/api\/projects\/([^/]+)\/knowledge-draft$/);
+  if (method === "POST" && knowledgeDraftMatch) {
+    const body = await parseJsonBody(req);
+    const part: unknown = body.part;
+    // One of the two texts, and nothing else: an unknown name is refused before anything is read.
+    if (!isKnowledgePart(part)) {
+      return jsonResponse(req, { error: "part must be businessLogic or dataSchema" }, 400);
+    }
+    const draft = await orchestrator.draftProjectKnowledge(
+      decodeURIComponent(knowledgeDraftMatch[1]!),
+      part,
+      typeof body.lang === "string" ? body.lang : "fr",
+      () => jarvis.hasAssistantModel(),
+      (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens),
+    );
+    if (!draft) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!draft.ok) {
+      // A model that is not there, and a model that answered nothing (a limit of use, a cut of the
+      // network), are two failures: the console does not say the first for the second.
+      return draft.reason === "no_model"
+        ? jsonResponse(req, { error: "The assistant has no model to write with", code: draft.reason }, 503)
+        : jsonResponse(req, { error: "The assistant could not write this text", code: draft.reason }, 502);
+    }
+    return jsonResponse(req, { text: draft.text });
   }
 
   // The context files of the folder of a project, read and never written

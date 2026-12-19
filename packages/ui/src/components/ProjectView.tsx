@@ -131,6 +131,7 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
         retryingSessions={props.retryingSessions}
         onResumeSession={props.onRetrySession}
         onDeleteSession={props.onDeleteSession}
+        onCloseSession={props.onCloseSession}
       />
     </div>
   );

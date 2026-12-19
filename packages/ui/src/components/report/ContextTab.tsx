@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentType, ModelsCatalogPayload, OrderPreview, ProjectContextFile, ProjectRecord, StageModels } from "@thinnytt/shared";
+import type { AgentType, KnowledgePart, ModelsCatalogPayload, OrderPreview, ProjectContextFile, ProjectRecord, StageModels } from "@thinnytt/shared";
 import { api } from "../../api";
-import { useT } from "../../i18n";
+import { labelColon, useLang, useT } from "../../i18n";
 import { useProjectRead } from "../../useProjectRead";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { ContextFiles } from "./ContextFiles";
 import { InstructionsEditor, instructionsSaveError } from "./InstructionsEditor";
+import { KnowledgeEditor, knowledgeDraftError } from "./KnowledgeEditor";
 import { OrderPreviewView } from "./OrderPreview";
 import { SectionTabs } from "./SectionTabs";
 import { type ModelsAnswer, StageModelsTable } from "./StageModelsTable";
@@ -20,14 +21,39 @@ export interface ContextTabProps {
 /** What became of the last save of one part of the tab. */
 export type SaveState = "idle" | "saving" | "saved" | { error: string };
 
-/** The three sections of the tab: the instructions and the files of the folder, the models by stage, an order as it leaves. */
-export type ContextSection = "instructions" | "models" | "preview";
+/**
+ * The five sections of the tab: what the project does, its schema, the instructions and the files
+ * of the folder, the models by stage, an order as it leaves.
+ */
+export type ContextSection = "business" | "schema" | "instructions" | "models" | "preview";
+
+/** What became of the last save, for each text of knowledge. */
+export type KnowledgeStates = Record<KnowledgePart, SaveState>;
+
+/** The two texts of knowledge of the project, as the tab holds them. */
+export interface KnowledgeView {
+  businessLogic: string;
+  dataSchema: string;
+  state: KnowledgeStates;
+  /** A draft by the assistant waiting to be read, by text. Null: none waits. */
+  draft: Record<KnowledgePart, string | null>;
+  /** The texts the assistant is writing at the same time: asked for one text, then for the other. */
+  drafting: Record<KnowledgePart, boolean>;
+  /** Why the last draft failed, and which text it was asked for. Null when none did. */
+  draftFailure: { part: KnowledgePart; message: string } | null;
+  onSave: (part: KnowledgePart, text: string) => Promise<void> | void;
+  onDraft: (part: KnowledgePart) => void;
+  onKeepDraft: (part: KnowledgePart) => void;
+  onRejectDraft: (part: KnowledgePart) => void;
+}
 
 export interface ContextTabViewProps {
   project: ProjectRecord;
   /** The section drawn. */
   section: ContextSection;
   onSection: (section: ContextSection) => void;
+  /** What the project does and its schema, their saves and their drafts. */
+  knowledge: KnowledgeView;
   /** What became of the last save of the instructions. */
   instructionsState: SaveState;
   /** What became of the last save of the models by stage. */
@@ -56,11 +82,12 @@ export interface ContextTabViewProps {
   onCloseReading: () => void;
 }
 
-/** The tab Contexte drawn, one section at a time under three tabs: the instructions and the files, the models by stage, an order as it leaves. It reads nothing, so a static render shows the section it is given. */
+/** The tab Contexte drawn, one section at a time under five tabs: what the project does, its schema, the instructions and the files, the models by stage, an order as it leaves. It reads nothing, so a static render shows the section it is given. */
 export const ContextTabView: React.FC<ContextTabViewProps> = ({
   project,
   section,
   onSection,
+  knowledge,
   instructionsState,
   modelsState,
   order,
@@ -81,11 +108,27 @@ export const ContextTabView: React.FC<ContextTabViewProps> = ({
   onCloseReading,
 }) => {
   const t = useT();
+  const knowledgeEditor = (part: KnowledgePart) => (
+    <KnowledgeEditor
+      part={part}
+      text={part === "businessLogic" ? knowledge.businessLogic : knowledge.dataSchema}
+      state={knowledge.state[part]}
+      draft={knowledge.draft[part]}
+      drafting={knowledge.drafting[part]}
+      draftFailure={knowledge.draftFailure?.part === part ? knowledge.draftFailure.message : null}
+      onSave={(text) => knowledge.onSave(part, text)}
+      onDraft={() => knowledge.onDraft(part)}
+      onKeepDraft={() => knowledge.onKeepDraft(part)}
+      onRejectDraft={() => knowledge.onRejectDraft(part)}
+    />
+  );
   return (
     <div className="ctx">
       <SectionTabs
         label={t("contextSectionsLabel")}
         sections={[
+          { id: "business", label: t("contextSubBusiness") },
+          { id: "schema", label: t("contextSubSchema") },
           { id: "instructions", label: t("contextSubInstructions") },
           { id: "models", label: t("contextSubModels") },
           { id: "preview", label: t("contextSubPreview") },
@@ -93,6 +136,8 @@ export const ContextTabView: React.FC<ContextTabViewProps> = ({
         value={section}
         onChange={onSection}
       />
+      {section === "business" ? knowledgeEditor("businessLogic") : null}
+      {section === "schema" ? knowledgeEditor("dataSchema") : null}
       {section === "instructions" ? (
         <>
           <InstructionsEditor instructions={project.instructions ?? ""} onChange={onSaveInstructions} state={instructionsState} />
@@ -157,12 +202,18 @@ const NO_MODELS: Record<AgentType, string[]> = { claude: [], zcode: [], hermes: 
 /** What became of one write of the tab: the record the daemon answered (even when the save was overtaken), or a refusal that only the last save shows. */
 type WriteOutcome = { kind: "answered"; record: ProjectRecord; fresh: boolean } | { kind: "refused"; error: unknown; fresh: boolean };
 
-/** The tab Contexte: the instructions of the project, an order as it leaves, the model by stage, the context files. */
+/** The tab Contexte: what the project does and its schema, the instructions of the project, an order as it leaves, the model by stage, the context files. */
 export const ContextTab: React.FC<ContextTabProps> = ({ project, refreshKey, onProject }) => {
   const t = useT();
-  const [section, setSection] = useState<ContextSection>("instructions");
+  const lang = useLang();
+  // The tab opens on what the project does: the first thing to read of a project, before how to work in it.
+  const [section, setSection] = useState<ContextSection>("business");
   const [instructionsState, setInstructionsState] = useState<SaveState>("idle");
   const [modelsState, setModelsState] = useState<SaveState>("idle");
+  const [knowledgeState, setKnowledgeState] = useState<KnowledgeStates>({ businessLogic: "idle", dataSchema: "idle" });
+  const [draft, setDraft] = useState<Record<KnowledgePart, string | null>>({ businessLogic: null, dataSchema: null });
+  const [drafting, setDrafting] = useState<Record<KnowledgePart, boolean>>({ businessLogic: false, dataSchema: false });
+  const [draftFailure, setDraftFailure] = useState<{ part: KnowledgePart; message: string } | null>(null);
   const [modelsAnswer, setModelsAnswer] = useState<ModelsAnswer | null>(null);
   const [order, setOrder] = useState("");
   const [preview, setPreview] = useState<OrderPreview | null>(null);
@@ -199,7 +250,7 @@ export const ContextTab: React.FC<ContextTabProps> = ({ project, refreshKey, onP
   // marks the pending map of the table, from its own date, never from the props.
   const saves = useRef(0);
   const write = useCallback(
-    async (patch: { instructions?: string; stageModels?: StageModels }): Promise<WriteOutcome> => {
+    async (patch: { instructions?: string; stageModels?: StageModels; businessLogic?: string; dataSchema?: string }): Promise<WriteOutcome> => {
       const mine = ++saves.current;
       try {
         const res = await api.updateProject(project.id, patch);
@@ -235,6 +286,50 @@ export const ContextTab: React.FC<ContextTabProps> = ({ project, refreshKey, onP
       }
     });
   };
+  const saveKnowledge = async (part: KnowledgePart, text: string) => {
+    // A failure of the draft ends once a text of this part is saved: the owner wrote it himself.
+    setDraftFailure((current) => (current?.part === part ? null : current));
+    setKnowledgeState((current) => ({ ...current, [part]: "saving" }));
+    const outcome = await write({ [part]: text });
+    // A refusal of the daemon is said in the words of the console; any other failure says what it was.
+    if (outcome.kind === "answered") setKnowledgeState((current) => ({ ...current, [part]: outcome.fresh ? "saved" : "idle" }));
+    else setKnowledgeState((current) => ({ ...current, [part]: outcome.fresh ? { error: instructionsSaveError(outcome.error, t("contextKnowledgeRefused")) } : "idle" }));
+  };
+  // A draft is asked, never kept by itself: it waits to be read, and the owner keeps it or not.
+  // Each text is asked for apart: one may still be written while the other is asked for.
+  const askDraft = (part: KnowledgePart) => {
+    setDrafting((current) => ({ ...current, [part]: true }));
+    setDraftFailure(null);
+    api.draftProjectKnowledge(project.id, part, lang).then(
+      (res) => {
+        setDraft((current) => ({ ...current, [part]: res.text }));
+        setDrafting((current) => ({ ...current, [part]: false }));
+        // A refusal of an earlier save of this text is history once a draft of it lands to be read.
+        setKnowledgeState((current) => ({ ...current, [part]: typeof current[part] === "object" ? "idle" : current[part] }));
+      },
+      (err) => {
+        setDrafting((current) => ({ ...current, [part]: false }));
+        setDraftFailure({
+          part,
+          message: knowledgeDraftError(err, {
+            noModel: t("contextDraftNoModel"),
+            unanswered: t("contextDraftUnanswered"),
+            failed: t("contextDraftFailed"),
+            colon: labelColon(lang),
+          }),
+        });
+      },
+    );
+  };
+  const keepDraft = (part: KnowledgePart) => {
+    const text = draft[part];
+    if (text === null) return;
+    // The editor has just put the draft into its field: it is saved from there, and it stays there
+    // to be corrected if the daemon refuses it.
+    setDraft((current) => ({ ...current, [part]: null }));
+    void saveKnowledge(part, text);
+  };
+  const rejectDraft = (part: KnowledgePart) => setDraft((current) => ({ ...current, [part]: null }));
   const foresee = () => {
     setPreviewState("running");
     api.previewOrder(project.id, { order, agentType: project.defaultAgent }).then(
@@ -263,6 +358,18 @@ export const ContextTab: React.FC<ContextTabProps> = ({ project, refreshKey, onP
       project={project}
       section={section}
       onSection={setSection}
+      knowledge={{
+        businessLogic: project.businessLogic ?? "",
+        dataSchema: project.dataSchema ?? "",
+        state: knowledgeState,
+        draft,
+        drafting,
+        draftFailure,
+        onSave: saveKnowledge,
+        onDraft: askDraft,
+        onKeepDraft: keepDraft,
+        onRejectDraft: rejectDraft,
+      }}
       instructionsState={instructionsState}
       modelsState={modelsState}
       order={order}

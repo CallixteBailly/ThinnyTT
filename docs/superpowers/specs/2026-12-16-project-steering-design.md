@@ -269,6 +269,7 @@ interface ProjectAction {
 - **List**: the same actions in one table, by status.
 - **The journal** says at its head: "Actions : 2 à faire, 1 en cours, 1 en revue", and one click opens the tab. The line comes only on a project with an open action: an empty board is reached by its tab.
 - **The launch of a scheduled task, a mission, an order typed in a session** creates no action: an action is planned, never inferred.
+- **Sessions on the board (2026-12-19)**: since most work is launched without a card, the board also stands the sessions of the project that no action carries, and creates none. A session at work, waiting for an agreement or to resume stands in `En cours`, after the cards of actions, one that runs first. A session at rest that began and stayed open stands in `En revue`, six at most, then one line counts the rest and opens the section Sessions. A session opened and never used stands nowhere. A session carried by an action is not drawn twice: the card of its action wears the state of the session.
 
 ### Skills
 

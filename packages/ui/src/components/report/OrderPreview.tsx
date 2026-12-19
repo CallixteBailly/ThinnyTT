@@ -14,6 +14,8 @@ const BLOCK_KEYS = {
   specialist: "contextBlockSpecialist",
   skills: "contextBlockSkills",
   instructions: "contextBlockInstructions",
+  "business-logic": "contextBlockBusinessLogic",
+  schema: "contextBlockSchema",
   memory: "contextBlockMemory",
   "computer-use": "contextBlockComputerUse",
   order: "contextBlockOrder",

@@ -14,6 +14,7 @@ import type {
   JarvisActionResult,
   JarvisMessage,
   JarvisMission,
+  KnowledgePart,
   LanguageCode,
   LearnedSkill,
   MemoryArea,
@@ -689,10 +690,21 @@ export const api = {
   },
 
   /** Changes what the owner sets on a project itself. */
-  async updateProject(id: string, patch: { productionBranch?: string | null; instructions?: string; stageModels?: StageModels }): Promise<{ project: ProjectRecord }> {
+  async updateProject(
+    id: string,
+    patch: { productionBranch?: string | null; instructions?: string; stageModels?: StageModels; businessLogic?: string; dataSchema?: string },
+  ): Promise<{ project: ProjectRecord }> {
     return requestJson<{ project: ProjectRecord }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
+    });
+  },
+
+  /** A draft of what a project does, or of its schema, written by the assistant from the folder. Read alone: nothing is kept until the owner saves it. */
+  async draftProjectKnowledge(id: string, part: KnowledgePart, lang: string): Promise<{ text: string }> {
+    return requestJson<{ text: string }>(`/api/projects/${encodeURIComponent(id)}/knowledge-draft`, {
+      method: "POST",
+      body: JSON.stringify({ part, lang }),
     });
   },
 

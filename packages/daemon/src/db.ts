@@ -51,7 +51,9 @@ import {
   normalizeStageModels,
   nextPosition,
   PROJECT_INSTRUCTIONS_MAX,
+  PROJECT_KNOWLEDGE_MAX,
   sanitizeWritingStyle,
+  type KnowledgePart,
   type ProjectAction,
   type ProjectRecord,
   type ProjectSkillScope,
@@ -115,6 +117,8 @@ interface ProjectRow {
   production_branch: string | null;
   instructions: string;
   stage_models_json: string;
+  business_logic?: string | null;
+  data_schema?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -388,6 +392,9 @@ function mapProjectRow(row: ProjectRow): ProjectRecord {
     productionBranch: row.production_branch ?? null,
     instructions: row.instructions,
     ...(Object.keys(stageModels).length > 0 ? { stageModels } : {}),
+    // A text of knowledge stands on the record once written: a project without one reads as it read before.
+    ...(row.business_logic ? { businessLogic: row.business_logic } : {}),
+    ...(row.data_schema ? { dataSchema: row.data_schema } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1444,6 +1451,16 @@ export class ThinnyDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN business_logic TEXT NOT NULL DEFAULT ''").run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN data_schema TEXT NOT NULL DEFAULT ''").run();
+    } catch {
+      // Column already exists
+    }
     this.db
       .query("CREATE INDEX IF NOT EXISTS idx_assistant_facts_project ON assistant_facts (project_id, updated_at DESC)")
       .run();
@@ -1647,6 +1664,19 @@ export class ThinnyDatabase {
     this.db
       .query("UPDATE projects SET stage_models_json = ?, updated_at = ? WHERE id = ?")
       .run(JSON.stringify(models), new Date().toISOString(), id);
+    return this.getProject(id);
+  }
+
+  /** Writes what the project does (its business logic) or its schema. The column is part of one of two statements, never a value. */
+  public setProjectKnowledge(id: string, part: KnowledgePart, text: string): ProjectRecord | null {
+    // A slice in UTF-16 units can halve a character: the ceiling counts code points instead.
+    const kept = Array.from(text).slice(0, PROJECT_KNOWLEDGE_MAX).join("");
+    const at = new Date().toISOString();
+    const write =
+      part === "businessLogic"
+        ? this.db.query("UPDATE projects SET business_logic = ?, updated_at = ? WHERE id = ?")
+        : this.db.query("UPDATE projects SET data_schema = ?, updated_at = ? WHERE id = ?");
+    write.run(kept, at, id);
     return this.getProject(id);
   }
 
