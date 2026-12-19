@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ASSISTANT_NAME,
+  EXPERT_MODE_AVAILABLE,
   isSessionVisibleInSlime,
   type ApprovalRequest,
   type ComputerUseStepEvent,
@@ -75,6 +76,8 @@ export interface SimpleWorkspaceProps {
   sessionContent: React.ReactNode;
   onChangeSection: (section: SimpleSection) => void;
   onChangeMode: (mode: ExperienceMode) => void;
+  /** Whether the Expert is open. While it is closed, the Simple draws neither its switch nor its Expert button. */
+  expertModeAvailable?: boolean;
   onToggleLanguage: (lang: UiLang) => void;
   onSendJarvis: (text: string, source: "voice" | "text") => Promise<void>;
   onDecideProposal: (id: string, accepted: boolean) => Promise<void>;
@@ -118,6 +121,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   sessionContent,
   onChangeSection,
   onChangeMode,
+  expertModeAvailable = EXPERT_MODE_AVAILABLE,
   onToggleLanguage,
   onSendJarvis,
   onDecideProposal,
@@ -292,24 +296,26 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="seg nod-mode-switch" role="group" aria-label={ntr(lang, "modeSwitchLabel")}>
-              <button
-                type="button"
-                className="seg-btn is-on"
-                aria-pressed="true"
-                onClick={() => onChangeMode("simple")}
-              >
-                {ntr(lang, "modeSimple")}
-              </button>
-              <button
-                type="button"
-                className="seg-btn"
-                aria-pressed="false"
-                onClick={() => onChangeMode("expert")}
-              >
-                {ntr(lang, "modeExpert")}
-              </button>
-            </div>
+            {expertModeAvailable && (
+              <div className="seg nod-mode-switch" role="group" aria-label={ntr(lang, "modeSwitchLabel")}>
+                <button
+                  type="button"
+                  className="seg-btn is-on"
+                  aria-pressed="true"
+                  onClick={() => onChangeMode("simple")}
+                >
+                  {ntr(lang, "modeSimple")}
+                </button>
+                <button
+                  type="button"
+                  className="seg-btn"
+                  aria-pressed="false"
+                  onClick={() => onChangeMode("expert")}
+                >
+                  {ntr(lang, "modeExpert")}
+                </button>
+              </div>
+            )}
 
             <nav className="nod-nav">
               <button
@@ -450,14 +456,16 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <b>{assistantName}</b>
               </div>
               <div className="nod-collapsed-spacer" />
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onChangeMode("expert")}
-              >
-                <IconSliders size={13} />
-                <span>{ntr(lang, "modeExpert")}</span>
-              </button>
+              {expertModeAvailable && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onChangeMode("expert")}
+                >
+                  <IconSliders size={13} />
+                  <span>{ntr(lang, "modeExpert")}</span>
+                </button>
+              )}
             </header>
           )}
 

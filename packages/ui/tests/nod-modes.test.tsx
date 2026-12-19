@@ -161,7 +161,8 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
 
     expect(html).toContain("nod-shell");
     expect(html).toContain("nod-starter-grid");
-    expect(html).toContain("nod-mode-switch");
+    // The Expert is closed: the Simple no longer draws its switch (expert-mode-closed.test.tsx).
+    expect(html).not.toContain("nod-mode-switch");
     // The projects have their entry in the sidebar, right after the chat.
     expect(html.indexOf('<span>Discuter</span>')).toBeGreaterThan(-1);
     expect(html.indexOf('<span>Projets</span>')).toBeGreaterThan(html.indexOf('<span>Discuter</span>'));

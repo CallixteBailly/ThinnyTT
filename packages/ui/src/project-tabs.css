@@ -876,3 +876,71 @@ details[open] > summary .ptab-chevron,
 .ctx-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
 .ctx-table th, .ctx-table td { padding: var(--sp-2); border-bottom: 1px solid var(--console-line); text-align: left; font-weight: 400; }
 .ctx-table thead th { color: var(--console-text-muted); font-size: var(--fs-12); }
+
+/* ============ The local servers of a project: one strip under the title of its page ============ */
+
+.psv {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  background: var(--console-strip);
+  font-size: var(--fs-12);
+  color: var(--console-text-muted);
+}
+
+.psv-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.psv-state,
+.psv-server {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.psv-host {
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--console-well);
+  font-size: var(--fs-12);
+  color: var(--console-text);
+}
+
+.psv-note { white-space: normal; }
+
+.psv-refusal { color: var(--signal-red-text); }
+
+/* The actions stand at the far end of the line, and wrap under it when the strip is narrow */
+.psv-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.psv-script { flex: none; width: 240px; }
+
+.psv-output { flex: 1 0 100%; }
+
+.psv-output summary { cursor: pointer; color: var(--console-text); }
+
+.psv-output pre {
+  max-height: 200px;
+  overflow: auto;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2);
+  background: var(--console-well);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  font-size: var(--fs-12);
+}

@@ -14,6 +14,8 @@ import { IconChevronLeft, IconFolder } from "./Icons";
 import type { SettingsTab } from "./SettingsPanel";
 import { ProjectTabBar } from "./report/ProjectTabBar";
 import { ProjectTabBody } from "./report/ProjectTabBody";
+import { ProjectServersBar } from "./ProjectServersBar";
+import type { ProjectServersHandle } from "../useProjectServers";
 
 export interface SimpleProjectsProps {
   lang: UiLang;
@@ -27,6 +29,8 @@ export interface SimpleProjectsProps {
   journal: ProjectJournal | null;
   /** Why the journal of the open project could not be read. */
   error: string | null;
+  /** The local servers of the open project, as `useProjectServers` reads them. Absent: nothing is said of them. */
+  servers?: ProjectServersHandle;
   onOpenProject: (projectId: string) => void;
   onBack: () => void;
   onSelectSession: (sessionId: string) => void;
@@ -57,6 +61,7 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   refreshKey,
   journal,
   error,
+  servers,
   onOpenProject,
   onBack,
   onSelectSession,
@@ -86,6 +91,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           <h1>{openProject.name}</h1>
           <p className="nod-project-path">{openProject.path}</p>
         </header>
+        {/* What listens from the folder, and what ThinnyTT launches there: a strip under the title */}
+        {servers && <ProjectServersBar read={servers} onLaunch={servers.launch} onStop={servers.stop} />}
         <ProjectTabBar tab={tab} onChange={setTab} showSessions={false} />
         <ProjectTabBody
           tab={tab}
