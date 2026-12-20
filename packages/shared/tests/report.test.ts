@@ -132,6 +132,9 @@ describe("The title and the words of a report page", () => {
     expect(reportText("<p>Elle a re&#231;u 12&#xA0;&euro; et &amp; un &#x25CF;</p>")).toBe("Elle a reçu 12 € et & un ●");
     // The words of a page that was not rebuilt skip what it hides.
     expect(reportText("<p>Un</p><script>var a = 1;</script><p>Deux</p>")).toBe("Un\nDeux");
+    // An emoji is not a word of the page: the character or the entity that writes it.
+    expect(reportTitle("<h1>🚀 Livraison</h1>")).toBe("Livraison");
+    expect(reportText("<p>Fait ✅ en 2 h &#128512;.</p><p>🚀</p><p>Suite &#x1F680; ici</p>")).toBe("Fait en 2 h .\nSuite ici");
   });
 });
 
@@ -270,6 +273,15 @@ describe("The HTML of a report page, rebuilt from its allowlist", () => {
     expect(keep("a\u0000b")).toBe("a\ufffdb");
     // Everything after `plaintext` is text.
     expect(keep("x<plaintext><b>rest</b>")).toBe("x&lt;b&gt;rest&lt;/b&gt;");
+  });
+
+  test("draws no emoji, the character or the number entity that writes one", () => {
+    expect(keep("<h1>🚀 Livraison</h1><p>Fait ✅ en 2 h &#128512; et &#x1F680;.</p>")).toBe(
+      "<h1> Livraison</h1><p>Fait en 2 h et .</p>"
+    );
+    // The signs are words: they stay, without their selector.
+    expect(keep("<p>© 2026</p>")).toBe("<p>© 2026</p>");
+    expect(keep("<p title=\"Avant 🚟\">Titre</p>")).toBe('<p title="Avant ">Titre</p>');
   });
 
   test("caps the spans, the attributes and the size", () => {

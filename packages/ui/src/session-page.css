@@ -10,20 +10,27 @@
 
 /* ============ Page frame ============ */
 
+/* The page is its own container: its head and its facts answer the width of the page itself,
+ * in the Simple workspace, where nothing else contains them, as in the Expert. */
 .session-page {
   flex: 1;
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  container: session / inline-size;
 }
 
+/* The head is 48px for a title on one line and grows for a title on two. Its actions pass under
+ * the title, on the right, when they no longer fit beside it: the title and its line then keep
+ * the whole width, and the line keeps its date and its state. */
 .session-top {
-  height: var(--h-head);
+  min-height: var(--h-head);
   flex: none;
   padding: 0 var(--sp-6);
   border-bottom: 1px solid var(--console-line);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
   min-width: 0;
@@ -37,27 +44,43 @@
 }
 
 .session-titlewrap {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
+/* A long title runs on two lines, then ends in an ellipsis; the whole of it is in its title. */
 .session-title {
   margin: 0;
   font-size: var(--fs-20);
   font-weight: 600;
   line-height: 1.2;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
+/* The facts of the session, then its state. What can be long (the project, the date) is cut
+ * first; the state is never cut. The state and its separator are one piece that does not
+ * shrink: alone in the row, a loose separator loses its spaces. */
 .session-meta {
   margin: var(--sp-1) 0 0;
   font-size: var(--fs-12);
   color: var(--console-text-faint);
   white-space: nowrap;
+  display: flex;
+  min-width: 0;
+}
+
+.session-meta-facts {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.session-meta-state {
+  flex: none;
 }
 
 /* Why the session is in error, as the daemon read it: a little clearer than the line above it. */
@@ -72,9 +95,35 @@
 
 .session-actions {
   flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+}
+
+/* Near the width where the actions pass under the title: the two rows of the head then breathe
+ * on its edges. */
+@container session (max-width: 767px) {
+  .session-top {
+    row-gap: var(--sp-2);
+    padding-top: var(--sp-2);
+    padding-bottom: var(--sp-2);
+  }
+}
+
+/* An approval waits in the transcript of a session: narrow, its buttons pass under the text, as
+ * under 720 px of the centre in the Expert. */
+@container session (max-width: 719px) {
+  .approval {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .approval-actions {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: var(--sp-2);
+    padding-left: 0;
+  }
 }
 
 /* ============ Tabs ============ */
@@ -140,12 +189,24 @@
   gap: var(--sp-4);
 }
 
-.session-col.is-transcript {
-  max-width: 800px;
+/* The page has one column. The diff alone starts on its left edge and takes the rest of the width. */
+.session-col.is-diff {
+  width: auto;
+  max-width: none;
+  margin: 0 0 0 max(0px, calc((100% - 760px) / 2));
 }
 
-.session-col.is-diff {
-  max-width: 1200px;
+/* A tab that holds nothing but its sentence says it in the middle of the pane. */
+.session-body > .session-col:has(> .inspector-empty-note:only-child) {
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+
+.session-body > .session-col.is-diff:has(> .inspector-empty-note:only-child) {
+  width: 100%;
+  margin: 0 auto;
 }
 
 .session-jump {
@@ -171,6 +232,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+}
+
+/* The composer is the reading column itself: same width, same edges. */
+.session-foot .composer {
+  margin: 0;
 }
 
 .session-foot .composer-reply {
@@ -275,8 +341,8 @@
   color: var(--console-text-faint);
 }
 
-/* From 720 to 1049 px of centre: the order leads with the result at its right, the rest follows */
-@container centre (max-width: 1049px) {
+/* From 720 to 1049 px of page: the order leads with the result at its right, the rest follows */
+@container session (max-width: 1049px) {
   .report-facts {
     grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr);
     grid-template-areas:
@@ -305,8 +371,8 @@
   }
 }
 
-/* Under 720 px of centre: two columns, the order and the task on a row of their own */
-@container centre (max-width: 719px) {
+/* Under 720 px of page: two columns, the order and the task on a row of their own */
+@container session (max-width: 719px) {
   .report-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:

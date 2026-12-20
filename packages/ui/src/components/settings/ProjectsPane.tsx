@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { AssistantFact, BaseSkill, ProjectSkillScope, SkillSourceInfo } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useLang, useT } from "../../i18n";
+import { PathText } from "../PathText";
 import { SkillScopeEditor } from "../SkillScopeEditor";
 import { formatDay } from "../chat/transcript";
 import {
@@ -168,7 +169,8 @@ export const ProjectsPane: React.FC<ProjectsPaneProps> = ({
               options={options}
               onChange={setChosen}
             />
-            <SettingRow label={s("projectFolder")} description={project.path} />
+            {/* A path is an identifier: the mono type, whole in the tooltip of the row, wrapped after its slashes */}
+            <SettingRow label={s("projectFolder")} description={<span className="is-code" title={project.path}><PathText value={project.path} /></span>} />
           </>
         )}
       </SettingGroup>

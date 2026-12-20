@@ -10,6 +10,8 @@ import { ReasoningBlock } from "./ReasoningBlock";
 import { ToolGroup } from "./ToolGroup";
 import { formatClock, lastHeardAt, turnText, type AgentTurn, type TranscriptTurn } from "./transcript";
 import { withFileLinks } from "./textLinks";
+import { agentWords } from "../../projectUtils";
+import { withSlashBreaks } from "../PathText";
 import { ChatActionsContext, useChatActions, type ChatActions } from "./ChatActions";
 
 type Translate = (key: TKey, vars?: Record<string, string | number>) => string;
@@ -121,7 +123,7 @@ const AgentTurnView: React.FC<{
                   <span className="msg-error-glyph" aria-hidden="true">
                     <IconAlert size={14} />
                   </span>
-                  <pre className="msg-error-text">{part.text}</pre>
+                  <pre className="msg-error-text">{withSlashBreaks(agentWords(part.text, lang))}</pre>
                   {isLast && failed && onRetry && (
                     <button
                       type="button"

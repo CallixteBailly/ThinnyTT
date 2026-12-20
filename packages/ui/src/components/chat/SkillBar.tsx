@@ -221,7 +221,7 @@ export const SkillBar: React.FC<SkillBarProps> = ({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void release(skill)}
                 >
-                  <IconClose size={10} />
+                  <IconClose size={12} />
                 </button>
               </span>
             );
@@ -239,7 +239,7 @@ export const SkillBar: React.FC<SkillBarProps> = ({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => restore(skill)}
                 >
-                  <IconPlus size={10} />
+                  <IconPlus size={12} />
                 </button>
               </span>
             );

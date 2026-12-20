@@ -1,5 +1,6 @@
 import {
   isSessionVisibleInSlime,
+  plainExcerpt,
   type AgentType,
   type ProjectRecord,
   type SessionStatus,
@@ -95,14 +96,36 @@ export function latestStreamLine(streamingText?: string): string {
 }
 
 /**
- * The summary the daemon keeps for a session, with the head it writes itself said in the language
- * of the console: it opens a summary of its own with "Error:" or "Running:", in English whatever
- * the language. The rest is the words of the agent and stands as written.
+ * What the daemon writes itself at the head of a text, in English whatever the language, said
+ * here in French. The last three are the errors of an agent that could not start.
  */
-function summaryIn(session: UiSession, lang?: UiLang): string {
-  const summary = session.lastSummary?.trim() || "";
-  if (lang !== "fr") return summary;
-  return summary.replace(/^Error:\s*/, "Erreur : ").replace(/^Running:\s*/, "En cours : ");
+const FRENCH_HEADS: [RegExp, string][] = [
+  [/^Error:\s*/, "Erreur : "],
+  [/^Running:\s*/, "En cours : "],
+  [/^Interrupted:\s*/, "Interrompu : "],
+  [/^ZCode not available \(node=missing, /, "ZCode est introuvable (node absent, "],
+  [/^ZCode not available \(/, "ZCode est introuvable ("],
+  [/^(Claude Code|Hermes) binary '(.+?)' not found in PATH/, "$1 est introuvable : $2 absent du PATH"],
+];
+
+/** A text of the daemon or of an agent, its head alone said in the language of the console. */
+export function agentWords(text: string, lang?: UiLang): string {
+  if (lang !== "fr") return text;
+  return FRENCH_HEADS.reduce((line, [head, words]) => line.replace(head, words), text);
+}
+
+/**
+ * A text written by an agent, as one plain line of the console: its head said in the language
+ * of the console (see `agentWords`), then the words of the agent, without the marks of its
+ * Markdown (a line of a list carries words, not marks) and without its emoji.
+ */
+export function agentLine(text: string | null | undefined, lang?: UiLang): string {
+  return agentWords(plainExcerpt(text ?? ""), lang);
+}
+
+/** The summary the daemon keeps for a session, as one plain line of the console (see `agentLine`). */
+export function sessionSummaryLine(session: Pick<UiSession, "lastSummary">, lang?: UiLang): string {
+  return agentLine(session.lastSummary, lang);
 }
 
 export function getSessionPreviewText(
@@ -119,7 +142,7 @@ export function getSessionPreviewText(
     if (streamLine) {
       return { text: streamLine, isLive: true };
     }
-    const fallbackSummary = summaryIn(session, lang);
+    const fallbackSummary = sessionSummaryLine(session, lang);
     if (fallbackSummary) {
       return { text: fallbackSummary, isLive: false };
     }
@@ -131,7 +154,7 @@ export function getSessionPreviewText(
   if (cause) return { text: cause, isLive: false };
 
   return {
-    text: summaryIn(session, lang),
+    text: sessionSummaryLine(session, lang),
     isLive: false,
   };
 }

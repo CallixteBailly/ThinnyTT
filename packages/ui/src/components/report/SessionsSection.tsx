@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import type { SessionRecord } from "@thinnytt/shared";
+import { plainExcerpt, type SessionRecord } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { failureLine } from "../../failureLine";
 import { useLang, useT, type TKey } from "../../i18n";
-import { AGENT_LABELS, formatRelativeTime } from "../../projectUtils";
+import { AGENT_LABELS, formatRelativeTime, sessionSummaryLine } from "../../projectUtils";
 import { SESSIONS_DONE_SHOWN, SESSION_STATES, sessionsByState, type SessionState } from "../../sessionsSection";
 
 /** The name of the group of each state. */
@@ -50,11 +50,12 @@ export const SessionRow: React.FC<SessionRowProps> = ({ state, session, nowMs, c
   const t = useT();
   const lang = useLang();
   const agent = AGENT_LABELS[session.agentType];
-  const title = session.title || t("journalSessionKind");
+  // A title and a summary are the words of an agent: drawn plain, without the marks of its Markdown nor its emoji.
+  const title = plainExcerpt(session.title) || t("journalSessionKind");
   // A session in error says the cause the daemon read when it read one; a session at work says what it writes.
   const cause = state === "error" ? failureLine(session, lang, nowMs) : null;
-  const live = state === "running" ? (session.progressText?.trim() ?? "") : "";
-  const shown = cause || live || session.lastSummary?.trim() || "";
+  const live = state === "running" ? plainExcerpt(session.progressText ?? "") : "";
+  const shown = cause || live || sessionSummaryLine(session, lang);
   const deletable = !atWork(session);
 
   const meta = [agent, formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang, nowMs)];

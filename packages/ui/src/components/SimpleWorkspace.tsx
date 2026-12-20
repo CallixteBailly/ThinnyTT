@@ -3,6 +3,7 @@ import {
   DEFAULT_ASSISTANT_NAME,
   EXPERT_MODE_AVAILABLE,
   isSessionVisibleInSlime,
+  plainExcerpt,
   type ApprovalRequest,
   type ComputerUseStepEvent,
   type ExperienceMode,
@@ -15,6 +16,7 @@ import {
   type SlimeStatePayload,
   type ThinnySettings,
   type UsageReport,
+  withoutEmojiMarkdown,
 } from "@thinnytt/shared";
 import {
   speakViaShellOrBrowser,
@@ -24,13 +26,13 @@ import {
   type UiSession,
   type VoiceSessionController,
 } from "../api";
-import { AGENT_LABELS, statusLabel, formatRelativeTime } from "../projectUtils";
+import { AGENT_LABELS, statusLabel, formatRelativeTime, sessionSummaryLine } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { slimeBlobClass } from "../slimeBlob";
 import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
-import { IconChevronLeft, IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
+import { IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
 import {
   IconChart,
   IconChat,
@@ -44,7 +46,7 @@ import { CopyButton } from "./chat/MessageActions";
 import { formatClock } from "./chat/transcript";
 import { LiveLine } from "./LiveLine";
 import { InlineApprovalCard, ProposalCard } from "./ProposalCard";
-import { TaskChip, TaskStack } from "./TaskStack";
+import { TaskChip, TaskStack, taskChipState } from "./TaskStack";
 import { formatUsd } from "./UsagePanel";
 
 export type SimpleSection = "chat" | "projects" | "tasks" | "usage" | "memory" | "settings";
@@ -176,6 +178,33 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
     const lower = trimmed.toLowerCase();
     return chatSlashCommands(lang).filter((item) => item.command.startsWith(lower));
   }, [input, lang]);
+  // The menu of the commands walks with the keyboard: up and down, Tab completes the name, Enter
+  // runs a complete name, Escape closes it until the text changes.
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const slashOpen = slashSuggestions.length > 0 && !slashDismissed;
+  const slashItem = slashOpen ? slashSuggestions[slashIndex] ?? slashSuggestions[0] : null;
+
+  const slashKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!slashOpen || !slashItem) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSlashIndex((i) => (i + 1) % slashSuggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSlashIndex((i) => (i - 1 + slashSuggestions.length) % slashSuggestions.length);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setSlashDismissed(true);
+    } else if (e.key === "Tab" || e.key === "Enter") {
+      e.preventDefault();
+      if (e.key === "Enter" && input.trim().toLowerCase() === slashItem.command.toLowerCase()) {
+        void sendText(slashItem.command, "text");
+      } else {
+        setInput(slashItem.command);
+      }
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -334,7 +363,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("chat");
                 }}
               >
-                <IconChat size={15} />
+                <IconChat size={16} />
                 <span>{ntr(lang, "navChat")}</span>
               </button>
 
@@ -347,7 +376,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("projects");
                 }}
               >
-                <IconFolder size={15} />
+                <IconFolder size={16} />
                 <span>{ntr(lang, "navProjects")}</span>
               </button>
 
@@ -360,7 +389,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("tasks");
                 }}
               >
-                <IconClock size={15} />
+                <IconClock size={16} />
                 <span>{ntr(lang, "navTasks")}</span>
                 {tasksBadgeCount > 0 && <em className="nod-nav-count">{tasksBadgeCount}</em>}
               </button>
@@ -374,7 +403,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("usage");
                 }}
               >
-                <IconChart size={15} />
+                <IconChart size={16} />
                 <span>{ntr(lang, "navUsage")}</span>
               </button>
 
@@ -387,7 +416,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("memory");
                 }}
               >
-                <IconMemory size={15} />
+                <IconMemory size={16} />
                 <span>{ntr(lang, "navMemory")}</span>
               </button>
             </nav>
@@ -423,20 +452,23 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   onChangeSection("settings");
                 }}
               >
-                <IconSettings size={15} />
+                <IconSettings size={16} />
                 <span>{ntr(lang, "navSettings")}</span>
               </button>
-              <div className="nod-lang-row">
+              {/* The language is the segmented control of the console, not two chips at the two ends of a row */}
+              <div className="seg nod-lang-row" role="group" aria-label={ntr(lang, "langSwitchLabel")}>
                 <button
                   type="button"
-                  className={`mini-btn${lang === "fr" ? " is-on" : ""}`}
+                  className={`seg-btn${lang === "fr" ? " is-on" : ""}`}
+                  aria-pressed={lang === "fr"}
                   onClick={() => onToggleLanguage("fr")}
                 >
                   FR
                 </button>
                 <button
                   type="button"
-                  className={`mini-btn${lang === "en" ? " is-on" : ""}`}
+                  className={`seg-btn${lang === "en" ? " is-on" : ""}`}
+                  aria-pressed={lang === "en"}
                   onClick={() => onToggleLanguage("en")}
                 >
                   EN
@@ -469,7 +501,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   className="btn btn-sm"
                   onClick={() => onChangeMode("expert")}
                 >
-                  <IconSliders size={13} />
+                  <IconSliders size={14} />
                   <span>{ntr(lang, "modeExpert")}</span>
                 </button>
               )}
@@ -477,13 +509,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
           )}
 
           {showSessionPage ? (
+            // The page of a session carries its own way back in its top bar: a second bar over
+            // it said "Retour au chat" while it came back to Taches or to a project as well.
             <div className="nod-session-wrap">
-              <div className="nod-session-back">
-                <button type="button" className="btn btn-sm" onClick={onBackFromSession}>
-                  <IconChevronLeft size={13} />
-                  <span>{ntr(lang, "backToChat")}</span>
-                </button>
-              </div>
               <div className="nod-session-body">{sessionContent}</div>
             </div>
           ) : section === "chat" ? (
@@ -498,7 +526,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
 
                       <div className="nod-starter-block">
                         <span className="nod-starter-heading">
-                          <IconSpark size={13} />
+                          <IconSpark size={12} />
                           {ntr(lang, "quickIdeasHeading")}
                         </span>
                         <div className="nod-starter-grid">
@@ -522,15 +550,14 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                       {jarvisMessages.map((msg) => {
                         const isUser = msg.role === "user";
                         const sessionActions = msg.actions.filter((a) => Boolean(a.sessionId));
+                        // The grammar of the thread of DESIGN.md: your message is a bubble, the
+                        // answer is plain text, and neither repeats a name. What asks for a
+                        // decision below is the only thing drawn as a card.
                         return (
                           <article
                             key={msg.id}
                             className={`nod-msg ${isUser ? "is-user" : "is-assistant"}`}
                           >
-                            <div className="nod-msg-meta">
-                              <b>{isUser ? (lang === "fr" ? "Vous" : "You") : assistantName}</b>
-                              <time dateTime={msg.createdAt}>{formatClock(msg.createdAt)}</time>
-                            </div>
                             <div className="nod-msg-body">
                               {isUser ? (
                                 <p className="nod-msg-plain">{msg.text}</p>
@@ -541,36 +568,54 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
 
                             {sessionActions.length > 0 && (
                               <div className="nod-msg-chips">
-                                {sessionActions.map((act, idx) => (
-                                  <TaskChip
-                                    key={`${msg.id}-act-${idx}`}
-                                    label={act.summary}
-                                    ok={act.ok}
-                                    onClick={() => onOpenSession(act.sessionId!)}
-                                  />
-                                ))}
+                                {sessionActions.map((act, idx) => {
+                                  // The chip tells the state of the session the action opened as it
+                                  // is today: its dot and its word, not the words the call left.
+                                  const linked = sessions.find((s) => s.id === act.sessionId);
+                                  return (
+                                    <TaskChip
+                                      key={`${msg.id}-act-${idx}`}
+                                      label={
+                                        linked
+                                          ? `${linked.title || linked.projectName || act.summary} : ${statusLabel(lang, linked.status)}`
+                                          : act.summary
+                                      }
+                                      ok={act.ok}
+                                      state={linked ? taskChipState(linked.status) : undefined}
+                                      onClick={() => onOpenSession(act.sessionId!)}
+                                    />
+                                  );
+                                })}
                               </div>
                             )}
 
-                            {!isUser && (
-                              <div className="nod-msg-foot">
-                                <CopyButton text={msg.text} />
-                                {msg.speechText && (
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    onClick={() =>
-                                      speakViaShellOrBrowser(
-                                        msg.speechText ?? msg.text,
-                                        msg.language as ResolvedLanguage,
-                                      )
-                                    }
-                                  >
-                                    <IconSpeaker size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                            <div className="nod-msg-foot">
+                              <span className="vh">{isUser ? (lang === "fr" ? "Vous" : "You") : assistantName}</span>
+                              <time dateTime={msg.createdAt} className="nod-msg-time">
+                                {formatClock(msg.createdAt)}
+                              </time>
+                              {!isUser && (
+                                <>
+                                  <CopyButton text={withoutEmojiMarkdown(msg.text)} />
+                                  {msg.speechText && (
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      title={ntr(lang, "msgReplay")}
+                                      aria-label={ntr(lang, "msgReplay")}
+                                      onClick={() =>
+                                        speakViaShellOrBrowser(
+                                          msg.speechText ?? msg.text,
+                                          msg.language as ResolvedLanguage,
+                                        )
+                                      }
+                                    >
+                                      <IconSpeaker size={14} />
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
                           </article>
                         );
                       })}
@@ -654,13 +699,18 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                     onViewAllTasks={() => onChangeSection("tasks")}
                   />
 
-                  {slashSuggestions.length > 0 && (
-                    <div className="nod-slash-menu" role="listbox">
-                      {slashSuggestions.map((item) => (
+                  {slashOpen && (
+                    <div className="nod-slash-menu" role="listbox" id="nod-slash-listbox" aria-label={ntr(lang, "composerCommands")}>
+                      {slashSuggestions.map((item, i) => (
                         <button
                           key={item.command}
                           type="button"
-                          className="nod-slash-item"
+                          role="option"
+                          aria-selected={i === slashIndex}
+                          id={`nod-slash-${i}`}
+                          tabIndex={-1}
+                          className={`nod-slash-item${i === slashIndex ? " is-on" : ""}`}
+                          onMouseEnter={() => setSlashIndex(i)}
                           onClick={() => void sendText(item.command, "text")}
                         >
                           <b>{item.command}</b>
@@ -688,18 +738,29 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                     <input
                       type="text"
                       className="nod-composer-input"
+                      role="combobox"
+                      aria-expanded={slashOpen}
+                      aria-controls="nod-slash-listbox"
+                      aria-autocomplete="list"
+                      aria-activedescendant={slashOpen && slashItem ? `nod-slash-${slashIndex}` : undefined}
+                      aria-label={ntr(lang, "composerInputLabel")}
                       value={input}
                       placeholder={ntr(lang, "composerPlaceholder", { name: assistantName })}
                       disabled={sendingJarvis}
-                      onChange={(e) => setInput(e.target.value)}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        setSlashIndex(0);
+                        setSlashDismissed(false);
+                      }}
+                      onKeyDown={slashKeyDown}
                     />
 
                     <button
                       type="submit"
-                      className="btn btn-go btn-sm"
+                      className="btn btn-go nod-composer-send"
                       disabled={sendingJarvis || !input.trim()}
                     >
-                      <IconSend size={13} />
+                      <IconSend size={14} />
                       <span>{ntr(lang, "composerSend")}</span>
                     </button>
                   </form>
@@ -712,71 +773,83 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
             <div className="nod-section-scroll">
               <header className="nod-section-header">
                 <h1>{ntr(lang, "navTasks")}</h1>
-                <p>
-                  {runningSessions.length > 0
-                    ? runningSessions.length === 1
-                      ? ntr(lang, "taskStackRunningOne")
-                      : ntr(lang, "taskStackRunningMany", { n: runningSessions.length })
-                    : ntr(lang, "taskStackIdle")}
-                </p>
+                <p>{ntr(lang, "tasksSubtitle")}</p>
               </header>
 
               <section className="nod-tasks-active">
-                <h2>{ntr(lang, "simpleTasksRunningSection")}</h2>
+                <h2>
+                  {ntr(lang, "simpleTasksRunningSection")}
+                  {openSessions.length > 0 && (
+                    <span className="nod-h-count" title={ntr(lang, "tasksSectionCount", { n: openSessions.length })}>
+                      {openSessions.length}
+                    </span>
+                  )}
+                </h2>
                 {openSessions.length === 0 ? (
                   <p className="field-hint">{ntr(lang, "simpleTasksEmpty")}</p>
                 ) : (
-                  <ul className="nod-card-list" ref={openListRef}>
-                    {openSessions.slice(0, 8).map((session) => (
-                      <li key={session.id} className="nod-item-card" data-session-id={session.id}>
-                        <div className="nod-item-main">
-                          <div className="nod-item-head">
-                            <i
-                              className={`dot dot-${session.status === "waiting_approval" ? "waiting" : session.status}`}
-                              aria-hidden="true"
-                            />
-                            <b>{session.title || session.projectName}</b>
-                            <span className="nod-chip">{AGENT_LABELS[session.agentType]}</span>
+                  <>
+                    <ul className="nod-card-list" ref={openListRef}>
+                      {openSessions.slice(0, 8).map((session) => (
+                        <li key={session.id} className="nod-item-card" data-session-id={session.id}>
+                          <div className="nod-item-main">
+                            <div className="nod-item-head">
+                              <i
+                                className={`dot dot-${session.status === "waiting_approval" ? "waiting" : session.status}`}
+                                aria-hidden="true"
+                              />
+                              <b>{plainExcerpt(session.title) || session.projectName}</b>
+                              <span className="nod-chip">{AGENT_LABELS[session.agentType]}</span>
+                            </div>
+                            {(session.lastSummary || failureLine(session, lang)) && (
+                              <p className="nod-item-text">{failureLine(session, lang) ?? sessionSummaryLine(session, lang)}</p>
+                            )}
+                            <div className="nod-item-meta">
+                              <span>{formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang)}</span>
+                              <span aria-hidden="true">·</span>
+                              {/* The word of the state wears the colour of its dot: a red dot with a grey word reads as two facts */}
+                              <span className={session.status === "error" ? "t-error" : session.status === "completed" ? "t-completed" : undefined}>
+                                {statusLabel(lang, session.status)}
+                              </span>
+                            </div>
                           </div>
-                          {(session.lastSummary || failureLine(session, lang)) && (
-                            <p className="nod-item-text">{failureLine(session, lang) ?? session.lastSummary}</p>
-                          )}
-                          <div className="nod-item-meta">
-                            <span>{statusLabel(lang, session.status)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang)}</span>
-                          </div>
-                        </div>
-                        <div className="nod-item-actions">
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() => onOpenSession(session.id)}
-                          >
-                            {ntr(lang, "taskStackOpen")}
-                          </button>
-                          {session.status === "error" && (
+                          <div className="nod-item-actions">
                             <button
                               type="button"
                               className="mini-btn"
-                              onClick={() => void onRetrySession(session.id)}
+                              onClick={() => onOpenSession(session.id)}
                             >
-                              {lang === "fr" ? "Réessayer" : "Retry"}
+                              {ntr(lang, "taskStackOpen")}
                             </button>
-                          )}
-                          {session.status === "running" && (
-                            <button
-                              type="button"
-                              className="mini-btn"
-                              onClick={() => void onCancelSession(session.id)}
-                            >
-                              {ntr(lang, "taskStackStop")}
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                            {session.status === "error" && (
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                onClick={() => void onRetrySession(session.id)}
+                              >
+                                {lang === "fr" ? "Réessayer" : "Retry"}
+                              </button>
+                            )}
+                            {session.status === "running" && (
+                              <button
+                                type="button"
+                                className="mini-btn"
+                                onClick={() => void onCancelSession(session.id)}
+                              >
+                                {ntr(lang, "taskStackStop")}
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {/* The list stops at eight rows: what it leaves out is counted, not hidden */}
+                    {openSessions.length > 8 && (
+                      <p className="field-hint nod-list-more">
+                        {ntr(lang, "tasksMoreSessions", { n: openSessions.length - 8 })}
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
 

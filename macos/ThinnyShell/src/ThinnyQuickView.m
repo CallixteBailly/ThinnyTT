@@ -139,16 +139,83 @@ static NSArray<NSString *> *ThinnyQuickMarks(void) {
     return @[@"**", @"__", @"~~", @"`"];
 }
 
-// The words of an agent as the interface writes them: the em dash of its prose is a hyphen here.
+// No emoji in the panel: the Slime shows the icons of the console and the words of the agents. The
+// ranges are those of the pictographs of Unicode, with what completes one (a selector, a joiner,
+// the cap of a key) and the indicators of a flag. In the symbols and the dingbats the pictographs
+// alone: a tick, a star or a bullet is a word and stays.
+typedef struct {
+    uint32_t from;
+    uint32_t count;
+} ThinnyQuickRange;
+
+static const ThinnyQuickRange kQuickEmojiRanges[] = {
+    {0x203C, 1}, {0x2049, 1}, {0x2139, 1}, {0x2194, 6}, {0x21A9, 2}, {0x231A, 2}, {0x2328, 1}, {0x23CF, 1},
+    {0x23E9, 11}, {0x23F8, 3}, {0x24C2, 1}, {0x25AA, 2}, {0x25B6, 1}, {0x25C0, 1}, {0x25FB, 4},
+    {0x2600, 5}, {0x260E, 1}, {0x2611, 1}, {0x2614, 2}, {0x2618, 1}, {0x261D, 1}, {0x2620, 1}, {0x2622, 2},
+    {0x2626, 1}, {0x262A, 1}, {0x262E, 2}, {0x2638, 3}, {0x2640, 1}, {0x2642, 1}, {0x2648, 12}, {0x265F, 2},
+    {0x2663, 1}, {0x2665, 2}, {0x2668, 1}, {0x267B, 1}, {0x267E, 2}, {0x2692, 6}, {0x2699, 1}, {0x269B, 2},
+    {0x26A0, 2}, {0x26A7, 1}, {0x26AA, 2}, {0x26B0, 2}, {0x26BD, 2}, {0x26C4, 2}, {0x26C8, 1}, {0x26CE, 2},
+    {0x26D1, 1}, {0x26D3, 2}, {0x26E9, 2}, {0x26F0, 6}, {0x26F7, 4}, {0x26FD, 1}, {0x2702, 1}, {0x2705, 1},
+    {0x2708, 6}, {0x270F, 1}, {0x2712, 1}, {0x2714, 1}, {0x2716, 1}, {0x271D, 1}, {0x2721, 1}, {0x2728, 1},
+    {0x2733, 2}, {0x2744, 1}, {0x2747, 1}, {0x274C, 1}, {0x274E, 1}, {0x2753, 3}, {0x2757, 1}, {0x2763, 2},
+    {0x2795, 3}, {0x27A1, 1}, {0x27B0, 1}, {0x27BF, 1}, {0x2934, 2}, {0x2B05, 3}, {0x2B1B, 2}, {0x2B50, 1},
+    {0x2B55, 1}, {0x3030, 1}, {0x303D, 1}, {0x3297, 1}, {0x3299, 1}, {0x200D, 1}, {0x20E3, 1}, {0xFE0F, 1},
+};
+
+static BOOL ThinnyQuickIsEmoji(uint32_t c) {
+    if (c >= 0x1F000 && c <= 0x1FAFF) {
+        return YES;
+    }
+    const NSUInteger count = sizeof(kQuickEmojiRanges) / sizeof(kQuickEmojiRanges[0]);
+    for (NSUInteger i = 0; i < count; i++) {
+        if (c >= kQuickEmojiRanges[i].from && c < kQuickEmojiRanges[i].from + kQuickEmojiRanges[i].count) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// The text without its emojis, read scalar by scalar: a digit keeps its place under the cap of a
+// key, and where an emoji stood between two spaces one remains.
+static NSString *ThinnyQuickWithoutEmoji(NSString *text) {
+    const NSUInteger length = text.length;
+    NSMutableString *out = [NSMutableString stringWithCapacity:length];
+    NSUInteger at = 0;
+    while (at < length) {
+        UniChar unit = [text characterAtIndex:at];
+        NSUInteger width = 1;
+        uint32_t c = unit;
+        if (unit >= 0xD800 && unit <= 0xDBFF && at + 1 < length) {
+            UniChar low = [text characterAtIndex:at + 1];
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                c = 0x10000 + ((uint32_t)(unit - 0xD800) << 10) + (low - 0xDC00);
+                width = 2;
+            }
+        }
+        if (!ThinnyQuickIsEmoji(c)) {
+            [out appendString:[text substringWithRange:NSMakeRange(at, width)]];
+        }
+        at += width;
+    }
+    while ([out containsString:@"  "]) {
+        [out replaceOccurrencesOfString:@"  " withString:@" " options:0 range:NSMakeRange(0, out.length)];
+    }
+    return out;
+}
+
+// The words of an agent as the interface writes them: no emoji, and the em dash of its prose is
+// a hyphen here.
 static NSString *ThinnyQuickWords(NSString *text) {
-    return [text stringByReplacingOccurrencesOfString:@"\u2014" withString:@"-"];
+    NSCharacterSet *space = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *clean = [ThinnyQuickWithoutEmoji(text) stringByTrimmingCharactersInSet:space];
+    return [clean stringByReplacingOccurrencesOfString:@"\u2014" withString:@"-"];
 }
 
 static NSString *ThinnyQuickNonEmpty(NSString *text) {
     if (![text isKindOfClass:[NSString class]] || text.length == 0) {
         return nil;
     }
-    NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *trimmed = [ThinnyQuickWithoutEmoji(text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     return trimmed.length > 0 ? trimmed : nil;
 }
 
@@ -382,7 +449,7 @@ NSString *ThinnyQuickReason(NSString *error) {
     });
     NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSString *key = known[trimmed];
-    return key ? ThinnyT(key) : text;
+    return key ? ThinnyT(key) : ThinnyQuickWords(text);
 }
 
 NSString *ThinnyQuickRecapExcerpt(NSString *recap) {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { BaseSkill, ProjectRecord, SkillSourceInfo, SkillSummary } from "@thinnytt/shared";
 import { api, openExternalUrl } from "../../api";
 import { useT } from "../../i18n";
+import { PathText } from "../PathText";
 import { capSkills, sourceSummaryKey } from "../../skillTools";
 import { SelectRow, SettingGroup, SettingNote, SettingRow, SwitchRow, useSettings, useStr } from "./primitives";
 
@@ -162,12 +163,12 @@ export const SkillsPane: React.FC<SkillsPaneProps> = ({
                   </p>
                   {requirement?.install && (
                     <p className="skill-source-line">
-                      {t("skillSourceInstall")} <code>{requirement.install}</code>
+                      {t("skillSourceInstall")} <code><PathText value={requirement.install} /></code>
                     </p>
                   )}
                   {server && (
                     <p className="skill-source-line" title={server}>
-                      {t("skillSourceMcp")} <code>{server}</code>
+                      {t("skillSourceMcp")} <code><PathText value={server} /></code>
                     </p>
                   )}
                 </li>

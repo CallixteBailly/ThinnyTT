@@ -168,7 +168,10 @@ describe("the outside services tab", () => {
 
   test("lends its tools once the daemon says so", () => {
     const html = renderBody(makeServices({ tools: ["linear_list_issues", "composio_gmail_list"] }));
-    expect(html).toContain("Outils prêtés à l'assistant : linear_list_issues, composio_gmail_list");
+    // Each tool lent is a name of the assistant: the mono type, on a chip.
+    expect(html).toContain(
+      "Outils prêtés à l'assistant : <code class=\"is-code\">linear_list_issues</code>, <code class=\"is-code\">composio_gmail_list</code>",
+    );
   });
 
   test("offers the instance of n8n, and its button to forget it, once one is saved", () => {
@@ -503,9 +506,7 @@ describe("the words of the outside services", () => {
 
   test("fill their placeholders and say the refusal of a key", () => {
     expect(itr("fr", "connectService", { service: "Gmail" })).toBe("Connecter Gmail");
-    expect(itr("en", "browserAvailable", { path: "/usr/bin/chromium" })).toBe(
-      "Available (/usr/bin/chromium)",
-    );
+    expect(itr("en", "browserReady")).toBe("Available");
     expect(itr("fr", "toolsLent", { tools: "linear_list_issues, composio_gmail_list" })).toBe(
       "Outils prêtés à l'assistant : linear_list_issues, composio_gmail_list",
     );

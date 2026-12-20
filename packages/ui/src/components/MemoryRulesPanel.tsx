@@ -9,7 +9,7 @@ import type {
   ThinnySettings,
 } from "@thinnytt/shared";
 import { api, type MemoryImportProjects } from "../api";
-import type { UiLang } from "../i18n";
+import { labelColon, type UiLang } from "../i18n";
 import { ntr, RULE_PRESETS, type NodKey } from "../nodStrings";
 import { IconCheck, IconClose, IconCopy, IconSearch } from "./Icons";
 import { IconDownload, IconEdit, IconMoon, IconRotate, IconUpload } from "./NodIcons";
@@ -80,7 +80,12 @@ export function memoryImportNote(
   lang: UiLang,
   result: { added: number; skipped: number; kept?: number; projects?: MemoryImportProjects },
 ): string {
-  const parts = [ntr(lang, "memoryImportResult", { added: result.added, skipped: result.skipped })];
+  // Each count takes the plural it calls for: 1 ajouté, 2 ajoutés.
+  const added = ntr(lang, result.added === 1 ? "memoryImportAddedOne" : "memoryImportAddedMany", { n: result.added });
+  const skipped = ntr(lang, result.skipped === 1 ? "memoryImportSkippedOne" : "memoryImportSkippedMany", {
+    n: result.skipped,
+  });
+  const parts = [`${added}, ${skipped}.`];
   // An export imported again into the base it came from says so, instead of counting its notes again.
   if (result.kept) parts.push(ntr(lang, "memoryImportKept", { count: result.kept }));
   const restored = result.projects?.restored ?? [];
@@ -311,7 +316,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
             className="btn btn-sm"
             onClick={() => setImportOpen((v) => !v)}
           >
-            <IconUpload size={13} />
+            <IconUpload size={14} />
             <span>{ntr(lang, "memoryImportBtn")}</span>
           </button>
           <button
@@ -319,7 +324,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
             className="btn btn-sm"
             onClick={() => void onExportMarkdown()}
           >
-            <IconDownload size={13} />
+            <IconDownload size={14} />
             <span>{ntr(lang, "memoryExportBtn")}</span>
           </button>
         </div>
@@ -341,14 +346,14 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
               aria-label={lang === "fr" ? "Fermer" : "Close"}
               onClick={() => setImportOpen(false)}
             >
-              <IconClose size={12} />
+              <IconClose size={14} />
             </button>
           </div>
           <p className="field-hint">{ntr(lang, "memoryImportStep1")}</p>
           <div className="nod-import-prompt">
             <pre>{importPrompt}</pre>
             <button type="button" className="btn btn-sm" onClick={() => void copyImportPrompt()}>
-              {promptCopied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+              {promptCopied ? <IconCheck size={14} /> : <IconCopy size={14} />}
               <span>{ntr(lang, promptCopied ? "memoryImportCopied" : "memoryImportCopyPrompt")}</span>
             </button>
           </div>
@@ -386,7 +391,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
               type="text"
               maxLength={200}
               value={factDraft}
-              placeholder={lang === "fr" ? "Ajouter un souvenir..." : "Add a memory..."}
+              placeholder={lang === "fr" ? "Ajouter un souvenir…" : "Add a memory…"}
               onChange={(e) => setFactDraft(e.target.value)}
             />
             <select
@@ -433,17 +438,18 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                   key={stage}
                   type="button"
                   className={`filter${stageFilter === stage ? " is-on" : ""}`}
-                  aria-pressed={stageFilter === stage}
-                  onClick={() => setStageFilter(stage)}
-                >
-                  {label}
-                  <em>{count}</em>
-                </button>
+              aria-pressed={stageFilter === stage}
+              onClick={() => setStageFilter(stage)}
+            >
+              {label}
+              {/* The count is written as the tabs write theirs: one way of counting on a page */}
+              <em> ({count})</em>
+            </button>
               ))}
             </div>
 
             <div className="nod-inline-search">
-              <IconSearch size={13} />
+              <IconSearch size={16} />
               <input
                 type="search"
                 className="nod-inline-search-input"
@@ -530,7 +536,11 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                           {fact.sourceExcerpt && (
                             <div className="nod-fact-source">
                               <span>
-                                {ntr(lang, "memorySourceLabel")} : « {fact.sourceExcerpt} »
+                                {ntr(lang, "memorySourceLabel")}
+                                {labelColon(lang)}
+                                {"« "}
+                                {fact.sourceExcerpt}
+                                {" »"}
                               </span>
                               {fact.sourceMessageId && onJumpToChat && (
                                 <button
@@ -563,8 +573,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                             disabled={busy}
                             onClick={() => startEditFact(fact)}
                           >
-                            <IconEdit size={11} />
-                            <span>{ntr(lang, "memoryEditBtn")}</span>
+                            {ntr(lang, "memoryEditBtn")}
                           </button>
                           {stage === "archived" ? (
                             <button
@@ -740,12 +749,15 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                     <div className="nod-item-actions">
                       <button
                         type="button"
-                        className="mini-btn"
+                        /* A rule at rest finds its way back by the action that lights it again: the go fill, as a paused routine */
+                        className={`mini-btn${rule.enabled ? "" : " btn-go"}`}
                         disabled={busy}
                         onClick={() => void runAction(() => onToggleRule(rule.id, !rule.enabled))}
                       >
                         {rule.enabled
-                          ? "Pause"
+                          ? lang === "fr"
+                            ? "Mettre en pause"
+                            : "Pause"
                           : lang === "fr"
                             ? "Activer"
                             : "Enable"}
@@ -768,7 +780,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
           <section className="nod-section-card">
             <div className="nod-section-head">
               <h3>
-                <IconMoon size={15} />
+                <IconMoon size={14} />
                 <span>{ntr(lang, "quietHoursTitle")}</span>
               </h3>
             </div>
@@ -878,7 +890,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                             }
                           }}
                         >
-                          <IconEdit size={11} />
+                          <IconEdit size={14} />
                           <span>{ntr(lang, "memoryEditBtn")}</span>
                         </button>
                         {skill.history.length > 0 && (
@@ -891,7 +903,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                               void runAction(() => onRollbackLearnedSkill(skill.id, prev.version));
                             }}
                           >
-                            <IconRotate size={11} />
+                            <IconRotate size={14} />
                             <span>
                               {ntr(lang, "skillsRollback", {
                                 v: skill.history[skill.history.length - 1]!.version,

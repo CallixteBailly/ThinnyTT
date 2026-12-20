@@ -8,6 +8,7 @@ import {
   type ThinnySettings,
 } from "@thinnytt/shared";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
+import { str } from "../../settingsStrings";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
   AGENT_TYPES,
@@ -76,8 +77,21 @@ export const AgentsPane: React.FC = () => {
     .filter((minutes) => minutes > 0)
     .sort((a, b) => a - b);
 
+  // The agent a new session starts with, when it is the one the daemon could not find. The tab
+  // wears a dot for it: the pane says the same, in words, where the reader lands.
+  const wanted = agents.find((agent) => agent.agentType === settings.defaultAgent);
+  const defaultAgentMissing =
+    wanted !== undefined &&
+    !wanted.installed &&
+    !(wanted.agentType === "acp" && !acpCommand.trim());
+
   return (
     <div className="settings-column">
+      {defaultAgentMissing && (
+        <p className="notice notice-err" role="status">
+          {str(lang, "agentMissingNotice", { agent: agentLabel(wanted.agentType, t) })}
+        </p>
+      )}
       <SettingGroup title={s("agentDefaultSection")} hint={s("defaultAgentDesc")}>
         <SelectRow
           id="set-default-agent"
@@ -114,6 +128,7 @@ export const AgentsPane: React.FC = () => {
           description={s("acpCommandDesc")}
           value={acpCommand}
           placeholder={t("acpCommandPlaceholder")}
+          mono
           onCommit={(next) => change({ acpCommand: next.trim() })}
         />
       </SettingGroup>

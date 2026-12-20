@@ -167,7 +167,18 @@ export const ContextTabView: React.FC<ContextTabViewProps> = ({
       {section === "preview" ? (
         <section className="journal-section" aria-labelledby="ctx-preview">
           <h2 id="ctx-preview" className="journal-head">{t("contextPreviewHead")}</h2>
-          <p className="skse-state">{t("contextTagHint")}</p>
+          {/* The tags that fix a stage, in the mono type: a mark to type, not a word to read */}
+          <p className="skse-state ctx-tag-hint">
+            {t("contextTagHintLead")}
+            {ORDER_TAGS.map((tag, index) => (
+              <React.Fragment key={tag}>
+                {index === 0 ? " " : index === ORDER_TAGS.length - 1 ? ` ${t("contextTagHintOr")} ` : ", "}
+                <code className="is-code">{tag}</code>
+              </React.Fragment>
+            ))}
+            {" "}
+            {t("contextTagHintTail")}
+          </p>
           <textarea className="skse-note ctx-order" value={order} rows={2} placeholder={t("contextPreviewPlaceholder")} aria-label={t("contextPreviewHead")} onChange={(event) => onOrder(event.target.value)} />
           <div className="kcard-actions">
             <button type="button" className="btn btn-sm btn-go" disabled={!order.trim() || previewRunning} onClick={onForesee}>
@@ -198,6 +209,9 @@ export const ContextTabView: React.FC<ContextTabViewProps> = ({
 };
 
 const NO_MODELS: Record<AgentType, string[]> = { claude: [], zcode: [], hermes: [], acp: [] };
+
+/** The five tags that fix the stage of an order, in the order the hint names them. */
+const ORDER_TAGS = ["#plan", "#impl", "#tests", "#revue", "#docs"] as const;
 
 /** What became of one write of the tab: the record the daemon answered (even when the save was overtaken), or a refusal that only the last save shows. */
 type WriteOutcome = { kind: "answered"; record: ProjectRecord; fresh: boolean } | { kind: "refused"; error: unknown; fresh: boolean };

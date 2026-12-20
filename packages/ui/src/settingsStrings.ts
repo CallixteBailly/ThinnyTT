@@ -37,6 +37,7 @@ export const SETTINGS_STRINGS = {
     attentionKey: "clé API de l'assistant manquante",
     attentionPermission: "autorisation macOS requise",
     attentionAgent: "agent introuvable",
+    agentMissingNotice: "{agent} est introuvable sur ce Mac. Une nouvelle session ne peut pas démarrer avec lui : installe-le, ou choisis un autre agent par défaut plus bas sur cette page.",
     saveFailed: "Le démon n'a pas gardé ce réglage : il est revenu à sa valeur d'avant.",
     // Général
     langDesc:
@@ -181,7 +182,7 @@ export const SETTINGS_STRINGS = {
     agentProgramLabel: "Programme de {agent}",
     agentNodeProgram: "Programme Node.js",
     agentNodeProgramDesc: "Le programme Node.js qui lance ZCode.",
-    acpCommandDesc: "La commande qui lance l'agent ACP personnalisé. Sans commande, il reste non configuré.",
+    acpCommandDesc: "Facultatif. La commande qui lance l'agent ACP personnalisé. Sans commande, il reste non configuré.",
     compactionDesc:
       "Part de la fenêtre de contexte à partir de laquelle une session est compactée une fois son tour fini. Claude Code et ZCode suivent cette ligne ; Hermes garde la sienne.",
     turnIdleDesc:
@@ -219,9 +220,9 @@ export const SETTINGS_STRINGS = {
     usageLimitsSection: "Limites de dépense",
     usageLimitsHint:
       "Les mêmes limites que dans Activité et budget, où leur ligne se dessine sur la courbe du mois.",
-    usageLimitDesc: "La dépense du mois au-delà de laquelle ThinnyTT le signale.",
+    usageLimitDesc: "La dépense du mois au-delà de laquelle ThinnyTT le signale. Vide : aucune limite.",
     usageCheckInDesc:
-      "Quand une session qui poursuit un objectif a dépensé ce montant, son objectif se met en pause et attend ton accord pour continuer.",
+      "Quand une session qui poursuit un objectif a dépensé ce montant, son objectif se met en pause et attend ton accord pour continuer. Vide : aucune alerte.",
     usageSaved: "Limite enregistrée.",
     usageSaveFailed: "Le démon n'a pas gardé cette limite.",
     quietHoursRange: "Plage",
@@ -308,6 +309,7 @@ export const SETTINGS_STRINGS = {
     attentionKey: "assistant API key missing",
     attentionPermission: "a macOS permission is required",
     attentionAgent: "an agent is missing",
+    agentMissingNotice: "{agent} cannot be found on this Mac. A new session cannot start with it: install it, or choose another default agent lower on this page.",
     saveFailed: "The daemon did not keep this setting: it went back to its previous value.",
     langDesc:
       "Language of the console, of the voice and of the assistant's replies. Auto follows the language of this Mac.",
@@ -443,7 +445,7 @@ export const SETTINGS_STRINGS = {
     agentProgramLabel: "Program of {agent}",
     agentNodeProgram: "Node.js program",
     agentNodeProgramDesc: "The Node.js program that launches ZCode.",
-    acpCommandDesc: "The command that launches the custom ACP agent. Without a command, it stays unconfigured.",
+    acpCommandDesc: "Optional. The command that launches the custom ACP agent. Without a command, it stays unconfigured.",
     compactionDesc:
       "Share of the context window from which a session is compacted once its turn ended. Claude Code and ZCode follow this line; Hermes keeps its own.",
     turnIdleDesc:
@@ -481,9 +483,9 @@ export const SETTINGS_STRINGS = {
     usageLimitsSection: "Spending limits",
     usageLimitsHint:
       "The same limits as in Usage & Budget, where their line is drawn on the curve of the month.",
-    usageLimitDesc: "The spending of the month past which ThinnyTT says so.",
+    usageLimitDesc: "The spending of the month past which ThinnyTT says so. Blank: no limit.",
     usageCheckInDesc:
-      "When a session working toward an objective has spent this amount, its objective pauses and waits for your word to go on.",
+      "When a session working toward an objective has spent this amount, its objective pauses and waits for your word to go on. Blank: no alert.",
     usageSaved: "Limit saved.",
     usageSaveFailed: "The daemon did not keep this limit.",
     quietHoursRange: "Window",

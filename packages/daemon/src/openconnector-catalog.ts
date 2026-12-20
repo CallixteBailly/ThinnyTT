@@ -12,6 +12,7 @@
  * read as what it means in English too, since the catalog names its actions in English. Everything
  * here reads in memory and calls nothing. The design of the whole: docs/superpowers/specs/2026-12-18-open-connector-design.md.
  */
+import { plainExcerpt, withoutEmoji } from "@thinnytt/shared";
 import bundled from "./data/openconnector-catalog.json";
 
 /** A service as the runtime names it: lower case letters, digits, "_" and "-". */
@@ -136,13 +137,15 @@ export function bundledCatalog(): BundledCatalog {
   for (const [service, list] of FILE.actions) {
     const kept: ActionTitle[] = [];
     for (const [id, description, nature] of list) {
-      kept.push([id, description, nature === "read" || nature === "write" || nature === "destructive" ? nature : ""]);
+      // A vendor title carries an emoji and the marks of Markdown: the console shows none of
+      // them, the words stay.
+      kept.push([id, plainExcerpt(description) || description, nature === "read" || nature === "write" || nature === "destructive" ? nature : ""]);
     }
     titles.set(service, kept);
   }
   const services: CatalogService[] = FILE.services.map(([service, displayName, homepageUrl, categories, scenario, authTypes, actionCount, [reads, writes, destructive]]) => ({
     service,
-    displayName: displayName || service,
+    displayName: withoutEmoji(displayName).trim() || service,
     homepageUrl,
     categories,
     scenario,
@@ -198,10 +201,10 @@ export function mergeServices(runtime: readonly RuntimeServiceRow[] | null): Cat
     if (!mine) {
       merged.push({
         service: row.service,
-        displayName: row.displayName || row.service,
+        displayName: withoutEmoji(row.displayName).trim() || row.service,
         homepageUrl: row.homepageUrl ?? null,
         categories: row.categories,
-        scenario: row.scenario ?? "",
+        scenario: withoutEmoji(row.scenario ?? ""),
         authTypes: row.authTypes,
         actionCount: null,
         reads: 0,
@@ -212,9 +215,9 @@ export function mergeServices(runtime: readonly RuntimeServiceRow[] | null): Cat
     } else {
       merged.push({
         ...mine,
-        displayName: row.displayName || mine.displayName,
+        displayName: withoutEmoji(row.displayName).trim() || mine.displayName,
         categories: row.categories.length ? row.categories : mine.categories,
-        scenario: row.scenario || mine.scenario,
+        scenario: withoutEmoji(row.scenario ?? "") || mine.scenario,
         authTypes: row.authTypes.length ? row.authTypes : mine.authTypes,
         homepageUrl: row.homepageUrl ?? mine.homepageUrl,
         inRuntime: true,

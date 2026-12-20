@@ -175,6 +175,7 @@ export const ByokPane: React.FC = () => {
             description={s("byokSlotModelDesc", { model: defaultModel ?? "" })}
             value={binding.model}
             placeholder={defaultModel || "model-id"}
+            mono
             onCommit={(next) => void change(patchSlot(which, { model: next.trim() }))}
           />
         )}

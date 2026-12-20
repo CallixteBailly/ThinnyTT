@@ -134,7 +134,7 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, ses
             }}
           >
             <input className="report-search" value={title} placeholder={t("actionsAddPlaceholder")} aria-label={t("actionTitleLabel")} onChange={(event) => setTitle(event.target.value)} />
-            <button type="submit" className="btn btn-sm btn-go" disabled={busy || !title.trim()}>
+            <button type="submit" className="btn btn-go" disabled={busy || !title.trim()}>
               {t("actionsAdd")}
             </button>
             <div className="seg" role="group" aria-label={t("actionsViewLabel")}>

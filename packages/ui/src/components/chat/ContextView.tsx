@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import type { SessionGoal, SessionGoalPhase, SessionUsageSummary } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { useLang, useT, type TKey } from "../../i18n";
+import { PathText } from "../PathText";
+import { CopyButton } from "./MessageActions";
 
 export interface ContextViewProps {
   session: UiSession;
@@ -143,7 +145,9 @@ export const ContextView: React.FC<ContextViewProps> = ({
             </button>
           </form>
         )}
-        <p className="task-hint">{t("goalHint")}</p>
+        <p className="task-hint">
+          {t("goalHintLead")} <code className="is-code">OBJECTIF_ATTEINT</code> {t("goalHintTail")}
+        </p>
       </section>
 
       <section className="taskblock" aria-label={t("usageTitle")}>
@@ -196,10 +200,17 @@ export const ContextView: React.FC<ContextViewProps> = ({
         <div className="taskblock-head">
           <h3>{t("directory")}</h3>
         </div>
-        <p className="context-path" title={session.cwd}>
-          {session.cwd}
-        </p>
-        {gitBranch && <p className="task-hint">{t("branchLine", { branch: gitBranch })}</p>}
+        <div className="context-path-row">
+          <p className="context-path" title={session.cwd}>
+            <PathText value={session.cwd} />
+          </p>
+          <CopyButton text={session.cwd} label="copyPath" />
+        </div>
+        {gitBranch && (
+          <p className="task-hint">
+            {t("branchLineLead")} <code className="is-code">{gitBranch}</code>
+          </p>
+        )}
       </section>
     </div>
   );

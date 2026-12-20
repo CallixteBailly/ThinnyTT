@@ -108,11 +108,15 @@ details[open] > summary .ptab-chevron,
 .journal-subhead .journal-count { margin-left: var(--sp-2); }
 
 /* Facts side by side, a hairline between two and no box inside a box */
+/* Each field carries its inset inside it, so the text of the first one would stand 16 px right of
+   the axis of the page: the grid runs under that inset on both sides. Its edge draws nothing. */
 .inspect-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 1px;
   overflow: hidden;
+  margin-right: calc(-1 * var(--sp-4));
+  margin-left: calc(-1 * var(--sp-4));
   background: var(--console-line);
   border-radius: var(--radius);
 }
@@ -165,7 +169,12 @@ details[open] > summary .ptab-chevron,
 
 .report-when { font-size: var(--fs-12); color: var(--console-text); }
 
-.report-actions {
+/* One sentence: its two halves touch with a space, and it stands as tall as the buttons beside it */
+.report-line { display: inline-flex; align-items: center; min-height: 28px; }
+
+/* Its own name too: `.report-actions` is the actions of the report of a session (session-page.css),
+   and they carry 16 px of air above them, which lifted these buttons off the line of the bar. */
+.report-bar-actions {
   display: flex;
   gap: var(--sp-2);
   margin-left: auto;
@@ -175,7 +184,7 @@ details[open] > summary .ptab-chevron,
 .report-path {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
+  font-size: var(--fs-12);
   color: var(--console-text-faint);
   overflow-wrap: anywhere;
 }
@@ -615,6 +624,12 @@ details[open] > summary .ptab-chevron,
   color: var(--console-text-faint);
 }
 
+/* The time of a session card always stands under its state and its agent: on a narrow card it
+   wrapped on some cards and not on others */
+.kcard-session .kcard-meta > span:last-child {
+  flex-basis: 100%;
+}
+
 .kchip {
   padding: 0 var(--sp-2);
   font-size: var(--fs-11);
@@ -782,10 +797,8 @@ details[open] > summary .ptab-chevron,
 
 /* The mark of a group sits on the line of its name, and its count wears its colour */
 .journal-head > .dot { align-self: center; }
-.journal-count.is-running { color: var(--signal-yellow-text); }
-.journal-count.is-waiting { color: var(--console-text-muted); }
-.journal-count.is-error { color: var(--signal-red-text); }
-.journal-count.is-done { color: var(--signal-green-text); }
+
+/* A count is a figure in the neutral ink: the dot of its heading says the state, and never a colour says a figure */
 
 /* The second click, the one that deletes, is the only danger of the section */
 .ksess .mini-btn.btn-danger { background: var(--signal-red-dim); color: var(--signal-red-text); }
@@ -805,6 +818,21 @@ details[open] > summary .ptab-chevron,
 
 .skse-list { list-style: none; margin: 0; padding: 0; }
 
+/* The sources of a project read as columns: the name takes the width of the longest one, the count
+   the width of its longest line, and the state follows. A column stands under the same column
+   from row to row. */
+.skse-list.is-sources {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+}
+
+.skse-list.is-sources > .skse-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: var(--sp-4);
+}
+
 .skse-row {
   display: flex;
   flex-wrap: wrap;
@@ -819,6 +847,7 @@ details[open] > summary .ptab-chevron,
 .skse-main { display: flex; flex-direction: column; flex: 1 1 240px; min-width: 0; }
 .skse-desc { font-size: var(--fs-12); color: var(--console-text-muted); }
 .skse-state { font-size: var(--fs-12); color: var(--console-text-muted); }
+.skse-absent { color: var(--console-text-faint); }
 
 .skse-switch { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); color: var(--console-text); }
 
@@ -839,7 +868,8 @@ details[open] > summary .ptab-chevron,
   border-radius: var(--radius);
   color: var(--console-text);
   font: inherit;
-  resize: vertical;
+  /* Three rows and a ceiling of characters: no grip in the corner of a box that is sized for its text */
+  resize: none;
 }
 
 .skread-body { font-size: var(--fs-14); }
@@ -863,6 +893,9 @@ details[open] > summary .ptab-chevron,
 .ctx { display: flex; flex-direction: column; gap: var(--sp-6); }
 .ctx-instructions { min-height: 132px; }
 .ctx-order { min-height: 56px; }
+/* A sentence or a count of a section is a child of its section like the others: the gap of the
+   section spaces it. The margin a browser gives a paragraph (1em, so 12px) came on top of it. */
+.ctx p.skse-state { margin: 0; }
 .ctx-preview { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4); }
 .ctx-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-14); }
 .ctx-facts dt { color: var(--console-text-muted); }
@@ -922,7 +955,15 @@ details[open] > summary .ptab-chevron,
   text-overflow: ellipsis;
 }
 
-.psv-note { white-space: normal; }
+.psv-note,
+.psv-cause { white-space: normal; }
+
+/* Why the ports could not be read, said after the sentence: the words of the daemon as it wrote
+   them when its cause is not known */
+.psv-cause {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 .psv-refusal { color: var(--signal-red-text); }
 

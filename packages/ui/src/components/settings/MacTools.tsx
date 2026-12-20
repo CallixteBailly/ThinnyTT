@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, type IsolatedBrowserStatusPayload, type VaultStatePayload } from "../../api";
 import { useLang } from "../../i18n";
 import { itr } from "../../integrationsStrings";
+import { PathText } from "../PathText";
 import {
   SelectRow,
   SettingBlock,
@@ -92,15 +93,21 @@ export const IsolatedBrowserGroupBody: React.FC<{
         ]}
         onChange={(value) => void change({ isolatedBrowserRunner: value === "docker" ? "docker" : "chrome" })}
       />
-      {/* The row says how the browser stands: nothing before the daemon answered */}
+      {/* The row says how the browser stands: the word of its state, then what runs it in the mono
+          type on a line of its own. Nothing before the daemon answered. */}
       <SettingRow
         description={
           browser ? (
-            <strong className={browser.available ? "t-completed" : settings.isolatedBrowserEnabled ? "t-error" : "t-idle"}>
-              {browser.available
-                ? itr(lang, "browserAvailable", { path: browser.binaryPath ?? browser.runner })
-                : itr(lang, "browserUnavailable")}
-            </strong>
+            <>
+              <strong className={browser.available ? "t-completed" : settings.isolatedBrowserEnabled ? "t-error" : "t-idle"}>
+                {browser.available ? itr(lang, "browserReady") : itr(lang, "browserUnavailable")}
+              </strong>
+              {browser.available && (browser.binaryPath || browser.runner) && (
+                <span className="is-code is-line">
+                  <PathText value={browser.binaryPath || browser.runner} />
+                </span>
+              )}
+            </>
           ) : undefined
         }
         note={

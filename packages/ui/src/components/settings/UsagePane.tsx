@@ -80,7 +80,6 @@ export const UsagePane: React.FC = () => {
           description={s("usageLimitDesc")}
           note={noteOf("monthlyBudgetUsd")}
           live
-          wide
         >
           <input
             id="set-usage-budget"
@@ -89,7 +88,7 @@ export const UsagePane: React.FC = () => {
             min="0"
             step="0.01"
             value={budget.value}
-            placeholder={ntr(lang, "usageMonthlyLimitPlaceholder")}
+            placeholder={ntr(lang, "usageMonthlyLimitExample")}
             onChange={budget.onChange}
             onBlur={budget.onBlur}
             onKeyDown={budget.onKeyDown}
@@ -100,7 +99,6 @@ export const UsagePane: React.FC = () => {
           htmlFor="set-usage-check-in"
           description={s("usageCheckInDesc")}
           note={noteOf("taskCheckInUsd")}
-          wide
         >
           <input
             id="set-usage-check-in"
@@ -109,7 +107,7 @@ export const UsagePane: React.FC = () => {
             min="0"
             step="0.01"
             value={checkIn.value}
-            placeholder={ntr(lang, "usageCheckInPlaceholder")}
+            placeholder={ntr(lang, "usageCheckInExample")}
             onChange={checkIn.onChange}
             onBlur={checkIn.onBlur}
             onKeyDown={checkIn.onKeyDown}

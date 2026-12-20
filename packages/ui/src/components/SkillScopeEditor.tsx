@@ -256,7 +256,7 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
       {failure ? <p className="journal-empty t-error">{failure}</p> : null}
       <section className="journal-section" aria-labelledby={head("sources")}>
         <Head id={head("sources")} className="journal-head">{t("inspectSourcesHead")}</Head>
-        <ul className="skse-list">
+        <ul className="skse-list is-sources">
           {sources.map((item) => (
             <li key={item.id} className="skse-row">
               <label className="skse-switch">
@@ -264,7 +264,8 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
                 <span>{item.name}</span>
               </label>
               <span className="skse-state">{t(item.count === 1 ? "skillCountOne" : "skillCountMany", { count: item.count })}</span>
-              {!item.ready ? <span className="skse-state">{t("skillsSourceNotReady")}</span> : null}
+              {/* A state, not a second count: the faint ink and a dot that ties it to the line */}
+              {!item.ready ? <span className="skse-state skse-absent">· {t("skillsSourceNotReady")}</span> : null}
             </li>
           ))}
         </ul>

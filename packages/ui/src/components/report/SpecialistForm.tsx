@@ -50,7 +50,7 @@ const Chips: React.FC<{ label: string; items: string[]; placeholder: string; onC
             <span key={item} className="skill-chip">
               <span className="skill-chip-name">{item}</span>
               <button type="button" className="skill-chip-x" aria-label={remove} title={remove} onClick={() => onChange(items.filter((kept) => kept !== item))}>
-                <IconClose size={10} />
+                <IconClose size={12} />
               </button>
             </span>
           );

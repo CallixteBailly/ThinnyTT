@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SessionDiagnosis, SessionMessage, SessionRecord } from "@thinnytt/shared";
 import { SimpleBoard } from "../src/components/SimpleBoard";
 import { SessionPage } from "../src/components/SessionPage";
-import { failureLine, recoveryNote } from "../src/failureLine";
+import { failureLine, recoveryNote, serverCauseLine } from "../src/failureLine";
 import { LangProvider } from "../src/i18n";
-import { getSessionPreviewText } from "../src/projectUtils";
+import { agentWords, getSessionPreviewText, sessionSummaryLine } from "../src/projectUtils";
 
 /** The clock of the tests: the limit written below comes back an hour later. */
 const NOW = Date.parse("2026-12-17T05:00:00.000Z");
@@ -82,7 +82,13 @@ describe("why a session is in error, in the words of the console", () => {
     );
     // Any other note is the daemon's.
     expect(recoveryNote("Scheduled task started: Test", "fr")).toBeNull();
-    expect(recoveryNote("Turn interrupted: ThinnyTT was restarted while the agent was working. Send the order again, or use /retry.", "fr")).toBeNull();
+    // The note of a restart, as the daemon wrote it before it ran orders again by itself.
+    expect(recoveryNote("Turn interrupted: ThinnyTT was restarted while the agent was working. Send the order again, or use /retry.", "fr")).toBe(
+      "Tour coupé : ThinnyTT a été relancé pendant le travail. Renvoie l'ordre, ou utilise /retry.",
+    );
+    expect(recoveryNote("Turn interrupted: ThinnyTT was restarted while the agent was working.", "fr")).toBe(
+      "Tour coupé : ThinnyTT a été relancé pendant le travail.",
+    );
   });
 
   test("the row of a failed session says the cause, else the words of the agent as they are", () => {
@@ -121,6 +127,47 @@ describe("why a session is in error, in the words of the console", () => {
     const running = { ...session("running"), lastSummary: "Running: Add the search bar" };
     expect(getSessionPreviewText(running, undefined, "fr").text).toBe("En cours : Add the search bar");
     expect(getSessionPreviewText(running, undefined, "en").text).toBe("Running: Add the search bar");
+    expect(sessionSummaryLine({ lastSummary: "Interrupted: by the owner" }, "fr")).toBe("Interrompu : by the owner");
+  });
+
+  test("the error of an agent that could not start is said in French, its identifiers as they are", () => {
+    const raw = "ZCode not available (node=missing, script=/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs)";
+    expect(agentWords(raw, "fr")).toBe(
+      "ZCode est introuvable (node absent, script=/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs)",
+    );
+    expect(agentWords("ZCode not available (node=/usr/local/bin/node, script=/x.cjs)", "fr")).toBe(
+      "ZCode est introuvable (node=/usr/local/bin/node, script=/x.cjs)",
+    );
+    expect(agentWords("Claude Code binary 'claude' not found in PATH", "fr")).toBe(
+      "Claude Code est introuvable : claude absent du PATH",
+    );
+    expect(agentWords("Hermes binary 'hermes' not found in PATH", "fr")).toBe(
+      "Hermes est introuvable : hermes absent du PATH",
+    );
+    // In English, and in the words of an agent that are not a head of the daemon, nothing moves.
+    expect(agentWords(raw, "en")).toBe(raw);
+    expect(agentWords("The variable node=missing is odd\nZCode not available (", "fr")).toBe(
+      "The variable node=missing is odd\nZCode not available (",
+    );
+  });
+
+  test("why the ports of a project could not be read is said in French, the tool named", () => {
+    const missing = 'The listening ports could not be read: Executable not found in $PATH: "lsof"';
+    expect(serverCauseLine(missing, "fr")).toEqual({ words: "Outil introuvable dans le PATH :", raw: false, tool: "lsof" });
+    expect(serverCauseLine(missing, "en")).toEqual({ words: "Tool not found in the PATH:", raw: false, tool: "lsof" });
+    expect(serverCauseLine("The listening ports could not be read: lsof ended with 2.", "fr")).toEqual({
+      words: "L'outil lsof s'est terminé avec le code 2.",
+      raw: false,
+    });
+    expect(serverCauseLine("The listening ports could not be read: lsof did not answer.", "en")).toEqual({
+      words: "lsof did not answer.",
+      raw: false,
+    });
+    // A cause the console does not know stays as the daemon wrote it.
+    expect(serverCauseLine("The parent of each process could not be read: EPERM", "fr")).toEqual({
+      words: "The parent of each process could not be read: EPERM",
+      raw: true,
+    });
   });
 
   test("the page of a failed session says the cause under its title and over the error of the agent", () => {

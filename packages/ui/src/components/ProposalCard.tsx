@@ -7,7 +7,7 @@ import {
   type ApprovalRequest,
   type PendingProposal,
 } from "@thinnytt/shared";
-import { AGENT_LABELS, type UiLang } from "../i18n";
+import { AGENT_LABELS, labelColon, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { openConnectorCallLines } from "../openConnectorCall";
 import { describeTiming } from "../scheduleLabels";
@@ -71,7 +71,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
   return (
     <section className="nod-action-card" aria-label={heading}>
       <div className="nod-action-card-head">
-        <IconShield size={15} />
+        <IconShield size={14} />
         <b>{heading}</b>
         {proposal.agentType && (
           <span className="nod-chip">{AGENT_LABELS[proposal.agentType]}</span>
@@ -82,7 +82,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
       {proposal.ruleText ? (
         <p className="nod-action-card-detail">
           {ntr(lang, "proposalRuleLabel")}
-          {lang === "fr" ? " : " : ": "}
+          {labelColon(lang)}
           {proposalRuleText(lang, proposal.ruleText)}
         </p>
       ) : (
@@ -115,7 +115,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
           <span className="nod-action-settled t-idle">{ntr(lang, "proposalExpired")}</span>
         ) : state === "confirmed" ? (
           <span className="nod-action-settled t-completed">
-            <IconCheck size={13} /> {ntr(lang, "proposalConfirmed")}
+            <IconCheck size={14} /> {ntr(lang, "proposalConfirmed")}
           </span>
         ) : state === "declined" ? (
           <span className="nod-action-settled t-idle">{ntr(lang, "proposalDeclined")}</span>
@@ -172,10 +172,10 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   return (
     <section className="nod-action-card" aria-label={ntr(lang, "approvalCardTitle")}>
       <div className="nod-action-card-head">
-        <IconAlert size={15} />
+        <IconAlert size={14} />
         <b>{ntr(lang, "approvalCardTitle")}</b>
         <span className="nod-chip">{AGENT_LABELS[approval.agentType]}</span>
-        <span className="nod-chip">{approval.toolName}</span>
+        <span className="nod-chip is-code">{approval.toolName}</span>
       </div>
 
       <p className="nod-action-card-detail">{approval.description || approval.toolName}</p>
@@ -200,7 +200,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         {onOpenSession && (
           <button
             type="button"
-            className="mini-btn"
+            className="btn btn-sm"
             onClick={() => onOpenSession(approval.sessionId)}
           >
             {ntr(lang, "taskStackOpen")}

@@ -1,13 +1,7 @@
 import React, { useEffect, useState } from "react";
-import type {
-  JournalEntry,
-  JournalKind,
-  JournalSection,
-  JournalState,
-  ProjectJournal as ProjectJournalData,
-} from "@thinnytt/shared";
+import { plainExcerpt, type JournalEntry, type JournalKind, type JournalSection, type JournalState, type ProjectJournal as ProjectJournalData } from "@thinnytt/shared";
 import { labelColon, useLang, useT, type TKey, type UiLang } from "../i18n";
-import { AGENT_LABELS, formatRelativeTime } from "../projectUtils";
+import { AGENT_LABELS, agentLine, formatRelativeTime } from "../projectUtils";
 
 /** The journal of a project: three plain lists, one line for each thing done, running or waiting. */
 export interface ProjectJournalProps {
@@ -49,6 +43,9 @@ const STATE: Partial<Record<JournalState, TKey>> = {
   next: "journalStateNext",
 };
 
+/** The word of a failure wears the colour of its red dot, as the sessions do. The other dots (a faint ring, an idle mark) keep the muted ink of their line, and a dot with no word (what runs, what is done) is said by its section. */
+const TONE: Partial<Record<JournalState, string>> = { failed: "t-error" };
+
 const KIND: Record<JournalKind, TKey> = {
   session: "journalSessionKind",
   schedule: "journalScheduleKind",
@@ -75,11 +72,12 @@ export function journalTitle(entry: JournalEntry, t: Translate, colon = ""): str
   const git = entry.git;
   if (git?.type === "changes") return t("journalGitChanges");
   if (git?.type === "ahead") return t("journalGitAhead", { colon, n: git.count });
-  return entry.title || t(KIND[entry.kind]);
+  // The title is the words of an agent or of its owner, drawn plain: no mark of Markdown, no emoji.
+  return plainExcerpt(entry.title) || t(KIND[entry.kind]);
 }
 
 /** What a line says under its title: the answer, the error, the author, or the files git counts. */
-export function journalDetail(entry: JournalEntry, t: Translate, colon = ""): string | null {
+export function journalDetail(entry: JournalEntry, t: Translate, colon = "", lang?: UiLang): string | null {
   const git = entry.git;
   if (git?.type === "changes") {
     // The counts sit behind their labels, so no word has to agree with a number.
@@ -91,7 +89,7 @@ export function journalDetail(entry: JournalEntry, t: Translate, colon = ""): st
     });
     return git.branch ? `${changed} ${t("journalGitBranch", { branch: git.branch })}` : changed;
   }
-  return entry.detail;
+  return entry.detail ? agentLine(entry.detail, lang) : null;
 }
 
 const JournalRow: React.FC<{
@@ -104,11 +102,10 @@ const JournalRow: React.FC<{
   // The colon of the page, spaces included: it stands between two words.
   const colon = labelColon(lang);
   const title = journalTitle(entry, t, colon);
-  const detail = journalDetail(entry, t, colon);
+  const detail = journalDetail(entry, t, colon, lang);
   const notes = entry.notes ?? [];
 
   const meta: string[] = [];
-  if (STATE[entry.state]) meta.push(t(STATE[entry.state]!));
   if (entry.kind === "session" && entry.agentType) {
     meta.push(`${t(KIND.session)} ${AGENT_LABELS[entry.agentType]}`);
   } else {
@@ -118,6 +115,7 @@ const JournalRow: React.FC<{
   if (entry.state === "next" && entry.nextAt) {
     meta.push(t("journalNextRun", { colon, time: when(entry.nextAt, lang) }));
   }
+  const stateWord = STATE[entry.state] ? t(STATE[entry.state]!) : null;
 
   return (
     <li className="jrow">
@@ -128,7 +126,15 @@ const JournalRow: React.FC<{
             {title}
           </div>
         </div>
-        <div className="jrow-meta">{meta.join(" · ")}</div>
+        <div className="jrow-meta">
+          {stateWord ? (
+            <>
+              {TONE[entry.state] ? <span className={TONE[entry.state]}>{stateWord}</span> : stateWord}
+              {meta.length > 0 ? " · " : ""}
+            </>
+          ) : null}
+          {meta.join(" · ")}
+        </div>
         {detail && (
           <div className="jrow-detail" title={detail}>
             {detail}
@@ -137,7 +143,7 @@ const JournalRow: React.FC<{
         {notes.length > 0 && (
           <ul className="jrow-notes">
             {notes.map((note, index) => (
-              <li key={`${entry.id}-${index}`}>{note}</li>
+              <li key={`${entry.id}-${index}`}>{plainExcerpt(note)}</li>
             ))}
           </ul>
         )}

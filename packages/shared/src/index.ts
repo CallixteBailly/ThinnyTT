@@ -19,6 +19,11 @@ export {
 } from "./report";
 export type { TaskOutput } from "./report";
 
+// What the console shows carries no emoji: prose and Markdown are freed of them, code is kept.
+export { withoutEmoji, withoutEmojiMarkdown } from "./emoji";
+// A line of a journal, a title, the excerpt of the quick view: the words without the marks.
+export { plainExcerpt, stripMarkdown } from "./plainText";
+
 export * from "./changelog";
 
 export * from "./branches";

@@ -316,6 +316,9 @@ export function buildStablePrompt(
     `You are ${assistantName}, the voice-first local AI orchestrator for ThinnyTT.`,
     `Reply concisely in ${language === "en" ? "English" : "French"}.`,
     "Do not use em dashes.",
+    // The console draws its states with its own dot and word, and it shows no emoji: one written
+    // here is dropped before it is drawn, and it reads as a long name to the voice.
+    "No emoji: say a state in words (done, waiting, failed).",
     "Use tools to inspect or control projects, sessions, and approvals.",
     // On 2026-12-18 a command was typed in Terminal and its result was never read: a request is
     // seen through, and what outlives the reply is reported here when it ends.

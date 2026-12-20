@@ -2,7 +2,7 @@ import React, { useId, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ColorScheme, ConsoleTheme } from "@thinnytt/shared";
 import { useLang } from "../../i18n";
 import type { SettingsStringKey } from "../../settingsStrings";
-import { CONSOLE_THEME_LIST, SCHEMES, appearanceOf, useResolvedConsoleTheme } from "../../theme";
+import { CONSOLE_THEME_LIST, SCHEMES, appearanceOf } from "../../theme";
 import { consoleThemeName } from "../../themeNames";
 import { SettingGroup, SettingRow, useSettings, useStr } from "./primitives";
 
@@ -54,8 +54,8 @@ interface GalleryProps {
   description: string;
   themes: readonly ConsoleTheme[];
   value: ConsoleTheme;
-  /** The theme the console is painted with now. */
-  inUse: ConsoleTheme;
+  /** The theme this appearance lends to the console under the scheme in force; null when the scheme wears the other appearance alone. */
+  inUse: ConsoleTheme | null;
   onPick: (theme: ConsoleTheme) => void;
 }
 
@@ -131,7 +131,10 @@ export const AppearanceGroup: React.FC = () => {
   const s = useStr();
   const { settings, change } = useSettings();
   const choice = appearanceOf(settings);
-  const inUse = useResolvedConsoleTheme().theme;
+  // The scheme Auto follows the Mac: the theme of each appearance is in use, one by day and the
+  // other by night, so each gallery says it. A fixed scheme puts one alone in use.
+  const lightInUse = choice.scheme === "auto" || choice.scheme === "light" ? choice.light : null;
+  const darkInUse = choice.scheme === "auto" || choice.scheme === "dark" ? choice.dark : null;
 
   return (
     <SettingGroup>
@@ -155,7 +158,7 @@ export const AppearanceGroup: React.FC = () => {
         description={s("themeLightDesc")}
         themes={LIGHT_THEMES}
         value={choice.light}
-        inUse={inUse}
+        inUse={lightInUse}
         onPick={(theme) => void change({ themeLight: theme })}
       />
       <ThemeGallery
@@ -163,7 +166,7 @@ export const AppearanceGroup: React.FC = () => {
         description={s("themeDarkDesc")}
         themes={DARK_THEMES}
         value={choice.dark}
-        inUse={inUse}
+        inUse={darkInUse}
         onPick={(theme) => void change({ themeDark: theme })}
       />
     </SettingGroup>

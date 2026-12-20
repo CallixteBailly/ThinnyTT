@@ -449,6 +449,8 @@ describe("The daemon runs a turn again by itself", () => {
     const rig = await daemonOn(db, claude);
     expect(rig.db.getSession(stranded.id)?.status).toBe("error");
     expect(rig.notes(stranded.id)).toContain(`Turn cut: ${FAILURE_TEXT.restart}. ${RECOVERY_PROMISE.soon}`);
+    // The promise says what comes next: the advice to send the order again would contradict it.
+    expect(rig.notes(stranded.id).join(" ")).not.toContain("Send the order again");
 
     // Right after its start the Mac has not been awake for long enough.
     expect(await rig.orch.settleRecoveries()).toBe(0);

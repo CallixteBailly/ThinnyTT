@@ -1782,7 +1782,7 @@ export class JarvisSupervisor {
               doneMore: view.doneMore,
               actions: view.actions.map((action) => ({ id: action.id, title: action.title, status: action.status, stage: action.stage, branch: action.branch, session: action.sessionId })),
             },
-            action: { tool: toolName, ok: true, summary: `${view.actions.length} action(s) in ${project.name}` },
+            action: { tool: toolName, ok: true, summary: `${view.actions.length} action${view.actions.length > 1 ? "s" : ""} in ${project.name}` },
           };
         }
 

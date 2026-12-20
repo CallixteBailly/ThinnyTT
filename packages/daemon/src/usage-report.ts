@@ -2,6 +2,7 @@
  * Monthly spending summary, daily cumulative series, linear forecast, quiet-hours check,
  * and CSV export for the Usage & Activity ledger (inspired by Nod's spending & activity model).
  */
+import { plainExcerpt } from "@thinnytt/shared";
 import type {
   AgentType,
   ScheduleTiming,
@@ -10,6 +11,18 @@ import type {
   UsageLedgerEntry,
   UsageReport,
 } from "@thinnytt/shared";
+
+/**
+ * The first words of a text for a line of the journal: plain (no mark of Markdown, no emoji),
+ * cut at a word when it is too long, and said then by an ellipsis.
+ */
+export function ledgerExcerpt(text: string, max: number): string {
+  const plain = plainExcerpt(text);
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace >= max / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
 
 export interface UsageTurnInput {
   id: string;
@@ -173,7 +186,8 @@ export function buildUsageReport(params: {
       id: row.id,
       kind: row.isScheduled ? "schedule" : "session",
       sessionId: row.sessionId,
-      title: row.sessionTitle,
+      // A session may be titled or summed up with the marks of Markdown and an emoji: the journal draws words.
+      title: plainExcerpt(row.sessionTitle) || row.sessionTitle,
       agentType: row.agentType,
       costUsd: roundUsd(cost),
       inputTokens: Math.max(0, row.inputTokens),
@@ -182,7 +196,7 @@ export function buildUsageReport(params: {
       cacheWriteTokens: Math.max(0, row.cacheWriteTokens),
       model: row.model,
       status: row.sessionStatus,
-      summary: row.lastSummary,
+      summary: plainExcerpt(row.lastSummary),
       createdAt: row.createdAt,
       day,
     });
@@ -194,7 +208,7 @@ export function buildUsageReport(params: {
       id: `jarvis-${msg.id}`,
       kind: "jarvis",
       sessionId: null,
-      title: msg.text.slice(0, 72),
+      title: ledgerExcerpt(msg.text, 72),
       agentType: "jarvis",
       costUsd: 0,
       inputTokens: 0,
@@ -203,7 +217,8 @@ export function buildUsageReport(params: {
       cacheWriteTokens: 0,
       model: null,
       status: "completed",
-      summary: msg.actionCount > 0 ? `${msg.actionCount} action(s)` : msg.text.slice(0, 120),
+      // "1 action", "2 actions": the same word in French and in English, agreed.
+      summary: msg.actionCount > 0 ? `${msg.actionCount} action${msg.actionCount > 1 ? "s" : ""}` : ledgerExcerpt(msg.text, 120),
       createdAt: msg.createdAt,
       day,
     });

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import type { ComputerUseStepEvent, JarvisMission } from "@thinnytt/shared";
+import { plainExcerpt, type ComputerUseStepEvent, type JarvisMission } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import type { UiLang } from "../i18n";
 import { LIVE_PHRASES, ntr } from "../nodStrings";
+import { sessionSummaryLine } from "../projectUtils";
 import { IconChevron } from "./Icons";
 
 export interface LiveLineProps {
@@ -53,8 +54,8 @@ export const LiveLine: React.FC<LiveLineProps> = ({
   for (const session of runningSessions.slice(0, 4)) {
     items.push({
       id: `s-${session.id}`,
-      label: session.title || session.projectName,
-      detail: session.progressText?.trim() || session.lastSummary || (lang === "fr" ? "En cours" : "Working"),
+      label: plainExcerpt(session.title || session.projectName),
+      detail: plainExcerpt(session.progressText ?? "") || sessionSummaryLine(session, lang) || (lang === "fr" ? "En cours" : "Working"),
       sessionId: session.id,
     });
   }

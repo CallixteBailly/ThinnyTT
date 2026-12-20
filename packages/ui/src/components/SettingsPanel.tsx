@@ -170,6 +170,8 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ open, query, attention
         className={`settings-tab${id === open ? " is-on" : ""}`}
         aria-current={id === open ? "page" : undefined}
         tabIndex={id === stop ? 0 : -1}
+        // A dot is read with its word: the reason is named by the tooltip of the tab.
+        title={waits ? str(lang, waits.reason) : undefined}
         onClick={() => choose(id)}
         onKeyDown={(event) => {
           const next = tabForKey(shown, id, event.key);
