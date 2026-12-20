@@ -38,6 +38,8 @@ interface HermesSessionRow {
   ended_at: number | string | null;
   end_reason: string | null;
   model: string | null;
+  /** Missing in a base written by an older Hermes: every session is a main one there. */
+  parent_session_id?: string | null;
 }
 
 /**
@@ -55,6 +57,8 @@ export class HermesAdapter implements AgentAdapter {
   private readonly getBinary: () => string;
   private readonly dbPath: string;
   private readonly useAcp: boolean;
+  /** Whether the base keeps the parent of a session, asked once and kept for the life of the adapter. */
+  private parentColumn: boolean | null = null;
 
   constructor(options: HermesAdapterOptions = {}) {
     this.getBinary = options.getBinary ?? (() => "hermes");
@@ -82,12 +86,18 @@ export class HermesAdapter implements AgentAdapter {
     let db: Database | null = null;
     try {
       db = new Database(this.dbPath, { readonly: true });
+      const withParent = this.hasParentColumn(db);
       const rows = db
         .query<HermesSessionRow, []>(
-          `SELECT id, title, display_name, cwd, started_at, ended_at, end_reason, model
-           FROM sessions
-           ORDER BY COALESCE(ended_at, started_at) DESC
-           LIMIT 100`,
+          withParent
+            ? `SELECT id, title, display_name, cwd, started_at, ended_at, end_reason, model, parent_session_id
+               FROM sessions
+               ORDER BY COALESCE(ended_at, started_at) DESC
+               LIMIT 100`
+            : `SELECT id, title, display_name, cwd, started_at, ended_at, end_reason, model
+               FROM sessions
+               ORDER BY COALESCE(ended_at, started_at) DESC
+               LIMIT 100`,
         )
         .all();
       const titleSources = this.titleSourcesOf(db, rows.map((row) => row.id));
@@ -119,6 +129,7 @@ export class HermesAdapter implements AgentAdapter {
           const summaryParts: string[] = [];
           if (row.model) summaryParts.push(`Model: ${row.model}`);
           if (row.end_reason) summaryParts.push(`State: ${row.end_reason}`);
+          const child = withParent && Boolean(row.parent_session_id);
 
           return {
             agentType: "hermes",
@@ -131,6 +142,8 @@ export class HermesAdapter implements AgentAdapter {
             createdAt,
             updatedAt,
             archivedAt,
+            child,
+            parentNativeId: child ? (row.parent_session_id ?? null) : null,
           };
         });
     } catch {
@@ -142,6 +155,21 @@ export class HermesAdapter implements AgentAdapter {
         // Ignore close error
       }
     }
+  }
+
+  /**
+   * Whether the base keeps the parent of a session, the mark of a subagent. A base written by an
+   * older Hermes has no such column: every session is a main one there.
+   */
+  private hasParentColumn(db: Database): boolean {
+    if (this.parentColumn !== null) return this.parentColumn;
+    try {
+      const columns = db.query<{ name: string }, []>("PRAGMA table_info(sessions)").all();
+      this.parentColumn = columns.some((column) => column.name === "parent_session_id");
+    } catch {
+      this.parentColumn = false;
+    }
+    return this.parentColumn;
   }
 
   /**
@@ -196,6 +224,37 @@ export class HermesAdapter implements AgentAdapter {
       return { text, parentTitle };
     } catch {
       return null;
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+
+  /**
+   * The parent of each session asked about, as the base keeps it: null for a main session, and
+   * for every session of a base written before it kept parents.
+   */
+  public async readSessionParents(nativeSessionIds: readonly string[]): Promise<Map<string, string | null>> {
+    const parents = new Map<string, string | null>();
+    for (const id of nativeSessionIds) parents.set(id, null);
+    if (nativeSessionIds.length === 0 || !existsSync(this.dbPath)) return parents;
+    let db: Database | null = null;
+    try {
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      if (!this.hasParentColumn(opened)) return parents;
+      const rows = opened
+        .query<{ id: string; parent_session_id: string | null }, [string]>(
+          `SELECT id, parent_session_id FROM sessions WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify([...nativeSessionIds]));
+      for (const row of rows) parents.set(row.id, row.parent_session_id ?? null);
+      return parents;
+    } catch {
+      return parents;
     } finally {
       try {
         db?.close();

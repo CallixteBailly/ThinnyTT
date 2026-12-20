@@ -758,6 +758,100 @@ describe("External agent read-only discovery", () => {
     expect(discovered[0]!.title).toBe("Deploy worker");
     expect(discovered[0]!.status).toBe("completed");
   });
+
+  test("a session of Hermes with a parent is a subagent", async () => {
+    const root = createTempDir();
+    const dbPath = join(root, "state.db");
+    const fixtureDb = new Database(dbPath, { create: true });
+    fixtureDb.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        display_name TEXT,
+        cwd TEXT,
+        started_at TEXT,
+        ended_at TEXT,
+        end_reason TEXT,
+        model TEXT,
+        parent_session_id TEXT
+      );
+    `);
+    const insert = fixtureDb.query(`INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    insert.run(
+      "h-child",
+      "Read the logs",
+      "Read",
+      "/tmp/worker",
+      "2026-12-01T11:02:00.000Z",
+      "2026-12-01T11:04:00.000Z",
+      "completed",
+      "claude-sonnet",
+      "h-mother",
+    );
+    insert.run(
+      "h-mother",
+      "Fix the worker",
+      "Fix",
+      "/tmp/worker",
+      "2026-12-01T11:00:00.000Z",
+      "2026-12-01T11:05:00.000Z",
+      "completed",
+      "claude-sonnet",
+      null,
+    );
+    fixtureDb.close();
+
+    const adapter = new HermesAdapter({ dbPath });
+    const discovered = await adapter.discoverSessions();
+    const byId = new Map(discovered.map((row) => [row.nativeSessionId, row]));
+    expect(byId.get("h-child")?.child).toBe(true);
+    expect(byId.get("h-child")?.parentNativeId).toBe("h-mother");
+    expect(byId.get("h-mother")?.child).toBe(false);
+    expect(byId.get("h-mother")?.parentNativeId).toBeNull();
+    // Asked by id: the child names its mother, the mother no one.
+    const parents = await adapter.readSessionParents!(["h-child", "h-mother"]);
+    expect([...parents]).toEqual([["h-child", "h-mother"], ["h-mother", null]]);
+  });
+
+  test("a base of Hermes without the column reads every session as main", async () => {
+    const root = createTempDir();
+    const dbPath = join(root, "state.db");
+    const fixtureDb = new Database(dbPath, { create: true });
+    fixtureDb.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        display_name TEXT,
+        cwd TEXT,
+        started_at TEXT,
+        ended_at TEXT,
+        end_reason TEXT,
+        model TEXT
+      );
+    `);
+    fixtureDb
+      .query(`INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(
+        "h-1",
+        "Deploy worker",
+        "Deploy",
+        "/tmp/worker",
+        "2026-12-01T11:00:00.000Z",
+        "2026-12-01T11:05:00.000Z",
+        "completed",
+        "claude-sonnet",
+      );
+    fixtureDb.close();
+
+    const adapter = new HermesAdapter({ dbPath });
+    const discovered = await adapter.discoverSessions();
+    expect(discovered.length).toBe(1);
+    expect(discovered.every((row) => row.child === false)).toBe(true);
+    expect(discovered.every((row) => row.parentNativeId === null)).toBe(true);
+    // Asked by id on a base that keeps no parent: every session is a main one.
+    const parents = await adapter.readSessionParents!(["h-1"]);
+    expect([...parents]).toEqual([["h-1", null]]);
+  });
 });
 
 describe("Binary lookup and version probe", () => {
