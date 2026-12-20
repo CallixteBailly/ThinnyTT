@@ -594,6 +594,7 @@ function importedEntryKey(message: ImportedMessage): string {
     message.toolCallId ?? null,
     message.filePaths ?? null,
     message.durationMs ?? null,
+    message.childNativeId ?? null,
     message.createdAt,
   ]);
 }

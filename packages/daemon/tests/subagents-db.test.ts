@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isSubagent } from "@thinnytt/shared";
 import type { SessionRecord } from "@thinnytt/shared";
+import type { ImportedMessage } from "../src/adapters/types";
 import type { UpsertDiscoveredSessionInput } from "../src/db";
 import { ThinnyDatabase } from "../src/db";
 
@@ -315,5 +316,31 @@ describe("the link of a subagent to its mother, in the base", () => {
     const path = db.dbPath;
     db.close();
     expect(() => new ThinnyDatabase(path)).not.toThrow();
+  });
+
+  /** The call of a transcript that launches a subagent, before and after it names the child. */
+  const launchingCall = (more: Partial<ImportedMessage> = {}): ImportedMessage => ({
+    role: "tool",
+    kind: "tool_call",
+    content: "Tool: Agent",
+    toolName: "Agent",
+    toolInput: "Brief the builder",
+    toolStatus: "running",
+    toolCallId: "call-1",
+    createdAt: at(-3_000),
+    ...more,
+  });
+
+  test("an imported call that names the subagent it launched is written again", () => {
+    const db = makeDb();
+    const child = makeChild(db, "native-c9");
+    db.seedMessagesIfEmpty(child.id, [launchingCall()]);
+
+    // The reading that follows names the child the call launched: the entry says more, so it is another row.
+    db.refreshImportedMessages(child.id, [launchingCall({ childNativeId: "native-g" })]);
+
+    const stored = db.listMessages(child.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ kind: "tool_call", toolCallId: "call-1", childNativeId: "native-g" });
   });
 });
