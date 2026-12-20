@@ -11,6 +11,7 @@ import {
   alignActions,
   countActions,
   detectStage,
+  isSubagent,
   isValidBranchName,
   normalizeStageModels,
   branchBusySessions,
@@ -52,6 +53,7 @@ import {
   type SessionUsageSummary,
   type SlimeStatePayload,
   type SpecialistAgent,
+  type SubagentSummary,
   type StreamChannel,
   type ThinnySettings,
   type WorkStage,
@@ -236,6 +238,10 @@ export interface CreateSessionInput {
 export interface SessionDetail {
   session: SessionRecord;
   messages: SessionMessage[];
+  /** The subagents of the session, the oldest first. */
+  subagents: SubagentSummary[];
+  /** The session this one is a subagent of, once ThinnyTT knows it. Null for a main session or an orphan. */
+  parent: { id: string; title: string } | null;
   gitDiff: string;
   gitStatus: GitStatusInfo;
   archiveSnapshot: { snapshotJson: string; archivedAt: string } | null;
@@ -2881,12 +2887,16 @@ export class ThinnyOrchestrator {
     this.clearProgressThrottle(sessionId);
     this.recoveries.delete(sessionId);
     this.autoRetried.delete(sessionId);
-    const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId === sessionId);
-    const actions = this.db.listActionsOfSession(sessionId);
+    // The family is taken before the deletion: the tasks and the actions of every member are told
+    // again once the deletion has unlinked them.
+    const family = this.db.listSessionFamily(sessionId);
+    const familyIds = new Set(family);
+    const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId !== null && familyIds.has(schedule.sessionId));
+    const actions = family.flatMap((memberId) => this.db.listActionsOfSession(memberId));
     const removed = this.db.deleteSession(sessionId);
     if (removed.length === 0) return null;
 
-    // The tasks and the actions it carried are told again, unlinked.
+    // The tasks and the actions each member carried are told again, unlinked.
     for (const { id } of schedules) {
       const unlinked = this.db.getSchedule(id);
       if (unlinked) this.emit({ type: "schedule.updated", payload: this.schedules.presented(unlinked) });
@@ -2895,7 +2905,10 @@ export class ThinnyOrchestrator {
       const unlinked = this.db.getProjectAction(id);
       if (unlinked) this.actionEvent(unlinked);
     }
-    this.emit({ type: "session.deleted", payload: { id: sessionId } });
+    // The whole family is announced: the console takes every member off its lists.
+    for (const id of removed) {
+      this.emit({ type: "session.deleted", payload: { id } });
+    }
     this.emitSlimeState();
     return existing;
   }
@@ -3699,9 +3712,24 @@ export class ThinnyOrchestrator {
       getGitStatus(session.cwd),
     ]);
 
+    // The call that launched a subagent names it by its native id in the store of the agent: one
+    // lookup by distinct native id, never one by message, keeps the reading of a page cheap. An
+    // id the base does not know answers null.
+    const childIds = new Map<string, string | null>();
+    const withChildSessionId = messages.map((message) => {
+      const childNativeId = message.childNativeId;
+      if (!childNativeId) return message;
+      if (!childIds.has(childNativeId)) {
+        childIds.set(childNativeId, this.db.getSessionByNativeId(session.agentType, childNativeId)?.id ?? null);
+      }
+      return { ...message, childSessionId: childIds.get(childNativeId) ?? null };
+    });
+
     return {
       session,
-      messages,
+      messages: withChildSessionId,
+      subagents: this.db.listSessionChildren(sessionId),
+      parent: isSubagent(session) ? this.db.getSessionParent(sessionId) : null,
       gitDiff,
       gitStatus,
       archiveSnapshot: this.db.getArchiveSnapshot(sessionId),

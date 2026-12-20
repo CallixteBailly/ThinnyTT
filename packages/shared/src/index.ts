@@ -998,6 +998,8 @@ export interface SearchResult {
   agentType: AgentType;
   status: SessionStatus;
   archivedAt: string | null;
+  /** The session is a subagent of another one, named here by its native id. Null for a main session. */
+  parentNativeId?: string | null;
   /** Text around the match, or the session summary when only the title matched. */
   snippet: string;
   createdAt: string;
