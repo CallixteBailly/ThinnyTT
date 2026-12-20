@@ -45,6 +45,7 @@ function session(id: string, overrides: Partial<SessionRecord> = {}): SessionRec
     cwd: PROJECT.path,
     worktreePath: null,
     title: id,
+    titleSource: "daemon",
     status: "completed",
     origin: "managed",
     lastSummary: "",

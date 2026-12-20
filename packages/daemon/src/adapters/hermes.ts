@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, SessionStatus } from "@thinnytt/shared";
+import type { AgentAvailability, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -16,6 +16,7 @@ import {
   type AgentAdapter,
   type DiscoveredSession,
   type LegacyToolState,
+  type SessionOpening,
   type StartTurnOptions,
   type TurnHandle,
   type TurnResult,
@@ -37,6 +38,16 @@ interface HermesSessionRow {
   ended_at: number | string | null;
   end_reason: string | null;
   model: string | null;
+}
+
+/**
+ * Who wrote a title, as the base of Hermes says it: a name typed by the owner is the owner's,
+ * one its model wrote is the agent's; no title, or one of another kind, is a placeholder.
+ */
+export function hermesTitleSource(raw: string | null | undefined): SessionTitleSource {
+  if (raw === "user") return "owner";
+  if (raw === "llm" || raw === "derived") return "agent";
+  return "placeholder";
 }
 
 export class HermesAdapter implements AgentAdapter {
@@ -79,6 +90,7 @@ export class HermesAdapter implements AgentAdapter {
            LIMIT 100`,
         )
         .all();
+      const titleSources = this.titleSourcesOf(db, rows.map((row) => row.id));
 
       return rows
         .filter((row) => typeof row.id === "string" && row.id.length > 0)
@@ -113,6 +125,7 @@ export class HermesAdapter implements AgentAdapter {
             nativeSessionId: row.id,
             cwd,
             title: truncateSummary(title, 90),
+            titleSource: titleSources.get(row.id) ?? "placeholder",
             status,
             lastSummary: summaryParts.length > 0 ? summaryParts.join(" | ") : "Discovered Hermes session",
             createdAt,
@@ -122,6 +135,67 @@ export class HermesAdapter implements AgentAdapter {
         });
     } catch {
       return [];
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+
+  /**
+   * Who wrote the title of each of the given sessions, when the base keeps it. A base written by
+   * an older Hermes has no such column: there no title was typed or written for a session.
+   */
+  private titleSourcesOf(db: Database, ids: string[]): Map<string, SessionTitleSource> {
+    const sources = new Map<string, SessionTitleSource>();
+    if (ids.length === 0) return sources;
+    try {
+      const rows = db
+        .query<{ id: string; title_source: string | null }, [string]>(
+          `SELECT id, title_source FROM sessions
+           WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids));
+      for (const row of rows) {
+        sources.set(row.id, hermesTitleSource(row.title_source));
+      }
+      return sources;
+    } catch {
+      return sources;
+    }
+  }
+
+  /**
+   * What a session was given first: its first message, and the title of the session it is a
+   * subagent of. Nothing when the base keeps no message for it, or when the session is gone.
+   */
+  public async readSessionOpening(nativeSessionId: string): Promise<SessionOpening | null> {
+    if (!existsSync(this.dbPath)) return null;
+    let db: Database | null = null;
+    try {
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      const first = opened
+        .query<{ content: string | null }, [string]>(
+          `SELECT content FROM messages
+           WHERE session_id = ? AND role = 'user' AND content IS NOT NULL
+           ORDER BY timestamp ASC, id ASC
+           LIMIT 1`,
+        )
+        .get(nativeSessionId);
+      const text = first?.content?.trim();
+      if (!text) return null;
+      const parent = opened
+        .query<{ title: string | null; display_name: string | null }, [string]>(
+          `SELECT title, display_name FROM sessions WHERE id = (SELECT parent_session_id FROM sessions WHERE id = ?)`,
+        )
+        .get(nativeSessionId);
+      const parentTitle = parent?.title?.trim() || parent?.display_name?.trim() || null;
+      return { text, parentTitle };
+    } catch {
+      return null;
     } finally {
       try {
         db?.close();

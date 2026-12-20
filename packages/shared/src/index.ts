@@ -85,6 +85,13 @@ export type SessionStatus =
 
 export type SessionOrigin = "managed" | "discovered";
 
+/**
+ * Who wrote the title of a session. A placeholder (the start of its first message, a default
+ * name) gives way to any other; a title written by the model of ThinnyTT gives way to the agent
+ * and to the owner; theirs never gives way.
+ */
+export type SessionTitleSource = "placeholder" | "model" | "agent" | "owner" | "daemon";
+
 export type SlimeMood =
   | "idle"
   | "working"
@@ -206,6 +213,7 @@ export interface SessionRecord {
   cwd: string;
   worktreePath: string | null;
   title: string;
+  titleSource: SessionTitleSource;
   status: SessionStatus;
   origin: SessionOrigin;
   lastSummary: string;

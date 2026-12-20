@@ -7,6 +7,7 @@ import type {
   MessageRole,
   SessionMessage,
   SessionStatus,
+  SessionTitleSource,
   ToolStatus,
   TurnUsage,
 } from "@thinnytt/shared";
@@ -131,6 +132,8 @@ export interface DiscoveredSession {
   nativeSessionId: string;
   cwd: string;
   title: string;
+  /** Who wrote the title, when the base of the agent says it. Untold, it is the start of the first message. */
+  titleSource?: SessionTitleSource;
   status: SessionStatus;
   lastSummary: string;
   createdAt: string;
@@ -140,6 +143,14 @@ export interface DiscoveredSession {
   child?: boolean;
   /** The reading saw whether a turn of the session is running, not only the outcome of the last one that ended. */
   observesWork?: boolean;
+}
+
+/** What a session was given first, as its agent keeps it: what a title is written from. */
+export interface SessionOpening {
+  /** The first request of its owner, or the brief of a subagent. */
+  text: string;
+  /** The title of the session this one is a subagent of, when the base says of one. */
+  parentTitle: string | null;
 }
 
 export interface DiscoveryRequest {
@@ -255,6 +266,11 @@ export interface AgentAdapter {
     nativeSessionId: string,
     cwd: string,
   ): Promise<Array<Omit<SessionMessage, "id" | "sessionId">>>;
+  /**
+   * What a session was given first, read for a title to be written. Null when the base keeps
+   * nothing of it, or when the session is gone.
+   */
+  readSessionOpening?(nativeSessionId: string): Promise<SessionOpening | null>;
   startOrContinueTurn(opts: StartTurnOptions): {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;

@@ -337,6 +337,11 @@ export async function createDaemonServer(
   if (!options.jarvis) {
     orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
   }
+  // The same model names the sessions an agent left with the start of their first message as a title.
+  if (!options.jarvis) {
+    orchestrator.sessionTitles.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
+    orchestrator.sessionTitles.available = () => jarvis.hasAssistantModel();
+  }
   // What a turn of the conversation launches outlives its reply: a session at work, a command
   // still running. It is told when it ends, aloud, and what still waits survives a restart.
   const followUps = options.jarvis
