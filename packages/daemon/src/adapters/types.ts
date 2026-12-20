@@ -143,6 +143,12 @@ export interface DiscoveredSession {
   child?: boolean;
   /** The reading saw whether a turn of the session is running, not only the outcome of the last one that ended. */
   observesWork?: boolean;
+  /** The id of its parent in the store of the agent, for a subagent. Null or absent for a main session. */
+  parentNativeId?: string | null;
+  /** The definition the agent used to launch this subagent, when the store of the agent keeps it. */
+  subagentType?: string | null;
+  /** What the agent asked of this subagent, when the store of the agent keeps it. */
+  subagentTask?: string | null;
 }
 
 /**
@@ -277,6 +283,8 @@ export interface AgentAdapter {
    * nothing of it, or when the session is gone.
    */
   readSessionOpening?(nativeSessionId: string): Promise<SessionOpening | null>;
+  /** For sessions ThinnyTT already knows: the id of the parent of each in the store of the agent, null for a main one. */
+  readSessionParents?(nativeSessionIds: readonly string[]): Promise<Map<string, string | null>>;
   startOrContinueTurn(opts: StartTurnOptions): {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;

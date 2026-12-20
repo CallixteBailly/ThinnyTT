@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentAvailability, SessionMessage, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
+import type { AgentAvailability, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -23,6 +23,7 @@ import {
   type ContextGauge,
   type DiscoveryRequest,
   type DiscoveredSession,
+  type ImportedMessage,
   type LegacyToolState,
   type SessionOpening,
   type StartTurnOptions,
@@ -43,6 +44,10 @@ function isFileExecutable(filePath: string): boolean {
 const RECENT_SESSIONS = 100;
 /** How many sessions asked about by id each discovery reads again at most. */
 const REREAD_SESSIONS = 200;
+/** How many children of one mother each discovery reads at most, the newest kept. */
+const CHILDREN_PER_PARENT_MAX = 600;
+/** How many children all the mothers together are read at most, the newest kept. */
+const CHILDREN_TOTAL_MAX = 2500;
 /** How long after its last write a session whose turn is open is still read as at work. */
 const RUNNING_WRITE_WINDOW_MS = 10 * 60 * 1000;
 /** How many of the last messages are looked into for the step that opens or closes a turn. */
@@ -82,6 +87,8 @@ export interface ZCodeAdapterOptions {
   dbPath?: string;
   /** How many of the sessions changed last are read at each discovery. */
   recentLimit?: number;
+  /** Told each time the spawns of a mother are read again in its transcript. For the tests. */
+  onSpawnRead?: (motherId: string) => void;
 }
 
 interface ZCodeSessionRow {
@@ -117,7 +124,8 @@ interface TranscriptPartRow {
   data: string;
 }
 
-type TranscriptEntry = Omit<SessionMessage, "id" | "sessionId">;
+/** One entry read in the transcript of a session, before it belongs to a session of the base. */
+type TranscriptEntry = ImportedMessage;
 
 function recordOf(json: string): Record<string, unknown> | null {
   try {
@@ -176,6 +184,10 @@ function toolEntry(piece: Record<string, unknown>, turnOpen: boolean, createdAt:
           ? "running"
           : null;
   const answered = status === "error" ? state.error : state.output;
+  // A call that launched a subagent names the session it opened, in the store of ZCode.
+  const metadata = objectOf(piece.metadata);
+  const childNativeId =
+    typeof metadata.childSessionId === "string" && metadata.childSessionId.length > 0 ? metadata.childSessionId : null;
   return {
     role: "tool",
     kind: "tool_call",
@@ -188,6 +200,7 @@ function toolEntry(piece: Record<string, unknown>, turnOpen: boolean, createdAt:
     filePaths: extractToolFilePaths(name, state.input),
     durationMs: lasted(state),
     createdAt,
+    ...(childNativeId ? { childNativeId } : {}),
   };
 }
 
@@ -198,10 +211,18 @@ export class ZCodeAdapter implements AgentAdapter {
   private readonly getAcpServerBin: () => string;
   private readonly dbPath: string;
   private readonly recentLimit: number;
+  private readonly onSpawnRead?: (motherId: string) => void;
   /** The compaction of a context still running for a session, by its native id: a next turn waits for it. */
   private readonly housekeeping = new Map<string, Promise<void>>();
   /** Where the last compaction of a session landed, and under which line, so that one is not started again at once. */
   private readonly lastCompaction = new Map<string, { after: number; threshold: number }>();
+  /** What each mother asked of the children it launched, kept while the mother did not change. */
+  private readonly spawns = new Map<
+    string,
+    { motherUpdated: string; byChild: Map<string, { type: string | null; task: string | null }> }
+  >();
+  /** Whether the base keeps the parent of a session. Asked once, kept for the life of the process: a base does not grow the column under us. */
+  private parentColumn: boolean | null = null;
 
   constructor(options: ZCodeAdapterOptions = {}) {
     this.getNodeBinary = options.getNodeBinary ?? (() => "node");
@@ -212,6 +233,7 @@ export class ZCodeAdapter implements AgentAdapter {
     this.dbPath = options.dbPath ?? join(homedir(), ".zcode", "cli", "db", "db.sqlite");
     const limit = options.recentLimit ?? RECENT_SESSIONS;
     this.recentLimit = Number.isInteger(limit) && limit > 0 ? limit : RECENT_SESSIONS;
+    this.onSpawnRead = options.onSpawnRead;
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -263,22 +285,43 @@ export class ZCodeAdapter implements AgentAdapter {
     try {
       const opened = new Database(this.dbPath, { readonly: true });
       db = opened;
+      const withParent = this.hasParentColumn(opened);
+      // The window holds the main sessions alone: a subagent is read through its mother, whose
+      // children come with it below.
       const recent = opened
         .query<ZCodeSessionRow, [number]>(
-          `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
-           FROM session
-           WHERE time_deleted IS NULL
-           ORDER BY time_updated DESC
-           LIMIT ?`,
+          withParent
+            ? `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome, parent_id
+               FROM session
+               WHERE time_deleted IS NULL AND parent_id IS NULL
+               ORDER BY time_updated DESC
+               LIMIT ?`
+            : `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
+               FROM session
+               WHERE time_deleted IS NULL
+               ORDER BY time_updated DESC
+               LIMIT ?`,
         )
         .all(this.recentLimit);
+      const kept = new Set(recent.map((row) => row.id));
       const rows = [
         ...recent,
-        ...this.readAgain(opened, request.refreshIds ?? [], new Set(recent.map((row) => row.id))),
+        ...this.readAgain(opened, request.refreshIds ?? [], kept),
+        ...this.childrenOf(opened, [...kept, ...(request.refreshIds ?? [])]),
       ];
-      const children = this.childIds(opened, rows.map((row) => row.id));
       const titleSources = this.titleSourcesOf(opened, rows.map((row) => row.id));
       const transcript = this.hasTranscript(opened);
+      // What each mother asked of its children, read in its transcript once per mother and for as
+      // long as the mother did not change.
+      const spawnByChild = new Map<string, { type: string | null; task: string | null }>();
+      if (withParent) {
+        for (const row of rows) {
+          if (row.parent_id) continue;
+          for (const [childId, spawn] of this.spawnsOf(opened, row.id, String(row.time_updated ?? ""))) {
+            spawnByChild.set(childId, spawn);
+          }
+        }
+      }
 
       return rows
         .filter((row) => typeof row.id === "string" && row.id.length > 0)
@@ -305,7 +348,7 @@ export class ZCodeAdapter implements AgentAdapter {
           // ZCode keeps the outcome of the last turn that ended: read from it alone, a session mid-turn
           // showed the verdict of the one before. The transcript says whether a turn is open, and a
           // session no process wrote to for a while is not at work whatever its transcript says.
-          const child = children.has(row.id);
+          const child = Boolean(row.parent_id);
           const observesWork = transcript && !archived && !child;
           const lastWrite = Date.parse(updatedAt);
           const atWork =
@@ -315,14 +358,30 @@ export class ZCodeAdapter implements AgentAdapter {
           const request = atWork ? this.requestOf(opened, row.id) : null;
 
           const cwd = row.directory && row.directory.trim().length > 0 ? row.directory : homedir();
-          const title = row.title && row.title.trim().length > 0 ? row.title.trim() : `ZCode ${row.id.slice(0, 8)}`;
+          const storedTitle = row.title && row.title.trim().length > 0 ? row.title.trim() : null;
+          const source = titleSources.get(row.id) ?? "placeholder";
+          const spawn = spawnByChild.get(row.id);
+          const task = child ? (spawn?.task?.trim() || null) : null;
+          const type = child ? (spawn?.type?.trim() || null) : null;
+          // The title of a child: the task its mother gave it, then the name the store holds when
+          // it says who wrote it, then the definition it ran under, then the title of a session
+          // nobody named.
+          let title = storedTitle ?? `ZCode ${row.id.slice(0, 8)}`;
+          let titleSource = source;
+          if (child && task) {
+            title = task;
+            titleSource = "agent";
+          } else if (child && source === "placeholder" && type) {
+            title = type;
+            titleSource = "agent";
+          }
 
           return {
             agentType: "zcode",
             nativeSessionId: row.id,
             cwd,
             title: truncateSummary(title, 90),
-            titleSource: titleSources.get(row.id) ?? "placeholder",
+            titleSource,
             status: atWork ? "running" : status,
             lastSummary: request
               ? truncateSummary(request)
@@ -336,6 +395,9 @@ export class ZCodeAdapter implements AgentAdapter {
             archivedAt,
             child,
             observesWork,
+            parentNativeId: child ? (row.parent_id ?? null) : null,
+            subagentType: type,
+            subagentTask: task,
           };
         });
     } catch {
@@ -349,23 +411,84 @@ export class ZCodeAdapter implements AgentAdapter {
     }
   }
 
-  /** The ids, among the given ones, of the sessions that are subagents of another session. */
-  private childIds(db: Database, ids: string[]): Set<string> {
-    if (ids.length === 0) return new Set();
+  /**
+   * Whether the base keeps the parent of a session, the mark of a subagent. A base written by an
+   * older ZCode has no such column: every session is a main one there.
+   */
+  private hasParentColumn(db: Database): boolean {
+    if (this.parentColumn !== null) return this.parentColumn;
     try {
-      // A base written by an older ZCode has no parent: every session is a main one there.
       const columns = db.query<{ name: string }, []>("PRAGMA table_info(session)").all();
-      if (!columns.some((column) => column.name === "parent_id")) return new Set();
-      const rows = db
-        .query<{ id: string }, [string]>(
-          `SELECT id FROM session
-           WHERE parent_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
-        )
-        .all(JSON.stringify(ids));
-      return new Set(rows.map((row) => row.id));
+      this.parentColumn = columns.some((column) => column.name === "parent_id");
     } catch {
-      return new Set();
+      this.parentColumn = false;
     }
+    return this.parentColumn;
+  }
+
+  /**
+   * The children of the given mothers, the newest of each first: at most six hundred per mother,
+   * and 2500 over all the mothers, so that one mother that spawned for hours does not flood the
+   * reading. A base written by an older ZCode keeps no children at all.
+   */
+  private childrenOf(db: Database, motherIds: readonly string[]): ZCodeSessionRow[] {
+    if (!this.hasParentColumn(db) || motherIds.length === 0) return [];
+    try {
+      return db
+        .query<ZCodeSessionRow, [string, number, number]>(
+          `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome, parent_id FROM (
+             SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.parent_id ORDER BY s.time_updated DESC) AS rank_in_parent
+             FROM session s
+             WHERE s.time_deleted IS NULL AND s.parent_id IN (SELECT value FROM json_each(?))
+           ) WHERE rank_in_parent <= ?
+           ORDER BY time_updated DESC
+           LIMIT ?`,
+        )
+        .all(JSON.stringify([...motherIds]), CHILDREN_PER_PARENT_MAX, CHILDREN_TOTAL_MAX);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * What a mother asked of each child it launched: the definition and the task of the Agent call
+   * that opened the child, read in the transcript of the mother. Read once per mother, and again
+   * only when the mother changed since; the cap of the children is silent, a reading that runs
+   * every thirty seconds may not flood the log. A base that keeps no transcript, or a part that
+   * is not JSON, answers nothing.
+   */
+  private spawnsOf(
+    db: Database,
+    motherId: string,
+    motherUpdated: string,
+  ): Map<string, { type: string | null; task: string | null }> {
+    const kept = this.spawns.get(motherId);
+    if (kept && kept.motherUpdated === motherUpdated) return kept.byChild;
+    const byChild = new Map<string, { type: string | null; task: string | null }>();
+    try {
+      const rows = db
+        .query<{ child: string | null; type: string | null; task: string | null }, [string]>(
+          `SELECT json_extract(data, '$.metadata.childSessionId') AS child,
+                  json_extract(data, '$.state.input.subagent_type') AS type,
+                  json_extract(data, '$.state.input.description') AS task
+           FROM part
+           WHERE session_id = ?
+             AND json_extract(data, '$.type') = 'tool'
+             AND json_extract(data, '$.tool') = 'Agent'
+             AND json_extract(data, '$.metadata.childSessionId') IS NOT NULL`,
+        )
+        .all(motherId);
+      for (const row of rows) {
+        if (typeof row.child === "string" && row.child.length > 0) {
+          byChild.set(row.child, { type: row.type, task: row.task });
+        }
+      }
+    } catch {
+      // No transcript, or a part that cannot be read: the children keep the title of their store.
+    }
+    this.spawns.set(motherId, { motherUpdated, byChild });
+    this.onSpawnRead?.(motherId);
+    return byChild;
   }
 
   /**
@@ -483,18 +606,55 @@ export class ZCodeAdapter implements AgentAdapter {
 
   /**
    * The sessions asked about by id that the recent ones do not hold: a session shown open or
-   * failed is read again after it stopped being recent. A deleted one is not answered.
+   * failed is read again after it stopped being recent. A deleted one is not answered, and
+   * neither is a subagent: a child is read through its mother, whose children come with it.
    */
   private readAgain(db: Database, ids: readonly string[], recent: Set<string>): ZCodeSessionRow[] {
     const wanted = ids.filter((id) => !recent.has(id)).slice(0, REREAD_SESSIONS);
     if (wanted.length === 0) return [];
+    const withParent = this.hasParentColumn(db);
     return db
       .query<ZCodeSessionRow, [string]>(
-        `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
-         FROM session
-         WHERE time_deleted IS NULL AND id IN (SELECT value FROM json_each(?))`,
+        withParent
+          ? `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome, parent_id
+             FROM session
+             WHERE time_deleted IS NULL AND parent_id IS NULL AND id IN (SELECT value FROM json_each(?))`
+          : `SELECT id, directory, title, time_created, time_updated, time_archived, time_deleted, last_outcome
+             FROM session
+             WHERE time_deleted IS NULL AND id IN (SELECT value FROM json_each(?))`,
       )
       .all(JSON.stringify(wanted));
+  }
+
+  /**
+   * The parent of each session asked about, as the base keeps it: null for a main session, and
+   * for every session of a base written before it kept parents.
+   */
+  public async readSessionParents(nativeSessionIds: readonly string[]): Promise<Map<string, string | null>> {
+    const parents = new Map<string, string | null>();
+    for (const id of nativeSessionIds) parents.set(id, null);
+    if (nativeSessionIds.length === 0 || !existsSync(this.dbPath)) return parents;
+    let db: Database | null = null;
+    try {
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      if (!this.hasParentColumn(opened)) return parents;
+      const rows = opened
+        .query<{ id: string; parent_id: string | null }, [string]>(
+          `SELECT id, parent_id FROM session WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify([...nativeSessionIds]));
+      for (const row of rows) parents.set(row.id, row.parent_id ?? null);
+      return parents;
+    } catch {
+      return parents;
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
   }
 
   /**
