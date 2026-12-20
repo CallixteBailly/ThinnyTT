@@ -27,6 +27,7 @@ function makeSession(overrides: Partial<SessionRecord> = {}): SessionRecord {
     cwd: "/tmp/project",
     worktreePath: null,
     title: "Test Session",
+    titleSource: "daemon",
     status: "idle",
     origin: "managed",
     lastSummary: "",

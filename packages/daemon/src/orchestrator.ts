@@ -129,6 +129,7 @@ import {
 import { SpecialistRegistry } from "./specialists";
 import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 import { ProjectMemory, type ProjectModelAsk } from "./project-memory";
+import { SessionTitler } from "./session-titles";
 import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
 import { MAX_SELECTED } from "./skill-match";
 import { readProjectJournal } from "./project-journal";
@@ -325,6 +326,8 @@ export class ThinnyOrchestrator {
     | null = null;
   /** The memory of the projects: reads the turns that end and keeps, per project, what stays true. */
   public readonly projectMemory: ProjectMemory;
+  /** Names the sessions an agent left with the start of their first message as a title. */
+  public readonly sessionTitles: SessionTitler;
   /** Whether the Mac is awake for good, from its heartbeat: a scheduled run waits for a wake that lasts. */
   public readonly awake: AwakeWatch;
   private awakeTimer: ReturnType<typeof setInterval> | null = null;
@@ -426,6 +429,19 @@ export class ThinnyOrchestrator {
       hermes: options.adapters?.hermes ?? defaults.hermes,
       acp: options.adapters?.acp ?? defaults.acp,
     };
+
+    // The title of a session is written from what its agent kept of its first message.
+    this.sessionTitles = new SessionTitler(this.db, {
+      readOpening: async (session) => {
+        if (!session.nativeSessionId) return null;
+        return (await this.adapters[session.agentType].readSessionOpening?.(session.nativeSessionId)) ?? null;
+      },
+      onTitled: (session) => {
+        this.emit({ type: "session.updated", payload: session });
+        this.emitSlimeState();
+      },
+      now: () => this.now(),
+    });
 
     this.schedules = new ScheduleRunner({
       db: this.db,
@@ -1514,6 +1530,7 @@ export class ThinnyOrchestrator {
         nativeSessionId: item.nativeSessionId,
         cwd: absCwd,
         title: item.title,
+        titleSource: item.titleSource,
         status: item.status,
         lastSummary: item.lastSummary,
         createdAt: item.createdAt,
@@ -1565,6 +1582,7 @@ export class ThinnyOrchestrator {
           nativeSessionId: item.nativeSessionId,
           cwd: absCwd,
           title: item.title,
+          titleSource: item.titleSource,
           status: item.status,
           lastSummary: item.lastSummary,
           createdAt: item.createdAt,
@@ -1579,6 +1597,8 @@ export class ThinnyOrchestrator {
     if (changedSessions.length > 0) {
       this.emitSlimeState();
     }
+    // A reading is also what brings the sessions still waiting for a title.
+    this.sessionTitles.kick();
     return updatedSessions;
   }
 
@@ -3018,6 +3038,8 @@ export class ThinnyOrchestrator {
           typeof payload.title === "string" && payload.title
             ? payload.title
             : `${agentType} (${basename(cwd) || "session"})`,
+        // A hook says not who wrote the title it carries: the next reading of the agent decides.
+        titleSource: "placeholder",
         status: "running",
         origin: "discovered",
         lastSummary: `Hook event: ${eventName}`,
@@ -3646,6 +3668,7 @@ export class ThinnyOrchestrator {
   public async shutdown(): Promise<void> {
     this.schedules.stop();
     this.projectMemory.stop();
+    this.sessionTitles.stop();
     if (this.awakeTimer) {
       clearInterval(this.awakeTimer);
       this.awakeTimer = null;

@@ -16,6 +16,7 @@ import {
   type AgentAdapter,
   type DiscoveredSession,
   type McpServerSpec,
+  type SessionOpening,
   type StartTurnOptions,
   type TurnHandle,
   type TurnResult,
@@ -226,12 +227,37 @@ export class ClaudeAdapter implements AgentAdapter {
         nativeSessionId: sessionId,
         cwd,
         title: title || `Claude session ${sessionId.slice(0, 8)}`,
+        titleSource: "placeholder",
         status: "idle",
         lastSummary: lastSummary || "Discovered Claude Code session",
         createdAt,
         updatedAt,
         archivedAt: null,
       };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * What a session was given first: the first message of its owner in its record. Claude Code
+   * keeps no parent there for a subagent: nothing is said of one. Null when the record is gone.
+   */
+  public async readSessionOpening(nativeSessionId: string): Promise<SessionOpening | null> {
+    if (!existsSync(this.projectsDir)) return null;
+    const targetFile = this.findJsonlFile(nativeSessionId);
+    if (!targetFile) return null;
+    try {
+      const raw = readFileSync(targetFile, "utf8");
+      for (const line of raw.split("\n")) {
+        if (line.trim().length === 0) continue;
+        const record = this.safeJsonParse(line);
+        if (!record || record.type !== "user") continue;
+        const msgObj = record.message as Record<string, unknown> | undefined;
+        const text = extractTextFromContent(msgObj?.content ?? record.content);
+        if (text) return { text, parentTitle: null };
+      }
+      return null;
     } catch {
       return null;
     }

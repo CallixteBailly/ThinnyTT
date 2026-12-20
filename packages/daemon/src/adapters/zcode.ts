@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentAvailability, SessionMessage, SessionStatus, ToolStatus } from "@thinnytt/shared";
+import type { AgentAvailability, SessionMessage, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -24,6 +24,7 @@ import {
   type DiscoveryRequest,
   type DiscoveredSession,
   type LegacyToolState,
+  type SessionOpening,
   type StartTurnOptions,
   type TurnHandle,
   type TurnResult,
@@ -50,6 +51,8 @@ const TAIL_MESSAGES = 4;
 const TRANSCRIPT_MESSAGES = 120;
 /** How many entries of that transcript are answered at most. */
 const TRANSCRIPT_ENTRIES = 200;
+/** How many of the first messages of a session are looked into for the first request of its owner. */
+const OPENING_MESSAGES = 10;
 
 /**
  * Whether the outcome of a turn says one of the given words. Read word by word, never as a
@@ -60,6 +63,16 @@ function outcomeSays(outcome: string, words: string[]): boolean {
     .toLowerCase()
     .split(/[^a-z]+/)
     .some((word) => words.includes(word));
+}
+
+/**
+ * Who wrote a title, as the base of ZCode says it: a title typed by the owner is the owner's, one
+ * its model wrote is the agent's; the start of the first message is a placeholder.
+ */
+export function zcodeTitleSource(raw: string | null | undefined): SessionTitleSource {
+  if (raw === "custom") return "owner";
+  if (raw === "generated") return "agent";
+  return "placeholder";
 }
 
 export interface ZCodeAdapterOptions {
@@ -264,6 +277,7 @@ export class ZCodeAdapter implements AgentAdapter {
         ...this.readAgain(opened, request.refreshIds ?? [], new Set(recent.map((row) => row.id))),
       ];
       const children = this.childIds(opened, rows.map((row) => row.id));
+      const titleSources = this.titleSourcesOf(opened, rows.map((row) => row.id));
       const transcript = this.hasTranscript(opened);
 
       return rows
@@ -308,6 +322,7 @@ export class ZCodeAdapter implements AgentAdapter {
             nativeSessionId: row.id,
             cwd,
             title: truncateSummary(title, 90),
+            titleSource: titleSources.get(row.id) ?? "placeholder",
             status: atWork ? "running" : status,
             lastSummary: request
               ? truncateSummary(request)
@@ -350,6 +365,92 @@ export class ZCodeAdapter implements AgentAdapter {
       return new Set(rows.map((row) => row.id));
     } catch {
       return new Set();
+    }
+  }
+
+  /**
+   * Who wrote the title of each of the given sessions, when the base keeps it. A base written
+   * by an older ZCode has no such column: there every title is the start of a message.
+   */
+  private titleSourcesOf(db: Database, ids: string[]): Map<string, SessionTitleSource> {
+    const sources = new Map<string, SessionTitleSource>();
+    if (ids.length === 0) return sources;
+    try {
+      const rows = db
+        .query<{ id: string; title_source: string | null }, [string]>(
+          `SELECT id, title_source FROM session
+           WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(ids));
+      for (const row of rows) {
+        sources.set(row.id, zcodeTitleSource(row.title_source));
+      }
+      return sources;
+    } catch {
+      return sources;
+    }
+  }
+
+  /**
+   * What a session was given first: the first message of its owner, not one written for the
+   * model alone, and the title of the session it is a subagent of. Nothing when the base keeps
+   * no transcript, or when the session is gone.
+   */
+  public async readSessionOpening(nativeSessionId: string): Promise<SessionOpening | null> {
+    if (!existsSync(this.dbPath)) return null;
+    let db: Database | null = null;
+    try {
+      const opened = new Database(this.dbPath, { readonly: true });
+      db = opened;
+      const messages = opened
+        .query<{ id: string; data: string }, [string, number]>(
+          `SELECT id, data FROM message
+           WHERE session_id = ? AND json_extract(data, '$.role') = 'user'
+           ORDER BY sequence ASC, time_created ASC, rowid ASC
+           LIMIT ?`,
+        )
+        .all(nativeSessionId, OPENING_MESSAGES);
+      const parts = opened.query<{ data: string }, [string]>(
+        `SELECT data FROM part
+         WHERE message_id = ? AND json_extract(data, '$.type') = 'text'
+         ORDER BY sequence ASC, time_created ASC, id ASC`,
+      );
+      for (const message of messages) {
+        const record = recordOf(message.data);
+        if (!record || forTheModelAlone(record)) continue;
+        for (const part of parts.all(message.id)) {
+          const piece = recordOf(part.data);
+          if (!piece || forTheModelAlone(piece)) continue;
+          const text = typeof piece.text === "string" ? piece.text.trim() : "";
+          if (text) return { text, parentTitle: this.parentTitleOf(opened, nativeSessionId) };
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+
+  /**
+   * The title of the session this one is a subagent of, as ZCode keeps it. Null without a
+   * parent, and on a base written before it kept parents.
+   */
+  private parentTitleOf(db: Database, nativeSessionId: string): string | null {
+    try {
+      const row = db
+        .query<{ title: string | null }, [string]>(
+          `SELECT title FROM session WHERE id = (SELECT parent_id FROM session WHERE id = ?)`,
+        )
+        .get(nativeSessionId);
+      return row?.title?.trim() || null;
+    } catch {
+      return null;
     }
   }
 

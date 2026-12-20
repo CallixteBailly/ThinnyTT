@@ -72,6 +72,7 @@ import {
   type SessionOrigin,
   type SessionRecord,
   type SessionStatus,
+  type SessionTitleSource,
   type SpecialistAgent,
   type SpecialistState,
   type StageModels,
@@ -97,6 +98,8 @@ export interface UpsertDiscoveredSessionInput {
   nativeSessionId: string;
   cwd: string;
   title: string;
+  /** Who wrote the title the reading brings. Unknown, it is the start of the first message. */
+  titleSource?: SessionTitleSource;
   status: SessionStatus;
   lastSummary: string;
   createdAt: string;
@@ -163,6 +166,7 @@ interface SessionRow {
   cwd: string;
   worktree_path: string | null;
   title: string;
+  title_source: string | null;
   status: string;
   origin: string;
   last_summary: string;
@@ -442,6 +446,40 @@ function readDiagnosis(raw: string | null): SessionDiagnosis | null {
   }
 }
 
+/** What an agent calls a session it was told nothing of, by agent. */
+const DEFAULT_TITLE_NAME: Readonly<Record<string, string>> = {
+  zcode: "ZCode",
+  claude: "Claude session",
+  hermes: "Hermes",
+};
+
+/**
+ * Who wrote the title of a row written before the base kept it. A start of message cut short, a
+ * default name or an empty title is a placeholder; a session ThinnyTT runs was named by the
+ * daemon; any other title is taken for its agent's.
+ */
+export function legacyTitleSource(origin: string, agentType: string, title: string): SessionTitleSource {
+  if (origin === "managed") return "daemon";
+  const text = title.trim();
+  const shortId = text.slice(text.lastIndexOf(" ") + 1);
+  const defaultName = shortId.length === 8 && text === `${DEFAULT_TITLE_NAME[agentType] ?? agentType} ${shortId}`;
+  const folderName = text.startsWith(`${agentType} (`) && text.endsWith(")");
+  const placeholder =
+    text.length === 0 || text === "Untitled session" || text.endsWith("...") || text.endsWith("…") || defaultName || folderName;
+  return placeholder ? "placeholder" : "agent";
+}
+
+/**
+ * Whether the title a session holds gives way to the one read now. A placeholder gives way to
+ * any other, and one the model of ThinnyTT wrote gives way to the agent's and to the owner's. A
+ * name of the owner, one its agent wrote and one the daemon gave never give way.
+ */
+function titleGivesWay(existing: SessionTitleSource, incoming: SessionTitleSource): boolean {
+  if (incoming === "placeholder") return existing === "placeholder";
+  if (existing === "owner") return false;
+  return incoming === "owner" || incoming === "agent" || existing === "placeholder";
+}
+
 function mapSessionRow(row: SessionRow): SessionRecord {
   return {
     id: row.id,
@@ -453,6 +491,7 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     cwd: row.cwd,
     worktreePath: row.worktree_path,
     title: row.title,
+    titleSource: (row.title_source ?? "placeholder") as SessionTitleSource,
     status: row.status as SessionStatus,
     origin: row.origin as SessionOrigin,
     lastSummary: row.last_summary,
@@ -1365,6 +1404,7 @@ export class ThinnyDatabase {
       "ALTER TABLE schedules ADD COLUMN last_output_hash TEXT",
       "ALTER TABLE sessions ADD COLUMN specialist_id TEXT",
       "ALTER TABLE sessions ADD COLUMN diagnosis_json TEXT",
+      "ALTER TABLE sessions ADD COLUMN title_source TEXT",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -1372,6 +1412,24 @@ export class ThinnyDatabase {
       } catch {
         // Column already exists
       }
+    }
+
+    // First opening after the fix: each row written before says who wrote its title from the
+    // shape of that title. Later openings fail on the flag.
+    try {
+      this.db.query(`INSERT INTO schema_flags (flag) VALUES ('session_title_source')`).run();
+      const rows = this.db
+        .query<Pick<SessionRow, "id" | "origin" | "agent_type" | "title">, []>(
+          `SELECT id, origin, agent_type, title FROM sessions WHERE title_source IS NULL`,
+        )
+        .all();
+      const write = this.db.query(`UPDATE sessions SET title_source = ? WHERE id = ?`);
+      for (const row of rows) {
+        const source = legacyTitleSource(row.origin, row.agent_type, row.title);
+        write.run(source, row.id);
+      }
+    } catch {
+      // Already done.
     }
   }
 
@@ -1711,6 +1769,21 @@ export class ThinnyDatabase {
     return rows.map(mapSessionRow);
   }
 
+  /**
+   * The sessions read from an agent that still carry a placeholder for a title, not archived and
+   * changed since the given date, the newest first: the ones a title is written for.
+   */
+  public listSessionsToTitle(changedSince: string): SessionRecord[] {
+    return this.db
+      .query<SessionRow, [string]>(
+        `SELECT * FROM sessions
+         WHERE origin = 'discovered' AND title_source = 'placeholder' AND archived_at IS NULL AND updated_at >= ?
+         ORDER BY updated_at DESC, rowid DESC`,
+      )
+      .all(changedSince)
+      .map(mapSessionRow);
+  }
+
   public getSession(id: string): SessionRecord | null {
     const row = this.db
       .query<SessionRow, [string]>("SELECT * FROM sessions WHERE id = ?")
@@ -1737,6 +1810,8 @@ export class ThinnyDatabase {
     cwd: string;
     worktreePath?: string | null;
     title: string;
+    /** Who wrote the title. Untold, the daemon wrote it for a session it runs, and an agent left a placeholder. */
+    titleSource?: SessionTitleSource;
     status?: SessionStatus;
     origin?: SessionOrigin;
     lastSummary?: string;
@@ -1753,15 +1828,16 @@ export class ThinnyDatabase {
     const createdAt = input.createdAt ?? now;
     const updatedAt = input.updatedAt ?? now;
     const lastActivityAt = input.lastActivityAt !== undefined ? input.lastActivityAt : updatedAt;
+    const titleSource = input.titleSource ?? (input.origin === "discovered" ? "placeholder" : "daemon");
 
     this.db
       .query(
         `INSERT INTO sessions (
           id, project_id, project_name, agent_type, model, native_session_id,
-          cwd, worktree_path, title, status, origin,
+          cwd, worktree_path, title, title_source, status, origin,
           last_summary, progress_text, last_activity_at, status_since, mission_id, closed_at, archived_at,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1773,6 +1849,7 @@ export class ThinnyDatabase {
         input.cwd,
         input.worktreePath ?? null,
         input.title,
+        titleSource,
         input.status ?? "idle",
         input.origin ?? "managed",
         input.lastSummary ?? "",
@@ -1799,6 +1876,7 @@ export class ThinnyDatabase {
         nativeSessionId: input.nativeSessionId,
         cwd: input.cwd,
         title: input.title,
+        titleSource: input.titleSource,
         status: input.status,
         origin: "discovered",
         lastSummary: input.lastSummary,
@@ -1853,7 +1931,12 @@ export class ThinnyDatabase {
         ? nextUpdatedAt
         : existing.lastActivityAt;
     const nextSummary = input.lastSummary || existing.lastSummary;
-    const nextTitle = existing.title && existing.title !== "Untitled session" ? existing.title : input.title;
+    // The title follows what the reading brings when the one held gives way to it: a session
+    // ThinnyTT runs keeps the title it was given, and so does a session its owner named since.
+    const readSource: SessionTitleSource = input.titleSource ?? "placeholder";
+    const keepsTitle = existing.origin !== "discovered" || !titleGivesWay(existing.titleSource, readSource);
+    const nextTitle = keepsTitle ? existing.title : input.title;
+    const nextTitleSource = keepsTitle ? existing.titleSource : readSource;
     // A session its agent left in error gets its cause read from the words of the agent, each time
     // it is read again; one that left its error loses it. A cause ThinnyTT read itself on a session
     // it runs stands.
@@ -1870,6 +1953,7 @@ export class ThinnyDatabase {
          SET project_id = COALESCE(project_id, ?),
              project_name = CASE WHEN project_id IS NULL OR project_name = '' THEN ? ELSE project_name END,
              title = ?,
+             title_source = ?,
              status = ?,
              status_since = ?,
              last_summary = ?,
@@ -1884,6 +1968,7 @@ export class ThinnyDatabase {
         input.projectId,
         input.projectName,
         nextTitle,
+        nextTitleSource,
         nextStatus,
         nextStatusSince,
         nextSummary,
@@ -1896,6 +1981,20 @@ export class ThinnyDatabase {
       );
 
     return this.getSession(existing.id)!;
+  }
+
+  /**
+   * Writes the title of a session under the name of who gives it. It takes only when the title
+   * held gives way to it; the session is left as it is otherwise, and null is answered. The
+   * date of the session does not move: a title is not work.
+   */
+  public setSessionTitle(id: string, title: string, source: SessionTitleSource): SessionRecord | null {
+    const text = title.trim();
+    const existing = this.getSession(id);
+    if (!existing || text.length === 0 || !titleGivesWay(existing.titleSource, source)) return null;
+    const held = existing.titleSource;
+    this.db.query(`UPDATE sessions SET title = ?, title_source = ? WHERE id = ? AND title_source = ?`).run(text, source, id, held);
+    return this.getSession(id);
   }
 
   public updateSession(

@@ -127,7 +127,8 @@ describe("ThinnyDatabase", () => {
 
     expect(second.id).toBe(first.id);
     expect(second.status).toBe("running");
-    expect(second.title).toBe("Initial task");
+    // A title that is only what a reading brought follows the next reading: nothing named it for good.
+    expect(second.title).toBe("Different title");
   });
 
   test("closes a session of an agent found finished, a subagent once it is read, and a failure left alone past the active window", () => {
