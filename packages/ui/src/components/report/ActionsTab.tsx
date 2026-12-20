@@ -15,6 +15,10 @@ export interface ActionsTabProps {
   refreshKey: number;
   /** The sessions of the project, as the shell holds them. Absent: the section Sessions lists none. */
   sessions?: readonly UiSession[];
+  /** The setting that shows the subagents in the lists. Absent: the switch stands unchecked and quiet. */
+  showSubagents?: boolean;
+  /** Changes that setting; the shell saves it and reads the state again. */
+  onShowSubagentsChange?: (value: boolean) => void;
   /** The sessions whose last order runs again. */
   retryingSessions?: Readonly<Record<string, boolean>>;
   onSelectSession: (sessionId: string) => void;
@@ -30,7 +34,7 @@ export interface ActionsTabProps {
  * The tab Actions: its board of actions with the sessions of the project, or those sessions by state,
  * under a row of two sections; then the editor of one action.
  */
-export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, sessions = [], retryingSessions = {}, onSelectSession, onResumeSession, onDeleteSession, onCloseSession }) => {
+export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, sessions = [], showSubagents = false, onShowSubagentsChange = () => undefined, retryingSessions = {}, onSelectSession, onResumeSession, onDeleteSession, onCloseSession }) => {
   const t = useT();
   const lang = useLang();
   const read = useCallback((id: string) => api.getProjectActions(id), []);
@@ -111,6 +115,8 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ project, refreshKey, ses
       {section === "sessions" ? (
         <SessionsSection
           sessions={sessions}
+          showSubagents={showSubagents}
+          onShowSubagentsChange={onShowSubagentsChange}
           retryingSessions={retryingSessions}
           busy={busy}
           failure={sessionFailure}

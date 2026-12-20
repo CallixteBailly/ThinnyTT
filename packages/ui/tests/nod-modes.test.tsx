@@ -174,6 +174,62 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
     expect(html).toContain("nod-budget-pill");
   });
 
+  test("the card of a task says how many subagents its session has", () => {
+    const withCount = (count?: number): UiSession => ({ ...sampleSession, subagentCount: count });
+    const renderTasks = (list: UiSession[]) =>
+      renderToStaticMarkup(
+        createElement(
+          LangProvider,
+          { lang: "fr" },
+          createElement(SimpleWorkspace, {
+            lang: "fr",
+            settings: { ...DEFAULT_SETTINGS, experienceMode: "simple" },
+            slimeState: buildSlimeState({ voiceState: "idle", sessions: list, approvals: [] }),
+            projects: [],
+            sessions: list,
+            approvals: [],
+            missions: [],
+            jarvisMessages: [],
+            schedules: [],
+            computerUseSteps: [],
+            pendingProposal: null,
+            usageReport: null,
+            sendingJarvis: false,
+            resumingMissions: {},
+            section: "tasks",
+            selectedSessionId: null,
+            tasksContent: null,
+            usageContent: null,
+            memoryContent: null,
+            projectsContent: null,
+            settingsContent: null,
+            sessionContent: null,
+            onChangeSection: () => undefined,
+            onChangeMode: () => undefined,
+            onToggleLanguage: () => undefined,
+            onSendJarvis: async () => undefined,
+            onDecideProposal: async () => undefined,
+            onResolveApproval: async () => undefined,
+            onOpenSession: () => undefined,
+            onBackFromSession: () => undefined,
+            onCancelSession: async () => undefined,
+            onRetrySession: async () => undefined,
+            onStopMission: async () => undefined,
+            onResumeMission: async () => undefined,
+          }),
+        ),
+      );
+
+    const html = renderTasks([withCount(3), withCount(1)]);
+    expect(html).toContain("3 sous-agents");
+    expect(html).toContain("1 sous-agent");
+    expect(html).not.toContain("2 sous-agents");
+
+    // Nothing to say when the session carries none.
+    const quiet = renderTasks([withCount(0), withCount()]);
+    expect(quiet).not.toContain("sous-agent");
+  });
+
   test("UsagePanel renders plain summary, 4 KPIs, SVG chart, and day-grouped ledger", () => {
     const html = renderToStaticMarkup(
       createElement(

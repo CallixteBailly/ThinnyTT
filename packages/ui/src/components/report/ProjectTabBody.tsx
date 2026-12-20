@@ -36,6 +36,10 @@ export interface ProjectTabBodyProps {
   onOpenSettings?: (tab: SettingsTab) => void;
   /** The sessions of the project, as the shell holds them: the section Sessions of the tab Actions reads them. */
   sessions?: readonly UiSession[];
+  /** The setting that shows the subagents in the lists: the switch of the section Sessions carries it. */
+  showSubagents?: boolean;
+  /** Changes that setting; the shell saves it and reads the state again. */
+  onShowSubagentsChange?: (value: boolean) => void;
   /** The sessions whose last order runs again. */
   retryingSessions?: Readonly<Record<string, boolean>>;
   /** Runs the last order of a session in error again. */
@@ -56,6 +60,8 @@ export const ProjectTabBody: React.FC<ProjectTabBodyProps> = (props) => {
         project={props.project}
         refreshKey={props.refreshKey}
         sessions={props.sessions ?? []}
+        showSubagents={props.showSubagents}
+        onShowSubagentsChange={props.onShowSubagentsChange}
         retryingSessions={props.retryingSessions ?? {}}
         onSelectSession={props.onSelectSession}
         onResumeSession={props.onResumeSession}

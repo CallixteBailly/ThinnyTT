@@ -1267,6 +1267,11 @@ const dict = {
     subagentOpen: "Ouvrir",
     subagentType: "Définition",
     subagentUntitled: "Sous-agent",
+    // Le réglage qui montre les sous-agents dans les listes, la figure d'une carte de tâches, la marque d'une recherche
+    showSubagents: "Afficher les sous-agents",
+    subagentsOnCardOne: "{count} sous-agent",
+    subagentsOnCardMany: "{count} sous-agents",
+    subagentMark: "Sous-agent",
   },
   en: {
     appName: "ThinnyTT",
@@ -2514,6 +2519,11 @@ const dict = {
     subagentOpen: "Open",
     subagentType: "Definition",
     subagentUntitled: "Subagent",
+    // The setting that shows the subagents in the lists, the figure of a task card, the mark of a search row
+    showSubagents: "Show subagents",
+    subagentsOnCardOne: "{count} subagent",
+    subagentsOnCardMany: "{count} subagents",
+    subagentMark: "Subagent",
   },
 } as const;
 

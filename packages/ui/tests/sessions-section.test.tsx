@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectRecord, SessionDiagnosis, SessionRecord, SessionStatus } from "@thinnytt/shared";
@@ -93,7 +94,7 @@ const render = (lang: "fr" | "en", list: UiSession[] = sessions, failure: string
     createElement(
       LangProvider,
       { lang },
-      createElement(SessionsSection, { sessions: list, retryingSessions: {}, busy: false, failure, onOpen: noop, onResume: noop, onDelete: noop }),
+      createElement(SessionsSection, { sessions: list, showSubagents: false, onShowSubagentsChange: noop, retryingSessions: {}, busy: false, failure, onOpen: noop, onResume: noop, onDelete: noop }),
     ),
   ).replaceAll("&#x27;", "'");
 
@@ -170,6 +171,49 @@ describe("the sessions of a project, drawn", () => {
 
   test("shows a failure of the daemon under the list", () => {
     expect(render("fr", sessions, "HTTP 500")).toMatch(/t-error">[^<]*HTTP 500/);
+  });
+});
+
+describe("the switch of the subagents", () => {
+  const switchTest = (lang: "fr" | "en", show: boolean) =>
+    renderToStaticMarkup(
+      createElement(
+        LangProvider,
+        { lang },
+        createElement(SessionsSection, {
+          sessions: [session("r", "running")],
+          showSubagents: show,
+          onShowSubagentsChange: noop,
+          retryingSessions: {},
+          busy: false,
+          failure: null,
+          onOpen: noop,
+          onResume: noop,
+          onDelete: noop,
+        }),
+      ),
+    );
+
+  test("draws the switch of the settings at the head, checked when the setting is on", () => {
+    const off = switchTest("fr", false);
+    expect(off).toContain('role="switch"');
+    expect(off).not.toContain('checked=""');
+    expect(off).toContain("Afficher les sous-agents");
+    // The label names the control and acts on it when clicked, as in the settings.
+    const forId = off.match(/for="([^"]+)"[^>]*>Afficher les sous-agents/)?.[1];
+    expect(forId).toBeTruthy();
+    expect(off).toContain(`id="${forId}"`);
+    const on = switchTest("en", true);
+    expect(on).toContain('role="switch"');
+    expect(on).toContain('checked=""');
+    expect(on).toContain("Show subagents");
+  });
+
+  test("hands the checked state of its change to the shell", () => {
+    // The renderer of the suite draws on the server, where no change event can be fired: the
+    // wiring is pinned in the source, as the guard of the event is in subagents-lists.test.tsx.
+    const source = readFileSync(new URL("../src/components/report/SessionsSection.tsx", import.meta.url), "utf8");
+    expect(source).toContain("onShowSubagentsChange(event.target.checked)");
   });
 });
 
