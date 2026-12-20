@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Des titres qui disent l'ouvrage : avant et après</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f5f5f4; color: #1c1c1c; font: 15px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; }
+  main { max-width: 1760px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
+  h2 { margin: 56px 0 16px; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  p { margin: 0 0 16px; max-width: 88ch; }
+  .lead { color: #52525b; }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin: 0 0 24px; }
+  figure { margin: 0 0 24px; }
+  figure img { display: block; height: auto; border: 1px solid #d6d3d1; border-radius: 8px; background: #1c1c1c; }
+  figcaption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #52525b; }
+  figcaption b { color: #1c1c1c; font-weight: 600; }
+  .half { flex: 1 1 822px; max-width: 822px; min-width: 0; margin: 0; }
+  .half img { width: 100%; }
+  table { border-collapse: collapse; margin: 0 0 24px; font-size: 14px; }
+  th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid #d6d3d1; text-align: left; vertical-align: top; }
+  th { font-weight: 600; color: #52525b; }
+  td.old { color: #71717a; }
+  code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  footer { margin-top: 56px; font-size: 13px; color: #52525b; max-width: 88ch; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Des titres qui disent l'ouvrage : avant et après</h1>
+  <p class="lead">Nuit du 19 au 20 décembre 2026, en service depuis 00:35:49. Arbre <code>e535b3f7</code> (HEAD b4e5d76 plus les treize fichiers de la tournée), sans commit à cette heure : le portail de sécurité Mimosa refuse tout commit du projet tant que ses 65 risques élevés antérieurs ne sont pas traités. Le bundle d'avant est gardé dans <code>dist/backup/ThinnyTT-before-session-titles-2026-12-20-0035.app</code>.</p>
+  <p class="lead">« Avant » est le bundle qui tournait jusque-là. « Après » est le bundle en service, photographié quelques minutes après son lancement : les titres arrivent l'un après l'autre, une session toutes les 5 secondes sur les dernières 24 heures, puis toutes les 11 secondes sur le stock plus ancien.</p>
+  <p class="lead">Ce sont de vraies captures de ta console, prises dans Chromium sans tête à l'échelle 2, dans une fenêtre de 1280 × 900 points. Le rail de gauche est coupé : il montre la dépense du mois.</p>
+
+  <h2>1. Ce qui n'allait pas</h2>
+  <p>Deux défauts laissaient des sessions sous un titre qui ne voulait rien dire.</p>
+  <p>Le premier titre lu était gardé pour toujours. Quand son agent écrivait un vrai titre plus tard, ThinnyTT ne le montrait jamais : une session de ZCode restait « [$using-superpowers](/Users/...) », une session d'Hermes « Hermes cron_fbe ».</p>
+  <p>Et les sessions que personne ne nomme gardaient le début de leur premier message, coupé par trois points : surtout les sous-agents, ces aide-agents auxquels une session mère confie un brief (« You are reviewing screenshots of a macOS desktop app... », « You are one of several engineers working in parallel... »).</p>
+  <table>
+    <tr><th>Ce que ThinnyTT fait depuis</th><th>Comment</th></tr>
+    <tr><td>La base garde qui a écrit chaque titre</td><td>Un substitut (début de message, nom par défaut), un titre du modèle de l'assistant, un titre de l'agent, un nom du propriétaire, un titre du démon.</td></tr>
+    <tr><td>Un titre cède la place selon son auteur</td><td>Un substitut cède à tout autre ; un titre du modèle cède à celui de l'agent et à celui du propriétaire ; les trois derniers ne cèdent jamais.</td></tr>
+    <tr><td>Les sessions sans titre sont nommées une à une</td><td>Le modèle de l'assistant lit le premier message que l'agent a gardé et répond par une ligne de 60 caractères au plus, dans la langue du message. Seules les sessions des trente derniers jours, non archivées.</td></tr>
+  </table>
+
+  <h2>2. Les mêmes sessions, deux titres</h2>
+  <p>Depuis la mise en service, 59 sessions ont reçu un titre du modèle de l'assistant et 10 ont retrouvé le titre que leur agent avait écrit. Les 30 plus récentes de celles qui ont changé, telles qu'elles figurent dans ta base.</p>
+  <table>
+    <tr><th>Agent</th><th>Titre avant</th><th>Titre après</th><th>Écrit par</th></tr>
+    <tr><td>ZCode</td><td class="old">Rename correctement les sessions aussi car defois elle ne...</td><td>Renommage automatique des sessions sans titre</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">[$impeccable](/Users/anthonybailly/.zcode/skills/impeccab...</td><td>Affiner le design avec thèmes light/dark</td><td>Son agent l'avait écrit : reparu à la lecture</td></tr>
+    <tr><td>Hermes</td><td class="old">Hermes cron_dd9</td><td>Bilan du vendredi de Nova : plan vs rappels</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">[$using-superpowers](/Users/anthonybailly/.zcode/cli/plug...</td><td>Refonte CMS type Figma avec édition en preview</td><td>Son agent l'avait écrit : reparu à la lecture</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing an UNCOMMITTED working tree. Read-only ...</td><td>Security review of Qonto credentials server-side fix</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Research task on the web (read-only; do not create or mod...</td><td>Research settings of T3 Code and Paseo</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Read-only inventory, thoroughness: "very thorough". Repos...</td><td>Inventaire exhaustif de la vue Réglages (SettingsPanel)</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">https://x.com/frenchie_/status/2132398093316370516?s=46 D...</td><td>Extraire les liens d'un thread X</td><td>Son agent l'avait écrit : reparu à la lecture</td></tr>
+    <tr><td>ZCode</td><td class="old">Tu travailles sur le dépôt du site public Wag3s (Nuxt 4) ...</td><td>Suppression du code mort et héros figé du site Wag3s</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing screenshots of a macOS desktop app cons...</td><td>Revue des captures d'écran dark de ThinnyTT</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Tu travailles sur le dépôt du site public Wag3s (Nuxt 4) ...</td><td>Remplacement des icônes Lucide par Tabler sur wag3s-home</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing screenshots of a macOS desktop app cons...</td><td>Revue visuelle des captures Réglages en thème dark</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing screenshots of a macOS desktop app cons...</td><td>Revue visuelle de l'onglet Réglages en dark mode</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing screenshots of a macOS desktop app cons...</td><td>Revue visuelle du polish UI dark de ThinnyTT</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing screenshots of a macOS desktop app cons...</td><td>Revue visuelle des captures du projet ThinnyTT (dark)</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Read-only exploration in /Users/anthonybailly/Projects/Th...</td><td>Exploration du code UI de ThinnyTT pour refonte design</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Read-only exploration in the repository /Users/anthonybai...</td><td>Recherche d'emojis à afficher dans la console ThinnyTT</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Lecture seule absolue : ne modifie, ne crée et ne supprim...</td><td>Inventaire des icônes Lucide du site wag3s-home</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Lecture seule absolue : ne modifie, ne crée et ne supprim...</td><td>Audit SSRF et CSS du dépôt wag3s-b2b</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Relecture de sécurité, en LECTURE SEULE, du site « Majo b...</td><td>Revue de sécurité du portail /admin de Majo by Nails</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Relecture de sécurité, en LECTURE SEULE, du site « Majo b...</td><td>Revue de sécurité de l'éditeur visuel de Majo by Nails</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing one round of work in the repository at ...</td><td>Revue du round « Ajoutes les Logo » du catalogue</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing one round of work in the repository at ...</td><td>Revue du round logos OpenConnector dans ThinnyTT</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are the finishing reviewer for an Impeccable build. F...</td><td>Revue de finition des thèmes light/dark ThinnyTT</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">disable le mode expert ça ne sert a rien on va gardé que ...</td><td>Désactiver mode expert et détecter port local</td><td>Son agent l'avait écrit : reparu à la lecture</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing a small, self-contained change in the r...</td><td>Revue du filtrage des helpers dans ProjectServersBar</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are reviewing a small, self-contained change in the r...</td><td>Revue du filtrage des processus Helper dans la barre</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Tu es relecteur de sécurité, en LECTURE SEULE. Ne modifie...</td><td>Revue de sécurité de l'éditeur visuel et postMessage</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">You are the Impeccable Finish Reviewer for one build. Fir...</td><td>Finish review of ThinnyTT console animations</td><td>Le modèle de l'assistant</td></tr>
+    <tr><td>ZCode</td><td class="old">Tu es relecteur de conformité, en LECTURE SEULE. Ne modif...</td><td>Relecture de la branche atelier/editeur-prix-etapes</td><td>Le modèle de l'assistant</td></tr>
+  </table>
+
+
+  <h2>3. Actions, onglet Sessions : la liste des terminées</h2>
+  <p>Avant, le début du brief de chaque sous-agent, coupé par trois points, quatre fois le même. Après, ce que chaque session a examiné.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-sessions-done.png" width="1020" alt="3. Actions, onglet Sessions : la liste des terminées, avant" loading="lazy">
+      <figcaption><b>Avant</b></figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-sessions-done.png" width="1020" alt="3. Actions, onglet Sessions : la liste des terminées, après" loading="lazy">
+      <figcaption><b>Après</b></figcaption>
+    </figure>
+  </div>
+
+  <h2>4. Actions, onglet Sessions : ce qui est en cours et à reprendre</h2>
+  <p>Avant, les deux sessions en cours et les trois à reprendre portent le début de leur premier message. Après, les deux en cours portent un titre ; les trois à reprendre datent de un à six jours et le reçoivent à leur tour dans la file.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-sessions.png" width="1020" alt="4. Actions, onglet Sessions : ce qui est en cours et à reprendre, avant" loading="lazy">
+      <figcaption><b>Avant</b></figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-sessions.png" width="1020" alt="4. Actions, onglet Sessions : ce qui est en cours et à reprendre, après" loading="lazy">
+      <figcaption><b>Après</b></figcaption>
+    </figure>
+  </div>
+
+  <h2>5. Le journal du projet</h2>
+  <p>Avant, « [$impeccable](/Users/anthonybailly/.zcode/skills/impeccab... » et « Research task on the web (read-only; do not create or mod... ». Après, le sujet de chaque session.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-journal.png" width="1020" alt="5. Le journal du projet, avant" loading="lazy">
+      <figcaption><b>Avant</b></figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-journal.png" width="1020" alt="5. Le journal du projet, après" loading="lazy">
+      <figcaption><b>Après</b></figcaption>
+    </figure>
+  </div>
+
+  <h2>6. La page Tâches</h2>
+  <p>Les sessions en travail et en attente, avec leur titre.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="before-tasks.png" width="1020" alt="6. La page Tâches, avant" loading="lazy">
+      <figcaption><b>Avant</b></figcaption>
+    </figure>
+    <figure class="half">
+      <img src="after-tasks.png" width="1020" alt="6. La page Tâches, après" loading="lazy">
+      <figcaption><b>Après</b></figcaption>
+    </figure>
+  </div>
+
+  <footer>
+    <p>Répétition avant la mise en service, sur une copie de la base avec le vrai modèle : 18 titres que leur agent avait écrits sont reparus à la seule lecture, puis 106 titres ont été écrits en un quart d'heure, sans une erreur.</p>
+    <p>Ce qui n'est pas fait : renommer une session à la main ; nommer les sessions de plus de trente jours ou archivées ; les sessions sans aucun message dans la base de leur agent restent seules.</p>
+  </footer>
+</main>
+</body>
+</html>
