@@ -131,6 +131,27 @@ export function useDraft(
   };
 }
 
+/**
+ * What reads as a name rather than a word inside a sentence of the settings: a variable of the
+ * environment in capitals, a tool of an assistant in snake_case. It is said in the mono type, on
+ * a chip. Anything that is not a string, or a string without such a name, is returned as is.
+ */
+const IDENTIFIER = /([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z0-9]+)+)/;
+
+export function withIdentifiers(text: ReactNode): ReactNode {
+  if (typeof text !== "string" || !IDENTIFIER.test(text)) return text;
+  // The captured names stand at the odd ranks of what split returns.
+  return text.split(IDENTIFIER).map((piece, index) =>
+    index % 2 === 1 ? (
+      <code key={index} className="is-code">
+        {piece}
+      </code>
+    ) : (
+      piece
+    ),
+  );
+}
+
 /** A group of rows. Without a title, as in a tab that holds one group alone, the rows stand alone. */
 export const SettingGroup: React.FC<{
   title?: ReactNode;
@@ -145,7 +166,7 @@ export const SettingGroup: React.FC<{
       <h3 id={titleId} className="set-group-title">
         {title}
       </h3>
-      {hint && <p className="set-group-hint">{hint}</p>}
+      {hint && <p className="set-group-hint">{withIdentifiers(hint)}</p>}
       <div className="set-rows">{children}</div>
     </section>
   );
@@ -190,10 +211,10 @@ export const SettingRow: React.FC<{
               {label}
             </span>
           ))}
-        {description && <p className="set-row-desc">{description}</p>}
+        {description && <p className="set-row-desc">{withIdentifiers(description)}</p>}
         {(live || note) && (
           <p className="set-row-note" role={live ? "status" : undefined}>
-            {note}
+            {withIdentifiers(note)}
           </p>
         )}
       </div>
@@ -240,6 +261,8 @@ export const TextField: React.FC<{
   maxLength?: number;
   autoComplete?: string;
   spellCheck?: boolean;
+  /** The field carries an identifier (a command, the name of a model): the mono type. An address has it too. */
+  mono?: boolean;
   actions?: ReactNode;
 }> = ({
   id,
@@ -252,6 +275,7 @@ export const TextField: React.FC<{
   maxLength,
   autoComplete,
   spellCheck,
+  mono = false,
   actions,
 }) => {
   const draft = useDraft(value, onCommit);
@@ -260,7 +284,7 @@ export const TextField: React.FC<{
       <div className="set-control">
         <input
           id={id}
-          className="field"
+          className={`field${mono || type === "url" ? " is-code" : ""}`}
           type={type}
           value={draft.value}
           placeholder={placeholder}
@@ -302,9 +326,9 @@ export const SelectRow: React.FC<{
   );
 };
 
-/** A value the reader cannot change here: the shortcut of the voice, a count. */
-export const SettingValue: React.FC<{ children: ReactNode }> = ({ children }) => (
-  <span className="set-value">{children}</span>
+/** A value the reader cannot change here: the shortcut of the voice, a count. `isKey`: a combination of keys, read as a key. */
+export const SettingValue: React.FC<{ children: ReactNode; isKey?: boolean }> = ({ children, isKey = false }) => (
+  <span className={`set-value${isKey ? " is-key" : ""}`}>{children}</span>
 );
 
 /**
@@ -336,7 +360,7 @@ export const SettingItem: React.FC<{
   <li className={`set-row${wide ? " is-wide" : ""}`}>
     <div className="set-row-text">
       <span className="set-row-label">{label}</span>
-      {description && <p className="set-row-desc">{description}</p>}
+      {description && <p className="set-row-desc">{withIdentifiers(description)}</p>}
     </div>
     <div className="set-row-control">{children}</div>
   </li>
@@ -349,7 +373,7 @@ export const SettingNote: React.FC<{
   children: ReactNode;
 }> = ({ live = false, children }) => (
   <p className="set-note" role={live ? "status" : undefined}>
-    {children}
+    {withIdentifiers(children)}
   </p>
 );
 

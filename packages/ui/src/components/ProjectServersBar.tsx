@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { localServerUrl, type ProjectLaunchPlan, type ProjectServersView } from "@thinnytt/shared";
 import { openExternalUrl } from "../api";
-import { useT } from "../i18n";
+import { serverCauseLine } from "../failureLine";
+import { useLang, useT } from "../i18n";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 
 /** What the page of a project knows of its local servers, as `useProjectServers` reads it. */
@@ -49,17 +50,33 @@ export function scriptChoices(plan: ProjectLaunchPlan): ConsoleSelectOption[] {
  */
 export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLaunch, onStop }) => {
   const t = useT();
+  const lang = useLang();
   const [script, setScript] = useState("");
   const { view, error, busy, refusal } = read;
+  // Why the ports could not be read stays on the line: a tool to install is named.
+  const why = error ? serverCauseLine(error, lang) : null;
+  // The cause, whole in both states of the bar. The tool absent ends the line as a chip of its
+  // own: no point after it, the box of the chip closes the sentence.
+  const cause = why && (
+    <span className={`psv-cause${why.raw ? " is-code" : ""}`} lang={why.raw ? "en" : undefined}>
+      {why.words}
+      {why.tool && (
+        <>
+          {" "}
+          <code className="is-code">{why.tool}</code>
+        </>
+      )}
+    </span>
+  );
 
   if (!view) {
     return (
       <div className="psv" data-psv={error ? "unreadable" : "reading"} role="status" aria-live="polite">
-        <span className="psv-state">
+        <span className={`psv-state${error ? " t-error" : ""}`}>
           <i className={`dot ${error ? "dot-error" : "dot-idle"}`} aria-hidden="true" />
           {error ? t("serversUnreadable") : t("serversReading")}
         </span>
-        {error && <span className="psv-note">{error}</span>}
+        {cause}
       </div>
     );
   }
@@ -84,7 +101,7 @@ export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLa
         </span>
       )}
       {launch?.status === "exited" && (
-        <span className="psv-state">
+        <span className="psv-state t-error">
           <i className="dot dot-error" aria-hidden="true" />
           {launch.exitCode === null ? t("serversEnded") : t("serversExited", { code: launch.exitCode })}
         </span>
@@ -107,10 +124,10 @@ export const ProjectServersBar: React.FC<ProjectServersBarProps> = ({ read, onLa
       {launch?.status === "running" && !view.servers.some((server) => server.managed) && (
         <span className="psv-note">{t("serversNoPort", { label: launch.label })}</span>
       )}
-      {/* What was known stays when a reading fails: the failure is said beside it */}
+      {/* What was known stays when a reading fails: the failure is said beside it, and why */}
       {error && (
         <span className="psv-note psv-refusal" role="alert">
-          {t("serversUnreadable")}
+          {t("serversUnreadable")} {cause}
         </span>
       )}
 

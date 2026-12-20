@@ -422,4 +422,27 @@ suite("native quick view of the Slime", () => {
       "",
     ]);
   });
+
+  test("draws no emoji: a title, a step, an error and a reply lose them, and a tick or a bullet stays", () => {
+    expect(
+      run([
+        "lang\tfr",
+        "recap\t- ✅ Boîte triée.\\n- 🚀\\n- 📁 3 messages **classés**.",
+        "plain\t## ✅ Bilan\\n\\n**Fait** 👍🏽 en 2 h 🚀\\n🚀",
+        "reason\tAgent introuvable 🚫",
+      ]),
+    ).toEqual(["Boîte triée.\\n3 messages classés.", "Bilan Fait en 2 h", "Agent introuvable"]);
+    const state = {
+      ...empty,
+      activeSessions: [
+        { id: "s-emoji", title: "🚀 Trie la boîte ✅", projectName: "P", agentType: "claude", status: "running", lastSummary: "", progressText: "✅ 12 messages lus 👍", statusSince: minutesAgo(3), updatedAt: minutesAgo(1) },
+        { id: "s-tick", title: "✓ Vérifié ●", projectName: "P", agentType: "claude", status: "error", lastSummary: "Erreur ⚠️ vue ★", statusSince: minutesAgo(4), updatedAt: minutesAgo(4), origin: "managed" },
+      ],
+    };
+    expect(run([`rows\t${JSON.stringify(state)}\t${NOW}\tidle`])).toEqual([
+      "1 en cours · 1 en échec",
+      row("conversation", "running", "Trie la boîte", "", "P · Claude", "En cours", " depuis 3 min", "", "12 messages lus", "open", "s-emoji", ""),
+      row("conversation", "failed", "✓ Vérifié ●", "", "P · Claude", "En échec", " il y a 4 min", "", "Erreur vue ★", "open", "s-tick", ""),
+    ]);
+  });
 });

@@ -368,13 +368,9 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   );
   const diffLines = diff.trim() ? diff.split("\n") : [];
 
-  const lastTurn = turns[turns.length - 1];
   const failed = session.status === "error";
   // Why the session is in error, when the daemon read its cause.
   const cause = failed ? failureLine(session, lang) : null;
-  // A failure is retried from its own error block; the top bar keeps the action when there is none.
-  const retryInTranscript =
-    failed && tab === "transcript" && lastTurn?.type === "agent" && lastTurn.parts.some((part) => part.type === "error");
   const showComposer = Boolean(onSendSessionMessage) && session.status !== "archived";
   const showJump = tab === "transcript" && !pinned;
 
@@ -386,8 +382,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
     { id: "context", label: t("contextTab") },
   ];
 
-  const columnClass =
-    tab === "diff" ? "session-col is-diff" : tab === "transcript" ? "session-col is-transcript" : "session-col";
+  const columnClass = tab === "diff" ? "session-col is-diff" : "session-col";
 
   return (
     <section className="session-page" aria-label={t("sessionInspector")}>
@@ -398,9 +393,15 @@ export const SessionPage: React.FC<SessionPageProps> = ({
             {title}
           </h2>
           <p className="session-meta">
-            {projectLabel} · {agentName}
-            {startedLabel ? ` · ${startedLabel}` : ""} ·{" "}
-            <span className={`t-${token}`}>{stateLabel}</span>
+            <span className="session-meta-facts">
+              {projectLabel} · {agentName}
+              {startedLabel ? ` · ${startedLabel}` : ""}
+            </span>
+            {/* A space that cannot collapse: at the head of its row, a plain one is dropped. */}
+            <span className="session-meta-state">
+              {"\u00a0· "}
+              <span className={`t-${token}`}>{stateLabel}</span>
+            </span>
           </p>
           {cause && <p className="session-cause">{cause}</p>}
         </div>
@@ -425,7 +426,8 @@ export const SessionPage: React.FC<SessionPageProps> = ({
               {t("cancelTurn")}
             </button>
           )}
-          {failed && !retryInTranscript && (
+          {/* The head keeps the same actions on every tab: the error block of the transcript offers its own retry. */}
+          {failed && (
             <button
               type="button"
               className="btn btn-sm"
@@ -536,17 +538,20 @@ export const SessionPage: React.FC<SessionPageProps> = ({
               )
             ) : tab === "diff" ? (
               <div className={columnClass}>
-                <Deliverables summary={deliverablesOf(diff)} />
+                {/* An empty diff says it once, in the middle of the pane. */}
                 {diffLines.length === 0 ? (
                   <p className="inspector-empty-note">{t("noDiff")}</p>
                 ) : (
-                  <div className="diff" role="region" aria-label={t("gitDiffOutput")}>
-                    {diffLines.map((line, index) => (
-                      <div key={`diff-${index}`} className={classifyDiffLine(line)}>
-                        {line || " "}
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <Deliverables summary={deliverablesOf(diff)} />
+                    <div className="diff" role="region" aria-label={t("gitDiffOutput")}>
+                      {diffLines.map((line, index) => (
+                        <div key={`diff-${index}`} className={classifyDiffLine(line)}>
+                          {line || " "}
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
             ) : tab === "tasks" ? (

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { ACTION_STATUSES, type ActionStatus, type ProjectAction, type ProjectActionsView, type SessionRecord, type WorkStage } from "@thinnytt/shared";
+import { ACTION_STATUSES, plainExcerpt, type ActionStatus, type ProjectAction, type ProjectActionsView, type SessionRecord, type WorkStage } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { failureLine } from "../../failureLine";
 import { labelColon, useLang, useT, type TKey } from "../../i18n";
-import { AGENT_LABELS, formatRelativeTime } from "../../projectUtils";
+import { AGENT_LABELS, formatRelativeTime, sessionSummaryLine } from "../../projectUtils";
 import { DRAG_TYPE, columnOf, readDraggedAction } from "../../actionsBoard";
 import { BOARD_RESTING_SHOWN, sessionsOnBoard, sessionState, type SessionState } from "../../sessionsSection";
 import { IconCheck, IconChevron } from "../Icons";
@@ -258,11 +258,12 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({
   /** A session of the project on the board: its state in colour, its title, what it says, and what can be done of it. It is not dragged: it stands where its state puts it. */
   const sessionCard = (session: UiSession) => {
     const state = sessionState(session);
-    const title = session.title || t("journalSessionKind");
+    // The title is the words of an agent, drawn plain: no mark of Markdown, no emoji.
+    const title = plainExcerpt(session.title) || t("journalSessionKind");
     // A session to resume says why it stopped, one at work says what it writes, one at rest its last summary.
     const cause = state === "error" ? failureLine(session, lang, nowMs) : null;
-    const live = state === "running" ? (session.progressText?.trim() ?? "") : "";
-    const shown = cause || live || session.lastSummary?.trim() || "";
+    const live = state === "running" ? plainExcerpt(session.progressText ?? "") : "";
+    const shown = cause || live || sessionSummaryLine(session, lang);
     const retrying = retryingSessions[session.id] === true;
     const deletable = !atWork(session);
     return (

@@ -501,17 +501,21 @@ export class ThinnyOrchestrator {
           lastSummary: "Interrupted: ThinnyTT restarted while the agent was working",
         }) ?? session;
       this.emit({ type: "session.updated", payload: updated });
-      this.addSessionNote(
-        session.id,
-        "Turn interrupted: ThinnyTT was restarted while the agent was working. Send the order again, or use /retry.",
-      );
       // The order is run again by the daemon once the Mac is awake for good, unless the owner gets there first.
-      this.queueRecovery(
+      const promised = this.queueRecovery(
         session.id,
         { kind: "restart", resetAt: null },
         { mission: session.missionId !== null, scheduled: this.belongsToSchedule(session.id) },
         this.now(),
       );
+      // The promise of the daemon says in the transcript what comes next. When the daemon makes
+      // none, the owner is told what to do: the two sentences together would contradict each other.
+      if (!promised) {
+        this.addSessionNote(
+          session.id,
+          "Turn interrupted: ThinnyTT was restarted while the agent was working. Send the order again, or use /retry.",
+        );
+      }
     }
     if (stranded.length > 0) this.emitSlimeState();
   }
@@ -2546,16 +2550,17 @@ export class ThinnyOrchestrator {
   /**
    * Promises to run the last order of a session again, when its cause can pass and nothing stands
    * in the way. The session must have ended in error: one the owner already set right again is
-   * left alone. One promise at the most per order, said in the transcript.
+   * left alone. One promise at the most per order, said in the transcript. Answers whether the
+   * promise was made.
    */
   private queueRecovery(
     sessionId: string,
     reading: FailureReading,
     context: { mission: boolean; scheduled: boolean },
     now: number,
-  ): void {
+  ): boolean {
     const existing = this.db.getSession(sessionId);
-    if (!existing || existing.status !== "error") return;
+    if (!existing || existing.status !== "error") return false;
     const plan = recoveryPlan({
       reading,
       scheduled: context.scheduled,
@@ -2575,10 +2580,11 @@ export class ThinnyOrchestrator {
       if (updated) this.emit({ type: "session.updated", payload: updated });
     }
     const order = this.db.lastUserOrder(sessionId)?.trim() ?? "";
-    if (!plan || order.length === 0) return;
+    if (!plan || order.length === 0) return false;
     this.autoRetried.add(sessionId);
     this.recoveries.set(sessionId, { plan, order });
     this.addSessionNote(sessionId, `Turn cut: ${FAILURE_TEXT[plan.kind]}. ${RECOVERY_PROMISE[plan.when]}`);
+    return true;
   }
 
   /**

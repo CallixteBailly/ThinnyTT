@@ -3,9 +3,10 @@ import { memoryImportNote } from "../src/components/MemoryRulesPanel";
 
 describe("the note that says what an import of the memory did", () => {
   test("gives the counts alone when no project is involved", () => {
-    expect(memoryImportNote("fr", { added: 2, skipped: 1 })).toBe("2 ajouté(s), 1 filtré(s).");
+    expect(memoryImportNote("fr", { added: 2, skipped: 1 })).toBe("2 ajoutés, 1 filtré.");
     // An export imported again into the base it came from adds nothing, and says how many notes were already there.
-    expect(memoryImportNote("fr", { added: 0, skipped: 0, kept: 12 })).toBe("0 ajouté(s), 0 filtré(s). 12 déjà là.");
+    expect(memoryImportNote("fr", { added: 0, skipped: 0, kept: 12 })).toBe("0 ajoutés, 0 filtrés. 12 déjà là.");
+    expect(memoryImportNote("fr", { added: 1, skipped: 0 })).toBe("1 ajouté, 0 filtrés.");
     expect(
       memoryImportNote("en", { added: 0, skipped: 0, kept: 1, projects: { restored: [], unknown: [] } }),
     ).toBe("0 added, 0 filtered. 1 already there.");
@@ -21,14 +22,14 @@ describe("the note that says what an import of the memory did", () => {
         skipped: 0,
         projects: { restored: [{ id: "a", name: "alpha", added: 2 }], unknown: [] },
       }),
-    ).toBe("3 ajouté(s), 0 filtré(s). 2 notes de projet remises sur alpha.");
+    ).toBe("3 ajoutés, 0 filtrés. 2 notes de projet remises sur alpha.");
     expect(
       memoryImportNote("fr", {
         added: 1,
         skipped: 0,
         projects: { restored: [{ id: "a", name: "alpha", added: 1 }], unknown: [] },
       }),
-    ).toBe("1 ajouté(s), 0 filtré(s). 1 note de projet remise sur alpha.");
+    ).toBe("1 ajouté, 0 filtrés. 1 note de projet remise sur alpha.");
     expect(
       memoryImportNote("en", {
         added: 3,
@@ -50,7 +51,7 @@ describe("the note that says what an import of the memory did", () => {
       unknown: [{ name: "delta", path: "/tmp/delta", notes: 2 }],
     };
     expect(memoryImportNote("fr", { added: 1, skipped: 0, projects })).toBe(
-      "1 ajouté(s), 0 filtré(s). 1 note de projet remise sur alpha. 2 notes non importées : leur projet n'est pas ici (delta).",
+      "1 ajouté, 0 filtrés. 1 note de projet remise sur alpha. 2 notes non importées : leur projet n'est pas ici (delta).",
     );
     expect(
       memoryImportNote("en", {
@@ -65,7 +66,7 @@ describe("the note that says what an import of the memory did", () => {
     const names = ["a", "b", "c", "d", "e", "f", "g"];
     const restored = names.map((name, index) => ({ id: String(index), name, added: 1 }));
     const note = memoryImportNote("fr", { added: 7, skipped: 0, projects: { restored, unknown: [] } });
-    expect(note).toBe("7 ajouté(s), 0 filtré(s). 7 notes de projet remises sur a, b, c, d, e et 2 autres.");
+    expect(note).toBe("7 ajoutés, 0 filtrés. 7 notes de projet remises sur a, b, c, d, e et 2 autres.");
     expect(
       memoryImportNote("en", {
         added: 0,

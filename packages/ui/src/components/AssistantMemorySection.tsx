@@ -63,6 +63,10 @@ export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
 
   const facts = memory?.facts ?? [];
   const conversationMessages = memory?.conversationMessages ?? 0;
+  // Each count takes the plural it calls for: 1 fait retenu, 2 faits retenus.
+  const summary = memory
+    ? `${t(facts.length === 1 ? "memoryFactOne" : "memoryFactMany", { n: facts.length })}, ${t(conversationMessages === 1 ? "memoryMessageOne" : "memoryMessageMany", { n: conversationMessages })}${t("memorySummaryTail")}`
+    : "";
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -108,9 +112,7 @@ export const AssistantMemorySection: React.FC<AssistantMemorySectionProps> = ({
         {t("memorySection")}
       </h3>
       {memory && (
-        <p className="set-group-hint">
-          {t("memorySummary", { facts: facts.length, messages: conversationMessages })}
-        </p>
+        <p className="set-group-hint">{summary}</p>
       )}
       <div className="set-rows">
         <SwitchRow

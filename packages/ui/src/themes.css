@@ -368,16 +368,18 @@
   gap: var(--sp-4);
 }
 
+/* The gallery fills the lines it takes: as many cards as the width holds, each as wide as its
+   share. The five dark themes then stand on one line where the column holds them. */
 .theme-gallery {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
   gap: var(--sp-4);
 }
 
 .theme-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   padding: 0;
   border: 0;
   background: none;
@@ -440,8 +442,8 @@
 .theme-card-picture {
   position: relative;
   display: block;
-  width: 128px;
-  height: 80px;
+  width: 100%;
+  aspect-ratio: 128 / 80;
   background: var(--console-surface);
 }
 

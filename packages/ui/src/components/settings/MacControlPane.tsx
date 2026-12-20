@@ -95,7 +95,7 @@ export const MacControlPane: React.FC = () => {
           {word(cua?.screenRecording)}
           {cua && cua.screenWidth > 0 && (
             <span className="t-idle">
-              {cua.screenWidth}x{cua.screenHeight}
+              {cua.screenWidth} × {cua.screenHeight}
             </span>
           )}
         </SettingRow>

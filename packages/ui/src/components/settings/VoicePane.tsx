@@ -237,7 +237,7 @@ export const VoicePaneBody: React.FC<{
 
   return (
     <div className="settings-column">
-      <SettingGroup>
+      <SettingGroup title={t("voiceOutputGroup")}>
         <SettingRow label={t("voiceMode")} description={s("voiceModeDesc")}>
           <div className="seg" role="group" aria-label={t("voiceMode")}>
             {VOICE_MODE_OPTIONS.map((option) => (
@@ -350,13 +350,15 @@ export const VoicePaneBody: React.FC<{
         <SwitchRow
           id="set-wake-word"
           label={t("wakeWordEnabled", { name })}
-          description={alwaysOn ? t("wakeWordHint") : undefined}
+          // A row at rest says why: without the microphone always on, the wake phrase is never heard.
+          description={alwaysOn ? t("wakeWordHint") : t("wakeWordNeedsAlwaysOn")}
           checked={settings.wakeWordEnabled ?? true}
           disabled={!alwaysOn}
           onChange={(enabled) => void change({ wakeWordEnabled: enabled })}
         />
         <SettingRow label={t("hotkey")} description={s("hotkeyDesc")}>
-          <SettingValue>{s("hotkeyValue")}</SettingValue>
+          {/* A key combination is read as a key: the mono type of an identifier, in the chip of a value */}
+          <SettingValue isKey>{s("hotkeyValue")}</SettingValue>
         </SettingRow>
       </SettingGroup>
     </div>

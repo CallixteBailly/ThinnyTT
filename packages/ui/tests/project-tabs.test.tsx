@@ -85,7 +85,7 @@ describe("the tabs of a project", () => {
     const report = renderTab("report");
     // The first read takes seconds on a real folder: the row of the report is never two buttons alone.
     expect(report.match(/Lecture en cours…/g)?.length).toBe(1);
-    expect(report).toMatch(/<div class="report-bar"><span class="report-label">Lecture en cours…<\/span><div class="report-actions">/);
+    expect(report).toMatch(/<div class="report-bar"><span class="report-label">Lecture en cours…<\/span><div class="report-bar-actions">/);
     expect(report).not.toMatch(/<div class="ptabs"[\s\S]*class="t-error"/);
   });
 });

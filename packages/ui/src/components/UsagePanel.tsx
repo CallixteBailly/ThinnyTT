@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from "react";
 import type { UsageDailyPoint, UsageLedgerEntry, UsageReport } from "@thinnytt/shared";
-import { AGENT_LABELS, type UiLang } from "../i18n";
+import { plainExcerpt } from "@thinnytt/shared";
+import { AGENT_LABELS, labelColon, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { useTweenedNumber } from "../motion";
-import { IconChevron } from "./Icons";
+import { IconChevron, IconChevronLeft } from "./Icons";
 import { IconDownload, IconEdit } from "./NodIcons";
 import { formatClock } from "./chat/transcript";
 
@@ -320,24 +321,26 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
             type="button"
             className="btn btn-sm"
             aria-label={ntr(lang, "usagePrevMonth")}
+            title={ntr(lang, "usagePrevMonth")}
             onClick={() => onChangeMonth(shiftMonth(month, -1))}
           >
-            &lt;
+            <IconChevronLeft size={12} />
           </button>
           <span className="nod-month-label">{formatMonthLabel(month, lang)}</span>
           <button
             type="button"
             className="btn btn-sm"
             aria-label={ntr(lang, "usageNextMonth")}
+            title={ntr(lang, "usageNextMonth")}
             onClick={() => onChangeMonth(shiftMonth(month, 1))}
           >
-            &gt;
+            <IconChevron size={12} />
           </button>
         </div>
 
         <div className="nod-page-actions">
           <button type="button" className="btn btn-sm" onClick={openLimitEditor}>
-            <IconEdit size={13} />
+            <IconEdit size={14} />
             <span>
               {report?.monthlyBudgetUsd != null
                 ? ntr(lang, "usageEditLimit")
@@ -350,7 +353,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
             disabled={!report || report.entries.length === 0}
             onClick={() => void onExportCsv(month)}
           >
-            <IconDownload size={13} />
+            <IconDownload size={14} />
             <span>{ntr(lang, "usageExportCsv")}</span>
           </button>
         </div>
@@ -407,7 +410,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
       )}
 
       {loading && !report ? (
-        <p className="field-hint">{lang === "fr" ? "Chargement..." : "Loading..."}</p>
+        <p className="field-hint">{ntr(lang, "usageLoading")}</p>
       ) : report ? (
         <>
           <div className="nod-kpi-grid">
@@ -439,7 +442,10 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
             <div className="nod-ledger-head">
               <h2>{ntr(lang, "usageLedgerTitle")}</h2>
               <span className="nod-ledger-meta">
-                {ntr(lang, "usageTurns")} : {report.totalTurns} · {ntr(lang, "usageTokens")} :{" "}
+                {ntr(lang, "usageTurns")}
+                {labelColon(lang)}
+                {report.totalTurns} · {ntr(lang, "usageTokens")}
+                {labelColon(lang)}
                 {(report.totalInputTokens + report.totalOutputTokens).toLocaleString(
                   lang === "fr" ? "fr-FR" : "en-US",
                 )}
@@ -458,6 +464,9 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
                   <ul className="nod-day-list">
                     {dayGroup.items.map((entry) => {
                       const open = Boolean(expandedIds[entry.id]);
+                      // The daemon sends plain words since this round; an older row, or a row of a
+                      // session, may still carry the marks of an answer.
+                      const title = plainExcerpt(entry.title) || entry.title;
                       const kindLabel =
                         entry.kind === "schedule"
                           ? ntr(lang, "usageKindSchedule")
@@ -470,15 +479,17 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
                           : AGENT_LABELS[entry.agentType];
                       return (
                         <li key={entry.id} className="nod-ledger-row">
+                          {/* The time, then the title at one fixed edge: what sorts the row comes after the words */}
                           <div className="nod-ledger-main">
                             <span className="nod-ledger-time">{formatClock(entry.createdAt)}</span>
+                            <span className="nod-ledger-title" title={title}>{title}</span>
                             <span className="nod-chip">{kindLabel}</span>
-                            <span className="nod-ledger-title">{entry.title}</span>
                             {/* Its cost stays in the figures; the session it was spent on is gone, so nothing opens. */}
                             {entry.status === "deleted" && <span className="nod-chip">{ntr(lang, "usageSessionDeleted")}</span>}
                             <span className="nod-ledger-agent">{agentLabel}</span>
-                            <b className="nod-ledger-cost">
-                              {entry.costUsd > 0 ? formatUsd(entry.costUsd, lang) : "-"}
+                            {/* A turn that cost nothing says zero: a hyphen reads as a missing figure */}
+                            <b className={`nod-ledger-cost${entry.costUsd > 0 ? "" : " is-zero"}`}>
+                              {formatUsd(entry.costUsd, lang)}
                             </b>
                             <button
                               type="button"
@@ -489,23 +500,32 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
                               }
                             >
                               {ntr(lang, open ? "usageHideDetails" : "usageDetails")}
-                              <IconChevron size={11} open={open} />
+                              <IconChevron size={12} open={open} />
                             </button>
                           </div>
 
                           {open && (
                             <div className="nod-ledger-detail">
-                              {entry.summary && <p>{entry.summary}</p>}
+                              {/* The summary of a turn is Markdown: a line of the journal draws its words */}
+                              {entry.summary && <p className="nod-ledger-summary">{plainExcerpt(entry.summary)}</p>}
                               <div className="nod-ledger-tokens">
-                                {entry.model && <span>{entry.model}</span>}
+                                {entry.model && <span className="is-code">{entry.model}</span>}
                                 {entry.inputTokens > 0 && (
                                   <span>
-                                    In: {entry.inputTokens.toLocaleString()} · Out:{" "}
-                                    {entry.outputTokens.toLocaleString()}
+                                    {ntr(lang, "usageTokensIn")}
+                                    {labelColon(lang)}
+                                    {entry.inputTokens.toLocaleString(lang === "fr" ? "fr-FR" : "en-US")} ·{" "}
+                                    {ntr(lang, "usageTokensOut")}
+                                    {labelColon(lang)}
+                                    {entry.outputTokens.toLocaleString(lang === "fr" ? "fr-FR" : "en-US")}
                                   </span>
                                 )}
                                 {entry.cacheReadTokens > 0 && (
-                                  <span>Cache: {entry.cacheReadTokens.toLocaleString()}</span>
+                                  <span>
+                                    {ntr(lang, "usageTokensCache")}
+                                    {labelColon(lang)}
+                                    {entry.cacheReadTokens.toLocaleString(lang === "fr" ? "fr-FR" : "en-US")}
+                                  </span>
                                 )}
                                 {entry.sessionId && onOpenSession && (
                                   <button

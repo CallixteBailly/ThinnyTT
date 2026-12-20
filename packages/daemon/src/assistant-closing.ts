@@ -108,9 +108,11 @@ export function closingReport(
       ? "Je n'ai pas réussi à rédiger une réponse. Peux-tu reformuler ?"
       : "I could not write a reply. Could you rephrase?";
   } else {
+    // One action agrees in the singular, in French as in the spoken count.
+    const many = (count: number) => count > 1;
     const counts = fr
-      ? `${done.length} action(s) ont réussi, ${failed.length} ont échoué.`
-      : `${done.length} action(s) succeeded, ${failed.length} failed.`;
+      ? `${done.length} action${many(done.length) ? "s ont" : " a"} réussi, ${failed.length} ${many(failed.length) ? "ont" : "a"} échoué.`
+      : `${done.length} action${many(done.length) ? "s" : ""} succeeded, ${failed.length} failed.`;
     speechText = fr
       ? `Je me suis arrêté sans aller au bout. ${counts} Le détail est dans la conversation.`
       : `I stopped before the end. ${counts} The details are in the conversation.`;

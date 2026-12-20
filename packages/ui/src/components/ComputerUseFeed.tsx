@@ -64,7 +64,7 @@ export const ComputerUseFeed: React.FC<ComputerUseFeedProps> = ({
           <span className="cua-live-meta">
             {runningStep
               ? `${runningStep.stepIndex && runningStep.stepTotal ? `${runningStep.stepIndex}/${runningStep.stepTotal} - ` : ""}${runningStep.label}`
-              : t("cuaStepsCount", { n: steps.length })}
+              : t(steps.length === 1 ? "cuaStepsCountOne" : "cuaStepsCountMany", { n: steps.length })}
           </span>
         </div>
 

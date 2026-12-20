@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La finition de toute la console : avant et après</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f5f5f4; color: #1c1c1c; font: 15px/1.6 -apple-system, system-ui, "Helvetica Neue", sans-serif; }
+  main { max-width: 1760px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
+  h2 { margin: 56px 0 16px; font-size: 20px; line-height: 1.3; font-weight: 700; }
+  h3 { margin: 32px 0 8px; font-size: 16px; line-height: 1.3; font-weight: 600; }
+  p { margin: 0 0 16px; max-width: 88ch; }
+  .lead { color: #52525b; }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin: 0 0 24px; }
+  figure { margin: 0 0 24px; }
+  figure img { display: block; height: auto; border: 1px solid #d6d3d1; border-radius: 8px; background: #1c1c1c; }
+  figcaption { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #52525b; }
+  figcaption b { color: #1c1c1c; font-weight: 600; }
+  .half { flex: 1 1 822px; max-width: 822px; min-width: 0; margin: 0; }
+  .half img { width: 100%; }
+  .half figcaption { max-width: 60ch; }
+  .third { flex: 1 1 420px; max-width: 540px; min-width: 0; margin: 0; }
+  .third img { width: 100%; }
+  code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  footer { margin-top: 56px; font-size: 13px; color: #52525b; max-width: 88ch; }
+  footer b { color: #1c1c1c; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>La finition de toute la console : avant et après</h1>
+  <p class="lead">Passe du 20 décembre 2026 au petit matin, sur ta demande : « paufine tout le design, le résultat des discussions, les petits détails, l'alignement des textes, des boutons ; n'utilise pas d'emoji, que des icônes ; polis tout parfaitement, chaque composant, chaque section ». Aucune structure, aucune couleur et aucun thème n'ont changé : c'est le même monde, repris ligne par ligne.</p>
+  <p class="lead">« Avant » est l'interface qui tournait jusqu'alors. « Après » est celle de la passe. Ce sont de vraies captures de la console, prises dans Chromium à l'échelle 2, dans une fenêtre de 1240 × 852 points (et 900 × 600 pour la partie étroite), sur deux démons de répétition qui servent les mêmes données d'exemple. Les deux bases d'exemple diffèrent par endroits (un souvenir de plus côté après, un autre ordre dans la liste des tâches, un autre dossier dans les chemins) : là où tu en vois une, c'est la donnée, pas le dessin. Les agents y sont dits absents parce que ces démons ne cherchent que dans le PATH de base du système.</p>
+
+  <h2>1. Le résultat des discussions</h2>
+  <p>Le fil de « Discuter » est ce que tu lis le plus. Avant, chaque réponse de l'assistant était une carte avec un nom et une heure en tête, et les marques du Markdown (étoiles, dièses) et les emoji passaient tels quels. Après, une réponse est du texte posé sur la page, dans une seule colonne de 760 points ; son heure et son bouton de copie sont sous elle, sur une ligne discrète. Le gras est du gras, un chemin ou un nom de fichier est en monospace, un bloc de commande a sa barre (langue, Copier), et plus aucun emoji ne paraît. La carte reste pour ce qui attend ta décision : « Accord demandé », avec ses boutons toujours visibles sous le texte.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-discuter.webp" width="1240" alt="Discuter avant : des cartes autour de chaque réponse, du Markdown et un emoji à l'état brut" loading="lazy">
+      <figcaption><b>Avant</b> · chaque réponse dans une carte ; « **Un point bloquant** » et un emoji écrits tels quels ; le nom et l'heure en tête de la carte</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-discuter.webp" width="1240" alt="Discuter après : des réponses sans carte, l'heure et la copie dessous, un bloc de commande avec sa barre" loading="lazy">
+      <figcaption><b>Après</b> · du texte sans carte, l'heure et la copie sous la réponse ; « Un point bloquant » en gras ; le bloc <code>bun test …</code> avec sa barre ; en bas de la barre latérale, un seul bouton <code>FR | EN</code></figcaption>
+    </figure>
+  </div>
+
+  <h2>2. Les listes</h2>
+  <h3>Projets</h3>
+  <p>Le chemin d'un projet se lit en entier : en monospace, le dossier de l'utilisateur raccourci en <code>~</code>, et une coupure après une barre oblique plutôt que des points de suspension au beau milieu.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projets.webp" width="1240" alt="Projets avant" loading="lazy">
+      <figcaption><b>Avant</b> · le chemin en entier depuis <code>/Users/…</code>, coupé quand il est trop long</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projets.webp" width="1240" alt="Projets après" loading="lazy">
+      <figcaption><b>Après</b> · le chemin en monospace depuis <code>~/…</code>, qui passe à la ligne après une barre oblique</figcaption>
+    </figure>
+  </div>
+
+  <h3>Tâches</h3>
+  <p>La vue dit ce qu'elle contient au lieu de « Aucune tâche active » dès que rien ne tourne ; chaque groupe porte son compte ; sur une session en échec, le mot « Échec » est en rouge juste après le temps écoulé. Sur les routines, les boutons sont alignés à droite de la carte.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-taches.webp" width="1240" alt="Tâches avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Aucune tâche active » sous le titre, le groupe sans compte, « Échec » en gris avant le temps</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-taches.webp" width="1240" alt="Tâches après" loading="lazy">
+      <figcaption><b>Après</b> · une phrase qui dit ce que la vue montre, « En cours et récentes » avec son compte, « il y a 7 h · Échec » avec l'état en rouge</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-taches-bas.webp" width="1240" alt="Routines avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Son agent » et « Activer » sous le texte des routines</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-taches-bas.webp" width="1240" alt="Routines après" loading="lazy">
+      <figcaption><b>Après</b> · « Activer » à droite de chaque routine, l'agent sur la même ligne que son temps</figcaption>
+    </figure>
+  </div>
+
+  <h3>Activité et budget</h3>
+  <p>La ligne du graphique est de la couleur du texte : l'argent dépensé est un fait, le vert reste pour ce qui est terminé. Dans le journal, le temps, le titre, puis les étiquettes (type, agent, coût, détails) s'alignent sur une même grille d'une ligne à l'autre. Un titre ou un résumé écrit en Markdown est dessiné en mots simples, coupé sur un mot entier.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-activite.webp" width="1240" alt="Activité avant" loading="lazy">
+      <figcaption><b>Avant</b> · la ligne du graphique en vert ; un résumé avec un emoji de coche et « **Ce qui est fait** » tels quels ; agent et détails en bout de ligne</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-activite.webp" width="1240" alt="Activité après" loading="lazy">
+      <figcaption><b>Après</b> · la ligne dans la couleur du texte ; « Ce qui est fait · Le lecteur de sessions <code>adapters/zcode.ts</code> est réécrit… » ; les étiquettes alignées à droite</figcaption>
+    </figure>
+  </div>
+
+  <h3>Mémoire et règles</h3>
+  <p>Les notes sont un journal : une ligne par note, ses étiquettes à droite. Les deux captures n'ont pas la même donnée (aucun souvenir avant, un après).</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-memoire.webp" width="1240" alt="Mémoire avant" loading="lazy">
+      <figcaption><b>Avant</b> · la page et ses filtres, « Aucun souvenir dans ce filtre. »</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-memoire.webp" width="1240" alt="Mémoire après" loading="lazy">
+      <figcaption><b>Après</b> · la même page, un souvenir en plus dans les données d'exemple, dessiné comme une ligne de journal</figcaption>
+    </figure>
+  </div>
+
+  <h2>3. Les réglages</h2>
+  <p>La page prend la largeur de la vue et son titre aussi ; la phrase d'un groupe se lit à la mesure d'une phrase, pas sur toute la largeur ; un champ se range sur la piste commune des commandes ; ce qui peut se copier (un chemin, une adresse, une clé, le nom d'un outil) est en monospace.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages.webp" width="1240" alt="Réglages avant" loading="lazy">
+      <figcaption><b>Avant</b> · Général ; deux boutons FR et EN dans les coins de la barre latérale</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages.webp" width="1240" alt="Réglages après" loading="lazy">
+      <figcaption><b>Après</b> · la même page ; en bas de la barre latérale, « Réglages » et un seul bouton <code>FR | EN</code></figcaption>
+    </figure>
+  </div>
+  <p>Apparence : les cinq thèmes sombres tiennent sur une rangée.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-1-apparence.webp" width="1240" alt="Apparence avant" loading="lazy">
+      <figcaption><b>Avant</b> · quatre cartes sombres, la cinquième renvoyée seule sur une seconde rangée</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-1-apparence.webp" width="1240" alt="Apparence après" loading="lazy">
+      <figcaption><b>Après</b> · les cinq cartes sur une rangée, chacune avec son nom dessous</figcaption>
+    </figure>
+  </div>
+  <p>Usage : un court exemple dans les champs au lieu de « (vide) ». Fournisseurs : l'adresse du serveur local en monospace, sur la piste commune. Assistant : le nom et le nombre sur la piste commune, en face de leur texte.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-14-usage.webp" width="1240" alt="Usage avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Ex. 25 (vide) », « Ex. 2 (vide) »</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-14-usage.webp" width="1240" alt="Usage après" loading="lazy">
+      <figcaption><b>Après</b> · « Ex. 25 », « Ex. 2 »</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-4-fournisseurs-cle-api-de-.webp" width="1240" alt="Fournisseurs avant" loading="lazy">
+      <figcaption><b>Avant</b> · l'adresse du serveur local dans un champ pleine largeur</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-4-fournisseurs-cle-api-de-.webp" width="1240" alt="Fournisseurs après" loading="lazy">
+      <figcaption><b>Après</b> · l'adresse en monospace, sur la piste commune à droite ; les phrases à la mesure d'une phrase</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-5-assistant.webp" width="1240" alt="Assistant avant" loading="lazy">
+      <figcaption><b>Avant</b> · le nom et les tentatives dans des champs pleine largeur</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-5-assistant.webp" width="1240" alt="Assistant après" loading="lazy">
+      <figcaption><b>Après</b> · le nom et le nombre sur la piste commune, en face de leur texte</figcaption>
+    </figure>
+  </div>
+  <p>Compétences : les phrases à la mesure d'une phrase, les noms d'outils et de commandes en monospace. Projets : le chemin du dossier en entier, qui passe à la ligne après une barre oblique ; les sources en colonnes. Plugins : les identifiants des outils en monospace.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-7-competences.webp" width="1240" alt="Compétences avant" loading="lazy">
+      <figcaption><b>Avant</b> · des phrases sur toute la largeur de la page</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-7-competences.webp" width="1240" alt="Compétences après" loading="lazy">
+      <figcaption><b>Après</b> · la phrase d'un groupe à la mesure d'une phrase ; <code>codex-app-server</code> et les commandes en monospace</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-8-projets.webp" width="1240" alt="Projets des réglages avant" loading="lazy">
+      <figcaption><b>Avant</b> · le chemin du dossier à la largeur de la page ; chaque source sur un seul tenant</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-8-projets.webp" width="1240" alt="Projets des réglages après" loading="lazy">
+      <figcaption><b>Après</b> · le chemin en monospace, coupé après une barre oblique ; les sources en trois colonnes (nom, compte, état)</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-9-plugins.webp" width="1240" alt="Plugins avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Outils utilisés : notion-api, linear, … » dans la police du texte</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-9-plugins.webp" width="1240" alt="Plugins après" loading="lazy">
+      <figcaption><b>Après</b> · <code>mcp__notion-api</code>, <code>mcp__linear</code> et les autres identifiants en monospace ; le chemin du fichier de configuration en monospace</figcaption>
+    </figure>
+  </div>
+  <p>Contrôle du Mac : les trois boutons d'un accord réunis sur une ligne sous le nom de l'accord. Navigateur : l'état en un mot, puis le programme qui le fait tourner sur une ligne à part.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-10-controle-du-mac.webp" width="1240" alt="Contrôle du Mac avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Vérifier », « Demander l'accès », « Tester » sur deux lignes, sous deux commandes différentes</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-10-controle-du-mac.webp" width="1240" alt="Contrôle du Mac après" loading="lazy">
+      <figcaption><b>Après</b> · « Enregistrement d'écran » avec son état « Autorisé » et, dessous, ses trois boutons sur une ligne</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-reglages-11-navigateur.webp" width="1240" alt="Navigateur avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Disponible (Applications/Google Chrome.app/…) », l'état et le chemin dans la même phrase</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-reglages-11-navigateur.webp" width="1240" alt="Navigateur après" loading="lazy">
+      <figcaption><b>Après</b> · « Disponible » en vert, puis <code>/Applications/Google Chrome.app/Contents/MacOS/Google Chrome</code> en monospace sur sa ligne</figcaption>
+    </figure>
+  </div>
+
+  <h2>4. La page d'un projet</h2>
+  <p>Le chemin depuis <code>~</code>, la cause d'un échec de lecture des ports dite en français sur la ligne, les sources en colonnes, un champ de texte sans poignée de redimensionnement, et les comptes en encre neutre (le point de l'en-tête dit l'état).</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-journal.webp" width="1240" alt="Journal du projet avant" loading="lazy">
+      <figcaption><b>Avant</b> · « En échec : Session Hermes » ; le bandeau des ports en anglais</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-journal.webp" width="1240" alt="Journal du projet après" loading="lazy">
+      <figcaption><b>Après</b> · « En échec · Session Hermes », la cause dessous ; « Outil introuvable dans le PATH : <code>lsof</code> »</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-1-rapport.webp" width="1240" alt="Rapport du projet avant" loading="lazy">
+      <figcaption><b>Avant</b> · le chemin depuis <code>/Users/…</code> ; « The listening ports could not be read: Executable not found in $PATH: "lsof". »</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-1-rapport.webp" width="1240" alt="Rapport du projet après" loading="lazy">
+      <figcaption><b>Après</b> · le chemin depuis <code>~/…</code> ; « Les ports locaux n'ont pas pu être lus. Outil introuvable dans le PATH : <code>lsof</code> » ; la barre du rapport sur une ligne avec ses boutons</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-2-actions.webp" width="1240" alt="Actions avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Error: connexion au service bancaire refusée » ; « Sessions 1 » en rouge</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-2-actions.webp" width="1240" alt="Actions après" loading="lazy">
+      <figcaption><b>Après</b> · « Erreur : connexion au service bancaire refusée » ; « Sessions 1 » en encre neutre, « 1 » compris</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-3-competences-et-agents.webp" width="1240" alt="Compétences et agents avant" loading="lazy">
+      <figcaption><b>Avant</b> · chaque source sur un seul tenant : « Archify 2 compétences · outil absent »</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-3-competences-et-agents.webp" width="1240" alt="Compétences et agents après" loading="lazy">
+      <figcaption><b>Après</b> · les sources en colonnes : le nom, le compte, l'état, chacun sous le sien d'une ligne à l'autre</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-4-contexte.webp" width="1240" alt="Contexte avant" loading="lazy">
+      <figcaption><b>Avant</b> · la phrase d'aide du texte sur toute la largeur de la page</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-4-contexte.webp" width="1240" alt="Contexte après" loading="lazy">
+      <figcaption><b>Après</b> · la phrase d'aide à la mesure d'une phrase ; le texte commence à l'axe de la page</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-projet-section-1-schema.webp" width="1240" alt="Schéma avant" loading="lazy">
+      <figcaption><b>Avant</b> · une poignée de redimensionnement dans le coin du champ</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-projet-section-1-schema.webp" width="1240" alt="Schéma après" loading="lazy">
+      <figcaption><b>Après</b> · le champ prend la largeur de la page, sans poignée ; « Faire rédiger par l'assistant » à gauche, le compte dessous ; la phrase d'aide suit l'écart de sa section (8 points), la marge par défaut d'un paragraphe est tombée</figcaption>
+    </figure>
+  </div>
+
+  <h2>5. La page d'une session</h2>
+  <p>Une seule tête : la barre « Retour au chat » est tombée, un titre long tient sur deux lignes au lieu d'être coupé, les notes du démon et la tête d'une erreur sont dites en français, et un onglet vide dit ce qu'il contient au milieu de la page.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-session-0-transcript.webp" width="1240" alt="Transcript avant" loading="lazy">
+      <figcaption><b>Avant</b> · une barre « Retour au chat » au-dessus de la tête ; « Turn interrupted: … » ; « ZCode not available (node=missing, …) »</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-session-0-transcript.webp" width="1240" alt="Transcript après" loading="lazy">
+      <figcaption><b>Après</b> · une seule tête ; « Tour coupé : ThinnyTT a été relancé pendant le travail. Renvoie l'ordre, ou utilise /retry. » ; « ZCode est introuvable (node absent, script=…) »</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-session-1-taches.webp" width="1240" alt="Tâches d'une session avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Aucune tâche pour l'instant. » en haut à gauche</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-session-1-taches.webp" width="1240" alt="Tâches d'une session après" loading="lazy">
+      <figcaption><b>Après</b> · la même phrase, au milieu de la page</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-session-2-diff.webp" width="1240" alt="Diff avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Aucun fichier modifié. » et « Aucun diff. » en haut à gauche</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-session-2-diff.webp" width="1240" alt="Diff après" loading="lazy">
+      <figcaption><b>Après</b> · « Aucun diff. » au milieu de la page</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-session-3-contexte.webp" width="1240" alt="Contexte d'une session avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Dossier: » et le chemin à la suite, dans la police du texte</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-session-3-contexte.webp" width="1240" alt="Contexte d'une session après" loading="lazy">
+      <figcaption><b>Après</b> · « Dossier » puis le chemin en monospace, avec un bouton pour le copier à droite</figcaption>
+    </figure>
+  </div>
+
+  <h2>6. Étroit (900 × 600)</h2>
+  <p>Quand la fenêtre se resserre, rien n'est rogné : un chemin passe à la ligne après une barre oblique, les actions d'une session passent sous son titre, et l'état reste lisible.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-projets.webp" width="900" alt="Projets étroit avant" loading="lazy">
+      <figcaption><b>Avant</b> · le chemin coupé par des points de suspension</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-projets.webp" width="900" alt="Projets étroit après" loading="lazy">
+      <figcaption><b>Après</b> · le chemin passe à la ligne après une barre oblique, en entier</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-activite.webp" width="900" alt="Activité étroite avant" loading="lazy">
+      <figcaption><b>Avant</b> · l'agent et « Détails » en bout de ligne, hors alignement</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-activite.webp" width="900" alt="Activité étroite après" loading="lazy">
+      <figcaption><b>Après</b> · les étiquettes sur une même colonne à droite ; un long titre sur deux lignes, coupé sur un mot</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-discuter.webp" width="900" alt="Discuter étroit avant" loading="lazy">
+      <figcaption><b>Avant</b> · des cartes jusqu'au bord de la colonne</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-discuter.webp" width="900" alt="Discuter étroit après" loading="lazy">
+      <figcaption><b>Après</b> · le texte, l'heure et la copie ; « FR | EN » dans le pied de la barre latérale</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-session-0-transcript.webp" width="900" alt="Session étroite avant" loading="lazy">
+      <figcaption><b>Avant</b> · le titre coupé, deux barres au-dessus de la tête ; l'erreur en anglais, une parenthèse seule sur sa ligne</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-session-0-transcript.webp" width="900" alt="Session étroite après" loading="lazy">
+      <figcaption><b>Après</b> · le titre, puis les actions passées dessous, alignées à droite ; « Échec » conservé sur la ligne de faits ; l'erreur en français, coupée après une barre oblique ; la bande « Compétences · Aucune épinglée » au-dessus du champ</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-reglages-8-projets.webp" width="900" alt="Réglages Projets étroits avant" loading="lazy">
+      <figcaption><b>Avant</b> · le chemin du dossier coupé au milieu d'un mot ( « dist/motion- », puis « work/… » )</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-reglages-8-projets.webp" width="900" alt="Réglages Projets étroits après" loading="lazy">
+      <figcaption><b>Après</b> · le chemin en monospace, qui passe à la ligne après une barre oblique</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="avant-etroit-reglages-14-usage.webp" width="900" alt="Réglages Usage étroits avant" loading="lazy">
+      <figcaption><b>Avant</b> · « Ex. 25 (vide) », la phrase d'une commande sur toute la largeur</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="apres-etroit-reglages-14-usage.webp" width="900" alt="Réglages Usage étroits après" loading="lazy">
+      <figcaption><b>Après</b> · un exemple court ; la phrase d'une commande à la mesure d'une phrase, le champ à droite de son texte</figcaption>
+    </figure>
+  </div>
+
+  <h2>7. Clair et anglais</h2>
+  <p>Les mêmes pages sur un thème clair, puis en anglais. Les yeux du Slime de l'en-tête sont maintenant de l'encre sur chaque thème : sur un thème clair, un trou découpé dans le fond les avait rendus blancs.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="slime-clair-avant.webp" alt="Le Slime de l'en-tête sur un thème clair, avant" loading="lazy">
+      <figcaption><b>Avant</b> · le Slime de l'en-tête sur un thème clair</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="slime-clair-apres.webp" alt="Le Slime de l'en-tête sur un thème clair, après" loading="lazy">
+      <figcaption><b>Après</b> · des yeux en ovales d'encre, comme sur le Slime flottant du bureau</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="third">
+      <img src="apres-light-discuter.webp" width="1240" alt="Discuter en clair" loading="lazy">
+      <figcaption><b>Clair</b> · Discuter</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="apres-light-session-transcript.webp" width="1240" alt="Session en clair" loading="lazy">
+      <figcaption><b>Clair</b> · la page d'une session</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="apres-light-reglages-apparence.webp" width="1240" alt="Apparence en clair" loading="lazy">
+      <figcaption><b>Clair</b> · Réglages, Apparence</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="third">
+      <img src="apres-light-reglages-projets.webp" width="1240" alt="Projets en clair" loading="lazy">
+      <figcaption><b>Clair</b> · Réglages, Projets</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="apres-en-discuter.webp" width="1240" alt="Chat in English" loading="lazy">
+      <figcaption><b>English</b> · Chat</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="apres-en-session-transcript.webp" width="1240" alt="Session page in English" loading="lazy">
+      <figcaption><b>English</b> · the page of a session</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="third">
+      <img src="apres-en-reglages-plugins.webp" width="1240" alt="Plugins in English" loading="lazy">
+      <figcaption><b>English</b> · Settings, Plugins</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="apres-en-reglages-assistant.webp" width="1240" alt="Assistant in English" loading="lazy">
+      <figcaption><b>English</b> · Settings, Assistant</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="slime-sombre-apres.webp" alt="Le Slime de l'en-tête sur un thème sombre, après" loading="lazy">
+      <figcaption><b>Après</b> · le Slime de l'en-tête sur un thème sombre</figcaption>
+    </figure>
+  </div>
+
+  <h2>8. Sondes</h2>
+  <p>Des états que les données d'exemple ne montrent pas, pris à part : un long titre sur deux lignes, une carte d'approbation dans le cadre de la page d'une session, et la feuille de faits d'un rapport à trois largeurs.</p>
+  <div class="row">
+    <figure class="half">
+      <img src="sonde-titre-900.webp" width="900" alt="Un titre long à 900" loading="lazy">
+      <figcaption><b>Sonde</b> · un titre long à 900 × 600 : deux lignes, les actions passées dessous, « Échec » conservé sur la ligne de faits</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="sonde-titre-1240.webp" width="1240" alt="Un titre long à 1240" loading="lazy">
+      <figcaption><b>Sonde</b> · le même à 1240 : deux lignes, les actions à droite, centrées devant la tête</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="half">
+      <img src="sonde-accord-644.webp" alt="Carte d'approbation à 644 points de page" loading="lazy">
+      <figcaption><b>Sonde</b> · une approbation à 644 points de page : ses boutons sous le texte</figcaption>
+    </figure>
+    <figure class="half">
+      <img src="sonde-accord-984.webp" alt="Carte d'approbation à 984 points de page" loading="lazy">
+      <figcaption><b>Sonde</b> · la même à 984 points : ses boutons à droite, centrés</figcaption>
+    </figure>
+  </div>
+  <div class="row">
+    <figure class="third">
+      <img src="sonde-rapport-1184.webp" alt="Faits d'un rapport à 1184" loading="lazy">
+      <figcaption><b>Sonde</b> · les faits d'un rapport sur une rangée (1184 points)</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="sonde-rapport-984.webp" alt="Faits d'un rapport à 984" loading="lazy">
+      <figcaption><b>Sonde</b> · quatre pistes sur deux rangées (984 points)</figcaption>
+    </figure>
+    <figure class="third">
+      <img src="sonde-rapport-644.webp" alt="Faits d'un rapport à 644" loading="lazy">
+      <figcaption><b>Sonde</b> · deux colonnes (644 points)</figcaption>
+    </figure>
+  </div>
+
+  <footer>
+    <p><b>Ce qu'une capture ne montre pas.</b> Le survol, l'état enfoncé, le focus au clavier et les transitions (rien ne bouge au survol, un bouton s'enfonce de 2 % pendant 120 ms) ; la voix ; la fenêtre réelle de l'app, qui rend la même page dans WebKit. Les pages de réglages ont été capturées avec le démon signé de la passe précédente : le démon bâti pour cette passe n'a pas d'autorisation macOS à lui, et y montrerait un troisième point d'attention (« autorisation macOS requise ») que ton app ne montre pas. L'onglet Rapport d'une session a été jugé sur une page montée hors de la console, aux trois largeurs ci-dessus. Ce qui reste ouvert : renommer une session à la main, et le bouton « Faire rédiger » de la page Instructions, que je n'ai pas ajouté.</p>
+  </footer>
+
+</main>
+</body>
+</html>

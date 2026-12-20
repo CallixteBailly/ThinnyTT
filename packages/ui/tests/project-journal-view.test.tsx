@@ -158,8 +158,9 @@ describe("The journal of a project", () => {
 
     // A scheduled task says what it waits for, and when it comes.
     expect(html).toContain("Planifiée · Tâche planifiée · Prochaine : ");
-    expect(html).toContain("En échec · Tâche planifiée");
-    expect(html).toContain("Error: provider down");
+    // The word of a failure wears the colour of its red dot, and the head the daemon writes is said in French.
+    expect(html).toContain('<span class="t-error">En échec</span> · Tâche planifiée');
+    expect(html).toContain("Erreur : provider down");
 
     // Git says its own, in the words of the page.
     expect(html).toContain("Modifications non enregistrées");
@@ -198,7 +199,7 @@ describe("The journal of a project", () => {
     expect(html).toContain(">Done<span class=\"journal-count\">2</span>");
     expect(html).toContain("Waits for your agreement · Session Claude");
     expect(html).toContain("Planned · Scheduled task · Next: ");
-    expect(html).toContain("Failed · Scheduled task");
+    expect(html).toContain('<span class="t-error">Failed</span> · Scheduled task');
     expect(html).toContain("Uncommitted changes");
     expect(html).toContain("Git changes: changed 61, added 53, deleted 3 on branch feat/journal");
     expect(html).toContain("Commits to push: 3");
@@ -421,7 +422,7 @@ describe("The line of the compaction of a context", () => {
 describe("The line of the silence that ends a turn", () => {
   test("is 15 minutes by default, and says that a turn which keeps writing is never cut", () => {
     const html = renderAgents();
-    expect(html).toContain("Arrêt d'un tour sans nouvelle");
+    expect(html).toContain("Silence avant l'annulation d'un tour");
     expect(html).toMatch(/id="set-turn-idle"[^>]*>.*?<span class="cselect-label">15 minutes<\/span>/);
     expect(html).toContain("Un tour qui continue s'exécute aussi longtemps que son ordre le demande");
   });

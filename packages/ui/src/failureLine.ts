@@ -68,7 +68,35 @@ export function recoveryNote(text: string, lang: UiLang): string | null {
     const promise = DAEMON_PROMISE[cut[2] ?? ""];
     if (cause && promise) return `${tr(lang, "noteTurnCut", { cause: tr(lang, cause) })}. ${tr(lang, promise)}.`;
   }
+  // The note the daemon wrote at a restart before it ran orders again by itself: kept for the
+  // sessions of that time. The advice stands only when the daemon wrote it.
+  const interrupted = text.match(
+    /^Turn interrupted: ThinnyTT was restarted while the agent was working\.( Send the order again, or use \/retry\.)?$/,
+  );
+  if (interrupted) {
+    const advice = interrupted[1] ? ` ${tr(lang, "noteSendAgain")}.` : "";
+    return `${tr(lang, "noteTurnCut", { cause: tr(lang, "causeRestart") })}.${advice}`;
+  }
   const again = text.match(/^Order run again by ThinnyTT: (.+)\.$/);
   const cause = DAEMON_CAUSE[again?.[1] ?? ""];
   return cause ? `${tr(lang, "noteOrderAgain", { cause: tr(lang, cause) })}.` : null;
+}
+
+/** The head of the error the daemon writes when the ports of a project could not be read. */
+const PORTS_UNREADABLE = /^The listening ports could not be read:\s*/;
+
+/**
+ * Why the ports of a project could not be read: in the language of the console when the daemon's
+ * words are known (a tool absent, a tool that fails, a tool that stays silent), its words as it
+ * wrote them otherwise, so that the cause never gets lost. The tool absent is said apart: it is
+ * an identifier, drawn as one.
+ */
+export function serverCauseLine(error: string, lang: UiLang): { words: string; raw: boolean; tool?: string } {
+  const cause = error.replace(PORTS_UNREADABLE, "").trim();
+  const missing = cause.match(/^Executable not found in \$PATH: "?([^".]+)"?\.?$/);
+  if (missing?.[1]) return { words: tr(lang, "serversToolMissing"), raw: false, tool: missing[1] };
+  const ended = cause.match(/^lsof ended with (\d+)\.?$/);
+  if (ended?.[1]) return { words: tr(lang, "serversToolEnded", { code: ended[1] }), raw: false };
+  if (/^lsof did not answer\.?$/.test(cause)) return { words: tr(lang, "serversToolSilent"), raw: false };
+  return { words: cause, raw: true };
 }

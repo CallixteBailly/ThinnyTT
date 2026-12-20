@@ -1,5 +1,5 @@
 import React, { isValidElement, useEffect, useRef, useState } from "react";
-import { reportTitle } from "@thinnytt/shared";
+import { reportTitle, withoutEmojiMarkdown } from "@thinnytt/shared";
 import { Streamdown, type Components } from "streamdown";
 import type { Element, ElementContent } from "hast";
 import { IconCheck, IconCopy } from "../Icons";
@@ -177,7 +177,7 @@ const MarkdownCodeBlock: React.FC<MdProps<"code">> = ({ node, children, classNam
             void copy();
           }}
         >
-          {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+          {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
           <span>{copied ? t("copied") : t("copy")}</span>
         </button>
       </div>
@@ -283,7 +283,10 @@ export interface MarkdownRendererProps {
   streaming?: boolean;
 }
 
-/** Streamdown backed renderer for one stretch of agent text. */
+/**
+ * Streamdown backed renderer for one stretch of agent text. No emoji is drawn: the console tells
+ * a state by its dot and its word, and a model that writes one is answered by the words alone.
+ */
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, streaming = false }) => (
   <Streamdown
     mode={streaming ? "streaming" : "static"}
@@ -295,7 +298,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, streaming = f
     codeBlockMaxHeight={0}
     className="chat-md-body"
   >
-    {text}
+    {withoutEmojiMarkdown(text)}
   </Streamdown>
 );
 

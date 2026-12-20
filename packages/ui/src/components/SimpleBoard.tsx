@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { ApprovalRequest } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { useT, type Translate, type UiLang } from "../i18n";
-import { AGENT_LABELS, formatRelativeTime } from "../projectUtils";
+import { AGENT_LABELS, formatRelativeTime, sessionSummaryLine } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import { useBoardMotion, useDotPulse } from "../elementMotion";
 import {
@@ -69,7 +69,7 @@ function sentenceOf(
     // The cause the daemon read comes first; the words of the agent stand when it read none.
     const cause = failureLine(session, lang);
     if (cause) return t("bandFailedWith", { reason: cause });
-    const reason = errorReason(session.lastSummary);
+    const reason = errorReason(sessionSummaryLine(session, lang));
     return reason ? t("bandFailedWith", { reason }) : t("bandFailed");
   }
   const step = firstLine(session.progressText);
@@ -78,7 +78,7 @@ function sentenceOf(
 
 /** What a finished row says of a session in error. */
 function foldSummary(session: UiSession, lang: UiLang): string {
-  return failureLine(session, lang) ?? session.lastSummary;
+  return failureLine(session, lang) ?? sessionSummaryLine(session, lang);
 }
 
 export const SimpleBoard: React.FC<SimpleBoardProps> = ({

@@ -188,6 +188,8 @@ describe("what a tab holds that waits for the reader", () => {
     expect(key).toMatch(
       /<button id="settings-tab-providers" type="button" class="settings-tab" tabindex="-1"[^>]*><i class="dot dot-error" aria-hidden="true"><\/i>/,
     );
+    // The dot is read with its word: the reason is the tooltip of the page and its hidden name.
+    expect(key).toContain(' title="clé API de l&#x27;assistant manquante"');
     expect(key).toContain(
       '<button id="settings-tab-assistant" type="button" class="settings-tab" tabindex="-1"><span>Assistant</span></button>',
     );
@@ -221,6 +223,8 @@ describe("what a tab holds that waits for the reader", () => {
       }),
     );
     expect(fine).not.toContain('class="dot');
+    // A tab that waits for nothing carries no tooltip: the tooltip names a reason, nothing else.
+    expect(fine).not.toContain("title=");
   });
 
   test("says so in English too, to assistive technology alone", () => {
@@ -492,7 +496,8 @@ describe("settings page and the key of the assistant", () => {
     expect(tr("fr", "agentModelsSection")).toBe("Modèles par agent");
     expect(tr("fr", "sessionModelLabel")).toBe("Modèle (facultatif)");
     expect(tr("fr", "deterministicHint")).toBe("Routeur de commandes local instantané, sans appel de modèle.");
-    expect(tr("fr", "cuaStepsCount", { n: 3 })).toBe("3 étape(s) récentes");
+    expect(tr("fr", "cuaStepsCountMany", { n: 3 })).toBe("3 étapes récentes");
+    expect(tr("fr", "cuaStepsCountOne")).toBe("1 étape récente");
     expect(tr("fr", "assistantKeyLabel")).toBe("Clé API de l'assistant");
     expect(tr("fr", "envKeyDetected")).toBe("Clé API détectée dans l'environnement");
     expect(tr("fr", "checkPermissions")).toBe("Vérifier");
@@ -554,7 +559,7 @@ describe("settings page and the memory of the assistant", () => {
     expect(html).toContain("The user has a Mac");
     // Only a fact written by hand says so.
     expect(html.match(/écrit à la main/g)?.length).toBe(1);
-    expect(html).toContain("2 fait(s) retenu(s), 6 message(s) dans la conversation");
+    expect(html).toContain("2 faits retenus, 6 messages dans la conversation");
     // Every fact has its own button, readable at rest, on the row of the fact.
     expect(html.match(/<button[^>]*>Oublier<\/button>/g)?.length).toBe(2);
     expect(html.match(/<li class="set-row"/g)).toHaveLength(2);
@@ -610,13 +615,14 @@ describe("settings page and the memory of the assistant", () => {
     expect(tr("fr", "memoryForgetConversation")).toBe("Oublier la conversation");
     expect(tr("fr", "memoryForgetAll")).toBe("Tout oublier");
     expect(tr("fr", "memoryConfirm")).toBe("Confirmer ?");
-    expect(tr("fr", "memorySummary", { facts: 2, messages: 6 })).toBe(
-      "2 fait(s) retenu(s), 6 message(s) dans la conversation",
-    );
+    expect(tr("fr", "memoryFactMany", { n: 2 })).toBe("2 faits retenus");
+    expect(tr("fr", "memoryFactOne")).toBe("1 fait retenu");
+    expect(tr("fr", "memoryMessageMany", { n: 6 })).toBe("6 messages");
+    expect(tr("fr", "memorySummaryTail")).toBe(" dans la conversation");
     expect(tr("en", "memorySection")).toBe("Assistant memory");
-    expect(tr("en", "memorySummary", { facts: 1, messages: 0 })).toBe(
-      "1 fact(s) kept, 0 message(s) in the conversation",
-    );
+    expect(tr("en", "memoryFactOne")).toBe("1 fact kept");
+    expect(tr("en", "memoryMessageMany", { n: 0 })).toBe("0 messages");
+    expect(tr("en", "memorySummaryTail")).toBe(" in the conversation");
     expect(tr("en", "memoryForgetAll")).toBe("Forget everything");
     expect(tr("fr", "memoryFactSince", { date: "13 déc. 2026" })).toBe("su depuis le 13 déc. 2026");
     expect(tr("fr", "memoryFactSeen", { date: "14 déc. 2026" })).toBe("revu le 14 déc. 2026");

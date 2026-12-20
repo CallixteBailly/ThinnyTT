@@ -11,7 +11,7 @@ import type {
 import { api, type CreateScheduleInput, type UiSession } from "../api";
 import { AGENT_LABELS, labelColon, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
-import { formatRelativeTime } from "../projectUtils";
+import { formatRelativeTime, sessionSummaryLine } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import {
   describeNextRun,
@@ -23,6 +23,7 @@ import {
   shortWeekday,
 } from "../scheduleLabels";
 import { timingFromForm } from "../scheduleForm";
+import { formatUsd } from "./UsagePanel";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 
 export interface SchedulePrefill {
@@ -172,16 +173,7 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
         <p className="sched-prompt">{schedule.prompt}</p>
         <p className="sched-meta">
           {AGENT_LABELS[schedule.agentType]} · {describeTiming(schedule.timing, lang)} ·{" "}
-          {describeTarget(schedule.target, lang)} ·{" "}
-          {where.missing ? (
-            <span className="t-error">
-              {t("scheduleFolderMissing")}
-              {labelColon(lang)}
-              {where.text}
-            </span>
-          ) : (
-            where.text
-          )}
+          {describeTarget(schedule.target, lang)} · {where.text}
           {schedule.onlyWhenChanged && (
             <>
               {" · "}
@@ -189,6 +181,14 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
             </>
           )}
         </p>
+        {/* A folder that is gone is said on its own line: inside the grey line, its red read as part of the place */}
+        {where.missing && (
+          <p className="sched-meta t-error">
+            {t("scheduleFolderMissing")}
+            {labelColon(lang)}
+            {where.text}
+          </p>
+        )}
         {schedule.lastRunAt && (
           <p className="sched-meta">
             {t("scheduleLast")}
@@ -199,25 +199,25 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
           </p>
         )}
         {lastSession && (lastSession.lastSummary.trim() !== "" || failureLine(lastSession, lang)) && (
-          <p className="sched-meta">
-            {t(lastSession.recapAt ? "scheduleLastReport" : "scheduleLastResult")}
-            {labelColon(lang)}
-            {failureLine(lastSession, lang) ?? lastSession.lastSummary}
+          <div className="sched-last">
+            <p className="sched-meta">
+              {t(lastSession.recapAt ? "scheduleLastReport" : "scheduleLastResult")}
+              {labelColon(lang)}
+              {failureLine(lastSession, lang) ?? sessionSummaryLine(lastSession, lang)}
+            </p>
             {onOpenSession && (
-              <>
-                {" "}
-                <button type="button" className="mini-btn" onClick={() => onOpenSession(lastSession.id)}>
-                  {t(lastSession.recapAt ? "reportOpen" : "open")}
-                </button>
-              </>
+              <button type="button" className="mini-btn" onClick={() => onOpenSession(lastSession.id)}>
+                {t(lastSession.recapAt ? "reportOpen" : "open")}
+              </button>
             )}
-          </p>
+          </div>
         )}
       </div>
       <div className="sched-actions">
         <button
           type="button"
-          className="mini-btn"
+          /* The action that restarts a paused routine is the one that moves things forward: the go fill, as on an idea card */
+          className={`mini-btn${schedule.enabled ? "" : " btn-go"}`}
           disabled={busy}
           onClick={() => void act(() => api.updateSchedule(schedule.id, { enabled: !schedule.enabled }))}
         >
@@ -560,7 +560,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
                   <span className="nod-idea-runs">
                     {ntr(lang, "scheduleIdeasPerMonth", { n: idea.estimatedMonthlyRuns })}
                     {idea.estimatedMonthlyCostUsd !== null
-                      ? ` · ~$${idea.estimatedMonthlyCostUsd.toFixed(2)}`
+                      ? ` · ~${formatUsd(idea.estimatedMonthlyCostUsd, lang)}`
                       : ""}
                   </span>
                 </div>

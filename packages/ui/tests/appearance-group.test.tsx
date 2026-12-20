@@ -78,15 +78,28 @@ describe("The colours of the console on the page Apparence", () => {
     expect(html.indexOf('data-theme="dark"')).toBeLessThan(html.indexOf('data-theme="plum"'));
   });
 
-  test("mark the chosen theme of each appearance, and the theme the console is painted with", () => {
-    // Without a page painted by its settings, the console is the one of its root: the dark theme.
+  test("mark the chosen theme of each appearance, and the one the scheme in force wears", () => {
     const html = render("fr", { colorScheme: "dark", themeLight: "mint", themeDark: "night" });
     expect(card(html, "mint")).toMatch(/aria-checked="true"/);
     expect(card(html, "night")).toMatch(/aria-checked="true"/);
     expect((html.match(/aria-checked="true"/g) ?? []).length).toBe(2);
+    // A fixed scheme wears the theme chosen for its appearance, and that one alone: the theme
+    // of the page that renders is nothing to the reader.
+    expect(card(html, "night")).toContain(">En usage<");
+    expect(card(html, "mint")).not.toContain(">En usage<");
+    expect(card(html, "dark")).not.toContain(">En usage<");
     expect((html.match(/>En usage</g) ?? []).length).toBe(1);
-    expect(card(html, "dark")).toContain(">En usage<");
-    expect(card(html, "night")).not.toContain(">En usage<");
+  });
+
+  test("with the scheme Auto, the theme of each appearance is in use", () => {
+    const html = render("fr", { colorScheme: "auto", themeLight: "mint", themeDark: "night" });
+    expect(card(html, "mint")).toContain(">En usage<");
+    expect(card(html, "night")).toContain(">En usage<");
+    expect((html.match(/>En usage</g) ?? []).length).toBe(2);
+    // A fixed scheme puts one alone in use.
+    const light = render("fr", { colorScheme: "light", themeLight: "mint", themeDark: "night" });
+    expect(card(light, "mint")).toContain(">En usage<");
+    expect((light.match(/>En usage</g) ?? []).length).toBe(1);
   });
 
   test("name each gallery for what reads the page", () => {

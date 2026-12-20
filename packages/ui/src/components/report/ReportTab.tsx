@@ -69,16 +69,17 @@ export const ReportTab: React.FC<{ project: ProjectRecord; refreshKey: number }>
       <div className="report-bar">
         {mark ? <span className={`dot ${mark}`} aria-hidden="true" /> : null}
         {state ? (
-          <>
-            <span className="report-label">{t("projectReportTab")}{labelColon(lang)}</span>
+          // The label and the state make one sentence: a space between them, not the gap of the bar.
+          <span className="report-line">
+            <span className="report-label">{t("projectReportTab")}{labelColon(lang)}</span>{" "}
             <span className="report-when">{state}</span>
-          </>
+          </span>
         ) : (
           // Before the first answer the row would hold its two buttons alone: it says what it waits for,
           // once, here, and the section under the tabs repeats nothing.
           <span className="report-label">{t("reportReading")}</span>
         )}
-        <div className="report-actions">
+        <div className="report-bar-actions">
           <button type="button" className="btn btn-sm" disabled={regenerating} onClick={regenerate}>
             {regenerating ? t("inspectRegenerating") : t("inspectRegenerate")}
           </button>
@@ -108,7 +109,8 @@ export const ReportTab: React.FC<{ project: ProjectRecord; refreshKey: number }>
             <span>{report.error}</span>
           </div>
         ) : report.data ? (
-          <p className="journal-empty">{t("inspectFolderMissing")}</p>
+          // The summary above already says it when the folder is gone: the section repeats nothing.
+          inspection.data && !inspection.data.folderExists ? null : <p className="journal-empty">{t("inspectFolderMissing")}</p>
         ) : null
       ) : section === "changelog" ? (
         <ChangelogSection project={project} refreshKey={refreshKey} onChooseProduction={() => setSection("branches")} toShipFirst={toShipFirst} />

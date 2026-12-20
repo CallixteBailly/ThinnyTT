@@ -1,10 +1,10 @@
 import React, { useRef, useState } from "react";
-import type { ApprovalRequest, JarvisMission } from "@thinnytt/shared";
+import type { ApprovalRequest, JarvisMission, SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { AGENT_LABELS, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { useDotPulse } from "../elementMotion";
-import { formatRelativeTime } from "../projectUtils";
+import { formatRelativeTime, statusLabel } from "../projectUtils";
 import { IconArrowRight, IconChevron, IconStop } from "./Icons";
 
 export interface TaskStackProps {
@@ -86,44 +86,15 @@ export const TaskStack: React.FC<TaskStackProps> = ({
           </div>
 
           <ul className="nod-task-list">
-            {running.map((session) => (
-              <li key={session.id} className="nod-task-item" data-session-id={session.id}>
-                <i className="dot dot-running" aria-hidden="true" />
-                <div className="nod-task-item-body">
-                  <span className="nod-task-item-title">{session.title || session.projectName}</span>
-                  <span className="nod-task-item-meta">
-                    {AGENT_LABELS[session.agentType]} ·{" "}
-                    {session.progressText?.trim() || formatRelativeTime(session.updatedAt, lang)}
-                  </span>
-                </div>
-                <div className="nod-task-item-actions">
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenSession(session.id);
-                    }}
-                  >
-                    {ntr(lang, "taskStackOpen")}
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    title={ntr(lang, "taskStackStop")}
-                    onClick={() => void onCancelSession(session.id)}
-                  >
-                    <IconStop size={11} />
-                  </button>
-                </div>
-              </li>
-            ))}
-
+            {/* What waits for the owner comes first: a session stopped on an agreement, then an
+                agreement whose session the list no longer carries; then what runs. */}
             {waiting.map((session) => (
               <li key={session.id} className="nod-task-item" data-session-id={session.id}>
                 <i className="dot dot-waiting" aria-hidden="true" />
                 <div className="nod-task-item-body">
-                  <span className="nod-task-item-title">{session.title || session.projectName}</span>
+                  <span className="nod-task-item-title" title={session.title || session.projectName}>
+                    {session.title || session.projectName}
+                  </span>
                   <span className="nod-task-item-meta">
                     {AGENT_LABELS[session.agentType]} · {ntr(lang, "approvalCardTitle")}
                   </span>
@@ -143,6 +114,70 @@ export const TaskStack: React.FC<TaskStackProps> = ({
               </li>
             ))}
 
+            {pendingApprovals
+              .filter((approval) => !waiting.some((session) => session.id === approval.sessionId))
+              .map((approval) => (
+                <li key={approval.id} className="nod-task-item" data-sid={`approval:${approval.id}`}>
+                  <i className="dot dot-waiting" aria-hidden="true" />
+                  <div className="nod-task-item-body">
+                    <span className="nod-task-item-title" title={approval.description || approval.toolName}>
+                      {approval.description || approval.toolName}
+                    </span>
+                    <span className="nod-task-item-meta">
+                      {AGENT_LABELS[approval.agentType]} · {ntr(lang, "approvalCardTitle")}
+                    </span>
+                  </div>
+                  <div className="nod-task-item-actions">
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenSession(approval.sessionId);
+                      }}
+                    >
+                      {ntr(lang, "taskStackOpen")}
+                    </button>
+                  </div>
+                </li>
+              ))}
+
+            {running.map((session) => (
+              <li key={session.id} className="nod-task-item" data-session-id={session.id}>
+                <i className="dot dot-running" aria-hidden="true" />
+                <div className="nod-task-item-body">
+                  <span className="nod-task-item-title" title={session.title || session.projectName}>
+                    {session.title || session.projectName}
+                  </span>
+                  <span className="nod-task-item-meta">
+                    {AGENT_LABELS[session.agentType]} ·{" "}
+                    {session.progressText?.trim() || formatRelativeTime(session.updatedAt, lang)}
+                  </span>
+                </div>
+                <div className="nod-task-item-actions">
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenSession(session.id);
+                    }}
+                  >
+                    {ntr(lang, "taskStackOpen")}
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-btn btn-danger"
+                    title={ntr(lang, "taskStackStop")}
+                    aria-label={ntr(lang, "taskStackStop")}
+                    onClick={() => void onCancelSession(session.id)}
+                  >
+                    <IconStop size={14} />
+                  </button>
+                </div>
+              </li>
+            ))}
+
             {activeMissions.map((mission) => (
               <li key={mission.id} className="nod-task-item" data-sid={`mission:${mission.id}`}>
                 <i
@@ -150,17 +185,18 @@ export const TaskStack: React.FC<TaskStackProps> = ({
                   aria-hidden="true"
                 />
                 <div className="nod-task-item-body">
-                  <span className="nod-task-item-title">{mission.goal}</span>
+                  <span className="nod-task-item-title" title={mission.goal}>{mission.goal}</span>
                   <span className="nod-task-item-meta">{mission.summary}</span>
                 </div>
                 <div className="nod-task-item-actions">
                   <button
                     type="button"
-                    className="mini-btn"
+                    className="mini-btn btn-danger"
                     title={ntr(lang, "taskStackStop")}
+                    aria-label={ntr(lang, "taskStackStop")}
                     onClick={() => void onStopMission(mission.id)}
                   >
-                    <IconStop size={11} />
+                    <IconStop size={14} />
                   </button>
                 </div>
               </li>
@@ -178,9 +214,15 @@ export const TaskStack: React.FC<TaskStackProps> = ({
                       aria-hidden="true"
                     />
                     <div className="nod-task-item-body">
-                      <span className="nod-task-item-title">{session.title || session.projectName}</span>
+                      <span className="nod-task-item-title" title={session.title || session.projectName}>
+                        {session.title || session.projectName}
+                      </span>
                       <span className="nod-task-item-meta">
                         {formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang)}
+                        {" · "}
+                        <span className={session.status === "error" ? "t-error" : "t-completed"}>
+                          {statusLabel(lang, session.status)}
+                        </span>
                       </span>
                     </div>
                     <button
@@ -213,22 +255,48 @@ export const TaskStack: React.FC<TaskStackProps> = ({
           aria-hidden="true"
         />
         <span className="nod-task-bar-text">{summaryParts.join(" · ")}</span>
-        <IconChevron size={13} open={open} />
+        <IconChevron size={12} open={open} />
       </button>
     </div>
   );
 };
 
+export type TaskChipState = "ok" | "error" | "running" | "waiting" | "idle";
+
 export interface TaskChipProps {
   label: string;
-  ok: boolean;
+  /** Whether the call went through, for a caller that knows no more. */
+  ok?: boolean;
+  /** What the dot tells: the state of the session the action opened, when it is known. */
+  state?: TaskChipState;
   onClick: () => void;
 }
 
-/** Inline clickable task chip inside chat replies (inspired by Nod's TaskChip). */
-export const TaskChip: React.FC<TaskChipProps> = ({ label, ok, onClick }) => (
+const CHIP_DOT: Record<TaskChipState, string> = {
+  ok: "dot-completed",
+  error: "dot-error",
+  running: "dot-running",
+  waiting: "dot-waiting",
+  idle: "dot-idle",
+};
+
+/** The dot of a chip that opens a session: the state of that session, as the lists draw it. */
+export function taskChipState(status: SessionStatus): TaskChipState {
+  if (status === "running") return "running";
+  if (status === "waiting_approval") return "waiting";
+  if (status === "completed") return "ok";
+  if (status === "error") return "error";
+  return "idle";
+}
+
+/**
+ * Inline chip of a task the reply opened (inspired by Nod's TaskChip). Its dot tells the state of
+ * that task today: a session that waits for an agreement wears the waiting dot, not the green of
+ * a call that went through.
+ */
+export const TaskChip: React.FC<TaskChipProps> = ({ label, ok = true, state, onClick }) => (
   <button type="button" className="nod-task-chip" onClick={onClick}>
-    <i className={`dot ${ok ? "dot-completed" : "dot-error"}`} aria-hidden="true" />
+    <i className={`dot ${CHIP_DOT[state ?? (ok ? "ok" : "error")]}`} aria-hidden="true" />
     <span>{label}</span>
     <IconArrowRight size={12} />
   </button>

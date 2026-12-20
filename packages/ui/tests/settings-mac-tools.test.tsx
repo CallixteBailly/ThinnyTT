@@ -75,7 +75,9 @@ describe("the isolated browser group", () => {
       lastError: null,
       enabled: true,
     });
-    expect(html).toContain("Disponible (/usr/bin/chromium)");
+    // The state is its word, then what runs the browser in the mono type, on the line under it.
+    expect(html).toContain('<strong class="t-completed">Disponible</strong>');
+    expect(html).toContain('<span class="is-code is-line">/usr/<wbr/>bin/<wbr/>chromium</span>');
     expect(html).toContain("Session ouverte : https://example.com");
     expect(html).not.toMatch(/disabled=""[^>]*>Fermer la session</);
     expect(html).toContain(">Fermer la session</button>");

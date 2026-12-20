@@ -141,6 +141,7 @@ export const AssistantModelPane: React.FC = () => {
             description={s("modelExactDesc")}
             value={model}
             placeholder={presets[0] ?? "claude-sonnet-4-6"}
+            mono
             onCommit={(next) => change({ jarvisModel: next.trim() || settings.jarvisModel })}
           />
         )}

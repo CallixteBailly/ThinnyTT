@@ -9,6 +9,7 @@ import {
 import type { UiSession } from "../api";
 import type { UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { PathText, tildePath } from "./PathText";
 import { tabForProject, type ProjectTab } from "../projectTabs";
 import { IconChevronLeft, IconFolder } from "./Icons";
 import type { SettingsTab } from "./SettingsPanel";
@@ -84,12 +85,14 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
     return (
       <div className="nod-project">
         <button type="button" className="btn btn-sm nod-project-back" onClick={onBack}>
-          <IconChevronLeft size={13} />
+          <IconChevronLeft size={12} />
           <span>{ntr(lang, "navProjects")}</span>
         </button>
         <header className="nod-section-header">
           <h1>{openProject.name}</h1>
-          <p className="nod-project-path">{openProject.path}</p>
+          <p className="nod-project-path is-code" title={openProject.path}>
+            <PathText value={tildePath(openProject.path)} />
+          </p>
         </header>
         {/* What listens from the folder, and what ThinnyTT launches there: a strip under the title */}
         {servers && <ProjectServersBar read={servers} onLaunch={servers.launch} onStop={servers.stop} />}
@@ -139,7 +142,9 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                     <IconFolder size={14} />
                     <b>{project.name}</b>
                   </div>
-                  <p className="nod-item-text nod-project-path">{project.path}</p>
+                  <p className="nod-item-text nod-project-path is-code" title={project.path}>
+                    <PathText value={tildePath(project.path)} />
+                  </p>
                   <div className="nod-item-meta">
                     {running === 0 && waiting === 0 ? (
                       <span>{ntr(lang, "projectsQuiet")}</span>

@@ -20,7 +20,7 @@ export const FileChip: React.FC<FileChipProps> = ({ path, onOpenFile }) => (
       onOpenFile(path);
     }}
   >
-    <IconFile size={12} />
+    <IconFile size={14} />
     <span className="file-chip-name">{baseName(path)}</span>
   </button>
 );

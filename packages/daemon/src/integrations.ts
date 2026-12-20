@@ -723,10 +723,11 @@ export class DaemonIntegrationTools implements IntegrationTools {
         const connector = this.openConnector();
         const actions = await connector.searchActions(str(args, "service", 100), opt(args, "query", 200) ?? "");
         const limit = num(args, "limit", 1, ACTION_LIMIT, 10);
+        const found = Math.min(actions.length, limit);
         return ok(
           toolName,
-          { count: Math.min(actions.length, limit), more: actions.length > limit, actions: actions.slice(0, limit).map(briefAction) },
-          `${Math.min(actions.length, limit)} action(s)`,
+          { count: found, more: actions.length > limit, actions: actions.slice(0, limit).map(briefAction) },
+          `${found} action${found > 1 ? "s" : ""}`,
         );
       }
       case "openconnector_action_guide": {

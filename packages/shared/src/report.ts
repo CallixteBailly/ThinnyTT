@@ -3,8 +3,11 @@
  * language is `report`, holding HTML built for that order. It sits in the final answer beside the
  * `recap` block. Nothing of that HTML is drawn as it came: `sanitizeReportHtml` rebuilds it from an
  * allowlist of tags, attributes and classes, so a page can carry neither script, style, image nor
- * form.
+ * form. Nor emoji: a text and an attribute lose them, the character or the number entity that
+ * writes one.
  */
+
+import { withoutEmoji, withoutEmojiEntities, withoutEmojiProse } from "./emoji";
 
 /** Largest report page read from an answer; the rest of the block is cut. */
 export const REPORT_MAX_CHARS = 120_000;
@@ -329,7 +332,7 @@ function skipElement(text: string, from: number, name: string): number {
 }
 
 function escapeText(text: string): string {
-  return text
+  return withoutEmojiProse(withoutEmojiEntities(text))
     .replace(/\u0000/g, "\ufffd")
     .replace(/\u2014/g, "-")
     .replace(/&(?:mdash|#8212|#x2014);/gi, "-")
@@ -523,7 +526,7 @@ function plainText(html: string): string {
   }
   return decodeEntities(out.join(""))
     .split("\n")
-    .map((line) => line.replace(/\s+/g, " ").trim())
+    .map((line) => withoutEmoji(line).replace(/\s+/g, " ").trim())
     .filter((line) => line.length > 0)
     .join("\n");
 }

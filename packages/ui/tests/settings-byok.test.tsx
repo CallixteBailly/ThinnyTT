@@ -116,7 +116,10 @@ describe("the API keys tab", () => {
   test("says what each key is: saved, in the environment, or missing", () => {
     const html = renderPane();
     expect(html).toContain("clé enregistrée dans le Trousseau");
-    expect(html).toContain("clé dans l&#x27;environnement (GEMINI_API_KEY)".replaceAll("&#x27;", "'"));
+    // The name of the variable is a name of the machine: the mono type, on a chip.
+    expect(html).toContain(
+      "clé dans l&#x27;environnement (<code class=\"is-code\">GEMINI_API_KEY</code>)".replaceAll("&#x27;", "'"),
+    );
     expect(html).toContain("aucune clé");
     // The field of a provider with a key asks to keep the one that is there.
     expect(html).toContain("Clé enregistrée, laisse vide pour la garder");
@@ -125,7 +128,7 @@ describe("the API keys tab", () => {
   test("has the same in English", () => {
     const html = renderPane("en");
     expect(html).toContain("key saved in the Keychain");
-    expect(html).toContain("key in the environment (GEMINI_API_KEY)");
+    expect(html).toContain("key in the environment (<code class=\"is-code\">GEMINI_API_KEY</code>)");
     expect(html.match(/>Test the key</g)!.length).toBe(9);
     expect(html).not.toMatch(NO_PICTOGRAPH);
   });
