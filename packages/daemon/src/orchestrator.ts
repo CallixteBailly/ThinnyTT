@@ -2829,7 +2829,8 @@ export class ThinnyOrchestrator {
     this.autoRetried.delete(sessionId);
     const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId === sessionId);
     const actions = this.db.listActionsOfSession(sessionId);
-    if (!this.db.deleteSession(sessionId)) return null;
+    const removed = this.db.deleteSession(sessionId);
+    if (removed.length === 0) return null;
 
     // The tasks and the actions it carried are told again, unlinked.
     for (const { id } of schedules) {

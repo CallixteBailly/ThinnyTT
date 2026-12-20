@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AssistantFollowUp, AssistantFollowUpKind, AssistantFollowUpStatus } from "./assistant-followups";
 import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
+import type { ImportedMessage } from "./adapters/types";
 import { normalizeProjectSkills } from "./project-scope";
 import { plainSnippet, plainText } from "./search-snippet";
 import { readFailure } from "./turn-recovery";
@@ -76,6 +77,7 @@ import {
   type SpecialistAgent,
   type SpecialistState,
   type StageModels,
+  type SubagentSummary,
   type ThinnySettings,
   type ToolStatus,
   type TtsDesignedVoice,
@@ -89,6 +91,8 @@ export interface SessionListFilters {
   archived?: boolean;
   projectId?: string;
   agentType?: AgentType;
+  /** "hide" (the default): the main sessions alone. "show": the subagents too. */
+  subagents?: "hide" | "show";
 }
 
 export interface UpsertDiscoveredSessionInput {
@@ -109,6 +113,12 @@ export interface UpsertDiscoveredSessionInput {
   child?: boolean;
   /** The reading saw whether a turn of the session is running: its status is then the whole truth of its work. */
   workObserved?: boolean;
+  /** The id of the session this one is a subagent of, in the store of its agent. */
+  parentNativeId?: string | null;
+  /** The definition the agent used to launch this subagent. */
+  subagentType?: string | null;
+  /** What the agent asked of this subagent, in its words. */
+  subagentTask?: string | null;
 }
 
 interface ProjectRow {
@@ -182,6 +192,10 @@ interface SessionRow {
   pinned_skills: string | null;
   specialist_id: string | null;
   diagnosis_json: string | null;
+  parent_native_id: string | null;
+  parent_session_id: string | null;
+  subagent_type: string | null;
+  subagent_task: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -201,6 +215,7 @@ interface MessageRow {
   duration_ms: number | null;
   spill_id: string | null;
   spill_bytes: number | null;
+  child_native_id: string | null;
   created_at: string;
 }
 
@@ -506,13 +521,21 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     archivedAt: row.archived_at,
     pinnedSkills: readPinnedSkills(row.pinned_skills),
     specialistId: row.specialist_id ?? null,
+    parentNativeId: row.parent_native_id ?? null,
+    parentSessionId: row.parent_session_id ?? null,
+    subagentType: row.subagent_type ?? null,
+    subagentTask: row.subagent_task ?? null,
+    subagentCount: 0,
     diagnosis: readDiagnosis(row.diagnosis_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-function mapMessageRow(row: MessageRow): SessionMessage {
+/** A message as the base holds it: the native id of a child it launched stays raw, for the orchestrator to resolve. */
+export type StoredMessage = SessionMessage & { childNativeId?: string | null };
+
+function mapMessageRow(row: MessageRow): StoredMessage {
   let filePaths: string[] | null = null;
   if (row.file_paths) {
     try {
@@ -550,6 +573,7 @@ function mapMessageRow(row: MessageRow): SessionMessage {
     ...(typeof row.duration_ms === "number" ? { durationMs: row.duration_ms } : {}),
     ...(row.spill_id ? { spillId: row.spill_id } : {}),
     ...(typeof row.spill_bytes === "number" ? { spillBytes: row.spill_bytes } : {}),
+    ...(row.child_native_id ? { childNativeId: row.child_native_id } : {}),
     createdAt: row.created_at,
   };
 }
@@ -558,7 +582,7 @@ function mapMessageRow(row: MessageRow): SessionMessage {
 const IMPORTED_MESSAGE_PREFIX = "imp_";
 
 /** What an entry of a transcript says, apart from the session it was said in: two entries with the same words are twins. */
-function importedEntryKey(message: Omit<SessionMessage, "id" | "sessionId">): string {
+function importedEntryKey(message: ImportedMessage): string {
   return JSON.stringify([
     message.role,
     message.kind ?? null,
@@ -581,8 +605,8 @@ function importedEntryKey(message: Omit<SessionMessage, "id" | "sessionId">): st
  */
 function importedRows(
   sessionId: string,
-  messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
-): Array<{ id: string; entry: Omit<SessionMessage, "id" | "sessionId"> }> {
+  messages: ImportedMessage[],
+): Array<{ id: string; entry: ImportedMessage }> {
   const twins = new Map<string, number>();
   return messages.map((entry) => {
     const key = importedEntryKey(entry);
@@ -994,6 +1018,7 @@ export class ThinnyDatabase {
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.initSchema();
     this.initProjectColumns();
+    this.initSubagentColumns();
     this.initTurnUsageSurvivesDelete();
   }
 
@@ -1525,6 +1550,29 @@ export class ThinnyDatabase {
       .run();
   }
 
+  /**
+   * The columns of the subagents: on a session the parent it names (`parent_native_id`), the
+   * mother ThinnyTT knows (`parent_session_id`), the definition and the task of its launch, and on
+   * a message the child it launched. Each statement is tried on its own, since it fails on a base
+   * that already holds the column; the index comes last, once its column is there whoever added it.
+   */
+  private initSubagentColumns(): void {
+    for (const sql of [
+      "ALTER TABLE sessions ADD COLUMN parent_native_id TEXT",
+      "ALTER TABLE sessions ADD COLUMN parent_session_id TEXT",
+      "ALTER TABLE sessions ADD COLUMN subagent_type TEXT",
+      "ALTER TABLE sessions ADD COLUMN subagent_task TEXT",
+      "ALTER TABLE messages ADD COLUMN child_native_id TEXT",
+    ]) {
+      try {
+        this.db.query(sql).run();
+      } catch {
+        // Column already exists
+      }
+    }
+    this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)").run();
+  }
+
   // Projects
 
   public listProjects(): ProjectRecord[] {
@@ -1761,23 +1809,39 @@ export class ThinnyDatabase {
       conditions.push("agent_type = ?");
       params.push(filters.agentType);
     }
+    if (filters.subagents !== "show") {
+      conditions.push("parent_native_id IS NULL");
+    }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
     // Sessions touched in the same millisecond are told apart by their row: the last one written comes first.
     const sql = `SELECT * FROM sessions ${whereClause} ORDER BY updated_at DESC, rowid DESC`;
     const rows = this.db.query<SessionRow, (string | number)[]>(sql).all(...params);
-    return rows.map(mapSessionRow);
+    // The subagents of each session, counted in one pass: a session without any reads 0.
+    const counts = new Map(
+      this.db
+        .query<{ parent: string; total: number }, []>(
+          "SELECT parent_session_id AS parent, COUNT(*) AS total FROM sessions WHERE parent_session_id IS NOT NULL GROUP BY parent_session_id",
+        )
+        .all()
+        .map((row) => [row.parent, row.total] as const),
+    );
+    return rows.map((row) => {
+      const record = mapSessionRow(row);
+      return { ...record, subagentCount: counts.get(record.id) ?? 0 };
+    });
   }
 
   /**
    * The sessions read from an agent that still carry a placeholder for a title, not archived and
-   * changed since the given date, the newest first: the ones a title is written for.
+   * changed since the given date, the newest first: the ones a title is written for. A subagent
+   * is never asked for: its title is the brief its mother gave it.
    */
   public listSessionsToTitle(changedSince: string): SessionRecord[] {
     return this.db
       .query<SessionRow, [string]>(
         `SELECT * FROM sessions
-         WHERE origin = 'discovered' AND title_source = 'placeholder' AND archived_at IS NULL AND updated_at >= ?
+         WHERE origin = 'discovered' AND title_source = 'placeholder' AND archived_at IS NULL AND parent_native_id IS NULL AND updated_at >= ?
          ORDER BY updated_at DESC, rowid DESC`,
       )
       .all(changedSince)
@@ -1820,6 +1884,14 @@ export class ThinnyDatabase {
     missionId?: string | null;
     closedAt?: string | null;
     archivedAt?: string | null;
+    /** The id of the session this one is a subagent of, in the store of its agent. Null unless told. */
+    parentNativeId?: string | null;
+    /** The session this one is a subagent of, when ThinnyTT already knows it. Null unless told. */
+    parentSessionId?: string | null;
+    /** The definition the agent used to launch this subagent. */
+    subagentType?: string | null;
+    /** What the agent asked of this subagent, in its words. */
+    subagentTask?: string | null;
     createdAt?: string;
     updatedAt?: string;
   }): SessionRecord {
@@ -1836,8 +1908,9 @@ export class ThinnyDatabase {
           id, project_id, project_name, agent_type, model, native_session_id,
           cwd, worktree_path, title, title_source, status, origin,
           last_summary, progress_text, last_activity_at, status_since, mission_id, closed_at, archived_at,
+          parent_native_id, parent_session_id, subagent_type, subagent_task,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1859,6 +1932,10 @@ export class ThinnyDatabase {
         input.missionId ?? null,
         input.closedAt ?? null,
         input.archivedAt ?? null,
+        input.parentNativeId ?? null,
+        input.parentSessionId ?? null,
+        input.subagentType ?? null,
+        input.subagentTask ?? null,
         createdAt,
         updatedAt,
       );
@@ -1882,6 +1959,9 @@ export class ThinnyDatabase {
         lastSummary: input.lastSummary,
         progressText: null,
         lastActivityAt: input.updatedAt,
+        parentNativeId: input.parentNativeId ?? null,
+        subagentType: input.subagentType ?? null,
+        subagentTask: input.subagentTask ?? null,
         closedAt:
           closesOnReread(input.status, input.status, input.updatedAt, input.child === true) ||
           shouldMarkDiscoveredClosed(input.status, input.updatedAt)
@@ -1961,6 +2041,12 @@ export class ThinnyDatabase {
              closed_at = ?,
              archived_at = ?,
              diagnosis_json = ?,
+             parent_native_id = COALESCE(?, parent_native_id),
+             parent_session_id = COALESCE((
+               SELECT m.id FROM sessions m
+               WHERE m.agent_type = ? AND m.native_session_id = COALESCE(?, parent_native_id) LIMIT 1), parent_session_id),
+             subagent_type = COALESCE(?, subagent_type),
+             subagent_task = COALESCE(?, subagent_task),
              updated_at = ?
          WHERE id = ?`,
       )
@@ -1976,6 +2062,11 @@ export class ThinnyDatabase {
         nextClosedAt,
         nextArchivedAt,
         nextDiagnosis ? JSON.stringify(nextDiagnosis) : null,
+        input.parentNativeId ?? null,
+        input.agentType,
+        input.parentNativeId ?? null,
+        input.subagentType ?? null,
+        input.subagentTask ?? null,
         nextUpdatedAt,
         existing.id,
       );
@@ -2176,28 +2267,144 @@ export class ThinnyDatabase {
   }
 
   /**
-   * Deletes a session and what it holds: its messages, its permissions, its goal. The tasks that
-   * reused it, their runs and the actions that carried it are unlinked, and an agent that still
-   * holds the session never brings it back. What it consumed stays in the figures of the usage,
-   * under its name. False when the session is not there.
+   * Deletes a session and its subagents, and what each holds: its messages, its permissions, its
+   * goal. The tasks that reused it, their runs and the actions that carried it are unlinked, and
+   * an agent that still holds a member of the family never brings it back. What each consumed
+   * stays in the figures of the usage, under its name. Answers the ids removed, the session and
+   * its subagents; empty when the session is not there.
    */
-  public deleteSession(id: string): boolean {
-    const existing = this.getSession(id);
-    if (!existing) return false;
+  public deleteSession(id: string): string[] {
+    // The family first, the mother at the root and four levels of subagents at most, so the
+    // collection stops even on a link that would walk forever.
+    const family = this.db
+      .query<{ id: string }, [string]>(
+        `WITH RECURSIVE family(id, depth) AS (
+           SELECT id, 0 FROM sessions WHERE id = ?
+           UNION ALL
+           SELECT s.id, f.depth + 1 FROM sessions s JOIN family f ON s.parent_session_id = f.id WHERE f.depth < 4
+         )
+         SELECT id FROM family`,
+      )
+      .all(id)
+      .map((row) => row.id);
+    if (family.length === 0) return [];
+    const members = family
+      .map((memberId) => this.getSession(memberId))
+      .filter((member): member is SessionRecord => member !== null);
     const now = new Date().toISOString();
     this.db.transaction(() => {
-      if (existing.nativeSessionId) {
-        this.db
-          .query("INSERT OR REPLACE INTO session_tombstones (agent_type, native_session_id, title, deleted_at) VALUES (?, ?, ?, ?)")
-          .run(existing.agentType, existing.nativeSessionId, existing.title, now);
+      // Each subagent goes before its mother, so no member is left behind on a gone parent.
+      for (const member of [...members].reverse()) {
+        if (member.nativeSessionId) {
+          this.db
+            .query("INSERT OR REPLACE INTO session_tombstones (agent_type, native_session_id, title, deleted_at) VALUES (?, ?, ?, ?)")
+            .run(member.agentType, member.nativeSessionId, member.title, now);
+        }
+        this.db.query("UPDATE turn_usage SET deleted_title = ?, deleted_agent_type = ? WHERE session_id = ?").run(member.title, member.agentType, member.id);
+        this.db.query("UPDATE schedules SET session_id = NULL WHERE session_id = ?").run(member.id);
+        this.db.query("UPDATE schedule_runs SET session_id = NULL WHERE session_id = ?").run(member.id);
+        this.db.query("UPDATE project_actions SET session_id = NULL WHERE session_id = ?").run(member.id);
+        this.db.query("DELETE FROM sessions WHERE id = ?").run(member.id);
       }
-      this.db.query("UPDATE turn_usage SET deleted_title = ?, deleted_agent_type = ? WHERE session_id = ?").run(existing.title, existing.agentType, id);
-      this.db.query("UPDATE schedules SET session_id = NULL WHERE session_id = ?").run(id);
-      this.db.query("UPDATE schedule_runs SET session_id = NULL WHERE session_id = ?").run(id);
-      this.db.query("UPDATE project_actions SET session_id = NULL WHERE session_id = ?").run(id);
-      this.db.query("DELETE FROM sessions WHERE id = ?").run(id);
     })();
-    return true;
+    return members.map((member) => member.id);
+  }
+
+  /** The subagents of a session, the oldest first, as the page of the session shows them. */
+  public listSessionChildren(id: string): SubagentSummary[] {
+    return this.db
+      .query<SessionRow, [string]>(
+        "SELECT * FROM sessions WHERE parent_session_id = ? ORDER BY created_at ASC, rowid ASC",
+      )
+      .all(id)
+      .map((row) => {
+        const record = mapSessionRow(row);
+        return {
+          id: record.id,
+          title: record.title,
+          status: record.status,
+          agentType: record.agentType,
+          subagentType: record.subagentType ?? null,
+          subagentTask: record.subagentTask ?? null,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+          costUsd: record.costUsd ?? 0,
+          lastTurnMs: record.lastTurnMs ?? null,
+          lastSummary: record.lastSummary,
+        };
+      });
+  }
+
+  /** The session this one is a subagent of, with the name it shows. Null for a main session or an orphan. */
+  public getSessionParent(id: string): { id: string; title: string } | null {
+    const child = this.getSession(id);
+    if (!child?.parentSessionId) return null;
+    const parent = this.getSession(child.parentSessionId);
+    return parent ? { id: parent.id, title: parent.title } : null;
+  }
+
+  /**
+   * Writes the parent the agent names for sessions already known, then links every subagent of
+   * that agent. Answers how many are linked.
+   */
+  public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): number {
+    const SLICE = 400;
+    for (let start = 0; start < pairs.length; start += SLICE) {
+      const slice = pairs.slice(start, start + SLICE).map(([nativeSessionId, parentNativeId]) => [nativeSessionId, parentNativeId] as const);
+      this.db
+        .query(
+          `UPDATE sessions
+           SET parent_native_id = json_extract(p.value, '$[1]')
+           FROM (SELECT value FROM json_each(?)) AS p
+           WHERE sessions.agent_type = ?
+             AND sessions.native_session_id = json_extract(p.value, '$[0]')`,
+        )
+        .run(JSON.stringify(slice), agentType);
+    }
+    return this.linkSubagents();
+  }
+
+  /**
+   * Links each subagent of the base to the session of its mother, when the mother is there.
+   * Answers how many are linked.
+   */
+  public linkSubagents(): number {
+    const result = this.db
+      .query(
+        `UPDATE sessions
+         SET parent_session_id = (
+           SELECT m.id FROM sessions m
+           WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
+         )
+         WHERE parent_native_id IS NOT NULL
+           AND EXISTS (
+             SELECT 1 FROM sessions m
+             WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
+           )`,
+      )
+      .run();
+    return result.changes;
+  }
+
+  /** The native ids of the sessions read from an agent, not deleted. */
+  public listDiscoveredNativeIds(agentType: AgentType): string[] {
+    return this.db
+      .query<{ native_session_id: string | null }, [string]>(
+        "SELECT native_session_id FROM sessions WHERE agent_type = ? AND origin = 'discovered'",
+      )
+      .all(agentType)
+      .map((row) => row.native_session_id)
+      .filter((nativeId): nativeId is string => typeof nativeId === "string");
+  }
+
+  /** Whether the base already went through the step the flag names. */
+  public hasSchemaFlag(flag: string): boolean {
+    return this.db.query("SELECT 1 FROM schema_flags WHERE flag = ?").get(flag) !== null;
+  }
+
+  /** Marks the step the flag names as done, once; writing it again leaves the base as it is. */
+  public setSchemaFlag(flag: string): void {
+    this.db.query("INSERT OR IGNORE INTO schema_flags (flag) VALUES (?)").run(flag);
   }
 
   public getArchiveSnapshot(sessionId: string): { snapshotJson: string; archivedAt: string } | null {
@@ -2215,7 +2422,7 @@ export class ThinnyDatabase {
 
   // Messages
 
-  public listMessages(sessionId: string, limit = 500): SessionMessage[] {
+  public listMessages(sessionId: string, limit = 500): StoredMessage[] {
     const rows = this.db
       .query<MessageRow, [string, number]>(
         "SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
@@ -2228,7 +2435,7 @@ export class ThinnyDatabase {
    * The newest messages of a session, answered in ascending date like listMessages. Used by the
    * skill usage of a project, which reads the end of a long session instead of its beginning.
    */
-  public listLastMessages(sessionId: string, limit = 500): SessionMessage[] {
+  public listLastMessages(sessionId: string, limit = 500): StoredMessage[] {
     // Messages written in the same millisecond are told apart by their row, as listSessions tells its sessions apart.
     const rows = this.db
       .query<MessageRow, [string, number]>(
@@ -2286,8 +2493,10 @@ export class ThinnyDatabase {
     durationMs?: number | null;
     spillId?: string | null;
     spillBytes?: number | null;
+    /** The native id of a session this call launched as a subagent, when the transcript names one. */
+    childNativeId?: string | null;
     createdAt?: string;
-  }): SessionMessage {
+  }): StoredMessage {
     const id = input.id ?? crypto.randomUUID();
     const createdAt = input.createdAt ?? new Date().toISOString();
     const filePathsJson =
@@ -2303,8 +2512,8 @@ export class ThinnyDatabase {
     this.db
       .query(
         `INSERT INTO messages
-           (id, session_id, role, content, tool_name, tool_input, kind, tool_status, tool_output, tool_call_id, file_paths, duration_ms, spill_id, spill_bytes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, session_id, role, content, tool_name, tool_input, kind, tool_status, tool_output, tool_call_id, file_paths, duration_ms, spill_id, spill_bytes, child_native_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -2321,6 +2530,7 @@ export class ThinnyDatabase {
         durationMs,
         input.spillId ?? null,
         spillBytes,
+        input.childNativeId ?? null,
         createdAt,
       );
     const row = this.db
@@ -2399,10 +2609,7 @@ export class ThinnyDatabase {
     return row ? mapMessageRow(row) : null;
   }
 
-  public seedMessagesIfEmpty(
-    sessionId: string,
-    messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
-  ): SessionMessage[] {
+  public seedMessagesIfEmpty(sessionId: string, messages: ImportedMessage[]): StoredMessage[] {
     const existing = this.listMessages(sessionId, 1);
     if (existing.length > 0 || messages.length === 0) {
       return this.listMessages(sessionId);
@@ -2422,6 +2629,7 @@ export class ThinnyDatabase {
           toolCallId: row.entry.toolCallId ?? null,
           filePaths: row.entry.filePaths ?? null,
           durationMs: row.entry.durationMs ?? null,
+          childNativeId: row.entry.childNativeId ?? null,
           createdAt: row.entry.createdAt,
         });
       }
@@ -2436,10 +2644,7 @@ export class ThinnyDatabase {
    * their rows. A session that holds a word of ThinnyTT's is left as it is: from then on that
    * transcript is ThinnyTT's. Nothing is written when the reading says what is already there.
    */
-  public refreshImportedMessages(
-    sessionId: string,
-    messages: Array<Omit<SessionMessage, "id" | "sessionId">>,
-  ): SessionMessage[] {
+  public refreshImportedMessages(sessionId: string, messages: ImportedMessage[]): StoredMessage[] {
     const stored = this.listMessages(sessionId);
     if (stored.length === 0 || messages.length === 0 || !holdsOnlyImportedMessages(stored)) {
       return stored;
@@ -2470,6 +2675,7 @@ export class ThinnyDatabase {
           toolCallId: row.entry.toolCallId ?? null,
           filePaths: row.entry.filePaths ?? null,
           durationMs: row.entry.durationMs ?? null,
+          childNativeId: row.entry.childNativeId ?? null,
           createdAt: row.entry.createdAt,
         });
       }

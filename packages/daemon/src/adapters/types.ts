@@ -145,6 +145,12 @@ export interface DiscoveredSession {
   observesWork?: boolean;
 }
 
+/**
+ * One entry of a transcript read from an agent, before it belongs to a session of the base. It
+ * may name the session its own reading launched as a subagent, by the id the agent gave it.
+ */
+export type ImportedMessage = Omit<SessionMessage, "id" | "sessionId"> & { childNativeId?: string | null };
+
 /** What a session was given first, as its agent keeps it: what a title is written from. */
 export interface SessionOpening {
   /** The first request of its owner, or the brief of a subagent. */
@@ -265,7 +271,7 @@ export interface AgentAdapter {
   loadDiscoveredMessages?(
     nativeSessionId: string,
     cwd: string,
-  ): Promise<Array<Omit<SessionMessage, "id" | "sessionId">>>;
+  ): Promise<ImportedMessage[]>;
   /**
    * What a session was given first, read for a title to be written. Null when the base keeps
    * nothing of it, or when the session is gone.
