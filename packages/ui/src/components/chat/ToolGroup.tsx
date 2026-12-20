@@ -63,6 +63,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ calls, sessionRunning }) =
             filePaths={call.filePaths}
             durationMs={call.durationMs}
             content={call.content}
+            childSessionId={call.childSessionId}
             sessionRunning={sessionRunning}
           />
         ))}

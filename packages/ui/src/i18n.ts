@@ -1259,6 +1259,14 @@ const dict = {
     contextUnavailable: "Le contexte n'a pas pu être lu.",
     composerStage: "Étape : {stage}",
     composerStageModel: "Modèle : {model}",
+    // Les sous-agents d'une session : la bande sous l'en-tête, la ligne de sa mère, la carte de l'appel
+    subagentsStrip: "Sous-agents",
+    subagentsOf: "Sous-agent de {title}",
+    subagentsRunning: "{count} en cours",
+    subagentsFailed: "{count} en échec",
+    subagentOpen: "Ouvrir",
+    subagentType: "Définition",
+    subagentUntitled: "Sous-agent",
   },
   en: {
     appName: "ThinnyTT",
@@ -2498,6 +2506,14 @@ const dict = {
     contextUnavailable: "The context could not be read.",
     composerStage: "Stage: {stage}",
     composerStageModel: "Model: {model}",
+    // The subagents of a session: the strip under the head, the line of its mother, the card of the call
+    subagentsStrip: "Subagents",
+    subagentsOf: "Subagent of {title}",
+    subagentsRunning: "{count} running",
+    subagentsFailed: "{count} failed",
+    subagentOpen: "Open",
+    subagentType: "Definition",
+    subagentUntitled: "Subagent",
   },
 } as const;
 

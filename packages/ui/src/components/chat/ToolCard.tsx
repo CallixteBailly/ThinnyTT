@@ -76,6 +76,8 @@ export interface ToolCardProps {
   durationMs?: number | null;
   /** Fallback label when the agent gave no tool name. */
   content?: string | null;
+  /** The session this call launched as a subagent, when ThinnyTT knows it. */
+  childSessionId?: string | null;
   /** True while the session is running: a call without result is then really in progress. */
   sessionRunning: boolean;
 }
@@ -90,11 +92,12 @@ export const ToolCard: React.FC<ToolCardProps> = ({
   filePaths,
   durationMs = null,
   content,
+  childSessionId = null,
   sessionRunning,
 }) => {
   const t = useT();
   const lang = useLang();
-  const { onOpenFile, onLoadSpill } = useChatActions();
+  const { onOpenFile, onLoadSpill, onOpenSession } = useChatActions();
   const presentation = useMemo(
     () => describeTool(toolName, toolInput, filePaths),
     [toolName, toolInput, filePaths]
@@ -168,6 +171,20 @@ export const ToolCard: React.FC<ToolCardProps> = ({
             <span className="tool-duration">{formatDuration(durationMs, lang, t)}</span>
           )}
           {stateLabel && <span className={`tool-state ${STATE_CLASSES[status]}`}>{stateLabel}</span>}
+          {/* The call launched a subagent: the button opens its page, not the card it sits in. */}
+          {childSessionId && onOpenSession && (
+            <button
+              type="button"
+              className="btn btn-sm tool-child"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onOpenSession(childSessionId);
+              }}
+            >
+              {t("subagentOpen")}
+            </button>
+          )}
         </span>
         {hasDetails && <IconChevron size={12} className="disclosure-chevron" />}
       </summary>

@@ -16,4 +16,12 @@ describe("The styles of the report page", () => {
   test("keep the field that names the run close to its label and no wider than its names", () => {
     expect(stylesheet).toContain("grid-template-columns: max-content minmax(0, 480px);");
   });
+
+  test("keep the strip of the subagents and the line of its mother scoped to the page", () => {
+    expect(stylesheet).toContain(".session-page .subagents");
+    expect(stylesheet).toContain(".session-page .subagent-row");
+    expect(stylesheet).toContain(".session-page .session-parent");
+    // `.subagents` alone would reach every disclosure of the console.
+    expect(stylesheet).not.toMatch(/(^|\n)\.subagents[\s,{:]/);
+  });
 });

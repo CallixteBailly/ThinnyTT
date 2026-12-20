@@ -409,4 +409,22 @@ describe("The session page", () => {
     // Without a way back (a session named in the address at launch) the bar stays empty.
     expect(render("fr", createElement(SessionPage, props({ session: null })))).not.toContain(">Retour</button>");
   });
+
+  test("the strip of the subagents stands between the head and the tabs, on the transcript alone", () => {
+    const subs = [
+      { id: "sa", title: "Chercher les appels", status: "completed" as const, agentType: "claude" as const, subagentType: null, subagentTask: null, createdAt: "2026-12-05T09:01:00.000Z", updatedAt: "2026-12-05T09:04:00.000Z", costUsd: 0.1, lastTurnMs: null, lastSummary: "" },
+    ];
+    // An order came last: the session opens on its transcript, where the strip waits under the head.
+    const messages = [message("m1", "user", "Résume mes mails"), call("c1", 4000), message("u2", "user", "Et ensuite ?")];
+    const html = render("fr", createElement(SessionPage, { ...props({ messages, subagents: subs, onOpenSession: noop }) }));
+    const atStrip = html.indexOf('class="subagents"');
+    const atTabs = html.indexOf('class="session-tabs"');
+    expect(atStrip).toBeGreaterThan(-1);
+    expect(atTabs).toBeGreaterThan(atStrip);
+    expect(html.lastIndexOf("</header>", atStrip)).toBeGreaterThan(-1);
+    expect(html).toContain(">Chercher les appels</button>");
+    // The report tab carries no strip.
+    const recap = render("fr", createElement(SessionPage, { ...props({ subagents: subs, onOpenSession: noop }) }));
+    expect(recap).not.toContain('class="subagents"');
+  });
 });
