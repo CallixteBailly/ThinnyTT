@@ -24,4 +24,20 @@ describe("The styles of the report page", () => {
     // `.subagents` alone would reach every disclosure of the console.
     expect(stylesheet).not.toMatch(/(^|\n)\.subagents[\s,{:]/);
   });
+
+  test("the line of the mother cuts a long title instead of running under the actions", () => {
+    const at = stylesheet.indexOf(".session-page .session-parent {");
+    expect(at).toBeGreaterThan(0);
+    const rule = stylesheet.slice(at, stylesheet.indexOf("}", at));
+    // As `.session-cause` a few rules above: nowrap, then the cut.
+    expect(rule).toContain("white-space: nowrap");
+    expect(rule).toContain("overflow: hidden");
+    expect(rule).toContain("text-overflow: ellipsis");
+    // The title of the mother sits in a button: the cut holds there too.
+    const buttonAt = stylesheet.indexOf(".session-page .session-parent .btn {");
+    expect(buttonAt).toBeGreaterThan(0);
+    const buttonRule = stylesheet.slice(buttonAt, stylesheet.indexOf("}", buttonAt));
+    expect(buttonRule).toContain("overflow: hidden");
+    expect(buttonRule).toContain("text-overflow: ellipsis");
+  });
 });

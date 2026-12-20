@@ -310,6 +310,24 @@ describe("the link of a subagent to its mother, in the base", () => {
     expect(db.hasSchemaFlag("subagents_backfilled")).toBe(true);
   });
 
+  test("a null parent clears the link too", () => {
+    const db = makeDb();
+    makeMother(db);
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    expect(db.setSessionParents("claude", [["native-c1", "native-m"]])).toBe(1);
+    expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(
+      db.getSessionByNativeId("claude", "native-m")!.id,
+    );
+
+    // The agent says the child has no parent any more: no stale link stays behind.
+    db.setSessionParents("claude", [["native-c1", null]]);
+    const child = db.getSessionByNativeId("claude", "native-c1")!;
+    expect(child.parentNativeId).toBeNull();
+    expect(child.parentSessionId).toBeNull();
+    // It reads main again: the lists answer it.
+    expect(db.listSessions().some((session) => session.id === child.id)).toBe(true);
+  });
+
   test("the columns are tolerated the next time", () => {
     const db = makeDb();
     makeMother(db);

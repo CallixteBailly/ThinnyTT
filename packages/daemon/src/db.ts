@@ -2291,7 +2291,9 @@ export class ThinnyDatabase {
    * Deletes a session and its subagents, and what each holds: its messages, its permissions, its
    * goal. The tasks that reused it, their runs and the actions that carried it are unlinked, and
    * an agent that still holds a member of the family never brings it back. What each consumed
-   * stays in the figures of the usage, under its name. Answers the ids removed, the session and
+   * stays in the figures of the usage, under its name. The family is walked over
+   * `parent_session_id`: a child never linked to its mother (an orphan) is not removed, and stays
+   * hidden from the lists, found by the search alone. Answers the ids removed, the session and
    * its subagents; empty when the session is not there.
    */
   public deleteSession(id: string): string[] {
@@ -2354,7 +2356,8 @@ export class ThinnyDatabase {
 
   /**
    * Writes the parent the agent names for sessions already known, then links every subagent of
-   * that agent. Answers how many are linked.
+   * that agent. A null parent clears the link in the same write, so the session reads main again
+   * and its old mother counts it no more. Answers how many are linked.
    */
   public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): number {
     const SLICE = 400;
@@ -2363,7 +2366,11 @@ export class ThinnyDatabase {
       this.db
         .query(
           `UPDATE sessions
-           SET parent_native_id = json_extract(p.value, '$[1]')
+           SET parent_native_id = json_extract(p.value, '$[1]'),
+               parent_session_id = CASE
+                 WHEN json_extract(p.value, '$[1]') IS NULL THEN NULL
+                 ELSE parent_session_id
+               END
            FROM (SELECT value FROM json_each(?)) AS p
            WHERE sessions.agent_type = ?
              AND sessions.native_session_id = json_extract(p.value, '$[0]')`,

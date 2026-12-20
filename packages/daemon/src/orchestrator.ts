@@ -680,9 +680,11 @@ export class ThinnyOrchestrator {
       this.db.getSettings().subagentsInLists ? { subagents: "show" } : {},
     );
     const approvals = this.db.listApprovals();
+    // The Slime counts the main sessions alone, whatever the lists show: a subagent lives inside
+    // its mother, as getSlimeState() reads them.
     const baseSlime = buildSlimeState({
       voiceState: this.voiceState,
-      sessions,
+      sessions: this.db.listSessions({ activeOnly: true, subagents: "hide" }),
       approvals,
       subtitle: this.voiceSubtitle || this.computerUseSubtitle || undefined,
       routines: this.schedules.slimeRoutines(),
@@ -1485,13 +1487,17 @@ export class ThinnyOrchestrator {
     ];
 
     // The sessions shown open or failed are asked about by id: an agent that reads only the recent
-    // ones would else leave them as they were last seen.
+    // ones would else leave them as they were last seen. A subagent is handed through its mother:
+    // the adapter reads a child with her (ZCode keeps the children out of its own re-read), so the
+    // id handed over is always the one of a main session.
     const readAgain = new Map<AgentType, string[]>();
     for (const session of this.db.listSessions({ archived: false })) {
       if (session.status === "completed" || !session.nativeSessionId) continue;
+      const nativeId = isSubagent(session) ? session.parentNativeId : session.nativeSessionId;
+      if (!nativeId) continue;
       const ids = readAgain.get(session.agentType) ?? [];
-      if (ids.length < DISCOVERY_REREAD_MAX) {
-        ids.push(session.nativeSessionId);
+      if (ids.length < DISCOVERY_REREAD_MAX && !ids.includes(nativeId)) {
+        ids.push(nativeId);
         readAgain.set(session.agentType, ids);
       }
     }
@@ -1636,10 +1642,13 @@ export class ThinnyOrchestrator {
    * read once for every session already discovered, in slices of four hundred, and the base links
    * each child to its mother. A main session needs no write: only the children are handed over.
    * It runs once, marked by the flag of the backfill; an agent without the reading, or a store
-   * absent or unreadable, holds nothing back and never fails the start.
+   * absent or unreadable, holds nothing back and never fails the start. The flag is written when
+   * every pass completed: after a failed one the next start tries the agent again, or its old
+   * children would stay unlinked, so as main sessions in every list, for good.
    */
   public async backfillSubagentLinks(): Promise<void> {
     if (this.db.hasSchemaFlag("subagent_backfill_done")) return;
+    let completed = true;
     for (const adapter of [this.adapters.claude, this.adapters.zcode, this.adapters.hermes]) {
       if (!adapter.readSessionParents) continue;
       try {
@@ -1656,10 +1665,11 @@ export class ThinnyOrchestrator {
         }
       } catch (error) {
         // A store absent or unreadable holds its children unlinked: the readings carry on.
+        completed = false;
         console.error(`[discovery] backfill of the parents of ${adapter.agentType} failed:`, error);
       }
     }
-    this.db.setSchemaFlag("subagent_backfill_done");
+    if (completed) this.db.setSchemaFlag("subagent_backfill_done");
   }
 
   /**

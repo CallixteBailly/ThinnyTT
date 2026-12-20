@@ -6,7 +6,7 @@ import { buildSlimeState, type SearchResult } from "@thinnytt/shared";
 import type { UiSession } from "../src/api";
 import { ConsoleShell } from "../src/components/ConsoleShell";
 import { LangProvider } from "../src/i18n";
-import { listedSessions } from "../src/subagents";
+import { sessionsForLists } from "../src/subagents";
 
 const AT = "2026-12-18T10:00:00.000Z";
 
@@ -37,10 +37,10 @@ describe("the lists and the subagents", () => {
   const child = session("child", { parentNativeId: "native-main", parentSessionId: "main" });
 
   test("the lists hide a subagent unless asked", () => {
-    expect(listedSessions([main, child], false).map((item) => item.id)).toEqual(["main"]);
-    expect(listedSessions([main, child], true).map((item) => item.id)).toEqual(["main", "child"]);
+    expect(sessionsForLists([main, child], false).map((item) => item.id)).toEqual(["main"]);
+    expect(sessionsForLists([main, child], true).map((item) => item.id)).toEqual(["main", "child"]);
     // A record without parentNativeId is a main session: no list drops it.
-    expect(listedSessions([session("solo")], false).map((item) => item.id)).toEqual(["solo"]);
+    expect(sessionsForLists([session("solo")], false).map((item) => item.id)).toEqual(["solo"]);
   });
 
   test("a row of the search that is a subagent says so", () => {
@@ -106,5 +106,18 @@ describe("the lists and the subagents", () => {
     const block = source.slice(at, source.indexOf('case "session.deleted"', at));
     // The guard reads the record that arrived: a subagent no page holds stays out while the setting is off.
     expect(block).toContain("isSubagent(updated)");
+  });
+
+  test("the detail a child of the open session triggers is bridled", () => {
+    const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+    const at = source.indexOf('case "session.updated"');
+    const block = source.slice(at, source.indexOf('case "session.deleted"', at));
+    // A child of the open session asks through the throttle: one reading at most every five
+    // seconds, the last child that moved winning. The open session itself is read as before.
+    expect(block).toContain("childDetailAsk()");
+    expect(block).not.toContain("void fetchSessionDetail(openId)");
+    expect(source).toContain("CHILD_DETAIL_READ_MS = 5000");
+    // A session no longer open is read no more.
+    expect(source).toContain("childDetailTargetRef.current = null");
   });
 });

@@ -211,7 +211,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The line that says of which session this one is a subagent, under the facts of the head. */
+/* The line that says of which session this one is a subagent, under the facts of the head.
+   A long title of the mother cuts, it does not run under the column of the actions. */
 .session-page .session-parent {
   margin: var(--sp-1) 0 0;
   display: flex;
@@ -220,6 +221,16 @@
   min-width: 0;
   font-size: var(--fs-12);
   color: var(--console-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The title of the mother is the button: the cut holds on its label too. */
+.session-page .session-parent .btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

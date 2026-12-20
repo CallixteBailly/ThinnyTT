@@ -483,10 +483,12 @@ export class ZCodeAdapter implements AgentAdapter {
           byChild.set(row.child, { type: row.type, task: row.task });
         }
       }
+      // The cache keeps a reading that went through: a failed one is written nowhere, so the next
+      // reading tries again instead of answering nothing until the mother changes.
+      this.spawns.set(motherId, { motherUpdated, byChild });
     } catch {
       // No transcript, or a part that cannot be read: the children keep the title of their store.
     }
-    this.spawns.set(motherId, { motherUpdated, byChild });
     this.onSpawnRead?.(motherId);
     return byChild;
   }

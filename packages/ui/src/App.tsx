@@ -52,7 +52,7 @@ import {
 } from "./api";
 import { buildProjectGroups } from "./projectUtils";
 import { worksOutside } from "./simpleBoard";
-import { listedSessions } from "./subagents";
+import { sessionsForLists } from "./subagents";
 import { useConsoleTheme } from "./theme";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
 import { ntr } from "./nodStrings";
@@ -117,6 +117,9 @@ const LIVE_BUFFER_MAX_CHARS = 200_000;
 const SEARCH_DEBOUNCE_MS = 200;
 /** An open journal reads itself again at most this often, whatever comes from the daemon. */
 const JOURNAL_REFRESH_MS = 3000;
+/** The detail a child of the open session triggers is read again at most this often: a mother
+ * with several children at work would else read her whole transcript at each change of each. */
+const CHILD_DETAIL_READ_MS = 5000;
 
 /** How often the open page of a session at work in its own agent reads its transcript again. */
 const OUTSIDE_TRANSCRIPT_POLL_MS = 4000;
@@ -343,6 +346,26 @@ export const App: React.FC = () => {
     }
   }, [trNow]);
 
+  // The detail a child of the open session triggers, bridled: one reading at most every five
+  // seconds, and the last child that moved wins. The open session itself is read unbridled.
+  const childDetailTargetRef = useRef<string | null>(null);
+  const childDetailAsk = useMemo(
+    () =>
+      createThrottle(CHILD_DETAIL_READ_MS, () => {
+        const openId = childDetailTargetRef.current;
+        if (openId) void fetchSessionDetail(openId);
+      }),
+    [fetchSessionDetail]
+  );
+  // A session that is no longer open is read no more: the reading scheduled for the one before
+  // is dropped when the open session changes, and when the component goes away.
+  useEffect(() => {
+    childDetailTargetRef.current = null;
+    return () => {
+      childDetailTargetRef.current = null;
+    };
+  }, [selectedSessionId]);
+
   useEffect(() => {
     initSessionTokenFromUrl();
     void fetchState();
@@ -389,10 +412,12 @@ export const App: React.FC = () => {
                 : upsertById(prev, updated, true)
             );
             refreshJournal();
-            // A child of the open session changed: its strip follows the state of its children.
+            // A child of the open session changed: its strip follows the state of its children,
+            // through the bridled reading.
             const openId = selectedSessionIdRef.current;
             if (openId && subagentsBySessionRef.current[openId]?.some((child) => child.id === updated.id)) {
-              void fetchSessionDetail(openId);
+              childDetailTargetRef.current = openId;
+              childDetailAsk();
             }
             if (updated.status !== "running") {
               setStreamBySession((prev) => withoutKey(prev, updated.id));
@@ -592,7 +617,7 @@ export const App: React.FC = () => {
   // arrived alone, through the detail of a page opened on a subagent, stays out of the lists the
   // same way; the lookups of the open session keep reading the whole state.
   const listed = useMemo(
-    () => listedSessions(sessions, settings.subagentsInLists),
+    () => sessionsForLists(sessions, settings.subagentsInLists),
     [sessions, settings.subagentsInLists]
   );
 

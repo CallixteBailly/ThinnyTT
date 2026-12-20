@@ -222,7 +222,8 @@ describe("Nod-inspired strings, components, and dual-mode UI", () => {
 
     const html = renderTasks([withCount(3), withCount(1)]);
     expect(html).toContain("3 sous-agents");
-    expect(html).toContain("1 sous-agent");
+    // The closing tag pins the singular: "1 sous-agents" would else meet the assertion too.
+    expect(html).toContain("1 sous-agent</span>");
     expect(html).not.toContain("2 sous-agents");
 
     // Nothing to say when the session carries none.
