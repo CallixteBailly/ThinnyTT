@@ -3,6 +3,7 @@ import {
   LlmApiError,
   createLlmClient,
   describeProviderError,
+  listCustomModels,
   testProviderKey,
   type LlmChatMessage,
   type LlmToolSpec,
@@ -423,5 +424,103 @@ describe("the test of a key", () => {
     expect(hung.ok).toBe(false);
     expect(hung.status).toBeNull();
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe("the models of an endpoint the owner adds", () => {
+  test("are read at the address of the endpoint, once each, with the key in the header alone", async () => {
+    const good = recordedFetch(() => ({
+      body: JSON.stringify({ data: [{ id: "model-a" }, { id: "model-b" }, { id: "model-b" }, "model-c", { name: "no id" }] }),
+    }));
+    const models = await listCustomModels({ baseUrl: "https://gateway.example.com/v1/", apiKey: KEY, fetchImpl: good.impl });
+    expect(models).toEqual(["model-a", "model-b", "model-c"]);
+    expect(good.calls[0]!.url).toBe("https://gateway.example.com/v1/models");
+    expect(good.calls[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
+
+    // An address written whole, with the path of a request to the chats or to the models.
+    const chat = recordedFetch(() => ({ body: JSON.stringify({ models: [{ id: "local-model" }] }) }));
+    const fromChat = await listCustomModels({ baseUrl: "http://localhost:11434/v1/chat/completions", fetchImpl: chat.impl });
+    expect(chat.calls[0]!.url).toBe("http://localhost:11434/v1/models");
+    // An endpoint of the machine asks for no key when none is given.
+    expect(chat.calls[0]!.headers.authorization).toBeUndefined();
+    expect(fromChat).toEqual(["local-model"]);
+    const modelsAddress = recordedFetch(() => ({ body: JSON.stringify({ data: ["m"] }) }));
+    await listCustomModels({ baseUrl: "http://localhost:11434/v1/models", fetchImpl: modelsAddress.impl });
+    expect(modelsAddress.calls[0]!.url).toBe("http://localhost:11434/v1/models");
+  });
+
+  test("say a refusal without the key, and nothing of a body that is not a list", async () => {
+    const bad = recordedFetch(() => ({
+      status: 401,
+      body: JSON.stringify({ error: { message: `wrong key ${KEY}` } }),
+    }));
+    const refusal = await listCustomModels({ baseUrl: "https://gateway.example.com/v1", apiKey: KEY, fetchImpl: bad.impl }).catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(LlmApiError);
+    expect((refusal as Error).message).toContain("Key refused");
+    expect((refusal as Error).message).not.toContain(KEY);
+
+    const html = recordedFetch(() => ({ body: `<html>${KEY}</html>`, contentType: "text/html" }));
+    const notAList = await listCustomModels({ baseUrl: "https://gateway.example.com/v1", apiKey: KEY, fetchImpl: html.impl }).catch(
+      (error: unknown) => error,
+    );
+    expect(notAList).toBeInstanceOf(LlmApiError);
+    expect((notAList as Error).message).toBe("The endpoint did not answer with a list of models");
+
+    const none = recordedFetch(() => ({ body: "{}" }));
+    await expect(listCustomModels({ baseUrl: "", fetchImpl: none.impl })).rejects.toThrow("No endpoint set");
+    await expect(
+      listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: none.impl }),
+    ).resolves.toEqual([]);
+  });
+
+  test("come back before their timeout when the endpoint never answers", async () => {
+    const impl = (() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const started = performance.now();
+    const hung = await listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: impl, timeoutMs: 120 }).catch(
+      (error: unknown) => error,
+    );
+    expect((hung as Error).message).toBe("No answer in time");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  test("an answer past its cap is cut, without being read whole", async () => {
+    // An endpoint that answers without end: the reading stops past two megabytes, and says why.
+    let cancelled = false;
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(1_000_000));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const streaming = (() => Promise.resolve(new Response(endless, { status: 200 }))) as unknown as typeof fetch;
+    const cut = await listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: streaming }).catch(
+      (error: unknown) => error,
+    );
+    expect((cut as Error).message).toBe("The answer of the endpoint is too large");
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(6);
+
+    // A size declared past the cap is refused before the body is asked for.
+    let asked = 0;
+    const announcing = (() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": "3000000" }),
+        body: {
+          getReader() {
+            asked += 1;
+            throw new Error("The body must not be read");
+          },
+        },
+      }) as unknown as Response) as unknown as typeof fetch;
+    await expect(listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: announcing })).rejects.toThrow("too large");
+    expect(asked).toBe(0);
   });
 });

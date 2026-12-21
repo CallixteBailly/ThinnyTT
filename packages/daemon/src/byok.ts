@@ -4,9 +4,16 @@
  * falls back on another provider configured when a key is missing or an API fails. The keys go to
  * the requests of the daemon and nowhere else: never in a log, never in an answer, never in the
  * database.
+ *
+ * The page offers the providers of the static table, and those the owner adds by hand: endpoints
+ * that speak the dialect of OpenAI (Ollama, LM Studio, a gateway), each with its name and its
+ * models in the settings, and its key in the Keychain under its id.
  */
 import {
+  isByokCustomProviderId,
   normalizeByokCustomBaseUrl,
+  normalizeByokCustomProviders,
+  type ByokCustomProvider,
   type ByokProviderStatus,
   type ByokProvidersPayload,
   type RouteSlot,
@@ -17,7 +24,7 @@ import { getLlmProvider } from "./llm-providers";
 import type { SecretStore } from "./secrets";
 import { isValidSecretValue } from "./secrets";
 
-/** The providers the BYOK page offers, in the order the page shows them. `custom` is the one endpoint typed by hand. */
+/** The providers the page offers by itself, in the order the page shows them. `custom` is the first one the owner may add by hand. */
 export const BYOK_PROVIDER_IDS: readonly string[] = [
   "openai",
   "anthropic",
@@ -45,8 +52,6 @@ const BYOK_DEFAULT_MODELS: Readonly<Record<string, { flash: string; deep: string
   openrouter: { flash: "openai/gpt-4o-mini", deep: "anthropic/claude-sonnet-4.6" },
   xai: { flash: "grok-4-fast", deep: "grok-4" },
   deepseek: { flash: "deepseek-chat", deep: "deepseek-reasoner" },
-  // A custom endpoint knows its models only from the settings: nothing is guessed for it.
-  custom: { flash: "", deep: "" },
 };
 
 /** The models the settings offer for a provider, its defaults first. */
@@ -59,15 +64,54 @@ const BYOK_MODEL_PRESETS: Readonly<Record<string, readonly string[]>> = {
   openrouter: ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4.6", "google/gemini-2.5-pro"],
   xai: ["grok-4-fast", "grok-4", "grok-3"],
   deepseek: ["deepseek-chat", "deepseek-reasoner"],
-  custom: [],
 };
 
-/** True when the id is one of the providers the BYOK page knows. */
-export function isByokProviderId(id: string): boolean {
-  return BYOK_PROVIDER_IDS.includes(id.trim().toLowerCase());
+/**
+ * The providers the owner added by hand, as the settings keep them. The endpoint the settings kept
+ * before the list existed is still read, so a row written then keeps its provider.
+ */
+export function customProvidersOf(
+  settings: Pick<ThinnySettings, "byokCustomProviders" | "byokCustomBaseUrl">,
+): ByokCustomProvider[] {
+  return normalizeByokCustomProviders(settings.byokCustomProviders, settings.byokCustomBaseUrl);
 }
 
-/** The variables of the environment that may hold the key of a provider, in order. */
+/** True when the id is one of the providers the page offers, or of one the owner added by hand. */
+export function isByokProviderId(id: string): boolean {
+  const canonical = id.trim().toLowerCase();
+  return BYOK_PROVIDER_IDS.includes(canonical) || isByokCustomProviderId(canonical);
+}
+
+/** The provider the owner added that carries an id, or null when the settings know none such. */
+export function byokCustomProvider(
+  customProviders: readonly ByokCustomProvider[],
+  providerId: string,
+): ByokCustomProvider | null {
+  const id = providerId.trim().toLowerCase();
+  return customProviders.find((provider) => provider.id === id) ?? null;
+}
+
+/** Every provider a lane may name: those the page offers, then those the owner added, in the order the page shows them. */
+export function byokAllProviderIds(customProviders: readonly ByokCustomProvider[]): string[] {
+  const ids = BYOK_PROVIDER_IDS.filter((id) => id !== "custom" || byokCustomProvider(customProviders, id) !== null);
+  for (const provider of customProviders) {
+    if (!ids.includes(provider.id)) ids.push(provider.id);
+  }
+  return ids;
+}
+
+/** The id a provider added by hand takes next: `custom` while it is free, then the first number free. */
+export function nextCustomProviderId(customProviders: readonly ByokCustomProvider[]): string {
+  const taken = new Set(customProviders.map((provider) => provider.id));
+  if (!taken.has("custom")) return "custom";
+  for (let number = 2; number < 1000; number++) {
+    const id = `custom-${number}`;
+    if (!taken.has(id)) return id;
+  }
+  throw new Error("no id left for a custom provider");
+}
+
+/** The variables of the environment that may hold the key of a provider, in order. One is written for the first custom provider alone. */
 export function byokKeyEnvVars(providerId: string): readonly string[] {
   const id = providerId.trim().toLowerCase();
   if (id === "custom") return ["THINNY_CUSTOM_LLM_API_KEY"];
@@ -79,15 +123,28 @@ export function byokApiStyle(providerId: string): ByokProviderStatus["apiStyle"]
   return getLlmProvider(providerId.trim().toLowerCase())?.apiStyle ?? "openai-chat";
 }
 
-export function byokLabel(providerId: string): string {
+/** The name of a provider on the page: the one the owner wrote, else the name the providers are known by. */
+export function byokLabel(providerId: string, customProviders: readonly ByokCustomProvider[] = []): string {
   const id = providerId.trim().toLowerCase();
+  const own = byokCustomProvider(customProviders, id);
+  if (own) return own.name || BYOK_LABELS.custom || id;
   return BYOK_LABELS[id] ?? getLlmProvider(id)?.label ?? id;
 }
 
-/** The model of a lane for a provider, the one the settings wrote or the default of the provider. */
-export function byokSlotModel(providerId: string, slot: RouteSlot, model: string): string {
+/**
+ * The model of a lane for a provider, the one the settings wrote or the default of the provider.
+ * A provider added by hand knows no default of its own: its first model serves both lanes.
+ */
+export function byokSlotModel(
+  providerId: string,
+  slot: RouteSlot,
+  model: string,
+  customProviders: readonly ByokCustomProvider[] = [],
+): string {
   const written = model.trim();
   if (written) return written;
+  const own = byokCustomProvider(customProviders, providerId);
+  if (own) return own.models[0] ?? "";
   return BYOK_DEFAULT_MODELS[providerId.trim().toLowerCase()]?.[slot] ?? "";
 }
 
@@ -125,6 +182,7 @@ export class MemoryByokKeyStore implements ByokKeyStore {
 
 function canonicalProviderId(id: string): string {
   const canonical = id.trim().toLowerCase();
+  // The id names an item of the Keychain: a provider the page does not know never gets one.
   if (!isByokProviderId(canonical)) throw new Error("unknown BYOK provider");
   return canonical;
 }
@@ -222,7 +280,7 @@ export interface ByokRouteCandidate {
   keySource: ByokKey["source"];
   /** True for the provider the settings chose, false for one that catches a failure. */
   primary: boolean;
-  /** The endpoint of the custom provider, for it alone. */
+  /** The endpoint of a provider the owner added, for those alone. */
   baseUrl?: string;
 }
 
@@ -234,48 +292,42 @@ export interface ByokPlan {
 /**
  * The providers a lane may go to, the chosen one first and the others in the order of the page. A
  * provider of a fallback keeps the model of its own lane: the id of a model means nothing to
- * another provider. A provider without a key, and the custom provider without an endpoint, are
- * left out.
+ * another provider. A provider without a key is left out, and so is a provider the owner added
+ * that a key remembers while the settings do not know it any more.
  */
 export function byokLaneCandidates(
   slot: RouteSlot,
   binding: RouteSlotBinding,
   keys: Readonly<Record<string, ByokKey>>,
-  customBaseUrl: string,
+  /** The providers the owner added by hand, each with its endpoint. */
+  customProviders: readonly ByokCustomProvider[],
   /** The provider the chat settings picked, for a binding left on "auto". */
   chatProviderId: string | null,
 ): ByokRouteCandidate[] {
-  const withEndpoint = (providerId: string): boolean =>
-    providerId !== "custom" || Boolean(normalizeByokCustomBaseUrl(customBaseUrl));
-
   const chosen = binding.providerId.trim().toLowerCase();
   const primaryId = chosen === "auto" ? (chatProviderId ?? "") : chosen;
   const candidates: ByokRouteCandidate[] = [];
 
-  const keyOf = keys[primaryId];
-  if (keyOf && withEndpoint(primaryId)) {
-    candidates.push({
-      providerId: primaryId,
-      model: byokSlotModel(primaryId, slot, binding.model),
-      key: keyOf.key,
-      keySource: keyOf.source,
-      primary: true,
-      ...(primaryId === "custom" ? { baseUrl: normalizeByokCustomBaseUrl(customBaseUrl) } : {}),
-    });
-  }
-
-  for (const providerId of BYOK_PROVIDER_IDS) {
-    if (providerId === primaryId) continue;
-    const key = keys[providerId];
-    if (!key || !withEndpoint(providerId)) continue;
+  const push = (providerId: string, key: ByokKey, model: string, primary: boolean): void => {
+    const baseUrl = byokCustomProvider(customProviders, providerId)?.baseUrl;
     candidates.push({
       providerId,
-      model: byokSlotModel(providerId, slot, ""),
+      model,
       key: key.key,
       keySource: key.source,
-      primary: false,
-      ...(providerId === "custom" ? { baseUrl: normalizeByokCustomBaseUrl(customBaseUrl) } : {}),
+      primary,
+      ...(baseUrl ? { baseUrl } : {}),
     });
+  };
+
+  const keyOf = keys[primaryId];
+  if (keyOf) push(primaryId, keyOf, byokSlotModel(primaryId, slot, binding.model, customProviders), true);
+
+  for (const providerId of byokAllProviderIds(customProviders)) {
+    if (providerId === primaryId) continue;
+    const key = keys[providerId];
+    if (!key) continue;
+    push(providerId, key, byokSlotModel(providerId, slot, "", customProviders), false);
   }
   return candidates;
 }
@@ -291,15 +343,15 @@ export async function buildByokPlan(
   chatProviderId: string | null = null,
 ): Promise<ByokPlan | null> {
   if (settings.byokEnabled !== true) return null;
+  const customProviders = customProvidersOf(settings);
   const keys: Record<string, ByokKey> = {};
-  for (const providerId of BYOK_PROVIDER_IDS) {
+  for (const providerId of byokAllProviderIds(customProviders)) {
     const key = await resolveByokKey(store, env, providerId);
     if (key) keys[providerId] = key;
   }
-  const customBaseUrl = normalizeByokCustomBaseUrl(settings.byokCustomBaseUrl);
   const plan: ByokPlan = {
-    flash: byokLaneCandidates("flash", settings.byokFlash, keys, customBaseUrl, chatProviderId),
-    deep: byokLaneCandidates("deep", settings.byokDeep, keys, customBaseUrl, chatProviderId),
+    flash: byokLaneCandidates("flash", settings.byokFlash, keys, customProviders, chatProviderId),
+    deep: byokLaneCandidates("deep", settings.byokDeep, keys, customProviders, chatProviderId),
   };
   if (plan.flash.length === 0 && plan.deep.length === 0) return null;
   return plan;
@@ -313,24 +365,30 @@ export async function buildByokProvidersPayload(
 ): Promise<ByokProvidersPayload> {
   const providers: ByokProviderStatus[] = [];
   let anyKeyConfigured = false;
-  for (const providerId of BYOK_PROVIDER_IDS) {
+  const customProviders = customProvidersOf(settings);
+  for (const providerId of byokAllProviderIds(customProviders)) {
     const key = await resolveByokKey(store, env, providerId);
     if (key) anyKeyConfigured = true;
-    const defaults = BYOK_DEFAULT_MODELS[providerId] ?? { flash: "", deep: "" };
+    const own = byokCustomProvider(customProviders, providerId);
+    // A provider the owner added knows its models alone: the first of them serves both lanes by default.
+    const defaults = own
+      ? { flash: own.models[0] ?? "", deep: own.models[0] ?? "" }
+      : (BYOK_DEFAULT_MODELS[providerId] ?? { flash: "", deep: "" });
     providers.push({
       id: providerId,
-      label: byokLabel(providerId),
+      label: byokLabel(providerId, customProviders),
       apiStyle: byokApiStyle(providerId),
       keyEnvVars: [...byokKeyEnvVars(providerId)],
       envKey: key?.source === "env",
       keySaved: key !== null,
-      models: [...(BYOK_MODEL_PRESETS[providerId] ?? [])],
+      models: own ? [...own.models] : [...(BYOK_MODEL_PRESETS[providerId] ?? [])],
       defaultModels: { ...defaults },
+      ...(own ? { custom: true, name: own.name, baseUrl: own.baseUrl } : {}),
     });
   }
   return {
     providers,
-    customBaseUrl: normalizeByokCustomBaseUrl(settings.byokCustomBaseUrl),
+    customBaseUrl: byokCustomProvider(customProviders, "custom")?.baseUrl ?? "",
     anyKeyConfigured,
   };
 }

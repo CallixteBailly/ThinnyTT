@@ -36,6 +36,27 @@
   border-color: var(--console-line-strong);
 }
 
+/* The primary and the destructive action keep their tone and their weight: the rule above paints
+   the other buttons alone, and left an action enabled reading like one disabled */
+.btn-go {
+  background: var(--signal-yellow);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.btn-go:hover {
+  background: var(--signal-yellow-hover);
+}
+
+.btn-danger {
+  background: var(--signal-red-dim);
+  border-color: transparent;
+}
+
+.btn-danger:hover {
+  background: var(--signal-red-hover);
+}
+
 .btn-sm {
   height: var(--h-control-sm);
 }
@@ -467,6 +488,50 @@ select.field {
 
 .nod-project > .nod-section-header p {
   margin: 0 0 var(--sp-4);
+}
+
+/* The bar of a view, under the band: what the view is for at the left, over what its last command
+   said, and its action at the right. Projets keeps there its way to add a project. */
+.nod-view-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: var(--sp-4) 0;
+}
+
+.nod-view-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.nod-view-bar p {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--console-text-muted);
+}
+
+.nod-view-bar .nod-view-note {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+.nod-view-bar .nod-view-note:empty {
+  display: none;
+}
+
+.nod-view-bar .nod-view-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.nod-view-action svg {
+  flex: none;
 }
 
 /* The sections of a tab of a project are a segmented control too, the smaller one: the same
@@ -929,4 +994,60 @@ select.field {
 
 .modal h2 {
   font-size: var(--fs-title);
+}
+
+/* ============ The sheet that adds projects ============ */
+
+/* The path of a folder and the commands that act on it: the field takes the room, the commands follow */
+.add-project-path-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.add-project-path-row .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-project-path-row .btn {
+  flex: none;
+}
+
+/* The projects a folder holds: a list of the grammar of the console, read inside the sheet. Its
+   height stops where the sheet keeps its commands in sight */
+.add-project-list {
+  max-height: 288px;
+  overflow-y: auto;
+}
+
+.add-project-list > .nod-item-card {
+  display: block;
+}
+
+/* A row is a checkbox and what it names: the box stands on the first line, the path reads under it */
+.add-project-row {
+  align-items: flex-start;
+}
+
+.add-project-row input {
+  flex: none;
+  margin-top: var(--sp-1);
+}
+
+.add-project-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.add-project-meta {
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+}
+
+.add-project-path {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
 }

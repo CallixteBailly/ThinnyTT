@@ -3,14 +3,16 @@ import { PROVIDER_MODEL_PRESETS, type JarvisProvider, type ThinnySettings } from
 import { api } from "../../api";
 import { useT, type TKey } from "../../i18n";
 import { SelectRow, SettingGroup, SettingRow, TextField, keyMissing, useSettings, useStr } from "./primitives";
+import { ProviderLogo, ProviderLogoSlot } from "./ProviderLogo";
 
 /** Value of the model selector that leaves its list: an exact id typed in the field below. */
 const CUSTOM_MODEL_SENTINEL = "__custom__";
 
-const PROVIDER_OPTIONS: ReadonlyArray<{ value: JarvisProvider; labelKey: TKey }> = [
+/** The providers of the assistant. The two that have a mark wear it; the others keep its room. */
+const PROVIDER_OPTIONS: ReadonlyArray<{ value: JarvisProvider; labelKey: TKey; logo?: string }> = [
   { value: "auto", labelKey: "langAuto" },
-  { value: "anthropic", labelKey: "providerAnthropic" },
-  { value: "openai", labelKey: "providerOpenai" },
+  { value: "anthropic", labelKey: "providerAnthropic", logo: "anthropic" },
+  { value: "openai", labelKey: "providerOpenai", logo: "openai" },
   { value: "openai-compatible", labelKey: "providerOpenaiCompatible" },
   { value: "local-cli", labelKey: "localCli" },
   { value: "deterministic", labelKey: "deterministic" },
@@ -120,7 +122,15 @@ export const AssistantModelPane: React.FC = () => {
           label={t("provider")}
           description={s("providerDesc")}
           value={provider}
-          options={PROVIDER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+          options={PROVIDER_OPTIONS.map((option) => ({
+            value: option.value,
+            label: t(option.labelKey),
+            leading: option.logo ? (
+              <ProviderLogo providerId={option.logo} name={t(option.labelKey)} />
+            ) : (
+              <ProviderLogoSlot />
+            ),
+          }))}
           onChange={handleProvider}
         />
         {showsModel && (

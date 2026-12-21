@@ -340,6 +340,11 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
         }
     } else if ([action isEqualToString:@"openExternal"]) {
         ThinnyOpenExternalURL(ThinnySafeString(body[@"url"], @""));
+    } else if ([action isEqualToString:@"pickFolder"]) {
+        // The page asks for a folder of the Mac: the panel of the system, folders alone, opened as
+        // a sheet of the window. The choice goes back to the page under the id of its request.
+        [self pickFolderWithRequestId:ThinnySafeString(body[@"requestId"], @"")
+                              fromPath:ThinnySafeString(body[@"path"], @"")];
     } else if ([action isEqualToString:@"consoleTheme"]) {
         // The page paints with another theme: the palette stores it and announces it, the window
         // and the quick view repaint on the announcement.
@@ -389,6 +394,60 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
         return;
     }
     NSString *js = [NSString stringWithFormat:@"if (typeof window.__thinnyNativeEvent === 'function') { window.__thinnyNativeEvent(%@); }", jsonStr];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+}
+
+#pragma mark - Folder panel
+
+- (void)pickFolderWithRequestId:(NSString *)requestId fromPath:(NSString *)startPath {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.allowsMultipleSelection = NO;
+    panel.canCreateDirectories = YES;
+    // The panel opens where the page was looking: a folder the page names and that is there.
+    if (startPath.length > 0) {
+        BOOL isDirectory = NO;
+        NSString *folder = startPath;
+        NSFileManager *files = [NSFileManager defaultManager];
+        if ([files fileExistsAtPath:folder isDirectory:&isDirectory] && !isDirectory) {
+            folder = [folder stringByDeletingLastPathComponent];
+        }
+        if ([files fileExistsAtPath:folder]) {
+            panel.directoryURL = [NSURL fileURLWithPath:folder];
+        }
+    }
+    __weak MainWindowController *weakSelf = self;
+    void (^done)(NSModalResponse) = ^(NSModalResponse result) {
+        MainWindowController *strongSelf = weakSelf;
+        // No folder chosen: the page is told so too, and stops waiting.
+        NSString *path = @"";
+        if (result == NSModalResponseOK && panel.URLs.count > 0) {
+            path = [panel.URLs.firstObject path] ?: @"";
+        }
+        [strongSelf notifyWebFolderPick:requestId path:path];
+    };
+    if (self.window) {
+        [panel beginSheetModalForWindow:self.window completionHandler:done];
+    } else {
+        [panel beginWithCompletionHandler:done];
+    }
+}
+
+- (void)notifyWebFolderPick:(NSString *)requestId path:(NSString *)path {
+    if (!self.webView) {
+        return;
+    }
+    NSDictionary *payload = @{
+        @"requestId": requestId ?: @"",
+        @"path": path ?: @""
+    };
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    NSString *jsonStr = jsonData ? [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding] : nil;
+    if (!jsonStr) {
+        return;
+    }
+    NSString *js = [NSString stringWithFormat:@"window.dispatchEvent(new CustomEvent('thinny:folder', { detail: %@ }));", jsonStr];
     [self.webView evaluateJavaScript:js completionHandler:nil];
 }
 

@@ -11,6 +11,7 @@ import type {
   ComputerUseActionResult,
   ComputerUseStatus,
   DaemonSnapshot,
+  DetectProjectsResponse,
   JarvisActionResult,
   JarvisMessage,
   JarvisMission,
@@ -20,6 +21,7 @@ import type {
   MemoryArea,
   MemoryStage,
   ModelsCatalogPayload,
+  ByokCustomProvider,
   ByokProvidersPayload,
   ByokKeyTestResult,
   OrderPreview,
@@ -650,6 +652,22 @@ export const api = {
     return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  /** The projects a folder holds, read by what each of its folders holds; each says whether ThinnyTT knows it. */
+  async detectProjects(path: string): Promise<DetectProjectsResponse> {
+    return requestJson<DetectProjectsResponse>("/api/projects/detect", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  },
+
+  /** Adds folders as projects, one after the other. A folder that could not be added is said, the others stand. */
+  async addProjects(paths: readonly string[]): Promise<{ added: ProjectRecord[]; failed: Array<{ path: string; error: string }> }> {
+    return requestJson<{ added: ProjectRecord[]; failed: Array<{ path: string; error: string }> }>(
+      "/api/projects/batch",
+      { method: "POST", body: JSON.stringify({ paths }) },
+    );
   },
 
   /** Sets what a project works with in the skill base: whole sources, and single skills. Nothing chosen: the whole base. */
@@ -1401,6 +1419,60 @@ export const api = {
     });
   },
 
+  /**
+   * The providers the owner adds by hand. A key typed with one goes to the daemon once, with its
+   * provider, and is never returned. The routes are `/api/byok/custom` in the daemon.
+   */
+  async addByokCustomProvider(input: {
+    name: string;
+    baseUrl: string;
+    models?: string[];
+    apiKey?: string;
+  }): Promise<{ provider: ByokCustomProvider }> {
+    return requestJson<{ provider: ByokCustomProvider }>("/api/byok/custom", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  /** Corrects a provider: a field left out keeps its value, and a blank key keeps the saved one. */
+  async updateByokCustomProvider(
+    providerId: string,
+    patch: { name?: string; baseUrl?: string; models?: string[]; apiKey?: string },
+  ): Promise<{ provider: ByokCustomProvider }> {
+    return requestJson<{ provider: ByokCustomProvider }>(`/api/byok/custom/${encodeURIComponent(providerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** Erases a provider with its key; a lane that named it comes back to auto. */
+  async deleteByokCustomProvider(providerId: string): Promise<{ removed: boolean }> {
+    return requestJson<{ removed: boolean }>(`/api/byok/custom/${encodeURIComponent(providerId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /**
+   * Reads the models an address serves (`GET /models` of the endpoint). With `providerId`, the
+   * address is the one of that provider and its saved key may serve; with `baseUrl`, an address
+   * being written, the key typed (`value`) goes there alone. Nothing is kept: the sheet writes its
+   * models with the provider.
+   */
+  async readByokCustomModels(input: {
+    providerId?: string;
+    baseUrl?: string;
+    value?: string;
+  }): Promise<{ ok: boolean; models?: string[]; error?: string }> {
+    const path = input.providerId
+      ? `/api/byok/custom/${encodeURIComponent(input.providerId)}/models`
+      : "/api/byok/custom/models";
+    return requestJson<{ ok: boolean; models?: string[]; error?: string }>(path, {
+      method: "POST",
+      body: JSON.stringify({ ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}), ...(input.value ? { value: input.value } : {}) }),
+    });
+  },
+
   /** What the assistant keeps: the facts about the user and the conversation it recalls. */
   async getAssistantMemory(): Promise<AssistantMemoryPayload> {
     return requestJson<AssistantMemoryPayload>("/api/assistant/memory");
@@ -2004,6 +2076,46 @@ export function postNativeCommand(payload: Record<string, unknown>): boolean {
   }
   handler.postMessage(payload);
   return true;
+}
+
+/** What the shell answers to a request for a folder: the folder chosen, or nothing when none was. */
+export interface NativeFolderEvent {
+  requestId: string;
+  path: string;
+}
+
+/** How long the page waits for the panel of the Mac: the owner may keep it open a while. */
+const FOLDER_PICK_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Asks the shell for a folder of the Mac: the panel of the system, folders alone, opened where
+ * `path` names a folder that is there. Answers the folder chosen, null when none was, when the
+ * owner closed the panel, or when the page is not in the shell (a plain browser has no panel).
+ */
+export function pickFolder(options: { path?: string } = {}): Promise<string | null> {
+  if (!isNativeShellAvailable()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const requestId = `folder-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (path: string | null) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("thinny:folder", onFolder);
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(path);
+    };
+    const onFolder = (event: Event) => {
+      const detail = (event as CustomEvent<NativeFolderEvent | undefined>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      finish(detail.path || null);
+    };
+    window.addEventListener("thinny:folder", onFolder);
+    timer = setTimeout(() => finish(null), FOLDER_PICK_TIMEOUT_MS);
+    if (!postNativeCommand({ action: "pickFolder", requestId, ...(options.path ? { path: options.path } : {}) })) {
+      finish(null);
+    }
+  });
 }
 
 /**

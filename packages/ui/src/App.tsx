@@ -740,6 +740,13 @@ export const App: React.FC = () => {
     setProjects((prev) => upsertById(prev, created));
   };
 
+  /** Folders added as projects from the view Projets: what the daemon kept stands in the list. */
+  const handleAddProjects = async (paths: string[]) => {
+    const result = await api.addProjects(paths);
+    setProjects((prev) => result.added.reduce((list, project) => upsertById(list, project), prev));
+    return result;
+  };
+
   const handleDeleteProject = async (projectId: string) => {
     try {
       await api.deleteProject(projectId);
@@ -1207,6 +1214,7 @@ export const App: React.FC = () => {
       onResumeSession={handleRetrySession}
       onDeleteSession={handleDeleteSession}
       onCloseSession={handleCloseSession}
+      onAddProjects={handleAddProjects}
     />
   );
 

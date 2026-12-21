@@ -101,7 +101,7 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
     'id="set-provider"',
     'id="set-assistant-key"',
     'id="set-byok-enabled"',
-    'id="set-byok-custom-url"',
+    ">Ajouter un fournisseur</button>",
   ],
   assistant: [
     'id="set-assistant-name"',
