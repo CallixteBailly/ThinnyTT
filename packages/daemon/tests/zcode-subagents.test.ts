@@ -265,10 +265,45 @@ describe("ZCode subagent discovery", () => {
 
     // The mother changed since: its spawns are read again.
     const later = new Database(dbPath);
-    later.exec(`UPDATE session SET time_updated = ${now + 5_000} WHERE id = 'm1'`);
+    later.query("UPDATE session SET time_updated = ? WHERE id = ?").run(now + 5_000, "m1");
     later.close();
     await adapter.discoverSessions();
     expect(read).toEqual(["m1", "m1"]);
+  });
+
+  test("a failed read of the spawns is not cached", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", title: "Session c1", updatedAt: now - 1_000 });
+    // A part whose data is not JSON: the query of the spawns throws on the whole mother.
+    db.query("INSERT INTO part VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+      "part-bad",
+      "msg-bad",
+      "m1",
+      now - 2_000,
+      now - 2_000,
+      "not json",
+      0,
+    );
+    db.close();
+
+    const adapter = new ZCodeAdapter({ dbPath });
+    const found = await adapter.discoverSessions();
+    // The children come without a task: the reading of the mother failed.
+    expect(found.find((row) => row.nativeSessionId === "c1")?.subagentTask).toBeNull();
+
+    // The part is repaired, the mother did not change: the next reading reads the tasks.
+    const repair = new Database(dbPath);
+    repair
+      .query("UPDATE part SET data = ? WHERE id = ?")
+      .run(JSON.stringify(spawnPart("c1", "Read the logs", "general-purpose")), "part-bad");
+    repair.close();
+
+    const again = await adapter.discoverSessions();
+    const child = again.find((row) => row.nativeSessionId === "c1");
+    expect(child?.subagentTask).toBe("Read the logs");
+    expect(child?.subagentType).toBe("general-purpose");
   });
 
   test("the spawn of a transcript carries the id of its child", async () => {

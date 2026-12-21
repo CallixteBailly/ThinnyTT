@@ -821,6 +821,16 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                               <span className={session.status === "error" ? "t-error" : session.status === "completed" ? "t-completed" : undefined}>
                                 {statusLabel(lang, session.status)}
                               </span>
+                              {(session.subagentCount ?? 0) > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    {session.subagentCount === 1
+                                      ? tr(lang, "subagentsOnCardOne", { count: 1 })
+                                      : tr(lang, "subagentsOnCardMany", { count: session.subagentCount ?? 0 })}
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
                           <div className="nod-item-actions">

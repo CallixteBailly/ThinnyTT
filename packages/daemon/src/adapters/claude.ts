@@ -72,7 +72,7 @@ export function spawnOf(
   // Neither a brief nor an instruction: not a launch of subagent, whatever the name of the tool.
   if (!description && !prompt) return null;
   const subagentType =
-    typeof obj.subagent_type === "string" && obj.subagent_type.trim().length > 0 ? obj.subagent_type : null;
+    typeof obj.subagent_type === "string" && obj.subagent_type.trim().length > 0 ? obj.subagent_type.trim() : null;
   return { description, subagentType, prompt };
 }
 
@@ -232,7 +232,6 @@ export class ClaudeAdapter implements AgentAdapter {
     } catch {
       return [];
     }
-    const openings = new Map<string, string | null>();
     const children: DiscoveredSession[] = [];
     for (const fileName of entries) {
       const agentId = fileName.slice("agent-".length, -".jsonl".length);
@@ -244,7 +243,6 @@ export class ClaudeAdapter implements AgentAdapter {
         agentId,
         mother.spawns,
         mother.results,
-        openings,
       );
       if (child) children.push(child);
     }
@@ -263,7 +261,6 @@ export class ClaudeAdapter implements AgentAdapter {
     agentId: string,
     spawns: readonly Spawn[],
     results: readonly SpawnResult[],
-    openings: Map<string, string | null>,
   ): DiscoveredSession | null {
     const nativeSessionId = `${slug}/${sessionId}/agent-${agentId}`;
     if (!SIDECHAIN_ID.test(nativeSessionId)) return null;
@@ -312,20 +309,15 @@ export class ClaudeAdapter implements AgentAdapter {
         }
       }
 
-      // The first user text, asked once per sidechain of the session.
-      let opening = openings.get(agentId);
-      if (opening === undefined) {
-        opening = firstText;
-        openings.set(agentId, opening);
-      }
-
+      // The first user text of the file is the brief the subagent was given: the second way to
+      // find the call that launched it, and the title when the call named no task.
       let spawn: Spawn | null = null;
       const named = results.find((result) => result.agentId === agentId);
       if (named?.toolUseId) {
         spawn = spawns.find((candidate) => candidate.toolUseId === named.toolUseId) ?? null;
       }
-      if (!spawn && opening) {
-        spawn = spawns.find((candidate) => candidate.prompt !== null && candidate.prompt === opening) ?? null;
+      if (!spawn && firstText) {
+        spawn = spawns.find((candidate) => candidate.prompt !== null && candidate.prompt === firstText) ?? null;
       }
 
       const task = spawn && spawn.description.length > 0 ? spawn.description : null;
@@ -339,8 +331,8 @@ export class ClaudeAdapter implements AgentAdapter {
         cwd,
         title: task
           ? truncateSummary(task, 90)
-          : opening
-            ? truncateSummary(opening, 80)
+          : firstText
+            ? truncateSummary(firstText, 80)
             : `Claude subagent ${agentId.slice(0, 8)}`,
         titleSource: task ? "agent" : "placeholder",
         status: completed ? "completed" : "idle",

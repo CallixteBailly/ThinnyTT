@@ -4,6 +4,7 @@ import type { AgentAvailability, AgentType, SessionMessage } from "@thinnytt/sha
 import type {
   AgentAdapter,
   DiscoveredSession,
+  DiscoveryRequest,
   StartTurnOptions,
   TurnHandle,
   TurnResult,
@@ -19,6 +20,10 @@ class ScriptedAdapter implements AgentAdapter {
   public readonly parents = new Map<string, string | null>();
   /** How many times the daemon asked for the parents of the sessions it already holds. */
   public parentCalls = 0;
+  /** When set, the ask of the parents fails, as a store absent or unreadable would. */
+  public failParents = false;
+  /** The ids of the re-read each reading was handed, one entry by reading. */
+  public readonly refreshes: Array<readonly string[]> = [];
 
   constructor(agentType: AgentType, items: DiscoveredSession[] = []) {
     this.agentType = agentType;
@@ -35,7 +40,8 @@ class ScriptedAdapter implements AgentAdapter {
     };
   }
 
-  public async discoverSessions(): Promise<DiscoveredSession[]> {
+  public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+    this.refreshes.push(request?.refreshIds ?? []);
     return this.items;
   }
 
@@ -45,6 +51,7 @@ class ScriptedAdapter implements AgentAdapter {
 
   public async readSessionParents(nativeSessionIds: readonly string[]): Promise<Map<string, string | null>> {
     this.parentCalls += 1;
+    if (this.failParents) throw new Error("store unreadable");
     const answer = new Map<string, string | null>();
     for (const id of nativeSessionIds) answer.set(id, this.parents.get(id) ?? null);
     return answer;
@@ -278,5 +285,94 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     await orchestrator.discoverExternalSessions();
     expect(orchestrator.db.getSessionByNativeId("zcode", "c1")).toBeNull();
     expect(orchestrator.db.getSessionByNativeId("zcode", "m1")).not.toBeNull();
+  });
+
+  test("a subagent at work whose mother left the window is read again through its mother", async () => {
+    const zcode = new ScriptedAdapter("zcode", [
+      row("zcode", "m1", { status: "running" }),
+      row("zcode", "c1", { parentNativeId: "m1", child: true, status: "running" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    // The mother is no longer in what the reading answers by default: the child alone is, and
+    // the reading saw its turn over.
+    zcode.items = [
+      row("zcode", "c1", { parentNativeId: "m1", child: true, status: "completed", observesWork: true }),
+    ];
+    await orchestrator.discoverExternalSessions();
+
+    // The re-read asked for the mother, never for the child: a child is read through her.
+    const refreshIds = zcode.refreshes[1] ?? [];
+    expect(refreshIds).toContain("m1");
+    expect(refreshIds).not.toContain("c1");
+    // The child carries what the reading answered: its state follows again.
+    expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.status).toBe("completed");
+  });
+
+  test("with the setting on, the Slime of the snapshot keeps a running child out", async () => {
+    const zcode = new ScriptedAdapter("zcode", [
+      row("zcode", "m1", { status: "running" }),
+      row("zcode", "c1", { parentNativeId: "m1", child: true, status: "running" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+    orchestrator.updateSettings({ subagentsInLists: true });
+
+    const snapshot = orchestrator.getSnapshot();
+    const motherId = orchestrator.db.getSessionByNativeId("zcode", "m1")!.id;
+    const childId = orchestrator.db.getSessionByNativeId("zcode", "c1")!.id;
+    // The lists of the snapshot follow the setting.
+    expect(snapshot.sessions.map((session) => session.id).sort()).toEqual([childId, motherId].sort());
+    // The Slime counts the main sessions alone, whatever the setting.
+    expect(snapshot.slimeState.activeSessions.map((session) => session.id)).toEqual([motherId]);
+  });
+
+  test("a backfill that fails for one agent does not write its flag", async () => {
+    const db = new ThinnyDatabase(":memory:");
+    db.createSession({
+      projectId: null,
+      projectName: "No project",
+      agentType: "zcode",
+      nativeSessionId: "z-m1",
+      cwd: homedir(),
+      title: "Session z-m1",
+      origin: "discovered",
+    });
+    const zcode = new ScriptedAdapter("zcode");
+    zcode.failParents = true;
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args.join(" "));
+    };
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: true,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    try {
+      await orchestrator.init();
+    } finally {
+      console.error = originalError;
+    }
+    // The flag stands unset: the old children of that agent would else stay unlinked for good.
+    expect(orchestrator.db.hasSchemaFlag("subagent_backfill_done")).toBe(false);
+    expect(errors.some((line) => line.includes("zcode"))).toBe(true);
+
+    // The next start asks the failed agent again, and the flag is written once it went through.
+    const callsAfterFailure = zcode.parentCalls;
+    zcode.failParents = false;
+    await orchestrator.init();
+    expect(zcode.parentCalls).toBe(callsAfterFailure + 1);
+    expect(orchestrator.db.hasSchemaFlag("subagent_backfill_done")).toBe(true);
   });
 });

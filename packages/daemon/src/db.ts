@@ -2268,16 +2268,13 @@ export class ThinnyDatabase {
   }
 
   /**
-   * Deletes a session and its subagents, and what each holds: its messages, its permissions, its
-   * goal. The tasks that reused it, their runs and the actions that carried it are unlinked, and
-   * an agent that still holds a member of the family never brings it back. What each consumed
-   * stays in the figures of the usage, under its name. Answers the ids removed, the session and
-   * its subagents; empty when the session is not there.
+   * The ids of a session and of its subagents, the mother first: what a deletion takes, and what
+   * it has to tell of before it takes it.
    */
-  public deleteSession(id: string): string[] {
-    // The family first, the mother at the root and four levels of subagents at most, so the
-    // collection stops even on a link that would walk forever.
-    const family = this.db
+  public listSessionFamily(id: string): string[] {
+    // The mother at the root and four levels of subagents at most, so the collection stops even on
+    // a link that would walk forever.
+    return this.db
       .query<{ id: string }, [string]>(
         `WITH RECURSIVE family(id, depth) AS (
            SELECT id, 0 FROM sessions WHERE id = ?
@@ -2288,6 +2285,19 @@ export class ThinnyDatabase {
       )
       .all(id)
       .map((row) => row.id);
+  }
+
+  /**
+   * Deletes a session and its subagents, and what each holds: its messages, its permissions, its
+   * goal. The tasks that reused it, their runs and the actions that carried it are unlinked, and
+   * an agent that still holds a member of the family never brings it back. What each consumed
+   * stays in the figures of the usage, under its name. The family is walked over
+   * `parent_session_id`: a child never linked to its mother (an orphan) is not removed, and stays
+   * hidden from the lists, found by the search alone. Answers the ids removed, the session and
+   * its subagents; empty when the session is not there.
+   */
+  public deleteSession(id: string): string[] {
+    const family = this.listSessionFamily(id);
     if (family.length === 0) return [];
     const members = family
       .map((memberId) => this.getSession(memberId))
@@ -2346,7 +2356,8 @@ export class ThinnyDatabase {
 
   /**
    * Writes the parent the agent names for sessions already known, then links every subagent of
-   * that agent. Answers how many are linked.
+   * that agent. A null parent clears the link in the same write, so the session reads main again
+   * and its old mother counts it no more. Answers how many are linked.
    */
   public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): number {
     const SLICE = 400;
@@ -2355,7 +2366,11 @@ export class ThinnyDatabase {
       this.db
         .query(
           `UPDATE sessions
-           SET parent_native_id = json_extract(p.value, '$[1]')
+           SET parent_native_id = json_extract(p.value, '$[1]'),
+               parent_session_id = CASE
+                 WHEN json_extract(p.value, '$[1]') IS NULL THEN NULL
+                 ELSE parent_session_id
+               END
            FROM (SELECT value FROM json_each(?)) AS p
            WHERE sessions.agent_type = ?
              AND sessions.native_session_id = json_extract(p.value, '$[0]')`,
@@ -3791,6 +3806,7 @@ export class ThinnyDatabase {
           agentType: session.agentType,
           status: session.status,
           archivedAt: session.archivedAt,
+          parentNativeId: session.parentNativeId ?? null,
           snippet: cleanSnippet(row.snippet),
           createdAt: session.createdAt,
           lastActivityAt: session.lastActivityAt ?? session.updatedAt,
@@ -3800,7 +3816,8 @@ export class ThinnyDatabase {
 
     const foldedNeedle = foldSearchText(needle);
     if (foldedNeedle) {
-      for (const session of this.listSessions()) {
+      // The search is not filtered: a subagent is found like any session, and says it is one.
+      for (const session of this.listSessions({ subagents: "show" })) {
         if (results.has(session.id)) continue;
         const haystack = `${foldSearchText(session.title)} ${foldSearchText(session.lastSummary)}`;
         if (!haystack.includes(foldedNeedle)) continue;
@@ -3811,6 +3828,7 @@ export class ThinnyDatabase {
           agentType: session.agentType,
           status: session.status,
           archivedAt: session.archivedAt,
+          parentNativeId: session.parentNativeId ?? null,
           // The summary carries raw Markdown: the marks go before the interface shows it.
           snippet: plainSnippet(session.lastSummary || session.title, needle.split(/\s+/)),
           createdAt: session.createdAt,

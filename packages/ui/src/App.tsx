@@ -32,6 +32,8 @@ import {
   type SessionStreamDelta,
   type SessionUsageSummary,
   type SkillSourceInfo,
+  isSubagent,
+  type SubagentSummary,
   type SlimeStatePayload,
   type ThinnySettings,
   type UsageReport,
@@ -50,6 +52,7 @@ import {
 } from "./api";
 import { buildProjectGroups } from "./projectUtils";
 import { worksOutside } from "./simpleBoard";
+import { sessionsForLists } from "./subagents";
 import { useConsoleTheme } from "./theme";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
 import { ntr } from "./nodStrings";
@@ -114,6 +117,9 @@ const LIVE_BUFFER_MAX_CHARS = 200_000;
 const SEARCH_DEBOUNCE_MS = 200;
 /** An open journal reads itself again at most this often, whatever comes from the daemon. */
 const JOURNAL_REFRESH_MS = 3000;
+/** The detail a child of the open session triggers is read again at most this often: a mother
+ * with several children at work would else read her whole transcript at each change of each. */
+const CHILD_DETAIL_READ_MS = 5000;
 
 /** How often the open page of a session at work in its own agent reads its transcript again. */
 const OUTSIDE_TRANSCRIPT_POLL_MS = 4000;
@@ -188,6 +194,10 @@ export const App: React.FC = () => {
   const [usageBySession, setUsageBySession] = useState<Record<string, SessionUsageSummary>>({});
   const [streamBySession, setStreamBySession] = useState<Record<string, string>>({});
   const [thinkingBySession, setThinkingBySession] = useState<Record<string, string>>({});
+  // The subagents of a session and its mother, as the detail of the session answers them: the page
+  // of the session draws its strip and its line of the mother from here.
+  const [subagentsBySession, setSubagentsBySession] = useState<Record<string, SubagentSummary[]>>({});
+  const [parentBySession, setParentBySession] = useState<Record<string, { id: string; title: string } | null>>({});
 
   const initialSessionId = getInitialSessionIdFromUrl();
   // The dashboard is the default view; a session named in the address opens on its page.
@@ -222,6 +232,11 @@ export const App: React.FC = () => {
 
   const settingsRef = useRef<ThinnySettings>(settings);
   settingsRef.current = settings;
+
+  // The event of an update reaches the subagents of the day through this ref: the callback that
+  // carries it is bound once, and a child of the open session then rereads the open page.
+  const subagentsBySessionRef = useRef<Record<string, SubagentSummary[]>>({});
+  subagentsBySessionRef.current = subagentsBySession;
 
   const uiLang = resolveUiLang(settings.language);
   // The language provider is rendered by this component: a context read here would get the
@@ -324,10 +339,32 @@ export const App: React.FC = () => {
       setBranchBySession((prev) => ({ ...prev, [sessionId]: detail.gitBranch }));
       setGoalBySession((prev) => ({ ...prev, [sessionId]: detail.goal }));
       setUsageBySession((prev) => ({ ...prev, [sessionId]: detail.usage }));
+      setSubagentsBySession((prev) => ({ ...prev, [sessionId]: detail.subagents ?? [] }));
+      setParentBySession((prev) => ({ ...prev, [sessionId]: detail.parent ?? null }));
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("sessionDetailFailed"));
     }
   }, [trNow]);
+
+  // The detail a child of the open session triggers, bridled: one reading at most every five
+  // seconds, and the last child that moved wins. The open session itself is read unbridled.
+  const childDetailTargetRef = useRef<string | null>(null);
+  const childDetailAsk = useMemo(
+    () =>
+      createThrottle(CHILD_DETAIL_READ_MS, () => {
+        const openId = childDetailTargetRef.current;
+        if (openId) void fetchSessionDetail(openId);
+      }),
+    [fetchSessionDetail]
+  );
+  // A session that is no longer open is read no more: the reading scheduled for the one before
+  // is dropped when the open session changes, and when the component goes away.
+  useEffect(() => {
+    childDetailTargetRef.current = null;
+    return () => {
+      childDetailTargetRef.current = null;
+    };
+  }, [selectedSessionId]);
 
   useEffect(() => {
     initSessionTokenFromUrl();
@@ -367,8 +404,21 @@ export const App: React.FC = () => {
             break;
           case "session.updated": {
             const updated = event.payload as UiSession;
-            setSessions((prev) => upsertById(prev, updated, true));
+            // A subagent that no list holds yet stays out while the setting is off; one whose page
+            // is open (its record is already in the state) keeps receiving its updates.
+            setSessions((prev) =>
+              isSubagent(updated) && !settingsRef.current.subagentsInLists && !prev.some((item) => item.id === updated.id)
+                ? prev
+                : upsertById(prev, updated, true)
+            );
             refreshJournal();
+            // A child of the open session changed: its strip follows the state of its children,
+            // through the bridled reading.
+            const openId = selectedSessionIdRef.current;
+            if (openId && subagentsBySessionRef.current[openId]?.some((child) => child.id === updated.id)) {
+              childDetailTargetRef.current = openId;
+              childDetailAsk();
+            }
             if (updated.status !== "running") {
               setStreamBySession((prev) => withoutKey(prev, updated.id));
               setThinkingBySession((prev) => withoutKey(prev, updated.id));
@@ -563,9 +613,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // The sessions the lists hold: a subagent only when the setting asks for it. A record that
+  // arrived alone, through the detail of a page opened on a subagent, stays out of the lists the
+  // same way; the lookups of the open session keep reading the whole state.
+  const listed = useMemo(
+    () => sessionsForLists(sessions, settings.subagentsInLists),
+    [sessions, settings.subagentsInLists]
+  );
+
   const projectGroups = useMemo(
-    () => buildProjectGroups(projects, sessions, branchBySession),
-    [projects, sessions, branchBySession]
+    () => buildProjectGroups(projects, listed, branchBySession),
+    [projects, listed, branchBySession]
   );
 
   // A session opens on its page, which replaces the centre; the page keeps the view it came from.
@@ -1089,6 +1147,12 @@ export const App: React.FC = () => {
     }
   };
 
+  // The switch of the subagents: the setting is saved like any other, then the state is read again
+  // so every list folds or unfolds its subagents at once.
+  const handleShowSubagentsChange = (value: boolean) => {
+    void handleUpdateSettings({ subagentsInLists: value }).then(() => fetchState());
+  };
+
   const activeProjectGroup =
     selectedProjectKey ? projectGroups.find((g) => g.key === selectedProjectKey) ?? null : null;
 
@@ -1107,7 +1171,7 @@ export const App: React.FC = () => {
       defaultAgent={settings.defaultAgent}
       onChanged={refreshSchedules}
       onError={setErrorBanner}
-      sessions={sessions}
+      sessions={listed}
       onOpenSession={handleOpenSessionRun}
       railProjectId={activeProjectGroup?.project?.id ?? null}
       ideas={scheduleIdeas}
@@ -1120,7 +1184,7 @@ export const App: React.FC = () => {
     <SimpleProjects
       lang={uiLang}
       projects={projects}
-      sessions={sessions}
+      sessions={listed}
       openProjectId={simpleSection === "projects" ? simpleProjectId : null}
       refreshKey={journalRefreshKey}
       journal={simpleJournal.journal}
@@ -1137,6 +1201,8 @@ export const App: React.FC = () => {
       agents={agents}
       agentModels={settings.agentModels}
       onOpenSettings={openSettingsOn}
+      showSubagents={settings.subagentsInLists}
+      onShowSubagentsChange={handleShowSubagentsChange}
       retryingSessions={retryingSessions}
       onResumeSession={handleRetrySession}
       onDeleteSession={handleDeleteSession}
@@ -1220,6 +1286,8 @@ export const App: React.FC = () => {
         agents={agents}
         agentModels={settings.agentModels}
         onOpenSettings={openSettingsOn}
+        showSubagents={settings.subagentsInLists}
+        onShowSubagentsChange={handleShowSubagentsChange}
       />
     ) : selectedView === "jarvis" ? (
       <JarvisThread
@@ -1397,6 +1465,9 @@ export const App: React.FC = () => {
       onLoadSpill={handleLoadSpill}
       onGoalAction={handleGoalAction}
       onScheduleSession={handleScheduleSession}
+      subagents={subagentsBySession[selectedSession.id] ?? []}
+      parent={parentBySession[selectedSession.id] ?? null}
+      onOpenSession={(id) => openSessionPage(id)}
     />
   ) : null;
 
@@ -1408,7 +1479,7 @@ export const App: React.FC = () => {
           settings={settings}
           slimeState={slimeState}
           projects={projects}
-          sessions={sessions}
+          sessions={listed}
           approvals={approvals}
           missions={missions}
           jarvisMessages={jarvisMessages}

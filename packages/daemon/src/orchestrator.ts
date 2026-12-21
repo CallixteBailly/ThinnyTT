@@ -11,6 +11,7 @@ import {
   alignActions,
   countActions,
   detectStage,
+  isSubagent,
   isValidBranchName,
   normalizeStageModels,
   branchBusySessions,
@@ -52,6 +53,7 @@ import {
   type SessionUsageSummary,
   type SlimeStatePayload,
   type SpecialistAgent,
+  type SubagentSummary,
   type StreamChannel,
   type ThinnySettings,
   type WorkStage,
@@ -236,6 +238,10 @@ export interface CreateSessionInput {
 export interface SessionDetail {
   session: SessionRecord;
   messages: SessionMessage[];
+  /** The subagents of the session, the oldest first. */
+  subagents: SubagentSummary[];
+  /** The session this one is a subagent of, once ThinnyTT knows it. Null for a main session or an orphan. */
+  parent: { id: string; title: string } | null;
   gitDiff: string;
   gitStatus: GitStatusInfo;
   archiveSnapshot: { snapshotJson: string; archivedAt: string } | null;
@@ -674,9 +680,11 @@ export class ThinnyOrchestrator {
       this.db.getSettings().subagentsInLists ? { subagents: "show" } : {},
     );
     const approvals = this.db.listApprovals();
+    // The Slime counts the main sessions alone, whatever the lists show: a subagent lives inside
+    // its mother, as getSlimeState() reads them.
     const baseSlime = buildSlimeState({
       voiceState: this.voiceState,
-      sessions,
+      sessions: this.db.listSessions({ activeOnly: true, subagents: "hide" }),
       approvals,
       subtitle: this.voiceSubtitle || this.computerUseSubtitle || undefined,
       routines: this.schedules.slimeRoutines(),
@@ -1479,13 +1487,17 @@ export class ThinnyOrchestrator {
     ];
 
     // The sessions shown open or failed are asked about by id: an agent that reads only the recent
-    // ones would else leave them as they were last seen.
+    // ones would else leave them as they were last seen. A subagent is handed through its mother:
+    // the adapter reads a child with her (ZCode keeps the children out of its own re-read), so the
+    // id handed over is always the one of a main session.
     const readAgain = new Map<AgentType, string[]>();
     for (const session of this.db.listSessions({ archived: false })) {
       if (session.status === "completed" || !session.nativeSessionId) continue;
+      const nativeId = isSubagent(session) ? session.parentNativeId : session.nativeSessionId;
+      if (!nativeId) continue;
       const ids = readAgain.get(session.agentType) ?? [];
-      if (ids.length < DISCOVERY_REREAD_MAX) {
-        ids.push(session.nativeSessionId);
+      if (ids.length < DISCOVERY_REREAD_MAX && !ids.includes(nativeId)) {
+        ids.push(nativeId);
         readAgain.set(session.agentType, ids);
       }
     }
@@ -1630,10 +1642,13 @@ export class ThinnyOrchestrator {
    * read once for every session already discovered, in slices of four hundred, and the base links
    * each child to its mother. A main session needs no write: only the children are handed over.
    * It runs once, marked by the flag of the backfill; an agent without the reading, or a store
-   * absent or unreadable, holds nothing back and never fails the start.
+   * absent or unreadable, holds nothing back and never fails the start. The flag is written when
+   * every pass completed: after a failed one the next start tries the agent again, or its old
+   * children would stay unlinked, so as main sessions in every list, for good.
    */
   public async backfillSubagentLinks(): Promise<void> {
     if (this.db.hasSchemaFlag("subagent_backfill_done")) return;
+    let completed = true;
     for (const adapter of [this.adapters.claude, this.adapters.zcode, this.adapters.hermes]) {
       if (!adapter.readSessionParents) continue;
       try {
@@ -1650,10 +1665,11 @@ export class ThinnyOrchestrator {
         }
       } catch (error) {
         // A store absent or unreadable holds its children unlinked: the readings carry on.
+        completed = false;
         console.error(`[discovery] backfill of the parents of ${adapter.agentType} failed:`, error);
       }
     }
-    this.db.setSchemaFlag("subagent_backfill_done");
+    if (completed) this.db.setSchemaFlag("subagent_backfill_done");
   }
 
   /**
@@ -2881,12 +2897,16 @@ export class ThinnyOrchestrator {
     this.clearProgressThrottle(sessionId);
     this.recoveries.delete(sessionId);
     this.autoRetried.delete(sessionId);
-    const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId === sessionId);
-    const actions = this.db.listActionsOfSession(sessionId);
+    // The family is taken before the deletion: the tasks and the actions of every member are told
+    // again once the deletion has unlinked them.
+    const family = this.db.listSessionFamily(sessionId);
+    const familyIds = new Set(family);
+    const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId !== null && familyIds.has(schedule.sessionId));
+    const actions = family.flatMap((memberId) => this.db.listActionsOfSession(memberId));
     const removed = this.db.deleteSession(sessionId);
     if (removed.length === 0) return null;
 
-    // The tasks and the actions it carried are told again, unlinked.
+    // The tasks and the actions each member carried are told again, unlinked.
     for (const { id } of schedules) {
       const unlinked = this.db.getSchedule(id);
       if (unlinked) this.emit({ type: "schedule.updated", payload: this.schedules.presented(unlinked) });
@@ -2895,7 +2915,10 @@ export class ThinnyOrchestrator {
       const unlinked = this.db.getProjectAction(id);
       if (unlinked) this.actionEvent(unlinked);
     }
-    this.emit({ type: "session.deleted", payload: { id: sessionId } });
+    // The whole family is announced: the console takes every member off its lists.
+    for (const id of removed) {
+      this.emit({ type: "session.deleted", payload: { id } });
+    }
     this.emitSlimeState();
     return existing;
   }
@@ -3699,9 +3722,24 @@ export class ThinnyOrchestrator {
       getGitStatus(session.cwd),
     ]);
 
+    // The call that launched a subagent names it by its native id in the store of the agent: one
+    // lookup by distinct native id, never one by message, keeps the reading of a page cheap. An
+    // id the base does not know answers null.
+    const childIds = new Map<string, string | null>();
+    const withChildSessionId = messages.map((message) => {
+      const childNativeId = message.childNativeId;
+      if (!childNativeId) return message;
+      if (!childIds.has(childNativeId)) {
+        childIds.set(childNativeId, this.db.getSessionByNativeId(session.agentType, childNativeId)?.id ?? null);
+      }
+      return { ...message, childSessionId: childIds.get(childNativeId) ?? null };
+    });
+
     return {
       session,
-      messages,
+      messages: withChildSessionId,
+      subagents: this.db.listSessionChildren(sessionId),
+      parent: isSubagent(session) ? this.db.getSessionParent(sessionId) : null,
       gitDiff,
       gitStatus,
       archiveSnapshot: this.db.getArchiveSnapshot(sessionId),

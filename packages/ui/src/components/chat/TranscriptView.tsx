@@ -168,16 +168,17 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
   reportTurnIds,
 }) => {
   const parentActions = useChatActions();
-  const { onOpenFile, onLoadSpill, onOpenTurnReport } = parentActions;
+  const { onOpenFile, onLoadSpill, onOpenTurnReport, onOpenSession } = parentActions;
   const t = useT();
   const lang = useLang();
   const lastTurnIndex = turns.length - 1;
 
   // A turn that wrote a report page offers to open that page: it gets the action of its own. Only
-  // the turns the report tab can show count, so the button never leads nowhere.
+  // the turns the report tab can show count, so the button never leads nowhere. The way to a
+  // subagent stays, so the cards of such a call keep their button on every turn.
   const turnActions = (turn: AgentTurn): ChatActions | null => {
     if (!onOpenTurnReport || !reportTurnIds?.has(turn.id)) return null;
-    return { onOpenFile, onLoadSpill, onOpenReport: () => onOpenTurnReport(turn.id) };
+    return { onOpenFile, onLoadSpill, onOpenReport: () => onOpenTurnReport(turn.id), onOpenSession };
   };
 
   return (

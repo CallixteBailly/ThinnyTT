@@ -43,6 +43,10 @@ export interface SimpleProjectsProps {
   agentModels?: AgentModelMap;
   /** Opens the settings of the shell on a tab. */
   onOpenSettings?: (tab: SettingsTab) => void;
+  /** The setting that shows the subagents in the lists: the switch of the section Sessions carries it. */
+  showSubagents?: boolean;
+  /** Changes that setting; the shell saves it and reads the state again. */
+  onShowSubagentsChange?: (value: boolean) => void;
   /** The sessions whose last order runs again. */
   retryingSessions?: Readonly<Record<string, boolean>>;
   /** Runs the last order of a session in error again. */
@@ -70,6 +74,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   agents,
   agentModels,
   onOpenSettings,
+  showSubagents,
+  onShowSubagentsChange,
   retryingSessions,
   onResumeSession,
   onDeleteSession,
@@ -110,6 +116,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           agentModels={agentModels}
           onOpenSettings={onOpenSettings}
           sessions={sessions.filter((session) => session.projectId === openProject.id)}
+          showSubagents={showSubagents}
+          onShowSubagentsChange={onShowSubagentsChange}
           retryingSessions={retryingSessions}
           onResumeSession={onResumeSession}
           onDeleteSession={onDeleteSession}

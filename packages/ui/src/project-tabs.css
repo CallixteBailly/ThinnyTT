@@ -766,6 +766,15 @@ details[open] > summary .ptab-chevron,
   gap: var(--sp-6);
 }
 
+/* The switch of the subagents at the head: a row like the settings draw theirs, the label on the
+   left and the control flush right. The switch itself is the shared `.switch` of the console. */
+.ksess-subagents {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
 .ksess-legend {
   display: flex;
   flex-wrap: wrap;

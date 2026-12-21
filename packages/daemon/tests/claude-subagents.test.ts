@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClaudeAdapter, SIDECHAIN_ID } from "../src/adapters/claude";
+import { ClaudeAdapter, SIDECHAIN_ID, spawnOf } from "../src/adapters/claude";
 
 const tempDirs: string[] = [];
 
@@ -133,6 +133,12 @@ function writeSidechain(root: string, sessionId: string, agentId: string, lines:
 }
 
 describe("Claude Code subagent discovery", () => {
+  test("the type of a spawn is trimmed, and none when nothing is left", () => {
+    const spawn = spawnOf("Agent", { description: "Lister", prompt: "p", subagent_type: "  Explore  " });
+    expect(spawn?.subagentType).toBe("Explore");
+    expect(spawnOf("Agent", { description: "Lister", prompt: "p", subagent_type: "   " })?.subagentType).toBeNull();
+  });
+
   test("a file of sidechain is a subagent of the session of its folder", async () => {
     const root = createTempDir();
     writeMother(root, SESSION_ID, [

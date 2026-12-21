@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { isSubagent } from "@thinnytt/shared";
 import type { AgentAvailability, AgentType, SessionRecord, ServerEvent, SessionTitleSource } from "@thinnytt/shared";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import { HermesAdapter } from "../src/adapters/hermes";
@@ -693,6 +694,21 @@ describe("the queue that names the sessions", () => {
     await titler.settle();
 
     expect(model.asked).toHaveLength(0);
+  });
+
+  test("a subagent is never asked to the model", async () => {
+    const db = new ThinnyDatabase(":memory:");
+    const child = db.upsertDiscoveredSession(discoveredRow("n-child", 10, { child: true, parentNativeId: "native-m", titleSource: "placeholder" }));
+    const model = new FakeModel();
+    const { titler } = harness(db, { model });
+    expect(isSubagent(db.getSession(child.id)!)).toBe(true);
+
+    // The reading leaves a subagent out of the queue; should something slip one in all the same, the run skips it.
+    (titler as unknown as { queue: string[] }).queue.push(child.id);
+    await (titler as unknown as { run: () => Promise<void> }).run();
+
+    expect(model.asked).toHaveLength(0);
+    expect(db.getSessionByNativeId("zcode", "n-child")?.titleSource).toBe("placeholder");
   });
 
   test("waits four seconds between two sessions of the day and ten between the older ones", async () => {

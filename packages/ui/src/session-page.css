@@ -126,6 +126,114 @@
   }
 }
 
+/* ============ Subagents strip ============ */
+
+/* The strip of the subagents, folded under its line between the head and the tabs. One hairline
+   under it, like the head above. */
+.session-page .subagents {
+  flex: none;
+  padding: var(--sp-1) var(--sp-4);
+  border-bottom: 1px solid var(--console-line);
+  font-size: var(--fs-small);
+}
+
+.session-page .subagents > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  list-style: none;
+  font-weight: 600;
+  color: var(--console-text-faint);
+  cursor: default;
+  min-width: 0;
+}
+
+.session-page .subagents > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-page .subagents > summary:hover {
+  color: var(--console-text);
+}
+
+.session-page .subagents > summary:active:not(:disabled) {
+  color: var(--console-text);
+}
+
+/* Open, the list reads from the oldest to the newest and scrolls past a screenful: one session
+   on the machine of the owner holds five hundred of them. */
+.session-page .subagent-list {
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 20rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-page .subagent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  min-width: 0;
+}
+
+/* The title of a row is the way in: visible and readable at rest, colour alone under the pointer. */
+.session-page .subagent-title {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--console-text);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-page .subagent-title:hover {
+  opacity: 0.8;
+}
+
+.session-page .subagent-title:active {
+  opacity: 0.8;
+}
+
+.session-page .subagent-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--console-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The line that says of which session this one is a subagent, under the facts of the head.
+   A long title of the mother cuts, it does not run under the column of the actions. */
+.session-page .session-parent {
+  margin: var(--sp-1) 0 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The title of the mother is the button: the cut holds on its label too. */
+.session-page .session-parent .btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ============ Tabs ============ */
 
 .session-tabs {

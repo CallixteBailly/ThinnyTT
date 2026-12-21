@@ -463,6 +463,9 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
                 <div className="search-results" aria-label={t("searchPlaceholder")}>
                   {searchResults.map((result) => {
                     const token = statusToken(result.status);
+                    // A subagent found by the search says so before its title, in one piece of text.
+                    const title = result.title?.trim() || t("untitledSession");
+                    const rowTitle = result.parentNativeId != null ? `${t("subagentMark")} ${title}` : title;
                     return (
                       <button
                         key={result.sessionId}
@@ -470,9 +473,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
                         className="search-row"
                         onClick={() => onSelectSession(result.sessionId)}
                       >
-                        <span className="search-row-title">
-                          {result.title?.trim() || t("untitledSession")}
-                        </span>
+                        <span className="search-row-title">{rowTitle}</span>
                         <span className="search-row-meta">
                           {result.projectName?.trim() || t("noProject")} · {AGENT_LABELS[result.agentType]} ·{" "}
                           <span className={`t-${token}`}>{statusLabel(lang, result.status)}</span>

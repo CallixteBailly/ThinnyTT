@@ -4,6 +4,7 @@
  * a session was given first and answers with one line. A queue names them one at a time, the
  * newest first, and slowly: each title is a request on the plan of the owner.
  */
+import { isSubagent } from "@thinnytt/shared";
 import type { SessionRecord } from "@thinnytt/shared";
 import type { SessionOpening } from "./adapters/types";
 import type { ThinnyDatabase } from "./db";
@@ -212,8 +213,9 @@ export class SessionTitler {
     while (this.queue.length > 0 && !this.stopped) {
       if (this.available?.() === false) return;
       const session = this.db.getSession(this.queue.shift()!);
-      // Named since, closed for good, or gone: nothing is asked for it.
-      if (!session || session.origin !== "discovered" || session.titleSource !== "placeholder") continue;
+      // Named since, closed for good, or gone: nothing is asked for it. A subagent is never named
+      // by the model: the reading leaves it out of the queue, and the run skips one that slipped in.
+      if (!session || session.origin !== "discovered" || session.titleSource !== "placeholder" || isSubagent(session)) continue;
       const opening = await this.options.readOpening(session);
       // Nothing to read a title from: the session keeps the start of its first message.
       if (!opening?.text.trim()) {

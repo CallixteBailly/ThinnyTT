@@ -1255,12 +1255,15 @@ async function handleApiRequest(
       archivedParam === "true" ? true : archivedParam === "false" ? false : undefined;
     const projectId = url.searchParams.get("projectId") ?? undefined;
     const agentType = (url.searchParams.get("agentType") ?? undefined) as AgentType | undefined;
+    // A subagent is shown in the lists only when the query asks for it: "show" alone changes the default.
+    const subagents = url.searchParams.get("subagents") === "show" ? "show" : "hide";
 
     const sessions = orchestrator.listSessions({
       activeOnly,
       archived,
       projectId,
       agentType,
+      subagents,
     });
     return jsonResponse(req, { sessions });
   }

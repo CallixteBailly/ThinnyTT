@@ -8,6 +8,7 @@ import {
   type SessionMessage,
   type SessionStatus,
   type SessionUsageSummary,
+  type SubagentSummary,
 } from "@thinnytt/shared";
 import type { SessionCommandDescriptor, UiSession } from "../api";
 import { AGENT_LABELS } from "../projectUtils";
@@ -25,6 +26,7 @@ import { TasksView } from "./chat/TasksView";
 import { TranscriptView } from "./chat/TranscriptView";
 import { buildTranscript, formatClock, formatDay, isSameDay } from "./chat/transcript";
 import { reportRunIndex, reportRuns } from "./chat/recap";
+import { SubagentsStrip } from "./session/SubagentsStrip";
 
 type SessionTab = "recap" | "transcript" | "tasks" | "diff" | "context";
 
@@ -94,6 +96,12 @@ export interface SessionPageProps {
   onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
   /** Turns this session into a recurring scheduled task. */
   onScheduleSession?: (session: UiSession) => void;
+  /** The subagents this session launched, as the daemon answers them: the oldest first. */
+  subagents?: readonly SubagentSummary[];
+  /** The session this one is a subagent of, when ThinnyTT knows it. Null for a main session. */
+  parent?: { id: string; title: string } | null;
+  /** Opens the page of another session: one of the subagents, or the mother of this one. */
+  onOpenSession?: (sessionId: string) => void;
 }
 
 const EMPTY_USAGE: SessionUsageSummary = {
@@ -182,6 +190,9 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   onLoadSpill,
   onGoalAction,
   onScheduleSession,
+  subagents = [],
+  parent = null,
+  onOpenSession,
 }) => {
   const t = useT();
   const lang = useLang();
@@ -322,8 +333,10 @@ export const SessionPage: React.FC<SessionPageProps> = ({
         setTabAuto(false);
         setTab("recap");
       },
+      // The card of a call that launched a subagent opens the page of that subagent.
+      onOpenSession,
     }),
-    [session, onRevealPath, onLoadSpill, runs, reportAt]
+    [session, onRevealPath, onLoadSpill, runs, reportAt, onOpenSession]
   );
 
   const goalAction = (action: GoalAction) => {
@@ -406,6 +419,19 @@ export const SessionPage: React.FC<SessionPageProps> = ({
               <span className={`t-${token}`}>{stateLabel}</span>
             </span>
           </p>
+          {parent && (
+            <p className="session-parent">
+              {/* The title of the mother is the button; the sentence keeps its words without it. */}
+              {t("subagentsOf", { title: "" })}
+              {onOpenSession ? (
+                <button type="button" className="btn btn-sm" onClick={() => onOpenSession(parent.id)}>
+                  {parent.title}
+                </button>
+              ) : (
+                parent.title
+              )}
+            </p>
+          )}
           {cause && <p className="session-cause">{cause}</p>}
         </div>
         <div className="session-actions">
@@ -476,6 +502,11 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           )}
         </div>
       </header>
+
+      {/* The subagents of the session, folded under one line, on the transcript alone. */}
+      {tab === "transcript" && subagents.length > 0 && (
+        <SubagentsStrip subagents={subagents} onOpen={(id) => onOpenSession?.(id)} />
+      )}
 
       <nav className="session-tabs" role="tablist">
         {tabs.map((entry) => (

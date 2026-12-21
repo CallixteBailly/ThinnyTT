@@ -141,7 +141,7 @@ A session is a subagent when `parent_native_id` is not null (`isSubagent`, in sh
 
 #### Reading
 
-- **ZCode.** The window counts main sessions: the 100 most recently updated with `parent_id IS NULL`. Then the children of these mothers (`session_parent_idx`), at most 60 per mother. The type and the task of each child are read in the parts of its mother where the tool is `Agent` (`json_extract` on `data`: `metadata.childSessionId`, `state.input.description`, `state.input.subagent_type`), once per mother and per `time_updated` of the mother: a mother that did not change is not read again.
+- **ZCode.** The window counts main sessions: the 100 most recently updated with `parent_id IS NULL`. Then the children of these mothers (`session_parent_idx`), at most 600 per mother and 2,500 children over all the mothers, the newest kept. The type and the task of each child are read in the parts of its mother where the tool is `Agent` (`json_extract` on `data`: `metadata.childSessionId`, `state.input.description`, `state.input.subagent_type`), once per mother and per `time_updated` of the mother: a mother that did not change is not read again.
 - **Claude Code.** Each transcript read (`<projects>/<slug>/<sessionId>.jsonl`) looks for the folder `<sessionId>/subagents/`: every `agent-<agentId>.jsonl` is a child, native id `<slug>/<sessionId>/agent-<agentId>`, its mother the session of that id. Its type and task come from the `tool_use` named `Agent` of the mother whose `prompt` equals the first user text of the file; without a match, from the tool result that names the `agentId`; without either, the type is null. A line with `isSidechain: true` inside the file of the mother is left out of its transcript.
 - **Hermes.** `sessions.parent_session_id`, as read today for the title.
 - **The rows written before.** At the first opening after the migration, each discovered session of ZCode and of Hermes in the base is read again in the store of its agent for its parent (one query by slices of native ids), then linked. A flag of `schema_flags` says it was done.
@@ -153,19 +153,19 @@ A tool call named `Agent` or `Task` in the messages of a mother carries `childSe
 
 #### Lists, figures, the Slime
 
-- `listSessions` answers the main sessions alone unless it is asked `subagents: "show"`. The snapshot, the Slime, the rail, Tâches, the board, the kanban, the table of a project and the journal of a project therefore show main sessions. The search answers everything, a subagent marked as one.
+- `listSessions` answers the main sessions alone unless it is asked `subagents: "show"`. The rail, Tâches, the board, the kanban, the table of a project and the journal of a project show main sessions; the lists of the console follow the switch `subagentsInLists` (below). The Slime counts the main sessions alone, whatever the setting: a subagent lives inside its mother. The search answers everything, a subagent marked as one.
 - Each main session carries `subagentCount` (one grouped query).
 - A subagent keeps the figures of its own turn. The block of its mother gives the total of its subagents. The report of usage sums every session as today: nothing is counted twice.
 - Deleting a mother deletes its subagents, their costs kept as for any session.
 
 #### Titles
 
-The titler no longer asks the model for a subagent. Its title is its task, with the mark of its kind: « Sous-agent : <task> »; without a task, « Sous-agent <type> » and, without a type, the time of its birth. A title the agent wrote itself stays (`title_source` `agent` or `owner`). A title of the model gives way to the task.
+The titler only skips a subagent. Its title is set by the adapters, where the child is read: the task of its spawn, else the title the agent wrote itself, else its type, marked `title_source` `agent`. No prefix is stored: the console says the kind (the strip, the line of the mother, the mark of the search).
 
 #### The page of a session
 
 - Under the bar of a mother, a strip « Sous-agents · 5 » opens on the list: the state of each, its type, its task, when it started, how long it ran, what it cost, and its page one click away.
-- In the thread, the card of the call that launched it says « Sous-agent : <task> », its type, the state of the child and the same link.
+- In the thread, the card of the call that launched it names the child: its task, its type, its state. The link to its page shows only when the call falls inside the tail of the transcript the page shows (the last 120 messages for ZCode): the strip is the complete way to every child.
 - The page of a subagent says « Sous-agent de <mother> » under its title, a link back, and its own children when it launched some.
 - The lists: a switch « Afficher les sous-agents » in the section Actions | Sessions of a project (setting `subagentsInLists`, off by default); the card of a mother shows « 3 sous-agents » in its line of figures.
 
@@ -376,7 +376,7 @@ Each says where it changes.
 2. The link is the native id of the mother, and the id of its session when it is known: `sessions.parent_native_id`, `parent_session_id`.
 3. A subagent is hidden from every list by default and found by the search: `subagentsInLists`, `listSessions`.
 4. The window of ZCode counts main sessions and the children come with their mothers: `RECENT_SESSIONS`, `CHILDREN_PER_PARENT_MAX` in `zcode.ts`.
-5. A subagent is never named by the model: `listSessionsToTitle`, `subagentTitle` in `session-titles.ts`.
+5. A subagent is never named by the model: `listSessionsToTitle`; the titler only skips it, its title comes from the adapters.
 6. The figures of a subagent stay its own, the usage report counts it: no roll-up anywhere.
 7. Deleting a mother deletes its subagents: `deleteSession`.
 8. A subagent of Claude Code kept in the file of its mother (`isSidechain`) is not shown: `loadDiscoveredMessages` of `claude.ts`.
