@@ -991,6 +991,47 @@ export interface SkillSourceInfo extends SkillBaseInfo {
   ready: boolean;
 }
 
+export type HarnessKind = "skill" | "subagent" | "hook" | "command" | "plugin" | "mcp";
+export type HarnessScope = "user" | "project" | "plugin";
+export type HarnessTool = "claude" | "zcode" | "hermes" | "thinnytt";
+export interface HarnessItem {
+  kind: HarnessKind;
+  scope: HarnessScope;
+  name: string;
+  description: string;
+  /** The real path of the file that declares it; empty for what ThinnyTT holds in its base. */
+  path: string;
+  tools: HarnessTool[];
+  /** The plugin or the marketplace that brought it. */
+  source?: string;
+  detail?: {
+    model?: string;
+    tools?: string[];
+    skills?: string[];
+    events?: string[];
+    matcher?: string;
+    argumentHint?: string;
+    version?: string;
+    servers?: string[];
+    /** True for a marketplace, false for a plugin. */
+    marketplace?: boolean;
+    learned?: boolean;
+    specialist?: boolean;
+    counts?: { skills?: number; subagents?: number; commands?: number; hooks?: number; plugins?: number };
+  };
+  enabled?: boolean;
+}
+export interface HarnessInventory {
+  generatedAt: string;
+  items: HarnessItem[];
+  counts: Record<HarnessKind, number>;
+  warnings: string[];
+}
+export interface HarnessFile {
+  path: string;
+  content: string;
+}
+
 export interface SearchResult {
   sessionId: string;
   title: string;
