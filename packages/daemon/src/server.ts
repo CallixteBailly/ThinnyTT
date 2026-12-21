@@ -769,7 +769,32 @@ async function handleByokCustomRoute(
     db.updateSettings({ byokCustomProviders: providers, ...(lanes ?? {}) });
   };
 
-  if (providerId === null) {
+  if (providerId !== null && (!isByokCustomProviderId(providerId) || byokCustomProvider(list(), providerId) === null)) {
+    return jsonResponse(req, { error: "Unknown provider" }, 404);
+  }
+  const existing = providerId === null ? null : byokCustomProvider(list(), providerId);
+
+  if (readingModels) {
+    // The models an address serves, read with the key typed or the saved one. A provider not
+    // written yet gives its address; nothing of the reading is kept, the sheet writes its models.
+    if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
+    const body = await parseJsonBody(req);
+    const baseUrl = existing ? existing.baseUrl : normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    if (!baseUrl) return jsonResponse(req, { ok: false, error: "Endpoint refused" });
+    const typed = bodyText(body.value);
+    const key = typed || (existing ? (await resolveByokKey(byokKeys, process.env, existing.id))?.key ?? "" : "");
+    let read: string[];
+    try {
+      read = await listCustomModels({ baseUrl, ...(key ? { apiKey: key } : {}) });
+    } catch (error) {
+      // The failure of the endpoint says nothing of the key: the error of the client already took it out.
+      const reason = error instanceof Error ? error.message : "The endpoint did not answer";
+      return jsonResponse(req, { ok: false, error: reason.slice(0, 200) });
+    }
+    return jsonResponse(req, { ok: true, models: normalizeByokModelIds(read) });
+  }
+
+  if (providerId === null || existing === null) {
     // A provider is added: its name, its address and the models written for it, its key when one is typed.
     if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
     const current = list();
@@ -787,33 +812,6 @@ async function handleByokCustomRoute(
     const provider: ByokCustomProvider = { id, name, baseUrl, models: normalizeByokModelIds(body.models) };
     writeList([...current, provider]);
     return jsonResponse(req, { provider }, 201);
-  }
-
-  if (!isByokCustomProviderId(providerId)) {
-    return jsonResponse(req, { error: "Unknown provider" }, 404);
-  }
-  const existing = byokCustomProvider(list(), providerId);
-  if (!existing) {
-    return jsonResponse(req, { error: "Unknown provider" }, 404);
-  }
-
-  if (readingModels) {
-    // The models the endpoint serves, read at its address with the key typed or the saved one.
-    if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
-    const body = await parseJsonBody(req);
-    const typed = bodyText(body.value);
-    const key = typed || (await resolveByokKey(byokKeys, process.env, existing.id))?.key || "";
-    let read: string[];
-    try {
-      read = await listCustomModels({ baseUrl: existing.baseUrl, ...(key ? { apiKey: key } : {}) });
-    } catch (error) {
-      // The failure of the endpoint says nothing of the key: the error of the client already took it out.
-      const reason = error instanceof Error ? error.message : "The endpoint did not answer";
-      return jsonResponse(req, { ok: false, error: reason.slice(0, 200) });
-    }
-    const provider: ByokCustomProvider = { ...existing, models: normalizeByokModelIds(read) };
-    writeList(list().map((entry) => (entry.id === existing.id ? provider : entry)));
-    return jsonResponse(req, { ok: true, provider });
   }
 
   if (method === "PATCH") {
@@ -879,10 +877,11 @@ async function handleApiRequest(
       await buildByokProvidersPayload(orchestrator.db.getSettings(), byokKeys, process.env),
     );
   }
-  // The providers the owner adds by hand, each with its address, its models and its own key.
-  const byokCustomModelsMatch = pathname.match(/^\/api\/byok\/custom\/([^/]+)\/models$/);
+  // The providers the owner adds by hand, each with its address, its models and its own key. The
+  // models are read at an address before the provider is written too.
+  const byokCustomModelsMatch = pathname.match(/^\/api\/byok\/custom(?:\/([^/]+))?\/models$/);
   if (byokCustomModelsMatch) {
-    return await handleByokCustomRoute(req, method, byokCustomModelsMatch[1]!, true, orchestrator, byokKeys);
+    return await handleByokCustomRoute(req, method, byokCustomModelsMatch[1] ?? null, true, orchestrator, byokKeys);
   }
   const byokCustomMatch = pathname.match(/^\/api\/byok\/custom(?:\/([^/]+))?$/);
   if (byokCustomMatch) {

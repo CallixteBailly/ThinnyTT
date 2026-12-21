@@ -304,13 +304,6 @@ const OWN_KEY = "own-key-of-the-gateway-0002";
 const TYPED_KEY = "own-key-typed-in-the-sheet-0003";
 const EIGHT_PROVIDERS = ["openai", "anthropic", "google", "mistral", "groq", "openrouter", "xai", "deepseek"];
 
-interface ProviderRow {
-  id: string;
-  name: string;
-  baseUrl: string;
-  models: string[];
-}
-
 async function callJson(
   origin: string,
   path: string,
@@ -545,10 +538,8 @@ describe("the providers the owner adds by hand", () => {
         const read = await callJson(baseUrl, "/api/byok/custom/custom/models", "POST", headers, {});
         expect(read.status).toBe(200);
         expect(read.text).not.toContain(OWN_KEY);
-        expect(read.json).toEqual({
-          ok: true,
-          provider: { id: "custom", name: "Gateway", baseUrl: "https://gateway.example.com/v1", models: ["model-a", "model-b", "model-c"] },
-        });
+        // Nothing of the reading is kept: the sheet writes the models with the provider.
+        expect(read.json).toEqual({ ok: true, models: ["model-a", "model-b", "model-c"] });
         expect(asked.at(-1)).toEqual({ url: "https://gateway.example.com/v1/models", authorization: `Bearer ${OWN_KEY}` });
 
         // A key typed in the sheet is the one the endpoint is asked with.
@@ -557,9 +548,29 @@ describe("the providers the owner adds by hand", () => {
 
         // An endpoint that has no key asks for none.
         const local = await callJson(baseUrl, "/api/byok/custom/custom-2/models", "POST", headers, {});
-        expect(local.json).toMatchObject({ ok: true });
+        expect(local.json).toEqual({ ok: true, models: ["model-a", "model-b", "model-c"] });
         expect(asked.at(-1)).toEqual({ url: "http://localhost:11434/v1/models", authorization: undefined });
-        expect(((local.json.provider as ProviderRow).models)).toEqual(["model-a", "model-b", "model-c"]);
+
+        // A provider not written yet gives its address, and the key typed with it.
+        const unsaved = await callJson(baseUrl, "/api/byok/custom/models", "POST", headers, {
+          baseUrl: "https://gateway.example.com/other/v1",
+          value: TYPED_KEY,
+        });
+        expect(unsaved.status).toBe(200);
+        expect(unsaved.json).toEqual({ ok: true, models: ["model-a", "model-b", "model-c"] });
+        expect(asked.at(-1)).toEqual({
+          url: "https://gateway.example.com/other/v1/models",
+          authorization: `Bearer ${TYPED_KEY}`,
+        });
+        const refusedAddress = await callJson(baseUrl, "/api/byok/custom/models", "POST", headers, {
+          baseUrl: "http://gateway.example.com/v1",
+        });
+        expect(refusedAddress.json).toEqual({ ok: false, error: "Endpoint refused" });
+        // Nothing was written for a reading.
+        expect((await readSettings(baseUrl, headers)).byokCustomProviders.map((provider) => provider.id)).toEqual([
+          "custom",
+          "custom-2",
+        ]);
 
         // The endpoint refuses its key: the failure says the refusal, and never the key.
         set(JSON.stringify({ error: { message: `wrong key ${OWN_KEY}` } }), 401);
@@ -568,12 +579,7 @@ describe("the providers the owner adds by hand", () => {
         expect(refused.json.ok).toBe(false);
         expect(String(refused.json.error)).toContain("Key refused");
         expect(refused.text).not.toContain(OWN_KEY);
-        // The models read before are kept.
-        expect((await readPage(baseUrl, headers)).providers.find((provider) => provider.id === "custom")!.models).toEqual([
-          "model-a",
-          "model-b",
-          "model-c",
-        ]);
+        expect((await readPage(baseUrl, headers)).providers.find((provider) => provider.id === "custom")!.models).toEqual([]);
       });
 
       expect((await callJson(baseUrl, "/api/byok/custom/custom-9/models", "POST", headers, {})).status).toBe(404);
