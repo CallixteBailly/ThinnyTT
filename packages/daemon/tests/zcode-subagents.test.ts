@@ -146,6 +146,15 @@ function spawnPart(childId: string, task: string, type: string): Record<string, 
   };
 }
 
+/** What the base would hold of the children a reading named: their type and task, by the id of the child. */
+function tasksOf(rows: DiscoveredSession[]): Map<string, { type: string | null; task: string | null }> {
+  return new Map(
+    rows
+      .filter((row) => row.child && (row.subagentType !== null || row.subagentTask !== null))
+      .map((row) => [row.nativeSessionId, { type: row.subagentType ?? null, task: row.subagentTask ?? null }]),
+  );
+}
+
 describe("ZCode subagent discovery", () => {
   test("the window counts main sessions and the children come with their mother", async () => {
     const { dbPath, db } = createZCodeBase(createTempDir());
@@ -257,18 +266,243 @@ describe("ZCode subagent discovery", () => {
     });
     db.close();
 
-    const read: string[] = [];
-    const adapter = new ZCodeAdapter({ dbPath, onSpawnRead: (motherId) => { read.push(motherId); } });
-    await adapter.discoverSessions();
-    await adapter.discoverSessions();
-    expect(read).toEqual(["m1"]);
+    const adapter = new ZCodeAdapter({ dbPath });
+    const first: string[] = [];
+    await adapter.discoverSessions({ noteSpawnRead: (motherId) => { first.push(motherId); } });
+    const second: string[] = [];
+    await adapter.discoverSessions({ noteSpawnRead: (motherId) => { second.push(motherId); } });
+    expect(first).toEqual(["m1"]);
+    expect(second).toEqual([]);
 
     // The mother changed since: its spawns are read again.
     const later = new Database(dbPath);
     later.query("UPDATE session SET time_updated = ? WHERE id = ?").run(now + 5_000, "m1");
     later.close();
-    await adapter.discoverSessions();
-    expect(read).toEqual(["m1", "m1"]);
+    const third: string[] = [];
+    await adapter.discoverSessions({ noteSpawnRead: (motherId) => { third.push(motherId); } });
+    expect(third).toEqual(["m1"]);
+  });
+
+  test("a mother is not read again once the base holds the task of its child", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", updatedAt: now - 1_000 });
+    addMessage(db, {
+      id: "msg-spawn",
+      session: "m1",
+      role: "assistant",
+      at: now - 2_000,
+      parts: [spawnPart("c1", "Read the logs", "general-purpose")],
+    });
+    db.close();
+
+    const noted: Array<[string, string]> = [];
+    const first = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+    });
+    const row = first.find((item) => item.nativeSessionId === "c1");
+    expect(row?.subagentTask).toBe("Read the logs");
+    expect(row?.subagentType).toBe("general-purpose");
+    expect(row?.title).toBe("Read the logs");
+    expect(noted.map(([motherId]) => motherId)).toEqual(["m1"]);
+
+    // A daemon that restarted holds no cache: the base hands it what it holds of the reading.
+    const notedAgain: Array<[string, string]> = [];
+    const second = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { notedAgain.push([motherId, motherUpdated]); },
+      knownSubagents: { tasks: tasksOf(first), readVersions: new Map(noted) },
+    });
+    expect(notedAgain).toEqual([]);
+    const again = second.find((item) => item.nativeSessionId === "c1");
+    expect(again?.subagentTask).toBe("Read the logs");
+    expect(again?.subagentType).toBe("general-purpose");
+    expect(again?.title).toBe("Read the logs");
+  });
+
+  test("a child without a call does not make its mother read again", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", updatedAt: now - 1_000 });
+    addSession(db, { id: "c2", parent: "m1", title: "Session c2", updatedAt: now - 2_000 });
+    addMessage(db, {
+      id: "msg-spawn",
+      session: "m1",
+      role: "assistant",
+      at: now - 3_000,
+      parts: [spawnPart("c1", "Read the logs", "general-purpose")],
+    });
+    db.close();
+
+    const noted: Array<[string, string]> = [];
+    const first = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+    });
+    expect(noted.map(([motherId]) => motherId)).toEqual(["m1"]);
+    const byId = new Map(first.map((row) => [row.nativeSessionId, row]));
+    expect(byId.get("c2")?.subagentTask).toBeNull();
+    expect(byId.get("c2")?.title).toBe("Session c2");
+
+    // The base remembers the reading at this version: the child without a call reads nothing again.
+    const notedAgain: Array<[string, string]> = [];
+    const second = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { notedAgain.push([motherId, motherUpdated]); },
+      knownSubagents: { tasks: tasksOf(first), readVersions: new Map(noted) },
+    });
+    expect(notedAgain).toEqual([]);
+    const again = new Map(second.map((row) => [row.nativeSessionId, row]));
+    expect(again.get("c2")?.subagentTask).toBeNull();
+    expect(again.get("c2")?.title).toBe("Session c2");
+  });
+
+  test("a new child makes its mother read again", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", updatedAt: now - 1_000 });
+    addMessage(db, {
+      id: "msg-spawn",
+      session: "m1",
+      role: "assistant",
+      at: now - 2_000,
+      parts: [spawnPart("c1", "Read the logs", "general-purpose")],
+    });
+    db.close();
+
+    // The first reading names c1 and leaves its task to the base; it notes nothing (no note was asked of it).
+    const first = await new ZCodeAdapter({ dbPath }).discoverSessions();
+    const tasks = tasksOf(first);
+    expect(tasks.has("c1")).toBe(true);
+
+    // A new child and its call are written: the record of the mother is left alone.
+    const later = new Database(dbPath);
+    addSession(later, { id: "c3", parent: "m1", updatedAt: now - 500 });
+    addMessage(later, {
+      id: "msg-spawn-3",
+      session: "m1",
+      role: "assistant",
+      at: now - 300,
+      parts: [spawnPart("c3", "Summarize the run", "Explore")],
+    });
+    later.close();
+
+    // Nothing accounts for c3: neither the base (no task of it), nor a remembered reading at this version.
+    const noted: Array<[string, string]> = [];
+    const second = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+      knownSubagents: { tasks, readVersions: new Map() },
+    });
+    expect(noted.map(([motherId]) => motherId)).toEqual(["m1"]);
+    const child = second.find((item) => item.nativeSessionId === "c3");
+    expect(child?.subagentTask).toBe("Summarize the run");
+    expect(child?.subagentType).toBe("Explore");
+    expect(child?.title).toBe("Summarize the run");
+  });
+
+  test("a mother whose record changed since the reading the base remembers is read again", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", updatedAt: now - 1_000 });
+    addSession(db, { id: "c2", parent: "m1", updatedAt: now - 2_000 });
+    addMessage(db, {
+      id: "msg-spawn",
+      session: "m1",
+      role: "assistant",
+      at: now - 3_000,
+      parts: [spawnPart("c1", "Read the logs", "general-purpose"), spawnPart("c2", "Summarize the run", "Explore")],
+    });
+    db.close();
+
+    // The base holds the task of c1 and remembers a reading of m1 at an older version of her record.
+    const noted: Array<[string, string]> = [];
+    const found = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+      knownSubagents: {
+        tasks: new Map([["c1", { type: "general-purpose", task: "Read the logs" }]]),
+        readVersions: new Map([["m1", String(now - 5_000)]]),
+      },
+    });
+    expect(noted.map(([motherId]) => motherId)).toEqual(["m1"]);
+    const child = found.find((item) => item.nativeSessionId === "c2");
+    expect(child?.subagentTask).toBe("Summarize the run");
+    expect(child?.subagentType).toBe("Explore");
+  });
+
+  test("a mother without a child is never read", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "s1", updatedAt: now });
+    addMessage(db, {
+      id: "msg-step",
+      session: "s1",
+      role: "assistant",
+      at: now - 1_000,
+      parts: [{ type: "tool", tool: "Read", callID: "call-1", state: { status: "completed", input: { file_path: "README.md" }, output: "ok" } }],
+    });
+    db.close();
+
+    const noted: string[] = [];
+    const found = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId) => { noted.push(motherId); },
+    });
+    expect(found.map((row) => row.nativeSessionId)).toEqual(["s1"]);
+    expect(noted).toEqual([]);
+  });
+
+  test("a mother without a date is read, whatever the base remembers", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", title: "Session c1", updatedAt: now - 1_000 });
+    // The record of the mother holds no date: her version is the empty string.
+    db.query("UPDATE session SET time_updated = NULL WHERE id = ?").run("m1");
+    db.close();
+
+    // The base remembers a reading at that empty version: it does not spare her transcript.
+    const noted: Array<[string, string]> = [];
+    const found = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+      knownSubagents: { tasks: new Map(), readVersions: new Map([["m1", ""]]) },
+    });
+    expect(noted).toEqual([["m1", ""]]);
+    const child = found.find((row) => row.nativeSessionId === "c1");
+    expect(child?.subagentTask).toBeNull();
+    expect(child?.title).toBe("Session c1");
+  });
+
+  test("a failed read is not noted", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", title: "Session c1", updatedAt: now - 1_000 });
+    // A part whose data is not JSON: the query of the spawns throws on the whole mother.
+    db.query("INSERT INTO part VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+      "part-bad",
+      "msg-bad",
+      "m1",
+      now - 2_000,
+      now - 2_000,
+      "not json",
+      0,
+    );
+    db.close();
+
+    const noted: string[] = [];
+    const adapter = new ZCodeAdapter({ dbPath });
+    const first = await adapter.discoverSessions({ noteSpawnRead: (motherId) => { noted.push(motherId); } });
+    expect(noted).toEqual([]);
+    expect(first.find((row) => row.nativeSessionId === "c1")?.subagentTask).toBeNull();
+
+    // The part is repaired, the mother did not change: the next reading reads her and notes her once.
+    const repair = new Database(dbPath);
+    repair
+      .query("UPDATE part SET data = ? WHERE id = ?")
+      .run(JSON.stringify(spawnPart("c1", "Read the logs", "general-purpose")), "part-bad");
+    repair.close();
+    await adapter.discoverSessions({ noteSpawnRead: (motherId) => { noted.push(motherId); } });
+    expect(noted).toEqual(["m1"]);
   });
 
   test("a failed read of the spawns is not cached", async () => {

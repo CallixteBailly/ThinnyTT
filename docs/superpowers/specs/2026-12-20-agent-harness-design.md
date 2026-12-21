@@ -167,7 +167,7 @@ The titler only skips a subagent. Its title is set by the adapters, where the ch
 - Under the bar of a mother, a strip « Sous-agents · 5 » opens on the list: the state of each, its type, its task, when it started, how long it ran, what it cost, and its page one click away.
 - In the thread, the card of the call that launched it names the child: its task, its type, its state. The link to its page shows only when the call falls inside the tail of the transcript the page shows (the last 120 messages for ZCode): the strip is the complete way to every child.
 - The page of a subagent says « Sous-agent de <mother> » under its title, a link back, and its own children when it launched some.
-- The lists: a switch « Afficher les sous-agents » in the section Actions | Sessions of a project (setting `subagentsInLists`, off by default); the card of a mother shows « 3 sous-agents » in its line of figures.
+- The lists: a switch « Afficher les sous-agents » in the section Actions | Sessions of a project (setting `subagentsInLists`, off by default); the card of a mother shows « 3 sous-agents » in its line of figures; with the switch on, the row of a subagent says « Sous-agent » at the head of its line of meta.
 
 ### 2. The inventory (plan 2)
 

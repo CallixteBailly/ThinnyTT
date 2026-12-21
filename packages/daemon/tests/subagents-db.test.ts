@@ -88,10 +88,10 @@ describe("the link of a subagent to its mother, in the base", () => {
 
   test("a main session carries the count of its subagents", () => {
     const db = makeDb();
-    makeMother(db);
+    const mother = makeMother(db);
     makeChild(db, "native-c1", { parentNativeId: "native-m" });
     makeChild(db, "native-c2", { parentNativeId: "native-m" });
-    expect(db.linkSubagents()).toBe(2);
+    expect(db.linkSubagents()).toEqual([mother.id]);
 
     const byNative = new Map(
       db.listSessions({ subagents: "show" }).map((session) => [session.nativeSessionId, session]),
@@ -102,6 +102,51 @@ describe("the link of a subagent to its mother, in the base", () => {
 
     const lone = db.createSession({ projectId: null, projectName: "delta", agentType: "claude", cwd: "/tmp/delta", title: "Alone" });
     expect(db.listSessions().find((session) => session.id === lone.id)?.subagentCount).toBe(0);
+  });
+
+  test("a session read alone says how many subagents it has", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    makeChild(db, "native-c2", { parentNativeId: "native-m" });
+    db.linkSubagents();
+
+    expect(db.getSession(mother.id)?.subagentCount).toBe(2);
+    expect(db.getSessionByNativeId("claude", "native-m")?.subagentCount).toBe(2);
+    const lone = db.createSession({ projectId: null, projectName: "delta", agentType: "claude", cwd: "/tmp/delta", title: "Alone" });
+    expect(db.getSession(lone.id)?.subagentCount).toBe(0);
+
+    db.deleteSession(db.getSessionByNativeId("claude", "native-c1")!.id);
+    expect(db.getSession(mother.id)?.subagentCount).toBe(1);
+  });
+
+  test("a second link writes nothing and answers no mother", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    makeChild(db, "native-c2", { parentNativeId: "native-m" });
+    expect(db.linkSubagents()).toEqual([mother.id]);
+    expect(db.linkSubagents()).toEqual([]);
+    expect(db.getSession(mother.id)?.subagentCount).toBe(2);
+  });
+
+  test("an upsert that relinks a child names its mother once", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    // The child stands first, its mother unknown: the link stays null.
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBeNull();
+
+    // The reading brings the child again, its mother now in the base: the write of the upsert
+    // links it itself, and the mother it linked is remembered.
+    makeChild(db, "native-c1", { parentNativeId: "native-m", updatedAt: at(-9_000) });
+    expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(mother.id);
+    expect(db.takeRelinkedMothers()).toEqual([mother.id]);
+    expect(db.takeRelinkedMothers()).toEqual([]);
+
+    // A reading that leaves the link as it was names no mother again.
+    makeChild(db, "native-c1", { parentNativeId: "native-m", updatedAt: at(-8_000) });
+    expect(db.takeRelinkedMothers()).toEqual([]);
   });
 
   test("a subagent is linked to its mother once the mother is known", () => {
@@ -123,7 +168,7 @@ describe("the link of a subagent to its mother, in the base", () => {
       archivedAt: null,
     });
 
-    expect(db.linkSubagents()).toBe(1);
+    expect(db.linkSubagents()).toEqual([mother.id]);
     expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(mother.id);
   });
 
@@ -314,7 +359,9 @@ describe("the link of a subagent to its mother, in the base", () => {
     const db = makeDb();
     makeMother(db);
     makeChild(db, "native-c1", { parentNativeId: "native-m" });
-    expect(db.setSessionParents("claude", [["native-c1", "native-m"]])).toBe(1);
+    expect(db.setSessionParents("claude", [["native-c1", "native-m"]])).toEqual([
+      db.getSessionByNativeId("claude", "native-m")!.id,
+    ]);
     expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(
       db.getSessionByNativeId("claude", "native-m")!.id,
     );
@@ -331,6 +378,102 @@ describe("the link of a subagent to its mother, in the base", () => {
   test("the columns are tolerated the next time", () => {
     const db = makeDb();
     makeMother(db);
+    const path = db.dbPath;
+    db.close();
+    expect(() => new ThinnyDatabase(path)).not.toThrow();
+  });
+
+  test("the base says what it holds of the subagents of an agent", () => {
+    const db = makeDb();
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-m1",
+      cwd: "/tmp/delta",
+      title: "The mother",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-c1",
+      cwd: "/tmp/delta",
+      title: "Find the bug",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "z-m1",
+      subagentType: "Explore",
+      subagentTask: "Find the bug",
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-c2",
+      cwd: "/tmp/delta",
+      title: "Child z-c2",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "z-m1",
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "claude",
+      nativeSessionId: "c-c1",
+      cwd: "/tmp/delta",
+      title: "Another agent",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "c-m1",
+      subagentType: "general-purpose",
+      subagentTask: "Another agent",
+    });
+
+    const known = db.knownSubagents("zcode");
+    expect(known.tasks.size).toBe(1);
+    expect(known.tasks.get("z-c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    // No main session in it, and nothing of another agent.
+    expect(known.tasks.has("z-m1")).toBe(false);
+    expect(known.tasks.has("c-c1")).toBe(false);
+    expect(known.readVersions.size).toBe(0);
+  });
+
+  test("a reading of a mother is remembered at its version, and replaced by the next", () => {
+    const db = makeDb();
+    db.recordSubagentReads("zcode", [["m1", "v1"]]);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v1");
+
+    db.recordSubagentReads("zcode", [["m1", "v2"]]);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v2");
+
+    // An empty reading writes nothing: what was remembered stands.
+    db.recordSubagentReads("zcode", []);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v2");
+    expect(db.knownSubagents("claude").readVersions.size).toBe(0);
+  });
+
+  test("the table of the reads is tolerated the next time", () => {
+    const db = makeDb();
+    db.recordSubagentReads("zcode", [["m1", "v1"]]);
     const path = db.dbPath;
     db.close();
     expect(() => new ThinnyDatabase(path)).not.toThrow();

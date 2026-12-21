@@ -525,7 +525,6 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     parentSessionId: row.parent_session_id ?? null,
     subagentType: row.subagent_type ?? null,
     subagentTask: row.subagent_task ?? null,
-    subagentCount: 0,
     diagnosis: readDiagnosis(row.diagnosis_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1006,6 +1005,9 @@ export interface NewSpecialistInput {
 
 export class ThinnyDatabase {
   private readonly db: Database;
+  // The mothers whose child the write of an upsert linked again: remembered for the reading,
+  // since linkSubagents answers nothing for a link it did not write itself.
+  private readonly relinkedMothers = new Set<string>();
   public readonly dbPath: string;
 
   constructor(dbPath: string = getDefaultDbPath()) {
@@ -1571,6 +1573,12 @@ export class ThinnyDatabase {
         // Column already exists
       }
     }
+    // Nothing prunes this table: a row per mother ever read, her version replaced at each reading.
+    this.db
+      .query(
+        "CREATE TABLE IF NOT EXISTS subagent_reads (agent_type TEXT NOT NULL, mother_native_id TEXT NOT NULL, read_version TEXT NOT NULL, PRIMARY KEY (agent_type, mother_native_id))",
+      )
+      .run();
     this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)").run();
   }
 
@@ -1849,11 +1857,22 @@ export class ThinnyDatabase {
       .map(mapSessionRow);
   }
 
+  /**
+   * The record of a session with its subagents counted: one indexed count by the parent it names
+   * (`idx_sessions_parent` covers it). A session without a child reads 0.
+   */
+  private readWithSubagentCount(record: SessionRecord): SessionRecord {
+    const counted = this.db
+      .query<{ total: number }, [string]>("SELECT COUNT(*) AS total FROM sessions WHERE parent_session_id = ?")
+      .get(record.id);
+    return { ...record, subagentCount: counted?.total ?? 0 };
+  }
+
   public getSession(id: string): SessionRecord | null {
     const row = this.db
       .query<SessionRow, [string]>("SELECT * FROM sessions WHERE id = ?")
       .get(id);
-    return row ? mapSessionRow(row) : null;
+    return row ? this.readWithSubagentCount(mapSessionRow(row)) : null;
   }
 
   public getSessionByNativeId(agentType: AgentType, nativeSessionId: string): SessionRecord | null {
@@ -1862,7 +1881,7 @@ export class ThinnyDatabase {
         "SELECT * FROM sessions WHERE agent_type = ? AND native_session_id = ? LIMIT 1",
       )
       .get(agentType, nativeSessionId);
-    return row ? mapSessionRow(row) : null;
+    return row ? this.readWithSubagentCount(mapSessionRow(row)) : null;
   }
 
   public createSession(input: {
@@ -2072,7 +2091,14 @@ export class ThinnyDatabase {
         existing.id,
       );
 
-    return this.getSession(existing.id)!;
+    const updated = this.getSession(existing.id)!;
+    // The write may have linked the child to its mother itself: remembered, so the reading can
+    // announce her even when the link step finds nothing left to write.
+    const linkedTo = updated.parentSessionId ?? null;
+    if (linkedTo !== null && linkedTo !== (existing.parentSessionId ?? null)) {
+      this.relinkedMothers.add(linkedTo);
+    }
+    return updated;
   }
 
   /**
@@ -2357,9 +2383,10 @@ export class ThinnyDatabase {
   /**
    * Writes the parent the agent names for sessions already known, then links every subagent of
    * that agent. A null parent clears the link in the same write, so the session reads main again
-   * and its old mother counts it no more. Answers how many are linked.
+   * and its old mother counts it no more. Answers the ids of the mothers whose children were
+   * written.
    */
-  public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): number {
+  public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): string[] {
     const SLICE = 400;
     for (let start = 0; start < pairs.length; start += SLICE) {
       const slice = pairs.slice(start, start + SLICE).map(([nativeSessionId, parentNativeId]) => [nativeSessionId, parentNativeId] as const);
@@ -2381,25 +2408,95 @@ export class ThinnyDatabase {
   }
 
   /**
-   * Links each subagent of the base to the session of its mother, when the mother is there.
-   * Answers how many are linked.
+   * Links each subagent of the base to the session of its mother, when the mother is there, and
+   * leaves alone a child already linked to the mother it names: a pass of reading rewrites
+   * nothing of a family that stands. Answers the distinct ids of the mothers whose children were
+   * written in the call, so a mother whose family changed reads her record again.
    */
-  public linkSubagents(): number {
-    const result = this.db
-      .query(
+  public linkSubagents(): string[] {
+    const rows = this.db
+      .query<{ parent_session_id: string }, []>(
         `UPDATE sessions
          SET parent_session_id = (
            SELECT m.id FROM sessions m
            WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
          )
          WHERE parent_native_id IS NOT NULL
+           AND parent_session_id IS NOT (
+             SELECT m.id FROM sessions m
+             WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
+           )
            AND EXISTS (
              SELECT 1 FROM sessions m
              WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
-           )`,
+           )
+         RETURNING parent_session_id`,
       )
-      .run();
-    return result.changes;
+      .all();
+    return [...new Set(rows.map((row) => row.parent_session_id))];
+  }
+
+  /**
+   * The mothers whose child the write of an upsert linked again: their distinct ids, once each,
+   * and the memory emptied. The reading calls it beside the link step, so a mother whose child
+   * came back to her during a pass is announced like one linked by that step.
+   */
+  public takeRelinkedMothers(): string[] {
+    const mothers = [...this.relinkedMothers];
+    this.relinkedMothers.clear();
+    return mothers;
+  }
+
+  /**
+   * What the base holds of the subagents of an agent: the definition and the task of each child a
+   * reading named, by the id the agent gave it, and for each mother the version of her record at
+   * which a reading last went through her transcript. The reading hands both to the agent, which
+   * answers a known child without reading her mother again.
+   */
+  public knownSubagents(agentType: AgentType): {
+    tasks: Map<string, { type: string | null; task: string | null }>;
+    readVersions: Map<string, string>;
+  } {
+    const tasks = new Map<string, { type: string | null; task: string | null }>();
+    for (const row of this.db
+      .query<{ native_session_id: string | null; subagent_type: string | null; subagent_task: string | null }, [string]>(
+        `SELECT native_session_id, subagent_type, subagent_task FROM sessions
+         WHERE agent_type = ? AND parent_native_id IS NOT NULL AND (subagent_type IS NOT NULL OR subagent_task IS NOT NULL)`,
+      )
+      .all(agentType)) {
+      if (row.native_session_id) {
+        tasks.set(row.native_session_id, { type: row.subagent_type, task: row.subagent_task });
+      }
+    }
+    const readVersions = new Map<string, string>();
+    for (const row of this.db
+      .query<{ mother_native_id: string; read_version: string }, [string]>(
+        "SELECT mother_native_id, read_version FROM subagent_reads WHERE agent_type = ?",
+      )
+      .all(agentType)) {
+      readVersions.set(row.mother_native_id, row.read_version);
+    }
+    return { tasks, readVersions };
+  }
+
+  /**
+   * The versions a reading went through the transcripts of mothers at, one row per mother, hers
+   * replaced by the reading that follows. Written once the sessions of the reading are in the
+   * base: a daemon that dies before leaves the next reading read those mothers again, not skip
+   * them. Nothing writes on an empty reading.
+   */
+  public recordSubagentReads(agentType: AgentType, reads: Iterable<readonly [string, string]>): void {
+    const pairs = [...reads];
+    if (pairs.length === 0) return;
+    const upsert = this.db.query(
+      `INSERT INTO subagent_reads (agent_type, mother_native_id, read_version) VALUES (?, ?, ?)
+       ON CONFLICT(agent_type, mother_native_id) DO UPDATE SET read_version = excluded.read_version`,
+    );
+    this.db.transaction(() => {
+      for (const [motherNativeId, readVersion] of pairs) {
+        upsert.run(agentType, motherNativeId, readVersion);
+      }
+    })();
   }
 
   /** The native ids of the sessions read from an agent, not deleted. */

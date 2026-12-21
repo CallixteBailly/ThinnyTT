@@ -89,12 +89,12 @@ const sessions: UiSession[] = [
   ...finished,
 ];
 
-const render = (lang: "fr" | "en", list: UiSession[] = sessions, failure: string | null = null) =>
+const render = (lang: "fr" | "en", list: UiSession[] = sessions, failure: string | null = null, showSubagents = false) =>
   renderToStaticMarkup(
     createElement(
       LangProvider,
       { lang },
-      createElement(SessionsSection, { sessions: list, showSubagents: false, onShowSubagentsChange: noop, retryingSessions: {}, busy: false, failure, onOpen: noop, onResume: noop, onDelete: noop }),
+      createElement(SessionsSection, { sessions: list, showSubagents, onShowSubagentsChange: noop, retryingSessions: {}, busy: false, failure, onOpen: noop, onResume: noop, onDelete: noop }),
     ),
   ).replaceAll("&#x27;", "'");
 
@@ -214,6 +214,18 @@ describe("the switch of the subagents", () => {
     // wiring is pinned in the source, as the guard of the event is in subagents-lists.test.tsx.
     const source = readFileSync(new URL("../src/components/report/SessionsSection.tsx", import.meta.url), "utf8");
     expect(source).toContain("onShowSubagentsChange(event.target.checked)");
+  });
+
+  test("with the switch on, the line of meta of a child begins with the word of a subagent", () => {
+    const mother = session("mother", "running");
+    const child = session("child", "running", { parentNativeId: "native-mother", child: true });
+    const html = render("fr", [mother, child], null, true);
+    expect(rowOf(html, "Title child")).toMatch(/jrow-meta">Sous-agent · /);
+    expect(rowOf(html, "Title mother")).not.toContain("Sous-agent");
+
+    const en = render("en", [mother, child], null, true);
+    expect(rowOf(en, "Title child")).toMatch(/jrow-meta">Subagent · /);
+    expect(rowOf(en, "Title mother")).not.toContain("Subagent");
   });
 });
 

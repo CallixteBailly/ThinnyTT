@@ -50,9 +50,10 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       stderr: "pipe",
     });
 
-    // Wait for /health to become ready
+    // The daemon listens only once its first discovery has gone through the transcripts of every
+    // session that spawned children: a minute on a cold disk cache, so the wait here follows it.
     let healthy = false;
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 400; i += 1) {
       try {
         const res = await fetch(`${baseUrl}/health`);
         if (res.ok) {
