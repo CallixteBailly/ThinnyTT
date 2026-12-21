@@ -151,6 +151,36 @@ describe("the reader of the files of the harness", () => {
     expect(named?.description).toBe(`[ ! -f '~/skills/check.sh' ] || ~/bin/guard.sh ${home}-extra/bin/tool --run`);
   });
 
+  test("the home is shortened before the terminators of a command, and stays whole before a longer name", () => {
+    const home = tempDir("thinny-harness-terminators-");
+    const command = [
+      `cd ${home} && ls`,
+      `cd '${home}'`,
+      `[ -d "${home}" ]`,
+      `${home}`,
+      `${home}_cache/trim`,
+      `${home}.old/bin/x`,
+    ].join(" ; ");
+    write(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command }] }] } }),
+    );
+
+    const read = readHarnessFiles({ home, projectPath: null });
+    const named = read.items.find((item) => item.kind === "hook" && item.name === "PreToolUse");
+    expect(named?.description).toBe(["cd ~ && ls", "cd '~'", '[ -d "~" ]', "~", `${home}_cache/trim`, `${home}.old/bin/x`].join(" ; "));
+  });
+
+  test("the file of a server and the warning of a broken file carry the home shortened", () => {
+    const home = tempDir("thinny-harness-shorten-files-");
+    write(join(home, ".claude", ".mcp.json"), JSON.stringify({ mcpServers: { github: { command: "gh" } } }));
+    write(join(home, ".claude", "plugins", "installed_plugins.json"), "not json {{{");
+
+    const read = readHarnessFiles({ home, projectPath: null });
+    expect(read.items.find((item) => item.kind === "mcp")?.description).toBe("~/.claude/.mcp.json");
+    expect(read.warnings).toEqual(["Cannot read ~/.claude/plugins/installed_plugins.json"]);
+  });
+
   test("a command says its hint and its tools", () => {
     const home = tempDir("thinny-harness-command-");
     write(
