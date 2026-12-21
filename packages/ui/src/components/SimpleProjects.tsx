@@ -11,7 +11,8 @@ import type { UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { PathText, tildePath } from "./PathText";
 import { tabForProject, type ProjectTab } from "../projectTabs";
-import { IconChevronLeft, IconFolder } from "./Icons";
+import { IconChevronLeft, IconFolder, IconPlus } from "./Icons";
+import { AddProjectSheet, addedProjectsNote, type AddProjectsResult } from "./AddProjectSheet";
 import type { SettingsTab } from "./SettingsPanel";
 import { ProjectTabBar } from "./report/ProjectTabBar";
 import { ProjectTabBody } from "./report/ProjectTabBody";
@@ -55,6 +56,11 @@ export interface SimpleProjectsProps {
   onDeleteSession?: (sessionId: string) => Promise<void>;
   /** Closes a session: a card at rest of the board of the tab Actions leaves it. */
   onCloseSession?: (sessionId: string) => Promise<void>;
+  /**
+   * Adds folders as projects, for the sheet Ajouter un projet: one folder, or the projects a
+   * folder holds. Absent, the view offers no way to add: the sheet needs the shell to keep them.
+   */
+  onAddProjects?: (paths: string[]) => Promise<AddProjectsResult>;
 }
 
 /** What the Simple says of the projects: their list, then the tabs of the one that is open. */
@@ -80,12 +86,22 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   onResumeSession,
   onDeleteSession,
   onCloseSession,
+  onAddProjects,
 }) => {
   const openProject = openProjectId ? (projects.find((project) => project.id === openProjectId) ?? null) : null;
   const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
   const tab = tabForProject(last, openProject?.id ?? "");
   // Sets the tab shown, the way the Expert does: a line of the journal opens another tab.
   const setTab = (next: ProjectTab) => setLast({ id: openProject?.id ?? "", tab: next });
+  // The sheet that adds projects, and what the view keeps saying once it closed.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addNote, setAddNote] = useState("");
+
+  /** The sheet added its projects: it closes, and the view says what was kept and what was refused. */
+  const handleAdded = (result: AddProjectsResult) => {
+    setAddOpen(false);
+    setAddNote(addedProjectsNote(lang, result));
+  };
 
   if (openProject) {
     return (
@@ -131,8 +147,23 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
     <div className="nod-project">
       <header className="nod-section-header">
         <h1>{ntr(lang, "navProjects")}</h1>
-        <p>{ntr(lang, "projectsSubtitle")}</p>
       </header>
+      {/* The bar of the view, under the band: what the view is for and what its last command said
+          at the left, its action at the right */}
+      <div className="nod-view-bar">
+        <div className="nod-view-lead">
+          <p>{ntr(lang, "projectsSubtitle")}</p>
+          <p className="nod-view-note" role="status">
+            {addNote}
+          </p>
+        </div>
+        {onAddProjects && (
+          <button type="button" className="btn nod-view-action" onClick={() => setAddOpen(true)}>
+            <IconPlus size={14} />
+            <span>{ntr(lang, "projectsAdd")}</span>
+          </button>
+        )}
+      </div>
       {projects.length === 0 ? (
         <p className="field-hint">{ntr(lang, "projectsEmpty")}</p>
       ) : (
@@ -178,6 +209,15 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
             );
           })}
         </ul>
+      )}
+      {addOpen && onAddProjects && (
+        <AddProjectSheet
+          lang={lang}
+          projects={projects}
+          onClose={() => setAddOpen(false)}
+          onAdd={onAddProjects}
+          onAdded={handleAdded}
+        />
       )}
     </div>
   );

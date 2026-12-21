@@ -119,7 +119,11 @@ export const ConsoleSelect: React.FC<ConsoleSelectProps> = ({
       >
         <span className={`cselect-label${selectedOption?.leading ? " has-leading" : ""}`}>
           {selectedOption?.leading}
-          <span className="cselect-text">{selectedOption?.label ?? (value || placeholder)}</span>
+          {selectedOption?.leading ? (
+            <span className="cselect-text">{selectedOption?.label ?? (value || placeholder)}</span>
+          ) : (
+            selectedOption?.label ?? (value || placeholder)
+          )}
         </span>
         <span className="cselect-caret" aria-hidden="true" />
       </button>
@@ -150,7 +154,7 @@ export const ConsoleSelect: React.FC<ConsoleSelectProps> = ({
               >
                 <span className={`cselect-opt-label${opt.leading ? " has-leading" : ""}`}>
                   {opt.leading}
-                  <span className="cselect-text">{opt.label}</span>
+                  {opt.leading ? <span className="cselect-text">{opt.label}</span> : opt.label}
                 </span>
                 {opt.hint && <span className="cselect-opt-hint">{opt.hint}</span>}
               </button>

@@ -11,6 +11,7 @@ import type {
   ComputerUseActionResult,
   ComputerUseStatus,
   DaemonSnapshot,
+  DetectProjectsResponse,
   JarvisActionResult,
   JarvisMessage,
   JarvisMission,
@@ -651,6 +652,22 @@ export const api = {
     return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+  },
+
+  /** The projects a folder holds, read by what each of its folders holds; each says whether ThinnyTT knows it. */
+  async detectProjects(path: string): Promise<DetectProjectsResponse> {
+    return requestJson<DetectProjectsResponse>("/api/projects/detect", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  },
+
+  /** Adds folders as projects, one after the other. A folder that could not be added is said, the others stand. */
+  async addProjects(paths: readonly string[]): Promise<{ added: ProjectRecord[]; failed: Array<{ path: string; error: string }> }> {
+    return requestJson<{ added: ProjectRecord[]; failed: Array<{ path: string; error: string }> }>(
+      "/api/projects/batch",
+      { method: "POST", body: JSON.stringify({ paths }) },
+    );
   },
 
   /** Sets what a project works with in the skill base: whole sources, and single skills. Nothing chosen: the whole base. */
@@ -2058,6 +2075,46 @@ export function postNativeCommand(payload: Record<string, unknown>): boolean {
   }
   handler.postMessage(payload);
   return true;
+}
+
+/** What the shell answers to a request for a folder: the folder chosen, or nothing when none was. */
+export interface NativeFolderEvent {
+  requestId: string;
+  path: string;
+}
+
+/** How long the page waits for the panel of the Mac: the owner may keep it open a while. */
+const FOLDER_PICK_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Asks the shell for a folder of the Mac: the panel of the system, folders alone, opened where
+ * `path` names a folder that is there. Answers the folder chosen, null when none was, when the
+ * owner closed the panel, or when the page is not in the shell (a plain browser has no panel).
+ */
+export function pickFolder(options: { path?: string } = {}): Promise<string | null> {
+  if (!isNativeShellAvailable()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const requestId = `folder-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (path: string | null) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("thinny:folder", onFolder);
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(path);
+    };
+    const onFolder = (event: Event) => {
+      const detail = (event as CustomEvent<NativeFolderEvent | undefined>).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      finish(detail.path || null);
+    };
+    window.addEventListener("thinny:folder", onFolder);
+    timer = setTimeout(() => finish(null), FOLDER_PICK_TIMEOUT_MS);
+    if (!postNativeCommand({ action: "pickFolder", requestId, ...(options.path ? { path: options.path } : {}) })) {
+      finish(null);
+    }
+  });
 }
 
 /**
