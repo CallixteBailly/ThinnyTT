@@ -10,6 +10,12 @@ import {
   normalizeAssistantName,
   routineRunOutcome,
   type ApprovalRequest,
+  type HarnessFile,
+  type HarnessInventory,
+  type HarnessItem,
+  type HarnessKind,
+  type HarnessScope,
+  type HarnessTool,
   type JarvisMission,
   type ScheduleRun,
   type SessionRecord,
@@ -221,6 +227,51 @@ describe("shared slime protocol helpers", () => {
 describe("the settings of the subagents", () => {
   test("the setting of the subagents in the lists is off by default", () => {
     expect(DEFAULT_SETTINGS.subagentsInLists).toBe(false);
+  });
+});
+
+describe("the types of the inventory of the harness", () => {
+  test("one item, one inventory and one file carry the fields of the brief", () => {
+    const kinds: HarnessKind[] = ["skill", "subagent", "hook", "command", "plugin", "mcp"];
+    const scopes: HarnessScope[] = ["user", "project", "plugin"];
+    const tools: HarnessTool[] = ["claude", "zcode", "hermes", "thinnytt"];
+    const item: HarnessItem = {
+      kind: "skill",
+      scope: "user",
+      name: "figma",
+      description: "Reads Figma frames.",
+      path: "/home/user/.agents/skills/figma/SKILL.md",
+      tools: ["claude", "zcode"],
+      source: "market",
+      detail: {
+        model: "inherit",
+        tools: ["Read", "Glob"],
+        skills: ["code-review"],
+        events: ["PreToolUse"],
+        matcher: "Bash",
+        argumentHint: "<file>",
+        version: "1.0.0",
+        servers: ["github"],
+        marketplace: false,
+        learned: false,
+        specialist: false,
+        counts: { skills: 2, subagents: 1, commands: 0, hooks: 0, plugins: 0 },
+      },
+      enabled: true,
+    };
+    const inventory: HarnessInventory = {
+      generatedAt: new Date().toISOString(),
+      items: [item],
+      counts: { skill: 1, subagent: 0, hook: 0, command: 0, plugin: 0, mcp: 0 },
+      warnings: [],
+    };
+    const file: HarnessFile = { path: item.path, content: "---\nname: figma\n---\n" };
+    expect(kinds).toContain(item.kind);
+    expect(scopes).toContain(item.scope);
+    expect(tools).toEqual(expect.arrayContaining(item.tools));
+    expect(inventory.counts[item.kind]).toBe(1);
+    expect(inventory.items[0]?.detail?.counts?.skills).toBe(2);
+    expect(file.content).toContain("figma");
   });
 });
 

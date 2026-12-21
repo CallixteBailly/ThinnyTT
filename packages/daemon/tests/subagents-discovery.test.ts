@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
-import type { AgentAvailability, AgentType, SessionMessage } from "@thinnytt/shared";
+import type { AgentAvailability, AgentType, ServerEvent, SessionMessage, SessionRecord } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveredSession,
@@ -24,6 +24,8 @@ class ScriptedAdapter implements AgentAdapter {
   public failParents = false;
   /** The ids of the re-read each reading was handed, one entry by reading. */
   public readonly refreshes: Array<readonly string[]> = [];
+  /** The request each reading was handed, one entry by reading. */
+  public readonly requests: DiscoveryRequest[] = [];
 
   constructor(agentType: AgentType, items: DiscoveredSession[] = []) {
     this.agentType = agentType;
@@ -41,6 +43,7 @@ class ScriptedAdapter implements AgentAdapter {
   }
 
   public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+    this.requests.push(request ?? {});
     this.refreshes.push(request?.refreshIds ?? []);
     return this.items;
   }
@@ -103,6 +106,122 @@ afterEach(async () => {
 });
 
 describe("ThinnyOrchestrator reads the subagents of a group", () => {
+  test("the reading hands the adapter what the base holds and remembers the versions it read", async () => {
+    // The agent of ZCode notes the reading of a mother: the orchestrator must remember it.
+    class NotingZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        const items = await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        return items;
+      }
+    }
+
+    const zcode = new NotingZcode("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    const claude = new ScriptedAdapter("claude");
+    const hermes = new ScriptedAdapter("hermes");
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude, zcode, hermes },
+    });
+
+    // First reading: the base holds nothing of the subagents yet.
+    await orchestrator.discoverExternalSessions();
+    const first = zcode.requests[0] ?? {};
+    expect(first.knownSubagents?.tasks.size).toBe(0);
+    expect(first.knownSubagents?.readVersions.size).toBe(0);
+    expect(first.refreshIds).toBeUndefined();
+
+    // What the reading answered and the version it noted stand in the base.
+    const known = orchestrator.db.knownSubagents("zcode");
+    expect(known.tasks.get("c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    expect(known.readVersions.get("m1")).toBe("v1");
+
+    // The second reading is handed both.
+    await orchestrator.discoverExternalSessions();
+    const second = zcode.requests[1]?.knownSubagents;
+    expect(second?.tasks.get("c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    expect(second?.readVersions.get("m1")).toBe("v1");
+    // The agents that read no child through a mother receive none of it.
+    expect(claude.requests[0]?.knownSubagents).toBeUndefined();
+    expect(claude.requests[0]?.noteSpawnRead).toBeUndefined();
+    expect(hermes.requests[0]?.knownSubagents).toBeUndefined();
+    expect(hermes.requests[0]?.noteSpawnRead).toBeUndefined();
+  });
+
+  test("a reading that threw remembers no version", async () => {
+    // The agent notes the reading of a mother, then the reading fails: nothing of it is remembered.
+    class ThrowingZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        throw new Error("store unreadable");
+      }
+    }
+
+    const zcode = new ThrowingZcode("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    expect(orchestrator.db.knownSubagents("zcode").readVersions.size).toBe(0);
+  });
+
+  test("a reading that answered nothing remembers no version", async () => {
+    // The agent notes the reading of a mother, then answers nothing: nothing of it is remembered.
+    class SilentZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        return [];
+      }
+    }
+
+    const zcode = new SilentZcode("zcode", []);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    expect(orchestrator.db.knownSubagents("zcode").readVersions.size).toBe(0);
+  });
+
+  test("a mother is kept only for a child that stands in the answer", async () => {
+    // The agent notes two mothers and answers a child of one of them alone.
+    class NotingTwoZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        const items = await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        request?.noteSpawnRead?.("m2", "v2");
+        return items;
+      }
+    }
+
+    const zcode = new NotingTwoZcode("zcode", [
+      row("zcode", "c2", { parentNativeId: "m2", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    const known = orchestrator.db.knownSubagents("zcode");
+    expect(known.readVersions.get("m2")).toBe("v2");
+    expect(known.readVersions.has("m1")).toBe(false);
+    expect(known.readVersions.size).toBe(1);
+  });
+
   test("a mother is recorded before its children", async () => {
     // The reading answers the child first: the mother is written before it all the same.
     const zcode = new ScriptedAdapter("zcode", [
@@ -178,6 +297,83 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     await orchestrator.discoverExternalSessions();
     const mother = orchestrator.db.getSessionByNativeId("zcode", "m1");
     expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBe(mother!.id);
+  });
+
+  test("a mother is announced again with her count when a reading links a child", async () => {
+    // The rows are built once: a reading that answers them unchanged changes no record.
+    const motherRow = row("zcode", "m1");
+    const firstChildRow = row("zcode", "c1", { parentNativeId: "m1", child: true });
+    const secondChildRow = row("zcode", "c2", { parentNativeId: "m1", child: true });
+    const zcode = new ScriptedAdapter("zcode", [motherRow, firstChildRow]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    const events: ServerEvent[] = [];
+    orchestrator.onEvent((event) => events.push(event));
+    const motherCounts = (): Array<number | undefined> =>
+      events
+        .filter(
+          (event) =>
+            event.type === "session.updated" &&
+            (event.payload as SessionRecord).nativeSessionId === "m1",
+        )
+        .map((event) => (event.payload as SessionRecord).subagentCount);
+
+    // Pass 1: her record without a child, then her record once the reading linked the child.
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1]);
+
+    // Pass 2 brings a second child: one event more for the mother, count moved.
+    zcode.items = [motherRow, firstChildRow, secondChildRow];
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1, 2]);
+
+    // Pass 3 reads the same sessions unchanged: the mother is announced by nothing.
+    const before = events.length;
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1, 2]);
+    expect(events.length).toBe(before);
+  });
+
+  test("the mother is announced with her count when the reading itself relinks her child", async () => {
+    const zcode = new ScriptedAdapter("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    const events: ServerEvent[] = [];
+    orchestrator.onEvent((event) => events.push(event));
+    const motherCounts = (): Array<number | undefined> =>
+      events
+        .filter(
+          (event) =>
+            event.type === "session.updated" &&
+            (event.payload as SessionRecord).nativeSessionId === "m1",
+        )
+        .map((event) => (event.payload as SessionRecord).subagentCount);
+
+    // Pass 1 answers the child alone: no mother in the base, the child stays unlinked.
+    await orchestrator.discoverExternalSessions();
+    expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBeNull();
+    expect(motherCounts()).toEqual([]);
+
+    // Pass 2 brings mother and child together: the write of the child links it to the mother it
+    // now holds, so the mother is announced at her arrival with the count 0, then again with the
+    // count 1 once the link was written.
+    zcode.items = [
+      row("zcode", "c1", { parentNativeId: "m1", child: true }),
+      row("zcode", "m1"),
+    ];
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1]);
+    expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBe(
+      orchestrator.db.getSessionByNativeId("zcode", "m1")!.id,
+    );
   });
 
   test("the rows written before are linked once", async () => {
