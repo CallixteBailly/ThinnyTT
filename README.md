@@ -122,3 +122,8 @@ Sans modèle derrière lui, l'assistant ne discute pas : il répond qu'aucun mod
 ## Variables d'environnement optionnelles
 
 Voir `.env.example`. Aucune clé n'est requise pour démarrer en mode local (voix Apple Silicon + routeur FR/EN + CLI locaux). Les clés API ne sont lues que depuis les variables d'environnement ou le Trousseau macOS.
+
+## Licence
+
+Le code original de ThinnyTT est distribué sous [licence MIT](LICENSE).
+Les compétences et composants tiers, notamment dans `skills/`, conservent leurs licences respectives, présentes dans leurs dossiers et référencées dans les fichiers `SOURCE.json`.
