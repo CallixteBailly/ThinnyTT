@@ -111,8 +111,9 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
         NSRect frame = NSMakeRect(0, 0, 1240, 820);
         // The page draws its own band under the buttons of the window (mac.css): the content takes
         // the whole window and the title bar turns transparent. An empty toolbar gives the band its
-        // height of 66 pt and sets the buttons of the window on the line of a toolbar, 40 pt from
-        // the top edge. The band moves the window itself: the page asks for it (macWindow.ts).
+        // height of 66 pt and sets the buttons of the window on the line of a toolbar, 26 pt from
+        // the top edge (measured on macOS 26). The band moves the window itself: the page asks for
+        // it (macWindow.ts).
         NSWindowStyleMask style = (NSWindowStyleMaskTitled |
                                    NSWindowStyleMaskClosable |
                                    NSWindowStyleMaskMiniaturizable |

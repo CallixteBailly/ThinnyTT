@@ -735,6 +735,21 @@ select.field {
   color: var(--console-text);
 }
 
+/* The page of the column that is open comes forward, as the open row of the source list does, and
+ * a segment of a tab of a project answers the press like every segment */
+.settings-tab.is-on {
+  background: var(--mac-row-on);
+  color: var(--console-text);
+}
+
+.settings-tab.is-on:active {
+  background: var(--mac-bezel-hover);
+}
+
+.ptab.is-on:active {
+  background: var(--mac-bezel-hover);
+}
+
 .settings-pane {
   padding: var(--sp-4) var(--sp-4) var(--sp-12);
 }
