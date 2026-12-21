@@ -16,6 +16,7 @@ export type SettingsTab =
   | "assistant"
   | "agents"
   | "skills"
+  | "inventory"
   | "projects"
   | "plugins"
   | "mac"
@@ -41,7 +42,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
     id: "agents",
     label: "groupAgents",
-    pages: ["providers", "assistant", "agents", "skills", "projects"],
+    pages: ["providers", "assistant", "agents", "skills", "inventory", "projects"],
   },
   {
     id: "connections",
@@ -64,6 +65,7 @@ export const TAB_LABEL: Record<SettingsTab, SettingsStringKey> = {
   assistant: "tabAssistant",
   agents: "tabAgents",
   skills: "tabSkills",
+  inventory: "tabInventory",
   projects: "tabProjects",
   plugins: "tabPlugins",
   mac: "tabMac",
@@ -234,6 +236,19 @@ const WORDS: Record<SettingsTab, readonly string[]> = {
     "installed",
     "chercher",
     "search",
+  ],
+  inventory: [
+    "compétences",
+    "skills",
+    "sous-agents",
+    "subagents",
+    "hooks",
+    "commandes",
+    "commands",
+    "plugins",
+    "mcp",
+    "inventaire",
+    "inventory",
   ],
   projects: [
     "projets",

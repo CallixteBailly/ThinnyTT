@@ -15,6 +15,7 @@ import { str, type SettingsStringKey } from "../settingsStrings";
 import { AgentsPane } from "./settings/AgentsPane";
 import { AssistantPane } from "./settings/AssistantPane";
 import { GeneralPane } from "./settings/GeneralPane";
+import { HarnessPane } from "./settings/HarnessPane";
 import { MacControlPane } from "./settings/MacControlPane";
 import { ProjectsPane } from "./settings/ProjectsPane";
 import {
@@ -413,6 +414,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       onSearchSkills={onSearchSkills}
                     />
                   )}
+                  {id === "inventory" && <HarnessPane projects={projects} />}
                   {id === "projects" && (
                     <ProjectsPane
                       active={tab === "projects"}

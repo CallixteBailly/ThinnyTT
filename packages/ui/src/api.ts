@@ -64,6 +64,8 @@ import type {
   UsageReport,
   WorkStage,
   VaultEntry,
+  HarnessInventory,
+  HarnessFile,
 } from "@thinnytt/shared";
 import { resolveUiLang, tr, type TKey } from "./i18n";
 // tts-client imports this file as well: the cycle is safe, every binding is read at run time.
@@ -1070,6 +1072,27 @@ export const api = {
   getSkillBase(query?: string): Promise<SkillBaseResponse> {
     const text = query?.trim() ?? "";
     return requestJson<SkillBaseResponse>(`/api/skills/base${text ? `?q=${encodeURIComponent(text)}` : ""}`);
+  },
+
+  /**
+   * What Claude Code, ZCode, Hermes, the shared folder, a project and ThinnyTT itself declare:
+   * skills, subagents, hooks, commands, plugins and MCP servers. With the id of a project, its
+   * own items are in the answer too.
+   */
+  getHarness(projectId?: string | null): Promise<{ inventory: HarnessInventory }> {
+    const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
+    return requestJson<{ inventory: HarnessInventory }>(`/api/harness${qs}`);
+  },
+
+  /** Reads the inventory again now, for the account or for one project. */
+  refreshHarness(projectId?: string | null): Promise<{ inventory: HarnessInventory }> {
+    const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
+    return requestJson<{ inventory: HarnessInventory }>(`/api/harness/refresh${qs}`, { method: "POST" });
+  },
+
+  /** One file of the inventory, allowed by its path alone: any other path is refused. */
+  readHarnessFile(path: string): Promise<{ file: HarnessFile }> {
+    return requestJson<{ file: HarnessFile }>(`/api/harness/file?path=${encodeURIComponent(path)}`);
   },
 
   /**

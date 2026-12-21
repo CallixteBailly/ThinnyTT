@@ -122,8 +122,8 @@ describe("the settings page", () => {
   test("is a view with one page per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
-      // A column of fifteen pages, as T3 Code and Paseo have theirs: not a row of tabs.
-      expect(column(html).match(/<button /g)).toHaveLength(15);
+      // A column of sixteen pages, as T3 Code and Paseo have theirs: not a row of tabs.
+      expect(column(html).match(/<button /g)).toHaveLength(16);
       expect(html).not.toContain("<form");
       expect(html).not.toContain('type="submit"');
       expect(html).not.toContain("modal");
@@ -143,6 +143,7 @@ describe("the settings page", () => {
       "Assistant",
       "Agents",
       "Skills",
+      "Inventory",
       "Projects",
       "Plugins",
       "Mac control",
