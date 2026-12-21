@@ -20,6 +20,7 @@ import type {
   MemoryArea,
   MemoryStage,
   ModelsCatalogPayload,
+  ByokCustomProvider,
   ByokProvidersPayload,
   ByokKeyTestResult,
   OrderPreview,
@@ -1398,6 +1399,59 @@ export const api = {
     return requestJson<ByokKeyTestResult>(`/api/byok/keys/${encodeURIComponent(providerId)}/test`, {
       method: "POST",
       body: JSON.stringify({ ...(value ? { value } : {}), ...(model ? { model } : {}) }),
+    });
+  },
+
+  /**
+   * The providers the owner adds by hand. A key typed with one goes to the daemon once, with its
+   * provider, and is never returned. The routes are `/api/byok/custom` in the daemon.
+   */
+  async addByokCustomProvider(input: {
+    name: string;
+    baseUrl: string;
+    models?: string[];
+    apiKey?: string;
+  }): Promise<{ provider: ByokCustomProvider }> {
+    return requestJson<{ provider: ByokCustomProvider }>("/api/byok/custom", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  /** Corrects a provider: a field left out keeps its value, and a blank key keeps the saved one. */
+  async updateByokCustomProvider(
+    providerId: string,
+    patch: { name?: string; baseUrl?: string; models?: string[]; apiKey?: string },
+  ): Promise<{ provider: ByokCustomProvider }> {
+    return requestJson<{ provider: ByokCustomProvider }>(`/api/byok/custom/${encodeURIComponent(providerId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  },
+
+  /** Erases a provider with its key; a lane that named it comes back to auto. */
+  async deleteByokCustomProvider(providerId: string): Promise<{ removed: boolean }> {
+    return requestJson<{ removed: boolean }>(`/api/byok/custom/${encodeURIComponent(providerId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /**
+   * Reads the models an address serves (`GET /models` of the endpoint): the address of a provider
+   * the owner adds, or the one of a provider written already. The key typed goes to that endpoint
+   * alone, and the saved one is used otherwise. Nothing is kept: the sheet writes its models.
+   */
+  async readByokCustomModels(input: {
+    providerId?: string;
+    baseUrl?: string;
+    value?: string;
+  }): Promise<{ ok: boolean; models?: string[]; error?: string }> {
+    const path = input.providerId
+      ? `/api/byok/custom/${encodeURIComponent(input.providerId)}/models`
+      : "/api/byok/custom/models";
+    return requestJson<{ ok: boolean; models?: string[]; error?: string }>(path, {
+      method: "POST",
+      body: JSON.stringify({ ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}), ...(input.value ? { value: input.value } : {}) }),
     });
   },
 
