@@ -151,6 +151,77 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     expect(hermes.requests[0]?.noteSpawnRead).toBeUndefined();
   });
 
+  test("a reading that threw remembers no version", async () => {
+    // The agent notes the reading of a mother, then the reading fails: nothing of it is remembered.
+    class ThrowingZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        throw new Error("store unreadable");
+      }
+    }
+
+    const zcode = new ThrowingZcode("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    expect(orchestrator.db.knownSubagents("zcode").readVersions.size).toBe(0);
+  });
+
+  test("a reading that answered nothing remembers no version", async () => {
+    // The agent notes the reading of a mother, then answers nothing: nothing of it is remembered.
+    class SilentZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        return [];
+      }
+    }
+
+    const zcode = new SilentZcode("zcode", []);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    expect(orchestrator.db.knownSubagents("zcode").readVersions.size).toBe(0);
+  });
+
+  test("a mother is kept only for a child that stands in the answer", async () => {
+    // The agent notes two mothers and answers a child of one of them alone.
+    class NotingTwoZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        const items = await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        request?.noteSpawnRead?.("m2", "v2");
+        return items;
+      }
+    }
+
+    const zcode = new NotingTwoZcode("zcode", [
+      row("zcode", "c2", { parentNativeId: "m2", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    await orchestrator.discoverExternalSessions();
+
+    const known = orchestrator.db.knownSubagents("zcode");
+    expect(known.readVersions.get("m2")).toBe("v2");
+    expect(known.readVersions.has("m1")).toBe(false);
+    expect(known.readVersions.size).toBe(1);
+  });
+
   test("a mother is recorded before its children", async () => {
     // The reading answers the child first: the mother is written before it all the same.
     const zcode = new ScriptedAdapter("zcode", [

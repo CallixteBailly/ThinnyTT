@@ -451,6 +451,27 @@ describe("ZCode subagent discovery", () => {
     expect(noted).toEqual([]);
   });
 
+  test("a mother without a date is read, whatever the base remembers", async () => {
+    const { dbPath, db } = createZCodeBase(createTempDir());
+    const now = Date.now();
+    addSession(db, { id: "m1", updatedAt: now });
+    addSession(db, { id: "c1", parent: "m1", title: "Session c1", updatedAt: now - 1_000 });
+    // The record of the mother holds no date: her version is the empty string.
+    db.query("UPDATE session SET time_updated = NULL WHERE id = ?").run("m1");
+    db.close();
+
+    // The base remembers a reading at that empty version: it does not spare her transcript.
+    const noted: Array<[string, string]> = [];
+    const found = await new ZCodeAdapter({ dbPath }).discoverSessions({
+      noteSpawnRead: (motherId, motherUpdated) => { noted.push([motherId, motherUpdated]); },
+      knownSubagents: { tasks: new Map(), readVersions: new Map([["m1", ""]]) },
+    });
+    expect(noted).toEqual([["m1", ""]]);
+    const child = found.find((row) => row.nativeSessionId === "c1");
+    expect(child?.subagentTask).toBeNull();
+    expect(child?.title).toBe("Session c1");
+  });
+
   test("a failed read is not noted", async () => {
     const { dbPath, db } = createZCodeBase(createTempDir());
     const now = Date.now();
