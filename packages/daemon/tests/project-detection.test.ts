@@ -99,10 +99,16 @@ describe("the reading of the projects of a folder", () => {
   });
 
   test("does not read a project further, the root alone, and a repository read as the root is one project", async () => {
-    // The root is a repository: what it holds is its own.
+    // The root is a repository: what it holds is its own, and nothing under it is read. The reading
+    // ends with the root alone, whatever budget it was given: it never says it stopped.
     const repo = await detectProjects(at("alpha"));
     expect(repo.projects.map((project) => project.path)).toEqual([at("alpha")]);
+    expect(repo.scanned).toBe(1);
     expect(repo.truncated).toBe(false);
+    const tight = await detectProjects(at("alpha"), { maxDirs: 1 });
+    expect(tight.projects.map((project) => project.path)).toEqual([at("alpha")]);
+    expect(tight.scanned).toBe(1);
+    expect(tight.truncated).toBe(false);
     // A project under the root is not read further either.
     const whole = await detectProjects(tree);
     expect(whole.projects.map((project) => project.path)).not.toContain(at("gamma/inner"));

@@ -175,8 +175,9 @@ function projectOf(dir: string, entries: Dirent[], sourcesAlone: boolean): Detec
 /**
  * The projects a folder holds, read by what each of its folders holds: a repository, a manifest
  * of a language, or sources alone. A folder that is a project is not read further (what it holds
- * is its own), the root alone is: a repository read as the root is one project, and a folder of
- * projects lists them. A symbolic link is never followed. The reading stops at its budget and
+ * is its own), the root alone is: a repository read as the root is one project, and nothing under
+ * it is read; a root that is a project by another sign lists itself and what it holds; a folder
+ * of projects lists them. A symbolic link is never followed. The reading stops at its budget and
  * says so: what it found by then stands.
  */
 export async function detectProjects(rootInput: string, options: DetectProjectsOptions = {}): Promise<DetectProjectsResult> {
@@ -212,6 +213,11 @@ export async function detectProjects(rootInput: string, options: DetectProjectsO
       if (!item) continue;
       const project = projectOf(item.dir, item.entries, item.depth <= LOOSE_MAX_DEPTH);
       if (project) found.push(project);
+      // A repository read as the root is one project, and nothing under it is read: what it holds
+      // is its own, and reading a whole repository would only end at the budget.
+      if (project && item.dir === root && project.kinds.includes("git")) {
+        return { root, projects: [project], scanned, truncated: false };
+      }
       if (project && item.dir !== root) continue;
       if (item.depth >= maxDepth) continue;
       for (const entry of item.entries) {
@@ -224,10 +230,7 @@ export async function detectProjects(rootInput: string, options: DetectProjectsO
     level = next;
   }
 
-  // A repository read as the root is one project: its sub-folders are its own, not projects to add.
-  const rootProject = found.find((project) => project.path === root);
-  const projects = rootProject?.kinds.includes("git") ? [rootProject] : found;
-  projects.sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base", numeric: true }));
+  found.sort((a, b) => a.path.localeCompare(b.path, "en", { sensitivity: "base", numeric: true }));
 
-  return { root, projects, scanned, truncated };
+  return { root, projects: found, scanned, truncated };
 }
