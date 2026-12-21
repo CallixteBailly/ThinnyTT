@@ -7,6 +7,7 @@ import {
   ASSISTANT_KEY_VAR,
   BYOK_CUSTOM_PROVIDERS_MAX,
   DEFAULT_DAEMON_PORT,
+  PROJECTS_BATCH_MAX,
   isByokCustomProviderId,
   normalizeByokCustomBaseUrl,
   normalizeByokCustomName,
@@ -23,6 +24,7 @@ import {
   type MemoryArea,
   type MemoryStage,
   type ProjectBranches,
+  type ProjectRecord,
   type ResolvedLanguage,
   type ServerEvent,
   type SpecialistsOverview,
@@ -45,6 +47,7 @@ import {
 import { listCustomModels, testProviderKey } from "./llm-client";
 import { readBuildStamp } from "./build-stamp";
 import { isKnowledgePart } from "./project-knowledge";
+import { detectProjects, expandHomePath } from "./project-detection";
 import { mergeProjectSkills, noteKey } from "./project-scope";
 import {
   buildMemoryImportPrompt,
@@ -991,6 +994,56 @@ async function handleApiRequest(
   // Projects
   if (method === "GET" && pathname === "/api/projects") {
     return jsonResponse(req, { projects: orchestrator.db.listProjects() });
+  }
+
+  // The projects a folder holds, read by what each of its folders holds: to add several at once.
+  if (method === "POST" && pathname === "/api/projects/detect") {
+    const body = await parseJsonBody(req);
+    const path = typeof body.path === "string" ? body.path.trim() : "";
+    if (!path) {
+      return jsonResponse(req, { error: "Folder path is required" }, 400);
+    }
+    let isFolder = false;
+    try {
+      isFolder = statSync(expandHomePath(path)).isDirectory();
+    } catch {
+      isFolder = false;
+    }
+    if (!isFolder) {
+      return jsonResponse(req, { error: "Folder not found" }, 400);
+    }
+    const result = await detectProjects(path);
+    const known = new Set(orchestrator.db.listProjects().map((project) => resolve(project.path)));
+    return jsonResponse(req, {
+      ...result,
+      projects: result.projects.map((project) => ({ ...project, known: known.has(project.path) })),
+    });
+  }
+
+  // Several projects added at once, one after the other: a folder that cannot be added is said
+  // and the others are added anyway.
+  if (method === "POST" && pathname === "/api/projects/batch") {
+    const body = await parseJsonBody(req);
+    const paths = Array.isArray(body.paths)
+      ? [...new Set(body.paths.filter((path): path is string => typeof path === "string" && path.trim() !== "").map((path) => path.trim()))]
+      : [];
+    if (paths.length === 0) {
+      return jsonResponse(req, { error: "Project paths are required" }, 400);
+    }
+    if (paths.length > PROJECTS_BATCH_MAX) {
+      return jsonResponse(req, { error: "Too many projects" }, 400);
+    }
+    const added: ProjectRecord[] = [];
+    const failed: Array<{ path: string; error: string }> = [];
+    for (const path of paths) {
+      try {
+        if (!existsSync(path)) throw new Error("Folder not found");
+        added.push(await orchestrator.addProject({ path }));
+      } catch (error) {
+        failed.push({ path, error: error instanceof Error ? error.message : "Folder not added" });
+      }
+    }
+    return jsonResponse(req, { added, failed }, 201);
   }
 
   if (method === "POST" && pathname === "/api/projects") {

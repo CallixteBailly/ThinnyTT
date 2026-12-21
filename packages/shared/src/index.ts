@@ -188,6 +188,74 @@ export interface ProjectRecord {
   updatedAt: string;
 }
 
+/**
+ * What tells a folder is a project, as the reading of a folder names it: a repository, a manifest
+ * of a language, or sources alone.
+ */
+export const PROJECT_KINDS = [
+  "git",
+  "node",
+  "deno",
+  "python",
+  "rust",
+  "go",
+  "java",
+  "kotlin",
+  "dotnet",
+  "swift",
+  "dart",
+  "ruby",
+  "php",
+  "elixir",
+  "cpp",
+  "c",
+  "csharp",
+  "zig",
+  "julia",
+  "haskell",
+  "scala",
+  "nix",
+  "godot",
+  "unity",
+  "r",
+  "javascript",
+  "typescript",
+  "shell",
+  "lua",
+] as const;
+
+/** A folder the daemon found to be a project, by what it holds. */
+export interface DetectedProject {
+  /** The absolute path of the folder. */
+  path: string;
+  /** The name of the folder. */
+  name: string;
+  /** What told the folder is a project, in the order found: ids of `PROJECT_KINDS`. */
+  kinds: string[];
+  /** The files and folders that told it (`package.json`, `.git`), or the extensions of its sources. */
+  markers: string[];
+}
+
+/** How many projects one ask adds at the most. */
+export const PROJECTS_BATCH_MAX = 100;
+
+/** What the reading of a folder found. */
+export interface DetectProjectsResult {
+  /** The folder read, absolute. */
+  root: string;
+  /** The projects found, by path. */
+  projects: DetectedProject[];
+  /** How many folders were read. */
+  scanned: number;
+  /** True when the reading stopped at its budget (folders or time): there may be more, deeper. */
+  truncated: boolean;
+}
+
+/** What the route answers: the reading, each project saying whether ThinnyTT knows it already. */
+export interface DetectProjectsResponse extends DetectProjectsResult {
+  projects: Array<DetectedProject & { known: boolean }>;
+}
+
 /** Why a turn ended before its work was done, as the daemon read it. */
 export type SessionFailureKind = "sleep" | "network" | "quota" | "model" | "protocol" | "silent" | "restart";
 
