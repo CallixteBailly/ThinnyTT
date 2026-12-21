@@ -363,7 +363,7 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
                   <div className="head-actions" style={{ alignItems: "center" }}>
                     <span
                       className={missionStatusTextClass(mission.status)}
-                      style={{ fontSize: "var(--fs-12)", fontWeight: 600 }}
+                      style={{ fontSize: "var(--fs-small)", fontWeight: 600 }}
                     >
                       {t(MISSION_STATUS_KEYS[mission.status])}
                     </span>

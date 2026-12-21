@@ -71,7 +71,7 @@
   border-radius: var(--radius);
   background: transparent;
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
@@ -100,7 +100,7 @@ details[open] > summary .ptab-chevron,
 
 .journal-subhead {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -140,17 +140,17 @@ details[open] > summary .ptab-chevron,
   background: var(--tab-page);
 }
 
-.inspect-field-label { font-size: var(--fs-11); color: var(--console-text-faint); }
+.inspect-field-label { font-size: var(--fs-small); color: var(--console-text-faint); }
 
 .inspect-field-value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   color: var(--console-text);
 }
 
-.inspect-field-value.is-mono { font-family: var(--font-mono); font-size: var(--fs-12); }
+.inspect-field-value.is-mono { font-family: var(--font-mono); font-size: var(--fs-small); }
 
 .inspect-actions { display: flex; gap: var(--sp-2); }
 
@@ -165,9 +165,9 @@ details[open] > summary .ptab-chevron,
 }
 
 .report-label,
-.report-state { font-size: var(--fs-12); color: var(--console-text-muted); }
+.report-state { font-size: var(--fs-small); color: var(--console-text-muted); }
 
-.report-when { font-size: var(--fs-12); color: var(--console-text); }
+.report-when { font-size: var(--fs-small); color: var(--console-text); }
 
 /* One sentence: its two halves touch with a space, and it stands as tall as the buttons beside it */
 .report-line { display: inline-flex; align-items: center; min-height: 28px; }
@@ -184,14 +184,14 @@ details[open] > summary .ptab-chevron,
 .report-path {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   overflow-wrap: anywhere;
 }
 
 .report-count {
   margin-left: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 400;
   color: var(--console-text-muted);
 }
@@ -210,7 +210,7 @@ details[open] > summary .ptab-chevron,
   gap: var(--sp-2);
   align-items: center;
   padding: var(--sp-1) 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .stack-name { color: var(--console-text); }
@@ -229,7 +229,7 @@ details[open] > summary .ptab-chevron,
 
 .report-mono {
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -251,7 +251,7 @@ details[open] > summary .ptab-chevron,
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   color: var(--console-text);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   transition: border-color var(--speed) var(--ease);
 }
 
@@ -298,8 +298,8 @@ details[open] > summary .ptab-chevron,
 }
 
 .graph-node rect { fill: var(--console-strip); stroke: var(--console-line-strong); stroke-width: 1; }
-.graph-node text { fill: var(--console-text); font-family: var(--font-mono); font-size: var(--fs-12); }
-.graph-node .graph-sub { fill: var(--console-text-faint); font-size: var(--fs-11); }
+.graph-node text { fill: var(--console-text); font-family: var(--font-mono); font-size: var(--fs-small); }
+.graph-node .graph-sub { fill: var(--console-text-faint); font-size: var(--fs-small); }
 .graph-node.is-implicit rect { stroke: var(--console-line); stroke-dasharray: 4 4; }
 .graph-node:focus rect,
 .graph-node.is-focus rect { stroke: var(--mark-yellow); }
@@ -308,7 +308,7 @@ details[open] > summary .ptab-chevron,
 .graph-edge.is-implements { stroke-dasharray: 6 4; }
 .graph-edge.is-dim { opacity: 0.25; }
 .graph-arrow { fill: var(--console-text-faint); }
-.graph-line { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
+.graph-line { margin: 0; font-size: var(--fs-small); color: var(--console-text-muted); }
 
 /* The tree of the folder: bounded, so the sections after it stay within reach */
 .rtree-scroll { max-height: 416px; overflow: auto; }
@@ -325,7 +325,7 @@ details[open] > summary .ptab-chevron,
   border-radius: var(--radius);
   color: var(--console-text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -333,19 +333,19 @@ details[open] > summary .ptab-chevron,
 .rtree-toggle .ptab-chevron { flex: none; width: var(--sp-4); height: var(--sp-4); }
 
 .rtree-toggle:hover { background: var(--console-strip); }
-.rtree-name { font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 600; }
-.rtree-count { margin-left: var(--sp-2); font-size: var(--fs-11); color: var(--console-text-faint); }
+.rtree-name { font-family: var(--font-mono); font-size: var(--fs-small); font-weight: 600; }
+.rtree-count { margin-left: var(--sp-2); font-size: var(--fs-small); color: var(--console-text-faint); }
 
 /* A file starts under the name of its folder, past the chevron of the folder */
 .rtree-file {
   padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-6);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   overflow-wrap: anywhere;
 }
 
-.rtree-more { padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-6); font-size: var(--fs-12); color: var(--console-text-faint); }
+.rtree-more { padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-6); font-size: var(--fs-small); color: var(--console-text-faint); }
 
 /* ============ The section Changelog: the commits of the branch, typed and grouped by day ============ */
 
@@ -356,7 +356,7 @@ details[open] > summary .ptab-chevron,
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-6);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -378,30 +378,30 @@ details[open] > summary .ptab-chevron,
   border: 0;
   color: var(--console-text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
 .clog-line:hover { background: var(--console-strip); }
-.clog-type { font-size: var(--fs-12); color: var(--console-text-muted); }
-.clog-subject { font-size: var(--fs-14); }
+.clog-type { font-size: var(--fs-small); color: var(--console-text-muted); }
+.clog-subject { font-size: var(--fs-body); }
 
 .clog-meta {
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
 }
 
 .clog-day-label {
   margin: var(--sp-4) 0 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
 
 /* The detail of an entry starts where the subject starts in .clog-line: its first column, the type, is 112px wide. */
-.clog-detail { padding: 0 0 var(--sp-2) 112px; font-size: var(--fs-12); color: var(--console-text-muted); }
+.clog-detail { padding: 0 0 var(--sp-2) 112px; font-size: var(--fs-small); color: var(--console-text-muted); }
 .clog-detail p { margin: 0 0 var(--sp-1); }
 
 .clog-body {
@@ -412,7 +412,7 @@ details[open] > summary .ptab-chevron,
   border-radius: var(--radius);
   white-space: pre-wrap;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
@@ -431,10 +431,10 @@ details[open] > summary .ptab-chevron,
   gap: var(--sp-4);
 }
 
-.brs-line { margin: 0; font-size: var(--fs-14); color: var(--console-text); }
+.brs-line { margin: 0; font-size: var(--fs-body); color: var(--console-text); }
 .brs-line b { font-family: var(--font-mono); font-weight: 600; }
-.brs-service { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
-.brs-set { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--console-text-muted); }
+.brs-service { margin: 0; font-size: var(--fs-small); color: var(--console-text-muted); }
+.brs-set { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-small); color: var(--console-text-muted); }
 .brs-set > span { white-space: nowrap; }
 /* The select of the console fills its row by default: here the row is as wide as its content, so it
    would squeeze the label. It takes a fixed width instead. */
@@ -446,7 +446,7 @@ details[open] > summary .ptab-chevron,
   align-items: center;
   gap: var(--sp-2);
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -464,11 +464,11 @@ details[open] > summary .ptab-chevron,
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
-.brs-hint { margin: 0; font-size: var(--fs-12); color: var(--console-text-muted); }
+.brs-hint { margin: 0; font-size: var(--fs-small); color: var(--console-text-muted); }
 
 .brs-row {
   display: flex;
@@ -480,9 +480,9 @@ details[open] > summary .ptab-chevron,
 }
 
 .brs-main { min-width: 0; }
-.brs-name { font-family: var(--font-mono); font-size: var(--fs-14); font-weight: 600; color: var(--console-text); overflow-wrap: anywhere; }
-.brs-marks { font-size: var(--fs-12); color: var(--console-text-muted); }
-.brs-subject { margin-top: var(--sp-1); font-size: var(--fs-12); color: var(--console-text); }
+.brs-name { font-family: var(--font-mono); font-size: var(--fs-body); font-weight: 600; color: var(--console-text); overflow-wrap: anywhere; }
+.brs-marks { font-size: var(--fs-small); color: var(--console-text-muted); }
+.brs-subject { margin-top: var(--sp-1); font-size: var(--fs-small); color: var(--console-text); }
 
 .brs-actions,
 .brs-remote-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
@@ -496,9 +496,9 @@ details[open] > summary .ptab-chevron,
   width: 100%;
   padding: var(--sp-2) 0;
   list-style: none;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
-  cursor: pointer;
+  cursor: default;
   transition: color var(--speed) var(--ease);
 }
 
@@ -555,7 +555,7 @@ details[open] > summary .ptab-chevron,
   margin: 0;
   padding-bottom: var(--sp-2);
   border-bottom: 1px solid var(--console-line);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
 }
@@ -569,7 +569,7 @@ details[open] > summary .ptab-chevron,
   padding: 0;
 }
 
-.kcol-empty { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-12); color: var(--console-text-faint); }
+.kcol-empty { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-small); color: var(--console-text-faint); }
 
 /* A card is a tonal fiche: one step lighter than the page, no border */
 .kcard {
@@ -589,7 +589,7 @@ details[open] > summary .ptab-chevron,
   display: flex;
   align-items: flex-start;
   gap: var(--sp-1);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
   overflow-wrap: anywhere;
@@ -610,7 +610,7 @@ details[open] > summary .ptab-chevron,
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -620,7 +620,7 @@ details[open] > summary .ptab-chevron,
   align-items: center;
   gap: var(--sp-1);
   margin-top: var(--sp-2);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -632,7 +632,7 @@ details[open] > summary .ptab-chevron,
 
 .kchip {
   padding: 0 var(--sp-2);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   line-height: var(--sp-6);
   color: var(--console-text-muted);
   background: var(--console-well);
@@ -674,9 +674,9 @@ details[open] > summary .ptab-chevron,
   border-radius: var(--radius-sm);
   background: var(--console-chip);
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -789,7 +789,7 @@ details[open] > summary .ptab-chevron,
   flex: none;
   gap: var(--sp-2);
   padding: 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: var(--sp-6);
   border-radius: var(--radius-pill);
 }
@@ -854,11 +854,11 @@ details[open] > summary .ptab-chevron,
 .skse-row:last-child { border-bottom: 0; }
 
 .skse-main { display: flex; flex-direction: column; flex: 1 1 240px; min-width: 0; }
-.skse-desc { font-size: var(--fs-12); color: var(--console-text-muted); }
-.skse-state { font-size: var(--fs-12); color: var(--console-text-muted); }
+.skse-desc { font-size: var(--fs-small); color: var(--console-text-muted); }
+.skse-state { font-size: var(--fs-small); color: var(--console-text-muted); }
 .skse-absent { color: var(--console-text-faint); }
 
-.skse-switch { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); color: var(--console-text); }
+.skse-switch { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); color: var(--console-text); }
 
 /* The checkbox of a source takes the accent of the console */
 .skse-switch input[type="checkbox"] {
@@ -881,7 +881,7 @@ details[open] > summary .ptab-chevron,
   resize: none;
 }
 
-.skread-body { font-size: var(--fs-14); }
+.skread-body { font-size: var(--fs-body); }
 
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); flex: 1 1 240px; }
 
@@ -894,7 +894,7 @@ details[open] > summary .ptab-chevron,
   border-bottom: 1px solid var(--console-line-strong);
   color: var(--console-text);
   font: inherit;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 /* ============ The tab Contexte: the instructions, the models by stage, an order as it leaves ============ */
@@ -906,18 +906,18 @@ details[open] > summary .ptab-chevron,
    section spaces it. The margin a browser gives a paragraph (1em, so 12px) came on top of it. */
 .ctx p.skse-state { margin: 0; }
 .ctx-preview { display: flex; flex-direction: column; gap: var(--sp-4); margin-top: var(--sp-4); }
-.ctx-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-14); }
+.ctx-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-body); }
 .ctx-facts dt { color: var(--console-text-muted); }
 .ctx-facts dd { margin: 0; }
-.ctx-blocks { margin: 0; padding-left: var(--sp-6); font-size: var(--fs-14); }
+.ctx-blocks { margin: 0; padding-left: var(--sp-6); font-size: var(--fs-body); }
 .ctx-block { display: flex; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-1) 0; border-bottom: 1px solid var(--console-line); }
 .ctx-block:last-child { border-bottom: 0; }
-.ctx-prompt summary { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-14); color: var(--console-text); cursor: pointer; }
-.ctx-prompt pre { max-height: 360px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-2); background: var(--console-well); border: 1px solid var(--console-line); border-radius: var(--radius); white-space: pre-wrap; font-size: var(--fs-12); }
+.ctx-prompt summary { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); color: var(--console-text); cursor: default; }
+.ctx-prompt pre { max-height: 360px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-2); background: var(--console-well); border: 1px solid var(--console-line); border-radius: var(--radius); white-space: pre-wrap; font-size: var(--fs-small); }
 .ctx-table-wrap { overflow-x: auto; }
-.ctx-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+.ctx-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
 .ctx-table th, .ctx-table td { padding: var(--sp-2); border-bottom: 1px solid var(--console-line); text-align: left; font-weight: 400; }
-.ctx-table thead th { color: var(--console-text-muted); font-size: var(--fs-12); }
+.ctx-table thead th { color: var(--console-text-muted); font-size: var(--fs-small); }
 
 /* ============ The local servers of a project: one strip under the title of its page ============ */
 
@@ -931,7 +931,7 @@ details[open] > summary .ptab-chevron,
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   background: var(--console-strip);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -953,7 +953,7 @@ details[open] > summary .ptab-chevron,
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius-sm);
   background: var(--console-well);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
@@ -988,7 +988,7 @@ details[open] > summary .ptab-chevron,
 
 .psv-output { flex: 1 0 100%; }
 
-.psv-output summary { cursor: pointer; color: var(--console-text); }
+.psv-output summary { cursor: default; color: var(--console-text); }
 
 .psv-output pre {
   max-height: 200px;
@@ -999,5 +999,5 @@ details[open] > summary .ptab-chevron,
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   white-space: pre-wrap;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }

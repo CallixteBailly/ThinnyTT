@@ -177,13 +177,13 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                     <div className="clip" title={sessionTitle}>
                       {sessionTitle}
                     </div>
-                    <div className="clip t-idle" style={{ fontSize: "var(--fs-12)" }} title={preview.text || t("noSummaryYet")}>
+                    <div className="clip t-idle" style={{ fontSize: "var(--fs-small)" }} title={preview.text || t("noSummaryYet")}>
                       {preview.text || "-"}
                     </div>
                     {group.key === NO_PROJECT_KEY && session.cwd && (
                       <div
                         className="clip t-idle"
-                        style={{ fontSize: "var(--fs-12)" }}
+                        style={{ fontSize: "var(--fs-small)" }}
                         title={session.cwd}
                       >
                         {session.cwd}

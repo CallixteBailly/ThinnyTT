@@ -213,6 +213,12 @@
   --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
   --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
   --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+  /* The materials of the Mac on a light ground, as the system draws them: the window, its band and
+     its sidebars in the grey of the strip, the content one step lighter, the card of a group the
+     lightest tone of all */
+  --mac-content: var(--console-ground);
+  --mac-material: var(--console-strip);
+  --mac-card: var(--console-surface);
 }
 
 /* Sépia: a tan paper */
@@ -253,6 +259,12 @@
   --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
   --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
   --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+  /* The materials of the Mac on a light ground, as the system draws them: the window, its band and
+     its sidebars in the grey of the strip, the content one step lighter, the card of a group the
+     lightest tone of all */
+  --mac-content: var(--console-ground);
+  --mac-material: var(--console-strip);
+  --mac-card: var(--console-surface);
 }
 
 /* Glacier: a cool near-white, barely blue */
@@ -293,6 +305,12 @@
   --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
   --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
   --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+  /* The materials of the Mac on a light ground, as the system draws them: the window, its band and
+     its sidebars in the grey of the strip, the content one step lighter, the card of a group the
+     lightest tone of all */
+  --mac-content: var(--console-ground);
+  --mac-material: var(--console-strip);
+  --mac-card: var(--console-surface);
 }
 
 /* Menthe: a pale sage */
@@ -333,6 +351,12 @@
   --shadow-1: 0 1px 2px rgba(40, 36, 24, 0.08);
   --shadow-2: 0 4px 12px rgba(40, 36, 24, 0.1);
   --shadow-3: 0 12px 32px rgba(40, 36, 24, 0.16), 0 2px 8px rgba(40, 36, 24, 0.08);
+  /* The materials of the Mac on a light ground, as the system draws them: the window, its band and
+     its sidebars in the grey of the strip, the content one step lighter, the card of a group the
+     lightest tone of all */
+  --mac-content: var(--console-ground);
+  --mac-material: var(--console-strip);
+  --mac-card: var(--console-surface);
 }
 
 /*
@@ -385,10 +409,9 @@
   background: none;
   color: var(--console-text-muted);
   font: inherit;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   text-align: left;
-  cursor: pointer;
   transition: color var(--speed) var(--ease);
 }
 

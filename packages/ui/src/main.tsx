@@ -7,12 +7,17 @@ import "./project-tabs.css";
 import "./themes.css";
 // After console.css too: the column of the settings turns the rules of its former row of tabs.
 import "./settings-nav.css";
+// After every other sheet: the application of the Mac turns the whole console towards the grammar of a window of the system.
+import "./mac.css";
 import { App } from "./App";
 import { installActiveSlide } from "./elementMotion";
+import { installMacWindow } from "./macWindow";
 import { installSystemAppearanceBridge } from "./theme";
 
 // The shell of the app tells the page when the appearance of the Mac changes.
 installSystemAppearanceBridge();
+// The band at the top of the page moves the window, and a double click there zooms it.
+installMacWindow(document);
 // The active choice of a segment or of a row of tabs glides to the next one.
 installActiveSlide(document);
 

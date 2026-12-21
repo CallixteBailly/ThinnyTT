@@ -367,6 +367,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <span>{ntr(lang, "navChat")}</span>
               </button>
 
+              {/* The source list names its groups, as the sidebar of every application of the system */}
+              <span className="nod-nav-heading">{lang === "fr" ? "Travail" : "Work"}</span>
+
               <button
                 type="button"
                 className={`nod-nav-btn${section === "projects" && !showSessionPage ? " is-on" : ""}`}
@@ -393,6 +396,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <span>{ntr(lang, "navTasks")}</span>
                 {tasksBadgeCount > 0 && <em className="nod-nav-count">{tasksBadgeCount}</em>}
               </button>
+
+              <span className="nod-nav-heading">{lang === "fr" ? "Suivi" : "Follow-up"}</span>
 
               <button
                 type="button"
@@ -515,7 +520,12 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
               <div className="nod-session-body">{sessionContent}</div>
             </div>
           ) : section === "chat" ? (
+            // The band of the window names the view, as the toolbar of a window of the system; the
+            // page then is the thread and its composer.
             <div className="nod-chat-view">
+              <div className="nod-windowbar">
+                <span className="nod-windowbar-title">{ntr(lang, "navChat")}</span>
+              </div>
               <div className="nod-chat-scroll">
                 <div className="nod-chat-column">
                   {jarvisMessages.length === 0 ? (
