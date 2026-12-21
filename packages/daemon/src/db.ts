@@ -32,7 +32,7 @@ import {
   type RemoteDevice,
   type SessionDiagnosis,
   normalizeAssistantName,
-  normalizeByokCustomBaseUrl,
+  normalizeByokCustomProviders,
   normalizeClockTime,
   normalizeColorScheme,
   normalizeConsoleTheme,
@@ -3564,6 +3564,9 @@ export class ThinnyDatabase {
         openConnectorAdded: normalizeOpenConnectorAddedSetting(parsed.openConnectorAdded),
         byokFlash: normalizeRouteSlotBinding(parsed.byokFlash, DEFAULT_SETTINGS.byokFlash),
         byokDeep: normalizeRouteSlotBinding(parsed.byokDeep, DEFAULT_SETTINGS.byokDeep),
+        // Read again on each read: a row written by hand keeps no provider the page would refuse, and
+        // the endpoint kept before the list existed still has its provider.
+        byokCustomProviders: normalizeByokCustomProviders(parsed.byokCustomProviders, parsed.byokCustomBaseUrl),
       };
     } catch {
       return {
@@ -3594,8 +3597,14 @@ export class ThinnyDatabase {
     };
     // The name is stored clean whatever the caller sent (menu, panel, raw API call).
     merged.assistantName = normalizeAssistantName(merged.assistantName);
-    // An endpoint of the custom provider is kept canonical, or dropped.
-    merged.byokCustomBaseUrl = normalizeByokCustomBaseUrl(merged.byokCustomBaseUrl);
+    // The providers added by hand are kept as the page knows them. A patch that names them
+    // replaces the list; one that does not keeps it, with the endpoint kept before the list existed.
+    merged.byokCustomProviders = normalizeByokCustomProviders(
+      merged.byokCustomProviders,
+      patch.byokCustomProviders === undefined ? merged.byokCustomBaseUrl : "",
+    );
+    // The endpoint the settings kept before the list exists follows its first provider.
+    merged.byokCustomBaseUrl = merged.byokCustomProviders.find((provider) => provider.id === "custom")?.baseUrl ?? "";
     merged.byokEnabled = merged.byokEnabled === true;
     // An unknown theme falls back to the default one.
     merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
