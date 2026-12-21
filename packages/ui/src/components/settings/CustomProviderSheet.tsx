@@ -52,11 +52,29 @@ export function modelsOfText(text: string): string[] {
 }
 
 /**
+ * What the daemon is asked when the models are read: the provider written already, when the address
+ * is still its own (its saved key may serve then); else the address as it is being written, with
+ * the key typed alone. A key never goes to an address the owner is still writing.
+ */
+export function modelsReadInput(
+  provider: { id: string; baseUrl?: string } | null,
+  endpoint: string,
+  typedKey: string,
+): { providerId?: string; baseUrl?: string; value?: string } {
+  const sameAddress = provider !== null && provider.baseUrl !== undefined && endpoint === provider.baseUrl;
+  const value = typedKey.trim();
+  return {
+    ...(sameAddress ? { providerId: provider.id } : { baseUrl: endpoint }),
+    ...(value ? { value } : {}),
+  };
+}
+
+/**
  * The sheet that adds a provider by hand or corrects one: its name, the address of its API, its
  * key, and its models, written one per line or read from the address. The key goes to the daemon
  * with the provider and is kept nowhere else; a blank key keeps the saved one. The models are read
- * by the daemon at the address, with the key typed or the saved one, and nothing is written before
- * Enregistrer.
+ * by the daemon at the address, with the key typed, or with the key saved for that address alone,
+ * and nothing is written before Enregistrer.
  */
 export const CustomProviderSheet: React.FC<CustomProviderSheetProps> = ({ provider, onClose, onSaved }) => {
   const t = useT();
@@ -102,11 +120,7 @@ export const CustomProviderSheet: React.FC<CustomProviderSheetProps> = ({ provid
     try {
       // The address of the saved provider alone may use its saved key: a key never goes to an address
       // the owner is still writing.
-      const sameAddress = provider !== null && endpoint === provider.baseUrl;
-      const res = await api.readByokCustomModels({
-        ...(sameAddress ? { providerId: provider.id } : { baseUrl: endpoint }),
-        ...(key.trim() ? { value: key.trim() } : {}),
-      });
+      const res = await api.readByokCustomModels(modelsReadInput(provider, endpoint, key));
       if (!res.ok) {
         setReadNote(s("byokCustomModelsReadFailed", { error: res.error ?? "" }));
         return;

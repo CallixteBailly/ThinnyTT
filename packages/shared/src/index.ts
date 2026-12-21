@@ -1293,7 +1293,7 @@ export function isByokCustomProviderId(value: unknown): value is string {
  */
 export interface ByokCustomProvider {
   id: string;
-  /** As the owner wrote it. Empty: the page names it by default. */
+  /** As the owner wrote it: a provider written by the routes always has one. Empty only for the single endpoint an older settings kept, which the page names by default. */
   name: string;
   /** Canonical, as `normalizeByokCustomBaseUrl` keeps an endpoint: never a credential, never a space. */
   baseUrl: string;

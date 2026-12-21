@@ -3599,6 +3599,8 @@ export class ThinnyDatabase {
     merged.assistantName = normalizeAssistantName(merged.assistantName);
     // The providers added by hand are kept as the page knows them. A patch that names them
     // replaces the list; one that does not keeps it, with the endpoint kept before the list existed.
+    // A patch of that endpoint alone changes nothing once the list holds its provider: the address
+    // of a provider is corrected through its own route.
     merged.byokCustomProviders = normalizeByokCustomProviders(
       merged.byokCustomProviders,
       patch.byokCustomProviders === undefined ? merged.byokCustomBaseUrl : "",

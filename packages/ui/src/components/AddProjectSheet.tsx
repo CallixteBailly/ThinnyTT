@@ -75,7 +75,10 @@ export function folderNoteOf(
   checking: boolean,
   knownName: string,
   canPick: boolean,
+  picking: boolean = false,
 ): string {
+  // While the panel of the Mac is open, the sheet says so: it is waiting for it, not hanging.
+  if (picking) return ntr(lang, "projectsPicking");
   if (checking) return ntr(lang, "projectsDetecting");
   if (folder?.state === "missing") return ntr(lang, "projectsFolderMissing");
   if (folder?.state === "known") return ntr(lang, "projectsFolderKnown", { name: knownName });
@@ -90,7 +93,9 @@ export function detectNoteOf(
   detection: DetectProjectsResponse | null,
   detecting: boolean,
   canPick: boolean,
+  picking: boolean = false,
 ): string {
+  if (picking) return ntr(lang, "projectsPicking");
   if (detecting) return ntr(lang, "projectsDetecting");
   if (!detection) return ntr(lang, canPick ? "projectsPathNeededPick" : "projectsPathNeeded");
   const count = detection.projects.length;
@@ -155,6 +160,8 @@ export const AddProjectSheet: React.FC<AddProjectSheetProps> = ({ lang, projects
   const [detecting, setDetecting] = useState(false);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState(false);
+  // True while the panel of folders of the Mac is open: the sheet waits for the shell to answer.
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const pathRef = useRef<HTMLInputElement | null>(null);
   // The last path asked of the daemon, and the number of the last reading: an answer that comes
@@ -178,7 +185,7 @@ export const AddProjectSheet: React.FC<AddProjectSheetProps> = ({ lang, projects
 
   const knownByPath = new Map(projects.map((project) => [project.path, project.name]));
   const canPick = isNativeShellAvailable();
-  const busy = checking || detecting || adding;
+  const busy = checking || detecting || adding || picking;
 
   const checkFolder = async (raw: string) => {
     const value = raw.trim();
@@ -240,7 +247,14 @@ export const AddProjectSheet: React.FC<AddProjectSheetProps> = ({ lang, projects
   };
 
   const browse = async () => {
-    const picked = await pickFolder({ path: path.trim() || undefined });
+    setPicking(true);
+    let picked: string | null;
+    try {
+      picked = await pickFolder({ path: path.trim() || undefined });
+    } finally {
+      setPicking(false);
+    }
+    // Nothing when the panel was closed without a choice: the sheet stays as it was.
     if (picked === null) return;
     setPath(picked);
     if (mode === "folder") void checkFolder(picked);
@@ -280,8 +294,8 @@ export const AddProjectSheet: React.FC<AddProjectSheetProps> = ({ lang, projects
     }
   };
 
-  const folderNote = folderNoteOf(lang, folder, checking, folder ? (knownByPath.get(folder.path) ?? "") : "", canPick);
-  const detectNote = detectNoteOf(lang, detection, detecting, canPick);
+  const folderNote = folderNoteOf(lang, folder, checking, folder ? (knownByPath.get(folder.path) ?? "") : "", canPick, picking);
+  const detectNote = detectNoteOf(lang, detection, detecting, canPick, picking);
 
   return (
     <div

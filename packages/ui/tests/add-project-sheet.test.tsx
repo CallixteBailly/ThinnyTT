@@ -180,6 +180,13 @@ describe("what the sheet says under its folder", () => {
   test("asks for a folder, then says what the daemon answered of it", () => {
     expect(folderNoteOf("fr", null, false, "", false)).toBe("Écris le chemin d'un dossier.");
     expect(folderNoteOf("fr", null, false, "", true)).toBe("Écris le chemin d'un dossier, ou parcours ton Mac.");
+    // While the panel of the Mac is open, the sheet says that it waits for it.
+    expect(folderNoteOf("fr", null, false, "", true, true)).toBe(
+      "Le panneau de dossiers est ouvert : choisis un dossier, ou annule-le.",
+    );
+    expect(folderNoteOf("en", { path: "/a", state: "ready" }, false, "", true, true)).toBe(
+      "The folder panel is open: choose a folder, or cancel it.",
+    );
     expect(folderNoteOf("fr", null, true, "", false)).toBe("Lecture du dossier…");
     expect(folderNoteOf("fr", { path: "/a", state: "missing" }, false, "", false)).toBe(
       "Ce dossier n'existe pas, ou n'est pas un dossier.",
@@ -192,6 +199,9 @@ describe("what the sheet says under its folder", () => {
   test("counts the projects a reading found, and says when it stopped at its budget", () => {
     expect(detectNoteOf("fr", null, false, false)).toBe("Écris le chemin d'un dossier.");
     expect(detectNoteOf("fr", null, true, false)).toBe("Lecture du dossier…");
+    expect(detectNoteOf("fr", READING, false, true, true)).toBe(
+      "Le panneau de dossiers est ouvert : choisis un dossier, ou annule-le.",
+    );
     const none = { ...READING, projects: [], scanned: 40 };
     expect(detectNoteOf("fr", none, false, false)).toBe("Aucun projet trouvé dans ce dossier.");
     const one = { ...READING, projects: DETECTED.slice(0, 1) };

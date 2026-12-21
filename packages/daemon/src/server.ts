@@ -778,15 +778,19 @@ async function handleByokCustomRoute(
   const existing = providerId === null ? null : byokCustomProvider(list(), providerId);
 
   if (readingModels) {
-    // The models an address serves, read with the key typed or the saved one. The address of the
-    // request wins: a provider not written yet gives its own. Nothing of the reading is kept, the
-    // sheet writes its models with the provider.
+    // The models an address serves, read with the key typed in the sheet. The key saved for the
+    // provider is read only when the address asked is the one it was saved for: a key never goes
+    // to an address the owner is still writing. An address not written yet gives its models with
+    // the typed key, or with none. Nothing of the reading is kept; the sheet writes its models
+    // with the provider.
     if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
     const body = await parseJsonBody(req);
-    const baseUrl = normalizeByokCustomBaseUrl(bodyText(body.baseUrl)) || existing?.baseUrl || "";
+    const asked = normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    const baseUrl = asked || existing?.baseUrl || "";
     if (!baseUrl) return jsonResponse(req, { ok: false, error: "Endpoint refused" });
     const typed = bodyText(body.value);
-    const key = typed || (existing ? (await resolveByokKey(byokKeys, process.env, existing.id))?.key ?? "" : "");
+    const saved = existing && baseUrl === existing.baseUrl ? await resolveByokKey(byokKeys, process.env, existing.id) : null;
+    const key = typed || saved?.key || "";
     let read: string[];
     try {
       read = await listCustomModels({ baseUrl, ...(key ? { apiKey: key } : {}) });
@@ -838,17 +842,30 @@ async function handleByokCustomRoute(
   }
 
   if (method === "DELETE") {
-    // A provider is erased with its key, and the lanes that named it come back to auto.
+    // A provider is erased with its key, and the lanes that named it come back to auto. The key
+    // goes first: were the settings not to be written then, the provider would still be there, to
+    // be erased again, and no key would stay in the Keychain with no provider left to name it.
+    await byokKeys.delete(existing.id);
     const settings = db.getSettings();
     const rest = list().filter((entry) => entry.id !== existing.id);
     writeList(rest, {
       byokFlash: settings.byokFlash.providerId === existing.id ? { providerId: "auto", model: "" } : settings.byokFlash,
       byokDeep: settings.byokDeep.providerId === existing.id ? { providerId: "auto", model: "" } : settings.byokDeep,
     });
-    await byokKeys.delete(existing.id);
     return jsonResponse(req, { removed: true });
   }
   return jsonResponse(req, { error: "Method not allowed" }, 405);
+}
+
+/**
+ * The writings of the list of the custom providers one after the other: each reads the list and
+ * writes it whole, so two at once would lose one. The readings of models are not held.
+ */
+let customProviderWrites: Promise<unknown> = Promise.resolve();
+function oneCustomProviderWriteAtATime(write: () => Promise<Response>): Promise<Response> {
+  const answer = customProviderWrites.then(write, write);
+  customProviderWrites = answer.catch(() => undefined);
+  return answer;
 }
 
 async function handleApiRequest(
@@ -889,7 +906,9 @@ async function handleApiRequest(
   }
   const byokCustomMatch = pathname.match(/^\/api\/byok\/custom(?:\/([^/]+))?$/);
   if (byokCustomMatch) {
-    return await handleByokCustomRoute(req, method, byokCustomMatch[1] ?? null, false, orchestrator, byokKeys);
+    return await oneCustomProviderWriteAtATime(() =>
+      handleByokCustomRoute(req, method, byokCustomMatch[1] ?? null, false, orchestrator, byokKeys),
+    );
   }
 
   if (pathname.startsWith("/api/connectors/")) {
@@ -1035,12 +1054,14 @@ async function handleApiRequest(
     }
     const added: ProjectRecord[] = [];
     const failed: Array<{ path: string; error: string }> = [];
-    for (const path of paths) {
+    for (const written of paths) {
+      // A path written from the home (`~/...`) is read as such, as the detection read it.
+      const path = expandHomePath(written);
       try {
         if (!existsSync(path)) throw new Error("Folder not found");
         added.push(await orchestrator.addProject({ path }));
       } catch (error) {
-        failed.push({ path, error: error instanceof Error ? error.message : "Folder not added" });
+        failed.push({ path: written, error: error instanceof Error ? error.message : "Folder not added" });
       }
     }
     return jsonResponse(req, { added, failed }, 201);

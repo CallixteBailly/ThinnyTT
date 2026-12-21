@@ -49,8 +49,10 @@ folder("iota");
 // A repository of a worktree: `.git` is a file there.
 touch("kappa/.git", "kappa/package.json");
 touch("mu/Project.toml", "nu/App.sln", "nested/deep/omega/package.json");
-// What a project builds, a hidden folder, and a symbolic link: never entered.
-touch("dist/x/package.json", "hidden/.dot/package.json");
+// What a project builds under a project, and a hidden folder: never entered.
+touch("nested/dist/y/package.json", "hidden/.dot/package.json");
+// Under the root the owner chose, `dist` and `target` can be the name of a project: they are read.
+touch("dist/x/package.json", "target/Cargo.toml");
 folder("lambda");
 symlinkSync(at("gamma"), at("lambda/linked"));
 
@@ -66,6 +68,7 @@ describe("the reading of the projects of a folder", () => {
       "alpha",
       "beta",
       "delta",
+      "dist/x",
       "epsilon",
       "eta",
       "gamma",
@@ -73,6 +76,7 @@ describe("the reading of the projects of a folder", () => {
       "mu",
       "nested/deep/omega",
       "nu",
+      "target",
       "zeta",
     ]);
     expect(found.alpha).toMatchObject({ name: "alpha", kinds: ["git", "node"], markers: [".git", "package.json"] });
@@ -80,6 +84,7 @@ describe("the reading of the projects of a folder", () => {
     expect(found.gamma?.kinds).toEqual(["rust"]);
     expect(found.delta?.kinds).toEqual(["go"]);
     expect(found.epsilon?.kinds).toEqual(["swift"]);
+    expect(found.target?.kinds).toEqual(["rust"]);
     expect(found.zeta?.kinds).toEqual(["unity"]);
     expect(found.kappa?.kinds).toEqual(["git", "node"]);
     expect(found.mu?.kinds).toEqual(["julia"]);
@@ -123,8 +128,20 @@ describe("the reading of the projects of a folder", () => {
     expect(paths.some((path) => path.includes("/node_modules/"))).toBe(false);
     expect(paths.some((path) => path.includes("/.venv/"))).toBe(false);
     expect(paths.some((path) => path.includes("/__pycache__/"))).toBe(false);
-    expect(paths.some((path) => path.includes("/dist/"))).toBe(false);
+    expect(paths).not.toContain(at("nested/dist/y"));
     expect(paths.some((path) => path.includes("/.dot/"))).toBe(false);
+  });
+
+  test("under the root the owner chose, a folder is read whatever its name, save a hidden one or one of dependencies", async () => {
+    // `dist` and `target` are names a project can bear: read at the first level, passed over under a project.
+    const paths = (await detectProjects(tree)).projects.map((project) => project.path);
+    expect(paths).toContain(at("dist/x"));
+    expect(paths).toContain(at("target"));
+    expect(paths).not.toContain(at("nested/dist/y"));
+    // Built under the hidden folder, so that the readings of the whole tree above are not changed.
+    touch("hidden/root-deps/node_modules/left/package.json", "hidden/root-deps/vendor/kept/package.json", "hidden/root-deps/out/App.sln");
+    const names = (await detectProjects(at("hidden/root-deps"))).projects.map((project) => project.path);
+    expect(names).toEqual([at("hidden/root-deps/out")]);
   });
 
   test("stops at its budget and says so: what it found by then stands", async () => {
@@ -224,10 +241,12 @@ describe("the routes of the detection of projects", () => {
       projects: Array<{ path: string; name: string; kinds: string[]; markers: string[]; known: boolean }>;
     };
     expect(found.root).toBe(at("nested"));
-    expect(found.scanned).toBe(3);
+    // The root, its two folders, and what they hold: `dist` is read at the first level.
+    expect(found.scanned).toBe(5);
     expect(found.truncated).toBe(false);
     expect(found.projects).toEqual([
       { path: at("nested/deep/omega"), name: "omega", kinds: ["node"], markers: ["package.json"], known: false },
+      { path: at("nested/dist/y"), name: "y", kinds: ["node"], markers: ["package.json"], known: false },
     ]);
 
     const added = await fetch(`${baseUrl}/api/projects`, {

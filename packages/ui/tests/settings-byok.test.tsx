@@ -3,7 +3,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS, type ByokProviderStatus, type ByokProvidersPayload, type ThinnySettings } from "@thinnytt/shared";
 import { ByokPane } from "../src/components/settings/ByokPane";
-import { CustomProviderSheet, byokCustomFailure, modelsOfText } from "../src/components/settings/CustomProviderSheet";
+import { CustomProviderSheet, byokCustomFailure, modelsOfText, modelsReadInput } from "../src/components/settings/CustomProviderSheet";
 import { SETTINGS_GROUPS, SETTINGS_TABS, SettingsPanel, tabAttention } from "../src/components/SettingsPanel";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { searchSettings } from "../src/components/settings/settingsNav";
@@ -353,6 +353,27 @@ describe("the words of the sheet", () => {
   test("read the models of a text one per line or parted by a comma, each once", () => {
     expect(modelsOfText("model-a\nmodel-b, model-a\n\n model-c ")).toEqual(["model-a", "model-b", "model-c"]);
     expect(modelsOfText("")).toEqual([]);
+  });
+
+  test("ask the models of a provider written by its id alone while its address is its own, and of any other address by that address", () => {
+    const written = { id: "custom", baseUrl: "https://gateway.example.com/v1" };
+    // The address of the provider, as it is saved: the daemon may use the key it saved for it.
+    expect(modelsReadInput(written, "https://gateway.example.com/v1", "")).toEqual({ providerId: "custom" });
+    expect(modelsReadInput(written, "https://gateway.example.com/v1", " own-key ")).toEqual({
+      providerId: "custom",
+      value: "own-key",
+    });
+    // Another address, a provider not written yet, a provider without an address: the address
+    // alone, and the key typed alone with it.
+    expect(modelsReadInput(written, "https://gateway.example.com/other/v1", "")).toEqual({
+      baseUrl: "https://gateway.example.com/other/v1",
+    });
+    expect(modelsReadInput(written, "https://gateway.example.com/other/v1", "own-key")).toEqual({
+      baseUrl: "https://gateway.example.com/other/v1",
+      value: "own-key",
+    });
+    expect(modelsReadInput(null, "http://localhost:11434/v1", "")).toEqual({ baseUrl: "http://localhost:11434/v1" });
+    expect(modelsReadInput({ id: "custom-2" }, "http://localhost:11434/v1", "")).toEqual({ baseUrl: "http://localhost:11434/v1" });
   });
 });
 

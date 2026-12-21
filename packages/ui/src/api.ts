@@ -1454,9 +1454,10 @@ export const api = {
   },
 
   /**
-   * Reads the models an address serves (`GET /models` of the endpoint): the address of a provider
-   * the owner adds, or the one of a provider written already. The key typed goes to that endpoint
-   * alone, and the saved one is used otherwise. Nothing is kept: the sheet writes its models.
+   * Reads the models an address serves (`GET /models` of the endpoint). With `providerId`, the
+   * address is the one of that provider and its saved key may serve; with `baseUrl`, an address
+   * being written, the key typed (`value`) goes there alone. Nothing is kept: the sheet writes its
+   * models with the provider.
    */
   async readByokCustomModels(input: {
     providerId?: string;

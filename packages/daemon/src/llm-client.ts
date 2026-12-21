@@ -560,6 +560,41 @@ const CUSTOM_MODELS_MAX = 500;
 const CUSTOM_MODELS_BYTES_MAX = 2_000_000;
 
 /**
+ * The body of an answer as text, and no more than `maxBytes` of it: what comes past is neither
+ * read nor kept, and the call is cut. A body may be long without saying how long it is.
+ */
+async function readBounded(res: Response, maxBytes: number): Promise<string> {
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new LlmApiError("The answer of the endpoint is too large", null);
+  }
+  if (!res.body) return await res.text();
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) throw new LlmApiError("The answer of the endpoint is too large", null);
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    if (error instanceof LlmApiError) throw error;
+    throw new LlmApiError(`Network error: ${error instanceof Error ? error.message : "unknown"}`, null);
+  }
+  const joined = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+
+/**
  * The ids of the models an endpoint that speaks the dialect of OpenAI serves (`GET /models`), in
  * the order it gives them. A failure is an `LlmApiError` that quotes nothing of the key.
  */
@@ -579,7 +614,7 @@ export async function listCustomModels(options: CustomModelsOptions): Promise<st
       signal: controller.signal,
     });
     if (!res.ok) await raiseForStatus(res, apiKey);
-    return await res.text();
+    return await readBounded(res, CUSTOM_MODELS_BYTES_MAX);
   })();
   // The attempt is read once by the race below; when the deadline wins, its failure is not one
   // nobody looked at.
@@ -601,7 +636,7 @@ export async function listCustomModels(options: CustomModelsOptions): Promise<st
   }
   let body: unknown = null;
   try {
-    body = JSON.parse(text.slice(0, CUSTOM_MODELS_BYTES_MAX)) as unknown;
+    body = JSON.parse(text) as unknown;
   } catch {
     // A body that is not a list says nothing worth quoting.
     throw new LlmApiError("The endpoint did not answer with a list of models", null);

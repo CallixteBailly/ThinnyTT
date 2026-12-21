@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { BYOK_CUSTOM_PROVIDERS_MAX, type AgentAvailability, type AgentType, type ThinnySettings } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
-import { MemoryByokKeyStore } from "../src/byok";
+import { MemoryByokKeyStore, type ByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
 import { JarvisSupervisor } from "../src/jarvis";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -82,7 +82,7 @@ async function withoutKeyVariables<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function startServer(settings: Partial<ThinnySettings> = {}) {
+async function startServer(settings: Partial<ThinnySettings> = {}, keyStore?: ByokKeyStore) {
   const db = new ThinnyDatabase(":memory:");
   db.updateSettings({
     language: "fr",
@@ -92,7 +92,7 @@ async function startServer(settings: Partial<ThinnySettings> = {}) {
     ...settings,
   });
   const orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false });
-  const byokKeys = new MemoryByokKeyStore();
+  const byokKeys = keyStore ?? new MemoryByokKeyStore();
   const jarvis = new JarvisSupervisor(orchestrator, { byokKeys });
   handle = await createDaemonServer({
     port: 0,
@@ -566,14 +566,27 @@ describe("the providers the owner adds by hand", () => {
           baseUrl: "http://gateway.example.com/v1",
         });
         expect(refusedAddress.json).toEqual({ ok: false, error: "Endpoint refused" });
-        // The address of the request wins over the one of the provider written.
+        // An address other than that of the provider is asked with the key typed alone: the key saved
+        // for the provider never goes to an address the owner is still writing.
+        const other = await callJson(baseUrl, "/api/byok/custom/custom/models", "POST", headers, {
+          baseUrl: "https://gateway.example.com/same/v1",
+        });
+        expect(other.status).toBe(200);
+        expect(other.json).toEqual({ ok: true, models: ["model-a", "model-b", "model-c"] });
+        expect(asked.at(-1)).toEqual({ url: "https://gateway.example.com/same/v1/models", authorization: undefined });
         await callJson(baseUrl, "/api/byok/custom/custom/models", "POST", headers, {
           baseUrl: "https://gateway.example.com/same/v1",
+          value: TYPED_KEY,
         });
         expect(asked.at(-1)).toEqual({
           url: "https://gateway.example.com/same/v1/models",
-          authorization: `Bearer ${OWN_KEY}`,
+          authorization: `Bearer ${TYPED_KEY}`,
         });
+        // The address of the provider written, given again as it is, is asked with its saved key.
+        await callJson(baseUrl, "/api/byok/custom/custom/models", "POST", headers, {
+          baseUrl: "https://gateway.example.com/v1/",
+        });
+        expect(asked.at(-1)).toEqual({ url: "https://gateway.example.com/v1/models", authorization: `Bearer ${OWN_KEY}` });
         // Nothing was written for a reading.
         expect((await readSettings(baseUrl, headers)).byokCustomProviders.map((provider) => provider.id)).toEqual([
           "custom",
@@ -667,6 +680,59 @@ describe("the providers the owner adds by hand", () => {
       expect(last.byokDeep).toEqual({ providerId: "auto", model: "" });
       expect(await byokKeys.get("custom")).toBeNull();
       expect((await callJson(baseUrl, "/api/byok/custom/custom", "DELETE", headers)).status).toBe(404);
+    });
+  });
+
+  test("two providers written at once are both kept, each with its own key", async () => {
+    await withoutKeyVariables(async () => {
+      const { baseUrl, headers, byokKeys } = await startServer();
+      const [first, second] = await Promise.all([
+        callJson(baseUrl, "/api/byok/custom", "POST", headers, {
+          name: "Gateway",
+          baseUrl: "https://gateway.example.com/v1",
+          apiKey: OWN_KEY,
+        }),
+        callJson(baseUrl, "/api/byok/custom", "POST", headers, {
+          name: "Ollama",
+          baseUrl: "http://localhost:11434/v1",
+          apiKey: TYPED_KEY,
+        }),
+      ]);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      const providers = (await readSettings(baseUrl, headers)).byokCustomProviders;
+      expect(providers.map((provider) => [provider.id, provider.name])).toEqual([
+        ["custom", "Gateway"],
+        ["custom-2", "Ollama"],
+      ]);
+      expect(await byokKeys.get("custom")).toBe(OWN_KEY);
+      expect(await byokKeys.get("custom-2")).toBe(TYPED_KEY);
+    });
+  });
+
+  test("a provider stays, with its key, when the key cannot be erased", async () => {
+    await withoutKeyVariables(async () => {
+      const kept = new MemoryByokKeyStore();
+      const unreachable: ByokKeyStore = {
+        get: (id) => kept.get(id),
+        set: (id, value) => kept.set(id, value),
+        saved: (id) => kept.saved(id),
+        delete: async () => {
+          throw new Error("Keychain unavailable");
+        },
+      };
+      const { baseUrl, headers } = await startServer({}, unreachable);
+      await callJson(baseUrl, "/api/byok/custom", "POST", headers, {
+        name: "Gateway",
+        baseUrl: "https://gateway.example.com/v1",
+        apiKey: OWN_KEY,
+      });
+
+      // The key goes first: not taken, the provider is not erased, and no key is left with no row to name it.
+      const erased = await callJson(baseUrl, "/api/byok/custom/custom", "DELETE", headers);
+      expect(erased.status).toBe(500);
+      expect(erased.text).not.toContain(OWN_KEY);
+      expect((await readSettings(baseUrl, headers)).byokCustomProviders.map((provider) => provider.id)).toEqual(["custom"]);
+      expect(await kept.get("custom")).toBe(OWN_KEY);
     });
   });
 });

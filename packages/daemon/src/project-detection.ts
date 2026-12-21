@@ -68,23 +68,27 @@ const LOOSE_SOURCES: ReadonlyArray<readonly [kind: string, extensions: string[]]
 /** How many sources of one language a folder needs to be read as a project of sources alone. */
 const LOOSE_MIN_FILES = 3;
 
-/**
- * The folders the reading never enters: what a project generates, keeps of its dependencies, or
- * builds. A hidden folder is never entered either.
- */
-const SKIPPED_DIRS: ReadonlySet<string> = new Set([
+/** What a project keeps of its dependencies: never read, wherever it sits. */
+const DEPENDENCY_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   "bower_components",
   "vendor",
   "vendors",
   "Pods",
   "Carthage",
+  "site-packages",
+]);
+
+/**
+ * What a project generates, builds or keeps of its environment. Passed over under a project; read
+ * under the root the owner chose, where `build`, `bin` or `target` can be the name of a project.
+ */
+const GENERATED_DIRS: ReadonlySet<string> = new Set([
   "DerivedData",
   "venv",
   "env",
   "virtualenv",
   "__pycache__",
-  "site-packages",
   "dist",
   "build",
   "out",
@@ -116,11 +120,13 @@ export function expandHomePath(input: string): string {
   return resolve(trimmed);
 }
 
-/** Whether the reading enters a folder. */
-function enters(name: string): boolean {
+/** Whether the reading enters a folder `depth` levels under the root. */
+function enters(name: string, depth: number): boolean {
   // A hidden folder holds what a tool keeps (a cache, a dependency), never a project to add.
   if (name.startsWith(".")) return false;
-  return !SKIPPED_DIRS.has(name) && !name.startsWith("cmake-build-");
+  if (DEPENDENCY_DIRS.has(name)) return false;
+  if (depth === 0) return true;
+  return !GENERATED_DIRS.has(name) && !name.startsWith("cmake-build-");
 }
 
 function matches(entryName: string, markerName: string): boolean {
@@ -202,7 +208,7 @@ export async function detectProjects(rootInput: string, options: DetectProjectsO
       if (item.depth >= maxDepth) continue;
       for (const entry of item.entries) {
         // A symbolic link is not a folder for `readdir`: it is never followed.
-        if (entry.isDirectory() && enters(entry.name)) {
+        if (entry.isDirectory() && enters(entry.name, item.depth)) {
           next.push({ dir: join(item.dir, entry.name), depth: item.depth + 1 });
         }
       }

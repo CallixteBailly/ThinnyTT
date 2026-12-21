@@ -484,4 +484,43 @@ describe("the models of an endpoint the owner adds", () => {
     expect((hung as Error).message).toBe("No answer in time");
     expect(performance.now() - started).toBeLessThan(5_000);
   });
+
+  test("an answer past its cap is cut, without being read whole", async () => {
+    // An endpoint that answers without end: the reading stops past two megabytes, and says why.
+    let cancelled = false;
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(1_000_000));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const streaming = (() => Promise.resolve(new Response(endless, { status: 200 }))) as unknown as typeof fetch;
+    const cut = await listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: streaming }).catch(
+      (error: unknown) => error,
+    );
+    expect((cut as Error).message).toBe("The answer of the endpoint is too large");
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(6);
+
+    // A size declared past the cap is refused before the body is asked for.
+    let asked = 0;
+    const announcing = (() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": "3000000" }),
+        body: {
+          getReader() {
+            asked += 1;
+            throw new Error("The body must not be read");
+          },
+        },
+      }) as unknown as Response) as unknown as typeof fetch;
+    await expect(listCustomModels({ baseUrl: "https://gateway.example.com/v1", fetchImpl: announcing })).rejects.toThrow("too large");
+    expect(asked).toBe(0);
+  });
 });
