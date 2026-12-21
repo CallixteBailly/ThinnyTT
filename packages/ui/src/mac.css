@@ -36,6 +36,27 @@
   border-color: var(--console-line-strong);
 }
 
+/* The primary and the destructive action keep their tone and their weight: the rule above paints
+   the other buttons alone, and left an action enabled reading like one disabled */
+.btn-go {
+  background: var(--signal-yellow);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.btn-go:hover {
+  background: var(--signal-yellow-hover);
+}
+
+.btn-danger {
+  background: var(--signal-red-dim);
+  border-color: transparent;
+}
+
+.btn-danger:hover {
+  background: var(--signal-red-hover);
+}
+
 .btn-sm {
   height: var(--h-control-sm);
 }

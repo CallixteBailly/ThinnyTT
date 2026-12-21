@@ -632,3 +632,26 @@ describe("The rules of the interface", () => {
     }
   });
 });
+
+describe("the sheet of the application of the Mac", () => {
+  test("keeps the tone of the primary and of the destructive action after its rule for every button", () => {
+    // Two rules of one class: the last written wins. The rule for every button had left an action
+    // enabled painted like any button, under a label written for its own tone, so that it read as
+    // disabled, while the disabled one kept its tone.
+    const source = withoutComments(macSheet);
+    const every = source.indexOf("\n.btn {");
+    expect(every).toBeGreaterThan(-1);
+    const tones: ReadonlyArray<readonly [string, string]> = [
+      [".btn-go", "var(--signal-yellow)"],
+      [".btn-danger", "var(--signal-red-dim)"],
+    ];
+    for (const [selector, tone] of tones) {
+      const at = source.indexOf(`\n${selector} {`, every);
+      expect(at, `${selector} is drawn again after .btn`).toBeGreaterThan(every);
+      const block = source.slice(at, source.indexOf("}", at));
+      expect(block.includes(`background: ${tone};`), `${selector} keeps its tone`).toBe(true);
+    }
+    const go = source.indexOf("\n.btn-go {");
+    expect(source.slice(go, source.indexOf("}", go)).includes("font-weight: 600;")).toBe(true);
+  });
+});
