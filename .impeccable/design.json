@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-14",
+  "generatedAt": "2026-12-21",
   "title": "Design System: ThinnyTT",
   "extensions": {
     "colorMeta": {
@@ -139,28 +139,28 @@
       },
       "console-well": {
         "role": "neutral",
-        "displayName": "Console Well",
+        "displayName": "Console Well (hollow controls)",
         "canonical": "#1a1917",
         "cssVar": "--console-well",
         "tonalRamp": ["#0d0b08", "#272521", "#44423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f1eee9"]
       },
       "console-ground": {
         "role": "neutral",
-        "displayName": "Console Ground",
+        "displayName": "Console Ground (content material)",
         "canonical": "#1f1e1c",
         "cssVar": "--console-ground",
         "tonalRamp": ["#0d0b08", "#272521", "#44423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f1eee9"]
       },
       "console-surface": {
         "role": "neutral",
-        "displayName": "Console Surface",
+        "displayName": "Console Surface (window material)",
         "canonical": "#262522",
         "cssVar": "--console-surface",
         "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#63615c", "#84827d", "#a7a59f", "#cbc9c3", "#f0eee9"]
       },
       "console-strip": {
         "role": "neutral",
-        "displayName": "Console Strip",
+        "displayName": "Console Strip (card material)",
         "canonical": "#2e2d29",
         "cssVar": "--console-strip",
         "tonalRamp": ["#0c0b08", "#262521", "#43423d", "#62615c", "#84827d", "#a6a59f", "#cbc9c3", "#f0eee9"]
@@ -181,7 +181,7 @@
       },
       "console-raise": {
         "role": "neutral",
-        "displayName": "Console Raise",
+        "displayName": "Console Raise (bezel, open row)",
         "canonical": "#45443e",
         "cssVar": "--console-raise",
         "tonalRamp": ["#0c0b08", "#262520", "#43423c", "#62615b", "#84827c", "#a6a59e", "#cac9c3", "#f0efe9"]
@@ -230,179 +230,170 @@
       }
     },
     "typographyMeta": {
-      "panel-title": { "displayName": "Panel Title", "purpose": "Heading of a generic panel (project view, Jarvis thread, New Session dialog)." },
-      "centre-title": { "displayName": "Centre Title", "purpose": "Centre header title (the settings included), session page title, New Session dialog heading." },
-      "fiche-title": { "displayName": "Fiche Title", "purpose": "Advanced fiche titles, scheduled task titles, report openers, Jarvis identity." },
-      "body": { "displayName": "Body", "purpose": "Rows, bubbles, fields, buttons, table cells; agent prose reads at 1.6 line-height." },
-      "label": { "displayName": "Label", "purpose": "Section heads, group heads, table headers, chips, tabs, state words, form labels." },
-      "micro": { "displayName": "Micro", "purpose": "The since label, fiche figures, bubble metadata, legends and flags." },
-      "mono": { "displayName": "Monospace", "purpose": "Tool names, commands, skill names, file chips, code, git diffs." }
+      "display": { "displayName": "Display", "purpose": "The welcome heading of Discuter and the six digits that pair the phone. Nothing else rises to 22px." },
+      "page": { "displayName": "Page Title", "purpose": "The title of a view in the band and the name of a project after its way back. One line." },
+      "title": { "displayName": "Title", "purpose": "The title of a session in the band, the title of the sheet, the band title of Discuter, the section headings of a page." },
+      "body": { "displayName": "Body", "purpose": "Source-list rows, list rows, bubbles, fields, buttons, lead sentences, agent answers." },
+      "small": { "displayName": "Small", "purpose": "Group heads of the source list (600), meta lines, counts, table headers, hints, notes, timestamps." },
+      "mono": { "displayName": "Monospace", "purpose": "What is typed or copied: commands, paths, tool names, file chips, identifiers as chips, code blocks, git diffs." }
     },
     "shadows": [
-      { "name": "shadow-1", "value": "0 1px 2px rgba(0, 0, 0, 0.24)", "purpose": "Resting card: approval and mission cards, Computer Use feed, schedule form." },
-      { "name": "shadow-2", "value": "0 4px 12px rgba(0, 0, 0, 0.3)", "purpose": "Raised shell: Jarvis composer, follow-up composer, Jump-to-latest pill." },
-      { "name": "shadow-3", "value": "0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28)", "purpose": "Overlay: modal, select menus, command menu, skill picker. A shadow never grows on hover." }
+      { "name": "shadow-1", "value": "0 1px 2px rgba(0, 0, 0, 0.24)", "purpose": "Resting card: the approval card and the mission card of a thread, the Computer Use feed. Lightens to rgba(40, 36, 24, 0.08) on a light theme." },
+      { "name": "shadow-2", "value": "0 4px 12px rgba(0, 0, 0, 0.3)", "purpose": "What opens over a view: the popover of the task bar, the command menu, the composer of a session page, the Jump-to-latest pill." },
+      { "name": "shadow-3", "value": "0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 8px rgba(0, 0, 0, 0.28)", "purpose": "Overlay: the sheet, select menus, the skill picker. A shadow never grows on hover." }
     ],
     "motion": [
-      { "name": "speed", "value": "150ms", "purpose": "The one duration of the system: colour, border, opacity, chevron rotation, the fold of the Simple board, the entry fade of a changed view. 0ms under prefers-reduced-motion." },
+      { "name": "speed", "value": "150ms", "purpose": "The one duration of the system: colour, border, opacity, chevron rotation. 0ms under prefers-reduced-motion." },
       { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "The one curve, paired with speed on every transition." },
-      { "name": "speed-press", "value": "120ms", "purpose": "The duration of the press of a standalone button: shorter than speed, so the control answers the hand at once. The movement is declared under prefers-reduced-motion: no-preference alone; under Reduce Motion the tone answers and nothing moves." },
-      { "name": "press", "value": "0.98", "purpose": "The scale of a standalone button while it is pressed: two per cent, never on hover. Rows, tabs, segments and chips change tone and never move." },
-      { "name": "motion-fast", "value": "120ms", "purpose": "The shortest arrival: the marker of the chosen day in the chart of the usage following the curve, a row of the Simple board fading where it stood." },
-      { "name": "motion", "value": "160ms", "purpose": "The common arrival: a row that arrives or makes room, the active fill carried from one choice to the next, the figures of the budget rolling, a card of approval arriving." },
-      { "name": "motion-slow", "value": "200ms", "purpose": "The longest duration of the system: a session of the Simple board travelling to its group, a state dot announcing its change once. Nothing goes over 200ms." },
-      { "name": "ease-arrive", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The curve of arrival, an exponential ease-out, paired with the three motion durations. Every scripted movement asks prefers-reduced-motion first and is cut under Reduce Motion (The Motion Rule, DESIGN.md)." }
+      { "name": "speed-press", "value": "120ms", "purpose": "The duration of the press of a standalone button: shorter than speed, so the control answers the hand at once. Declared under prefers-reduced-motion: no-preference alone." },
+      { "name": "press", "value": "0.98", "purpose": "The scale of a standalone button while it is pressed: two per cent, never on hover. A bezel also recedes one tone toward the ground; rows, tabs and segments change tone and never move." },
+      { "name": "motion-fast", "value": "120ms", "purpose": "The shortest arrival: the marker of the chosen day in the chart of the usage following the curve." },
+      { "name": "motion", "value": "160ms", "purpose": "The common arrival: the active fill carried from one choice to the next, the figures of the budget rolling, a card of approval arriving from four pixels above." },
+      { "name": "motion-slow", "value": "200ms", "purpose": "The longest duration of the system: a state circle announcing its change once, a choice waited for through a round trip. Nothing goes over 200ms." },
+      { "name": "ease-arrive", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The curve of arrival, an exponential ease-out, paired with the three motion durations. Every scripted movement asks prefersReducedMotion() first and is cut under Reduce Motion (The Motion Rule, DESIGN.md)." }
     ],
     "breakpoints": [
-      { "name": "window-list-narrow", "value": "max-width: 980px", "purpose": "The session list narrows from 280px to 240px." },
-      { "name": "centre-tight", "value": "container centre max-width: 649px", "purpose": "Header buttons show their icon only; a Simple row's tail and a fiche's extra figures hide." },
-      { "name": "centre-min", "value": "container centre max-width: 549px", "purpose": "The header summary line hides; the fiche's side column of figures hides." },
-      { "name": "centre-french", "value": "container centre 650px to 709px, :lang(fr)", "purpose": "In French the summary line hides while the button labels are back." },
-      { "name": "settings-narrow", "value": "container settings max-width: 639px", "purpose": "The settings in either shell: side padding steps to 16px, the control track narrows from 320px to 200px, and a field row stacks its field under the text." }
+      { "name": "window-min", "value": "900 x 600", "purpose": "The native window never goes below 900 x 600 (win.minSize); the reference frame is 1240 x 820, the content rect of the window." },
+      { "name": "settings-narrow", "value": "container settings max-width: 879px", "purpose": "The column of the settings pages comes back above the panes as a wrapping row, without its group headings and without the room it keeps for a dot." },
+      { "name": "session-wrap", "value": "container session max-width: 767px", "purpose": "The head of a session wraps: its actions pass under the title, flush right." },
+      { "name": "session-stack", "value": "container session max-width: 719px", "purpose": "An approval puts its buttons under its text; the facts of a report sheet fall to two columns (four tracks on two rows from 720 to 1049)." }
     ]
   },
   "components": [
     {
-      "name": "Primary Button",
-      "kind": "button",
-      "refersTo": "button-primary",
-      "description": "The one filled action of a view: New Session, Add Project, Send. Yellow at rest, lighter on hover, never lifted.",
-      "html": "<button class=\"ds-btn-primary\">Nouvelle session</button>",
-      "css": ".ds-btn-primary { background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; font-weight: 600; height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius, 8px); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn-primary:hover { background: var(--signal-yellow-hover, #ffc61a); } .ds-btn-primary:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; } .ds-btn-primary:disabled { background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); opacity: 0.55; cursor: not-allowed; }"
-    },
-    {
-      "name": "Secondary Button",
+      "name": "Button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Strip-toned action with a neutral border: Sync, Cancel, Deny. Hover steps the fill and the border up one tone.",
-      "html": "<button class=\"ds-btn\">Synchroniser</button>",
-      "css": ".ds-btn { background: var(--console-strip, #2e2d29); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; height: 32px; padding: 0 16px; border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius, 8px); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn:hover { background: var(--console-strip-hover, #35342f); border-color: var(--console-line-strong, #4a4943); } .ds-btn:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
-    },
-    {
-      "name": "Action Chip",
-      "kind": "button",
-      "refersTo": "action-chip",
-      "description": "The small written action (Open, Close, Archive, Retry): always visible at rest in muted ink, raised fill under the pointer.",
-      "html": "<button class=\"ds-chip\">Fermer</button>",
-      "css": ".ds-chip { height: 24px; padding: 0 8px; font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; background: var(--console-chip, var(--console-strip-hover, #35342f)); border: 0; border-radius: var(--radius-sm, 6px); color: var(--console-text-muted, #b9b6ac); white-space: nowrap; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-chip:hover { background: var(--console-chip-hover, var(--console-strip-active, #3b3a35)); color: var(--console-text, #f3f1ea); } .ds-chip:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
-    },
-    {
-      "name": "Filter Chip",
-      "kind": "chip",
-      "refersTo": "filter-chip",
-      "description": "State filter of the Advanced deck: a pill that names a state and counts its sessions.",
-      "html": "<button class=\"ds-filter ds-filter-on\">En cours <em>5</em></button> <button class=\"ds-filter\">Terminées <em>9</em></button>",
-      "css": ".ds-filter { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; background: transparent; border: 0; border-radius: var(--radius-pill, 999px); color: var(--console-text-muted, #b9b6ac); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-filter em { font-style: normal; font-weight: 400; } .ds-filter:hover { background: var(--console-strip, #2e2d29); color: var(--console-text, #f3f1ea); } .ds-filter-on, .ds-filter-on:hover { background: var(--console-strip-active, #3b3a35); color: var(--console-text, #f3f1ea); } .ds-filter:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+      "description": "The bezel button of the system (24px, one step forward, hairline) and its primary variant on Signal Yellow. Hover changes the fill only; pressed the bezel recedes and gives two per cent.",
+      "html": "<button class=\"ds-btn\">Fermer</button> <button class=\"ds-btn ds-btn-primary\">Envoyer</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 16px; background: var(--mac-bezel, var(--console-raise, #45443e)); color: var(--console-text, #f3f1ea); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius, 8px); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 13px; font-weight: 400; cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 120ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn:hover { background: var(--mac-bezel-hover, var(--console-raise-hover, #504f48)); } .ds-btn:active:not(:disabled) { background: var(--console-strip-active, #3b3a35); } @media (prefers-reduced-motion: no-preference) { .ds-btn:active:not(:disabled) { transform: scale(0.98); } } .ds-btn:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; } .ds-btn:disabled { opacity: 0.5; } .ds-btn-primary { background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); border-color: transparent; font-weight: 600; } .ds-btn-primary:hover, .ds-btn-primary:active { background: var(--signal-yellow-hover, #ffc61a); } .ds-btn-primary:disabled { opacity: 0.55; }"
     },
     {
       "name": "Segmented Control",
       "kind": "custom",
       "refersTo": "segmented-option",
-      "description": "Pill switch between two modes (Simple | Avancé, FR/EN). Unselected on ground, selected on strip-active.",
-      "html": "<div class=\"ds-seg\" role=\"group\"><button class=\"ds-seg-btn ds-seg-on\">Simple</button><button class=\"ds-seg-btn\">Avancé</button></div>",
-      "css": ".ds-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius-pill, 999px); } .ds-seg-btn { background: var(--console-ground, #1f1e1c); border: 0; border-radius: var(--radius-pill, 999px); color: var(--console-text-faint, #a3a096); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 12px; font-weight: 600; height: 24px; padding: 0 8px; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-seg-btn:hover { color: var(--console-text, #f3f1ea); background: var(--console-strip, #2e2d29); } .ds-seg-on, .ds-seg-on:hover { background: var(--console-strip-active, #3b3a35); color: var(--console-text, #f3f1ea); } .ds-seg-btn:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+      "description": "The segmented control of the system: a hollow track of 2px, segments of 20px, the open one coming forward without an edge. Used for the tabs of a session, the tabs of a project, the language and two-value settings.",
+      "html": "<div class=\"ds-seg\" role=\"group\" aria-label=\"Onglets\"><button class=\"ds-seg-btn ds-seg-on\" aria-pressed=\"true\">Transcript</button><button class=\"ds-seg-btn\" aria-pressed=\"false\">Tâches</button><button class=\"ds-seg-btn\" aria-pressed=\"false\">Diff</button></div>",
+      "css": ".ds-seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--mac-track, var(--console-well, #1a1917)); border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius, 8px); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); } .ds-seg-btn { height: 20px; padding: 0 8px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: var(--console-text-muted, #b9b6ac); font-family: inherit; font-size: 13px; font-weight: 500; cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-seg-btn:hover { background: var(--console-strip-hover, #35342f); color: var(--console-text, #f3f1ea); } .ds-seg-btn:active { background: var(--console-strip-hover, #35342f); color: var(--console-text, #f3f1ea); } .ds-seg-on, .ds-seg-on:hover { background: var(--mac-row-on, var(--console-raise, #45443e)); color: var(--console-text, #f3f1ea); } .ds-seg-btn:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; }"
     },
     {
-      "name": "Text Field",
+      "name": "Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "Recessed field on the well tone. Focus is its border stepping to the faint ink, never a ring; the caret is yellow.",
-      "html": "<input class=\"ds-field\" placeholder=\"Rechercher\" />",
-      "css": ".ds-field { width: 100%; height: 36px; padding: 0 8px; background: var(--console-well, #1a1917); border: 1px solid var(--console-line, #3a3934); border-radius: var(--radius, 8px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; caret-color: var(--signal-yellow, #f2b705); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-field::placeholder { color: var(--console-text-faint, #a3a096); } .ds-field:focus { outline: none; border-color: var(--console-text-faint, #a3a096); }"
+      "description": "A hollow field of the system: 24px on the well tone, bounded by the strong hairline. Focus draws the ring of the system (the mark yellow at a third) and changes no border; the caret is yellow.",
+      "html": "<input class=\"ds-field\" placeholder=\"Rechercher un réglage\" />",
+      "css": ".ds-field { width: 100%; height: 24px; padding: 0 8px; background: var(--mac-field, var(--console-well, #1a1917)); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius-sm, 6px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 13px; caret-color: var(--signal-yellow, #f2b705); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-field::placeholder { color: var(--console-text-faint, #a3a096); } .ds-field:focus { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; border-color: var(--console-line-strong, #4a4943); }"
     },
     {
-      "name": "Simple Row",
+      "name": "Checklist Row",
       "kind": "custom",
-      "refersTo": "simple-row",
-      "description": "One row of the Simple dashboard: round state dot, title, state sentence, time spent in the state. Hover fills one tonal step.",
-      "html": "<article class=\"ds-row\"><span class=\"ds-row-dot\" style=\"background: var(--signal-yellow, #f2b705)\"></span><span class=\"ds-row-main\"><span class=\"ds-row-title\">Correction du menu mobile</span><span class=\"ds-row-sub\"><span>En cours : modifie src/Header.tsx</span><span class=\"ds-row-tail\"> · Site-vitrine · ZCode</span></span></span><span class=\"ds-row-time\"><b>5 h</b><span>depuis</span></span></article>",
-      "css": ".ds-row { display: flex; align-items: stretch; gap: 16px; padding: 8px 16px; border-radius: var(--radius-lg, 12px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-row:hover { background: var(--console-strip, #2e2d29); } .ds-row-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; } .ds-row-main { flex: 1; min-width: 0; } .ds-row-title { display: block; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-row-sub { display: flex; min-width: 0; font-size: 12px; color: var(--console-text-muted, #b9b6ac); line-height: 16px; } .ds-row-tail { flex: none; white-space: nowrap; color: var(--console-text-faint, #a3a096); } .ds-row-time { flex: none; min-width: 64px; text-align: right; } .ds-row-time b { display: block; font-size: 14px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; } .ds-row-time span { display: block; font-size: 11px; color: var(--console-text-faint, #a3a096); line-height: 16px; }"
+      "refersTo": "checklist-row",
+      "description": "The signature move: a circle of 16px beside a row, open while the work waits, an open ring while it waits for the owner, filled while it runs, filled and ticked once it is done. The colour stays in the mark alone; the mark stands outside the head so a long title wraps under itself.",
+      "html": "<div class=\"ds-check-row\"><span class=\"ds-check ds-check-run\" aria-hidden=\"true\"></span><span class=\"ds-check-main\"><b>Simpccable</b><span>modifie src/App.tsx</span></span><button class=\"ds-check-chip\">Ouvrir</button></div><div class=\"ds-check-row\"><span class=\"ds-check ds-check-wait\" aria-hidden=\"true\"></span><span class=\"ds-check-main\"><b>Mission de veille</b><span>attend un accord</span></span><button class=\"ds-check-chip\">Ouvrir</button></div><div class=\"ds-check-row\"><span class=\"ds-check ds-check-done\" aria-hidden=\"true\"></span><span class=\"ds-check-main\"><b>Audit des images</b><span>12 images allégées</span></span><button class=\"ds-check-chip\">Ouvrir</button></div>",
+      "css": ".ds-check-row { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 8px 16px; background: var(--mac-card, var(--console-strip, #2e2d29)); border-radius: var(--radius-lg, 12px); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); color: var(--console-text, #f3f1ea); transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-check-row:hover { background: var(--mac-row-hover, var(--console-strip-hover, #35342f)); } .ds-check-row + .ds-check-row { margin-top: 8px; } .ds-check { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; } .ds-check-run { background: var(--signal-yellow, #f2b705); } .ds-check-wait { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mark-yellow, #f2b705); } .ds-check-done { background: var(--signal-green, #4cc38a); } .ds-check-done::after { content: \"\"; position: absolute; top: 2px; left: 4.5px; width: 4px; height: 8px; border-right: 2px solid var(--on-yellow, #1b1d21); border-bottom: 2px solid var(--on-yellow, #1b1d21); transform: rotate(45deg); } .ds-check-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-left: 4px; } .ds-check-main b { font-size: 13px; font-weight: 600; } .ds-check-main span { font-size: 11px; color: var(--console-text-muted, #b9b6ac); } .ds-check-chip { flex: none; height: 20px; padding: 0 8px; border: 0; border-radius: var(--radius-sm, 6px); background: var(--console-chip, var(--console-strip-hover, #35342f)); color: var(--console-text-muted, #b9b6ac); font-family: inherit; font-size: 11px; cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-check-chip:hover { background: var(--console-chip-hover, var(--console-strip-active, #3b3a35)); color: var(--console-text, #f3f1ea); } .ds-check-chip:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; }"
     },
     {
-      "name": "Session Fiche",
+      "name": "Inset Grouped List",
       "kind": "card",
-      "refersTo": "fiche",
-      "description": "The Advanced dashboard card: one tonal step lighter than the centre, no border and no shadow, state told by the dot and the word.",
-      "html": "<article class=\"ds-fiche\"><div class=\"ds-fiche-main\"><span class=\"ds-fiche-line\"><i class=\"ds-fiche-dot\" style=\"background: var(--signal-green, #4cc38a)\"></i><span class=\"ds-fiche-title\">Audit des images du site</span><span class=\"ds-fiche-state\" style=\"color: var(--signal-green, #4cc38a)\">Terminé</span></span><span class=\"ds-fiche-summary\">12 images trop lourdes, 4 Mo à gagner</span><span class=\"ds-fiche-foot\"><span class=\"ds-fiche-meta\">Site-vitrine · ZCode</span><button class=\"ds-chip ds-chip-raised\">Fermer</button><button class=\"ds-chip ds-chip-raised\">Archiver</button></span></div><div class=\"ds-fiche-side\"><b>10 h</b><span>tour 10 min 40</span><span>$0,31</span></div></article>",
-      "css": ".ds-fiche { display: flex; gap: 16px; padding: 16px; background: var(--console-strip, #2e2d29); border-radius: var(--radius-lg, 12px); color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-fiche:hover { background: var(--console-strip-hover, #35342f); } .ds-fiche-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; } .ds-fiche-line { display: flex; align-items: center; gap: 8px; min-width: 0; } .ds-fiche-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; } .ds-fiche-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; line-height: 22px; } .ds-fiche-state { flex: none; font-size: 12px; font-weight: 600; } .ds-fiche-summary { font-size: 12px; color: var(--console-text-muted, #b9b6ac); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-fiche-foot { display: flex; align-items: center; gap: 8px; min-height: 24px; } .ds-fiche-meta { flex: 1; min-width: 0; font-size: 12px; color: var(--console-text-faint, #a3a096); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-chip-raised { background: transparent; } .ds-chip-raised:hover { background: var(--console-raise, #45443e); color: var(--console-text, #f3f1ea); } .ds-fiche-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; } .ds-fiche-side b { font-size: 14px; font-weight: 600; line-height: 22px; font-variant-numeric: tabular-nums; } .ds-fiche-side span { font-size: 12px; color: var(--console-text-faint, #a3a096); line-height: 16px; font-variant-numeric: tabular-nums; }"
+      "refersTo": "inset-list",
+      "description": "A list is one inset card: the card material, 12px corners, no border, and its rows parted by a hairline that starts and ends 16px inside the card. No box sits inside the box.",
+      "html": "<div class=\"ds-list\"><div class=\"ds-list-row\"><span class=\"ds-list-title\">Projets</span><span class=\"ds-list-count\">4</span></div><div class=\"ds-list-row\"><span class=\"ds-list-title\">Tâches</span><span class=\"ds-list-count\">2</span></div></div>",
+      "css": ".ds-list { display: flex; flex-direction: column; overflow: hidden; background: var(--mac-card, var(--console-strip, #2e2d29)); border-radius: var(--radius-lg, 12px); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); } .ds-list-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; color: var(--console-text, #f3f1ea); font-size: 13px; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-list-row:hover { background: var(--mac-row-hover, var(--console-strip-hover, #35342f)); } .ds-list-row + .ds-list-row::before { content: \"\"; position: absolute; top: 0; right: 16px; left: 16px; height: 1px; background: var(--console-line, #3a3934); } .ds-list-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-list-count { flex: none; color: var(--console-text-faint, #a3a096); font-variant-numeric: tabular-nums; }"
     },
     {
-      "name": "Jarvis Composer",
-      "kind": "custom",
-      "refersTo": "composer-shell",
-      "description": "The signature shell at the foot of every view: a raised rounded composer holding the round mic, the input and the yellow Send.",
-      "html": "<form class=\"ds-composer\"><button class=\"ds-mic\" type=\"button\" aria-label=\"Micro\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"4\" height=\"7\" rx=\"2\"></rect><path d=\"M4 8a4 4 0 0 0 8 0\"></path><line x1=\"8\" y1=\"12\" x2=\"8\" y2=\"14\"></line><line x1=\"5.5\" y1=\"14\" x2=\"10.5\" y2=\"14\"></line></svg></button><input class=\"ds-composer-input\" placeholder=\"Donnez un ordre à Jarvis\" /><button class=\"ds-send\" type=\"submit\">Envoyer</button></form>",
-      "css": ".ds-composer { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 4px 0 8px; background: var(--console-surface, #262522); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius-xl, 16px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-composer:focus-within { border-color: var(--console-text-faint, #a3a096); } .ds-mic { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 50%; color: var(--signal-yellow, #f2b705); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-mic:hover { background: var(--console-strip, #2e2d29); } .ds-composer-input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; color: var(--console-text, #f3f1ea); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; caret-color: var(--signal-yellow, #f2b705); } .ds-composer-input::placeholder { color: var(--console-text-faint, #a3a096); } .ds-composer-input:focus { outline: none; } .ds-send { flex: none; height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-lg, 12px); background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); font-size: 14px; font-weight: 600; cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-send:hover { background: var(--signal-yellow-hover, #ffc61a); }"
+      "name": "Settings Group",
+      "kind": "card",
+      "refersTo": "settings-group",
+      "description": "A group of the settings: its heading and sentence, then an inset card of rows parted by hairlines, the control flush right on the shared track. A change applies at once; no Save button exists.",
+      "html": "<section class=\"ds-set\"><h3 class=\"ds-set-title\">Langue</h3><p class=\"ds-set-hint\">La langue de la console, de la voix et des réponses de l'assistant.</p><div class=\"ds-set-rows\"><div class=\"ds-set-row\"><div class=\"ds-set-text\"><span class=\"ds-set-label\">Voix de l'assistant</span><span class=\"ds-set-desc\">Lue par la voix du système.</span></div><input class=\"ds-set-switch\" type=\"checkbox\" role=\"switch\" checked aria-label=\"Voix de l'assistant\" /></div><div class=\"ds-set-row\"><div class=\"ds-set-text\"><span class=\"ds-set-label\">Réponses en texte</span><span class=\"ds-set-desc\">Chaque réponse est aussi écrite.</span></div><input class=\"ds-set-switch\" type=\"checkbox\" role=\"switch\" aria-label=\"Réponses en texte\" /></div></div></section>",
+      "css": ".ds-set { display: flex; flex-direction: column; gap: 4px; max-width: 880px; font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); } .ds-set-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--console-text, #f3f1ea); } .ds-set-hint { margin: 0 0 4px; max-width: 58ch; font-size: 11px; line-height: 1.5; color: var(--console-text-muted, #b9b6ac); text-wrap-style: pretty; } .ds-set-rows { padding: 0 16px; background: var(--mac-card, var(--console-strip, #2e2d29)); border-radius: var(--radius-lg, 12px); } .ds-set-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 8px 0; } .ds-set-row + .ds-set-row { border-top: 1px solid var(--console-line, #3a3934); } .ds-set-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ds-set-label { font-size: 13px; color: var(--console-text, #f3f1ea); } .ds-set-desc { font-size: 11px; line-height: 1.5; color: var(--console-text-muted, #b9b6ac); } .ds-set-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border: 0; border-radius: var(--radius-pill, 999px); background: var(--console-raise, #45443e); cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-set-switch::before { content: \"\"; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--console-text, #f3f1ea); transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-set-switch:checked { background: var(--signal-yellow, #f2b705); } .ds-set-switch:checked::before { background: var(--on-yellow, #1b1d21); transform: translateX(16px); } .ds-set-switch:hover:not(:disabled, :checked) { background: var(--console-raise-hover, #504f48); } .ds-set-switch:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; }"
     },
     {
-      "name": "Settings Switch",
+      "name": "Composer",
       "kind": "custom",
-      "refersTo": "switch",
-      "description": "The switch of the settings page: off a neutral raised track with the ivory knob, on Signal Yellow with the on-yellow knob slid right. Nothing lifts.",
-      "html": "<input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" checked aria-label=\"Example setting\" /> <input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" aria-label=\"Example setting off\" />",
-      "css": ".ds-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border: 0; border-radius: var(--radius-pill, 999px); background: var(--console-raise, #45443e); cursor: pointer; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-switch::before { content: \"\"; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--console-text, #f3f1ea); transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-switch:checked { background: var(--signal-yellow, #f2b705); } .ds-switch:checked::before { background: var(--on-yellow, #1b1d21); transform: translateX(16px); } .ds-switch:hover:not(:disabled, :checked) { background: var(--console-raise-hover, #504f48); } .ds-switch:disabled { cursor: not-allowed; opacity: 0.55; } .ds-switch:focus-visible { outline: 2px solid var(--signal-yellow, #f2b705); outline-offset: 1px; }"
+      "refersTo": "composer",
+      "description": "The composer of the thread: one hollow field, round as the fields of Messages, holding the round microphone, the input and the round yellow send that carries its arrow alone. Focus draws the ring of the system around the shell.",
+      "html": "<form class=\"ds-composer\"><button class=\"ds-mic\" type=\"button\" aria-label=\"Micro\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"4\" height=\"7\" rx=\"2\"></rect><path d=\"M4 8a4 4 0 0 0 8 0\"></path><line x1=\"8\" y1=\"12\" x2=\"8\" y2=\"14\"></line><line x1=\"5.5\" y1=\"14\" x2=\"10.5\" y2=\"14\"></line></svg></button><input class=\"ds-composer-input\" placeholder=\"Demande n'importe quoi à Jarvis (ou tape / pour les commandes)...\" /><button class=\"ds-send\" type=\"submit\" aria-label=\"Envoyer\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8h9\"></path><path d=\"M8.5 4.5 12 8l-3.5 3.5\"></path></svg></button></form>",
+      "css": ".ds-composer { display: flex; align-items: center; gap: 8px; padding: 4px; background: var(--mac-field, var(--console-well, #1a1917)); border: 1px solid var(--console-line-strong, #4a4943); border-radius: var(--radius-xl, 16px); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif); transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-composer:focus-within { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; } .ds-mic { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--signal-yellow, #f2b705); cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-mic:hover { background: var(--console-raise, #45443e); } .ds-mic:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; } .ds-composer-input { flex: 1; min-width: 0; height: 24px; border: 0; background: transparent; color: var(--console-text, #f3f1ea); font-family: inherit; font-size: 13px; caret-color: var(--signal-yellow, #f2b705); } .ds-composer-input:focus { outline: none; } .ds-composer-input::placeholder { color: var(--console-text-faint, #a3a096); } .ds-send { flex: none; width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--signal-yellow, #f2b705); color: var(--on-yellow, #1b1d21); cursor: default; transition: background 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-send:hover { background: var(--signal-yellow-hover, #ffc61a); } .ds-send:focus-visible { outline: 3px solid color-mix(in oklab, var(--mark-yellow, #f2b705) 34%, transparent); outline-offset: 0; } .ds-send:disabled { opacity: 0.55; }"
     }
   ],
   "narrative": {
-    "northStar": "The Calm Desktop Client",
-    "overview": "ThinnyTT is a local macOS orchestrator for a solo developer supervising multiple parallel AI coding agents (Claude Code, ZCode, Hermes, ACP) by voice and keyboard. Its control panel, served inside an on-demand WKWebView, is held to the craft level of Claude desktop and Codex desktop: a warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth, and one short smooth transition on every state change. It is a desktop client, not a studio console; the earlier mixing-console world is retired.\n\nTwo dashboards answer the same question at two depths, behind one Simple | Avancé switch in the centre header. Simple is a centred list that goes straight to what needs the reader: rounded rows under three headings (what waits for the reader, what failed, what runs), the finished and idle sessions folded under one quiet line. Avancé is a deck of filter chips and wide tonal fiches grouped by project. Neither keeps a selection: opening a session replaces the centre with its page.\n\nEvery surface is opaque and warm; depth comes from a ladder of tonal steps reinforced by three soft shadows that never grow. A state is told by a round dot and by its word, never by a coloured stripe on a card. The interface is bilingual (French and English) and keeps the Jarvis voice-and-text command band, built as one raised rounded composer shell, at the foot of every view. Since 2026-12-18 the one structure takes nine themes, five dark and four light, chosen in Réglages > Général: the warm charcoal ground is the theme Sombre, the default, and on a light theme the marks (--mark-*) carry the state dots, the words, the glyphs and the strokes of a state.",
+    "northStar": "l'application du Mac (the Mac's own application)",
+    "overview": "ThinnyTT is a local macOS application, a WKWebView in an Objective-C window over a Bun daemon, that lets its owner supervise multiple parallel AI coding agents (Claude Code, ZCode, Hermes, ACP) by voice and keyboard. The console is drawn as one of the Mac's own applications, by the measures of the Mac it runs on (macOS 26, read by a probe on the owner's machine): one toolbar band of 66px under the three buttons of the window, a source list of 248px that runs the full height of the window, content as lists and inset grouped cards, controls of 24px (and of 20px when small), and the arrow cursor everywhere but on a link. It refuses the category rut it came from: a dark developer dashboard of cards with tags, read as a web page by its pointer cursor, its 32px buttons, its 28px titles and its own always-visible scrollbars.\n\nThe window is native and the page lives inside it like a view of the system: the shell draws no title bar of its own, the page paints the band under the buttons of the window, and a pointer that goes down in the band moves the window (a double click zooms it), through the script messages windowDrag and windowZoom. The source list reads as in Mail and Notes: the name of the assistant and the Slime at its top, in a zone that keeps clear of the buttons, then the views with their counts, the month's spend as a row, and Réglages at its foot. The band covers the content alone and carries the title of the view, at the left edge of the content of the view; a search field and the actions of a view stay in the bar of the view, under the band, as each page of System Settings keeps its own controls.\n\nThe content is lists and grouped cards: one inset card for a list, its rows parted by a hairline, no box inside the box. The signature move is the checklist of the system: a circle of 16px beside a row, open while the work waits, filled while it runs, filled and ticked once it is done, with the colour kept in the mark alone. Depth comes from three materials read from the warm ladder of each theme (content, window material, card), as the system builds its windows. The interface is bilingual (French and English), written in plain factual words with no emoji, and the Jarvis composer closes the thread as one hollow round field with a round yellow send.",
     "keyCharacteristics": [
-      "Warm charcoal surface ladder from the modal ground (#161514) to the raised chip (#504f48), every step opaque, with ivory ink (#f3f1ea).",
-      "Rounded corners on a four-step scale (6, 8, 12, 16 px) plus pills for switches, chips and the microphone; round 8px state dots everywhere.",
-      "Depth as tonal steps plus three soft shadows (shadow-1 cards, shadow-2 raised shells, shadow-3 overlays), none of which ever grows on hover.",
-      "One motion token: 150ms on the curve cubic-bezier(0.2, 0, 0, 1), and nothing else; a view change fades once, on entry only.",
-      "Two dashboards behind one switch: the Simple list under three headings, the Advanced deck of fiches; the Jarvis composer shell as the signature move at the foot of every view.",
-      "The settings are a page of the centre, not a modal: one tab per job in both shells, faint group headings over rows split by hairlines, controls flush right on one shared track, every change applied at once.",
-      "Native system sans and monospace with global tabular figures, custom 16px stroke SVG icons, and the CSS Slime as the one organic silhouette."
+      "A native window: full-size content view, transparent title bar, an empty toolbar that gives the band its 66pt, the band drawn by the page over the content alone and closed by a hairline.",
+      "Three materials per theme read from the warm ladder (--mac-content, --mac-material, --mac-card): on a dark theme the content is on the ground and the band and the source list one step lighter; on a light theme the band and the source list take the grey of the strip, the content one step lighter, and the card is the lightest tone of all.",
+      "The measures of the system: 13px body and rows, 11px small, 15px title, 20px page title, 22px display; controls of 24px and 20px; source-list rows of 28px; corners of 8px on a control, 12px on a card, 16px on a sheet; tabular figures everywhere.",
+      "The checklist (signature move): a circle of 16px that stands outside the row of the head, its state in its fill and its ring alone.",
+      "Lists and settings groups as inset cards; a count is plain text, never a pill; a destructive action stands 16px apart in red; the arrow cursor everywhere but on a link; the scrollbars of the system.",
+      "Kept from the rounds before: the four signals for state alone, the nine themes with their marks, the press, the movement that explains (nothing moves on hover or with the scroll, everything in 200ms or less), monospace for what is typed or copied, and the Slime with its two native overlays (the quick view and the floating avatar)."
     ],
     "rules": [
       { "name": "The State-Only Signal Rule", "body": "Signal yellow, green, red, and grey exist exclusively to communicate live session state, primary commitment actions, and keyboard focus. Never use them as decorative accents.", "section": "colors" },
-      { "name": "The Neutral Border Rule", "body": "Every divider and border in the interface uses only #3a3934 or #4a4943, with one exception: the border of a focused text field, #a3a096, which says where the caret is. Never apply colored, luminous, or gradient borders to any element.", "section": "colors" },
-      { "name": "The Opaque Surface Rule", "body": "Every background, card, rail, band, and modal backdrop (#161514) is 100% opaque. Never apply backdrop-filter or translucent surfaces.", "section": "colors" },
-      { "name": "The Dot and the Word Rule", "body": "A session's state is told by its round 8px dot and by its state word in the signal colour of that state. Never paint the state as a stripe, a band, a filled edge, or a tinted card: a fiche keeps one surface tone whatever its state.", "section": "colors" },
+      { "name": "The Neutral Border Rule", "body": "Every divider and border in the interface uses only #3a3934 or #4a4943. Never apply colored, luminous, or gradient borders to any element, and never say focus with a border: focus is drawn by the ring.", "section": "colors" },
+      { "name": "The Opaque Surface Rule", "body": "Every background, card, band, sidebar, and modal backdrop (#161514) is 100% opaque. Never apply backdrop-filter or translucent surfaces.", "section": "colors" },
+      { "name": "The Dot and the Word Rule", "body": "A session's state is told by its round dot (in a list, the circle of the checklist) and by its state word in the signal colour of that state. Never paint the state as a stripe, a band, a filled edge, or a tinted card: a row keeps one surface tone whatever its state.", "section": "colors" },
+      { "name": "The Mark Rule", "body": "A button fill, a bar and the Slime keep the signal fills; a state dot, a checklist circle that reads as a ring, a word, a glyph, a thin stroke or the focus ring that carries a state takes the mark: on a light ground the yellow fill would not read as a line, and a dot of it would fade on a card.", "section": "colors" },
       { "name": "The Tabular Figures Rule", "body": "font-variant-numeric: tabular-nums is applied globally on body so counts, elapsed figures, timestamps, costs, and durations stay aligned as live data streams in.", "section": "typography" },
-      { "name": "The Flat Solid Heading Rule", "body": "Every heading renders in solid #f3f1ea ink. Never apply gradient text, italic serif accent words, Space Grotesk, emojis, or adjacent pill badges.", "section": "typography" },
+      { "name": "The Flat Solid Heading Rule", "body": "Every heading renders in solid ink. Never apply gradient text, italic serif accent words, Space Grotesk, emojis, or adjacent pill badges.", "section": "typography" },
+      { "name": "The Whole-Word Cut Rule", "body": "A text capped at a number of lines is cut by the interface itself: it ends on a whole word followed by one ellipsis, and the punctuation before the cut is dropped. Never let an automatic truncation double the mark it meets.", "section": "typography" },
+      { "name": "The Wrap Rule", "body": "The wrapping of a text is set by text-wrap-style alone, never by the shorthand text-wrap, which would also put the wrapping mode back to wrap. Titles break into lines of even length (balance); descriptions, hints and summaries avoid a last line of one word (pretty). A title carried by the band keeps its single line and its ellipsis.", "section": "typography" },
+      { "name": "The Typed Ink Rule", "body": "What can be typed or copied stands apart in monospace: a tool or a variable in lower snake case or CONSTANT_CASE, the name of a model, a file, a command, a path. An identifier inside a sentence is a chip on the well tone (6px corners, no border); a word of the language stays in the text font.", "section": "typography" },
+      { "name": "The Band Rule", "body": "The band is the window's own toolbar, drawn by the page: a strip of 66px of the window material over the first 66px of the content alone, closed by a 1px hairline. It carries the title of the view, at the left edge of the content of the view, and nothing else: a search field and the actions of a view stay in the bar of the view, under the band. Pressing the band moves the window, a double click zooms it; a control inside the band keeps its click.", "section": "layout" },
+      { "name": "The Press Rule", "body": "A control answers the press before it answers the click, and never the hover with movement. A standalone button gives two per cent for 120ms and answers with one tone: a bezel recedes one step toward the ground while it is held, a chip, a row, a tab or a segment takes the step past its hover. Nothing here acts on the hover; under Reduce Motion the tone answers, without movement.", "section": "layout" },
+      { "name": "The Motion Rule", "body": "A thing that changes place or value is carried to its new place; it is not replaced there. Three durations and one curve of arrival govern it (120ms, 160ms, 200ms, cubic-bezier(0.16, 1, 0.3, 1)), beside the 150ms of colour. Nothing moves on hover, nothing follows the scroll, nothing loops; under prefers-reduced-motion: reduce every movement is cut and the state changes at once.", "section": "layout" },
       { "name": "The Still Shadow Rule", "body": "A shadow belongs to a surface at rest. It never grows on hover, and no control ever lifts: hover changes background, border, or text colour only.", "section": "elevation" },
-      { "name": "The Tonal Fiche Rule", "body": "An Advanced fiche is one tonal step lighter than the centre, with no border and no shadow of its own: the step alone groups what belongs to the session, and a border on every fiche would stack boxes on the page.", "section": "elevation" },
+      { "name": "The Material Rule", "body": "A card is one step of the ladder, not a bordered box: an inset list, a settings group, an idea card take the card material with no border and no shadow of their own. A border is spent only where the system spends one: on a control, on the band, on the sheet.", "section": "elevation" },
+      { "name": "The System Cursor Rule", "body": "The arrow is the cursor of the whole page; only a link keeps the hand. The scrollers are those of the system: drawn over the content while it scrolls and gone at rest, following the setting of the owner; no custom thumb is drawn anywhere.", "section": "shapes" },
+      { "name": "The Inset List Rule", "body": "A list is one inset card: the card material, 12px corners, no border, and its rows parted by a hairline that starts and ends 16px inside the card; no box sits inside the box. A row is transparent on the card, its text at 13px over an 11px muted line.", "section": "components" },
+      { "name": "The Checklist Rule", "body": "A state that a list tells is a circle of 16px, drawn as the checkbox of the system: open while the work waits, an open ring in the mark yellow while it waits for the owner, filled with Signal Yellow while it runs, filled with Signal Green and ticked once it is done, filled with Signal Red on a failure. The colour stays in the mark alone; the mark stands outside the row of the head, so a long title wraps under itself, never under the mark.", "section": "components" },
       { "name": "The Apply-At-Once Rule", "body": "A change of setting is saved the moment it is made: no Save button closes the page, the row it came from says the outcome, and a refused save is said once above the panes.", "section": "components" },
-      { "name": "The Shared Track Rule", "body": "Every control of a pane sits flush right on one shared track (320px, 440px with buttons, 200px narrow), so the eye finds the control where the last pane left it.", "section": "components" },
-      { "name": "The Tab-Dot Rule", "body": "A tab that holds something that waits wears the round state dot of the console, and nothing else moves: the tab order never reorders when a dot appears.", "section": "components" },
-      { "name": "The Whole-Word Cut Rule", "body": "A text capped at a number of lines is cut by the interface itself: it ends on a whole word followed by one ellipsis, and the punctuation before the cut is dropped. Never let an automatic truncation double the mark it meets (`relancés....`).", "section": "typography" }
+      { "name": "The Shared Track Rule", "body": "Every control of a pane sits flush right on one shared track, so the eye finds the control where the last pane left it.", "section": "components" },
+      { "name": "The Tab-Dot Rule", "body": "A page of the settings that holds something that waits wears the round state dot of the console, and nothing else moves: the column never reorders when a dot appears.", "section": "components" },
+      { "name": "The One-Page Rule", "body": "A setting has one page of the settings, named with the words of T3 Code and Paseo; a view that shows the same setting again is a second door to it, never another value.", "section": "components" }
     ],
     "dos": [
+      "Do draw the console as one of the Mac's own applications: the band of 66px under the buttons of the window, the source list of 248px full height, the content on the ground, controls of 24px and 20px, type at 13, 11, 15, 20 and 22px.",
+      "Do build the window from the three materials of the theme (--mac-content, --mac-material, --mac-card), and let a light theme turn them over as the system draws its light windows.",
+      "Do close the band with a hairline, carry the title of the view in it at the left edge of the content, and keep a search field and the actions of a view in the bar of the view, under the band.",
+      "Do move the window from the band (a double click zooms it) and keep the clicks of the controls that stand in it.",
+      "Do draw lists and settings groups as inset cards: one card, rows parted by a hairline inset 16px from the edges, no box inside the box.",
+      "Do tell a state with the circle of the checklist in a list (16px: open, ring, filled, filled and ticked, red), with the 8px round dot and its word elsewhere, and keep the colour in the mark alone.",
+      "Do write counts as plain tabular figures in the ink of the row, and the month's spend as a row of the source list.",
+      "Do set a destructive action 16px apart from its neighbours, in the red text tone.",
+      "Do use the bezel grammar of the system for buttons: one step forward at rest, one more under the pointer, two per cent pressed, the yellow and the red fills for the primary and the danger actions alone.",
+      "Do use the segmented control of the system (a hollow track of 2px, segments of 20px) for the tabs of a session, the tabs and the sections of a project, the language, the scheme and the two-value settings.",
+      "Do draw fields hollow with the ring of focus at a third (--focus-ring), menus whose row under the pointer takes the yellow, and the tick of the chosen row inside the room every row keeps for it.",
+      "Do keep the arrow cursor everywhere but on a link, and the scrollbars of the system.",
       "Do use custom minimal inline SVGs (Icons.tsx, 16x16 viewBox, 1.5px stroke) when an icon is needed.",
-      "Do render all headings in solid flat colour (#f3f1ea).",
-      "Do write headings, section labels, state words, and buttons in plain text (or minimal inline SVGs) without emojis.",
-      "Do build every card, panel, bar, and modal backdrop (#161514) with 100% opaque surfaces.",
-      "Do use only the two neutral border greys (#3a3934, #4a4943) for every divider and border, except the border of a focused text field (#a3a096).",
-      "Do cap every CSS transition at 200ms or less (150ms standard, curve cubic-bezier(0.2, 0, 0, 1)) and disable motion under prefers-reduced-motion: reduce.",
-      "Do place clean headings directly above plain metadata text without decorative title pills.",
+      "Do render all headings in solid flat colour.",
+      "Do write headings, section labels, state words, and buttons in plain text without emojis, and clean a text that may carry one before it is drawn.",
+      "Do build every surface, card, band, and modal backdrop (#161514) with 100% opaque surfaces.",
+      "Do use only the two neutral border greys (#3a3934, #4a4943) for every divider and border.",
+      "Do cap every CSS transition and every scripted movement at 200ms or less (150ms for colour, 120 to 200ms on the curve of arrival) and cut all of it under prefers-reduced-motion: reduce.",
       "Do use simple, factual product terminology (session, project, running, waiting, failed, archive, reopen) in French and English.",
       "Do restrict all padding, gaps, and margins to the 7-step spacing scale (4, 8, 16, 24, 32, 48, 64 px).",
       "Do render all views and content immediately visible on load with no scroll-triggered reveals.",
-      "Do style any future chart or data visualization to match the warm tonal tokens, neutral grids, and tabular typography (preferring purpose-built graphics like the duration band).",
-      "Do use the native system sans stack and system monospace stack with tabular-nums.",
-      "Do take corners from the radius scale (4, 6, 8, 12, 16 px, pills for switches, chips and round controls).",
-      "Do tell a session's state with its 8px round dot and its state word, and keep cards to one surface tone.",
-      "Do use the three shadows for what they name: shadow-1 under resting cards, shadow-2 under raised shells, shadow-3 under overlays.",
-      "Do use simple hyphens (-) or clear punctuation in all code, labels, and documentation.",
-      "Do keep all row, fiche, card, and panel action buttons visible and legible at rest (including disabled primary actions at 0.55 opacity on #f2b705).",
+      "Do style any future chart or data visualization to match the tonal tokens, neutral grids, and tabular typography (preferring purpose-built graphics like the duration band).",
+      "Do use the system sans and system monospace with tabular-nums, and set what is typed or copied apart in monospace chips.",
+      "Do take corners from the radius scale (6, 8, 12, 16 px, pills for the round controls).",
+      "Do keep all action buttons visible and legible at rest (including a disabled primary action at 0.55 opacity on yellow).",
       "Do restrict hover feedback to flat background, border, or text colour changes.",
-      "Do carry the state of a task, a schedule or an objective with fills and text alone; their boxes keep neutral borders.",
-      "Do show the focus of a text field as its border stepping to the faint tone (#a3a096), keeping the yellow ring for buttons, rows and rail entries.",
-      "Do keep closed and archived sessions visible in the project overview table with explicit state words and a Reopen control.",
-      "Do build the settings as rows on hairlines under faint group headings, controls flush right on the shared track, every change applied at once and its outcome said in the row it came from.",
-      "Do wear the round state dot on a settings tab that holds a blocker (red when something is missing, yellow when a macOS permission is to grant), leaving the tab order alone.",
-      "Do cut a text capped at a number of lines on a whole word followed by one ellipsis, dropping the punctuation before it."
+      "Do keep closed and archived sessions listed in the section Sessions of their project with explicit state words and a Reopen control.",
+      "Do build the settings as inset groups in a column of pages, controls flush right on the shared track, every change applied at once and its outcome said in the row it came from.",
+      "Do wear the round state dot on a settings page that holds a blocker, leaving the order of the pages alone.",
+      "Do give the Slime one palette wherever it is drawn (the window and the desktop) and tell a session that waits for the owner as an open ring in Signal Yellow where no word sits beside its dot.",
+      "Do use simple hyphens (-) or clear punctuation in all code, labels, and documentation."
     ],
     "donts": [
       "Don't import lucide-react or paste Lucide SVGs anywhere in the codebase.",
       "Don't apply gradient text (background-clip: text) to any title or heading.",
-      "Don't insert emojis in h1-h6 headings, section headers, status labels, badges, or buttons.",
+      "Don't insert emojis in h1-h6 headings, section headers, status labels, badges, or buttons, nor in any other text the console draws: an answer, a summary, a report, a string of the daemon, the quick view of the Slime. A state is said by a circle, a dot, a word or an icon of the console.",
       "Don't use glassmorphism (backdrop-filter: blur() or semi-transparent backgrounds) on cards, panels, bars, or modals.",
-      "Don't use colored, glowing, or gradient borders (use neutral #3a3934 or #4a4943 only).",
+      "Don't use colored, glowing, or gradient borders (use neutral #3a3934 or #4a4943 only), and don't say focus with a border: the ring says it.",
       "Don't author transitions longer than 200ms or looping decorative keyframe animations.",
-      "Don't place small badges or pills (e.g., New, v2) above or next to titles.",
+      "Don't replace at its new place a thing that could have been carried there, and don't add movement to content that streams in (journal lines, messages, transcripts).",
+      "Don't place small badges or pills (e.g., New, v2) above or next to titles, and don't draw a count as a pill: a count is a plain figure.",
       "Don't use hype or marketing buzzwords (revolutionary, powerful, ultimate, magic, reinvent, new era, or French equivalents).",
       "Don't use arbitrary off-scale spacing values outside 4, 8, 16, 24, 32, 48, 64 px.",
       "Don't add scroll-driven fade-in animations (IntersectionObserver, whileInView, data-animate).",
@@ -410,16 +401,16 @@
       "Don't load Space Grotesk or use italic serif accent words inside titles.",
       "Don't overlay grain, noise filters, or SVG turbulence textures on any background.",
       "Don't use em dash characters (U+2014) anywhere in code, UI copy, or documentation.",
-      "Don't hide action buttons until hover or style an action as invisible at rest (the written actions of fiches and table rows stay readable muted text at rest).",
+      "Don't draw the console as a web page: no pointer cursor over controls, no custom scrollbar thumb, no 32px buttons, no 28px titles, no search field or actions carried by the band.",
+      "Don't hide action buttons until hover or style an action as invisible at rest.",
       "Don't lift, scale, or grow a box-shadow on hover (translateY, scale, and shadow growth are banned).",
-      "Don't paint a state as a coloured stripe, band, filled edge, or tinted card; the retired sign bands and channel strips, the square state dots and the level meter are gone and stay gone.",
-      "Don't reintroduce the retired cold charcoal palette or the flat 4 px hardware corner on cards, fiches and modals: the warm ladder and the radius scale above are the system.",
-      "Don't hide closed or archived sessions from project history or remove the bottom Jarvis band on secondary views.",
-      "Don't close the settings behind a Save button or a modal: they are a view of the centre, and a change is saved when it is made.",
-      "Don't box a settings group, its rows or its lists: hairlines split the rows, and no box sits inside a box.",
+      "Don't paint a state as a coloured stripe, band, filled edge, or tinted card: a row keeps one surface tone whatever its state, and the colour of a checklist lives in the mark alone.",
+      "Don't put a box inside the box of an inset card, or border every card: the material step groups, the hairline parts.",
+      "Don't hide closed or archived sessions from the project's section Sessions.",
+      "Don't close the settings behind a Save button or a modal: they are a view of the content, and a change is saved when it is made.",
+      "Don't make the source of an idea a pill above its name: it is one word of the caption line.",
       "Don't let a truncation double the punctuation before its ellipsis or end a cut inside a word.",
-      "Don't paint a theme as a second design or with a raw colour: a theme is a block of tokens of themes.css on the one structure, and on a light theme a state dot, a word, a glyph or a stroke that carries a state takes a mark (--mark-*), never a signal fill.",
-      "Don't ring a chosen theme card in a signal colour: the ink of the page alone says which card is chosen."
+      "Don't paint a theme as a second design or with a raw colour: a theme is a block of tokens of themes.css on the one structure, and on a light theme a mark that carries a state takes --mark-*, never a signal fill."
     ]
   }
 }

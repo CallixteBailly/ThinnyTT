@@ -35,6 +35,10 @@ export interface ProjectViewProps {
   agentModels?: AgentModelMap;
   /** Opens the settings of the shell on a tab. */
   onOpenSettings?: (tab: SettingsTab) => void;
+  /** The setting that shows the subagents in the lists: the switch of the section Sessions carries it. */
+  showSubagents?: boolean;
+  /** Changes that setting; the shell saves it and reads the state again. */
+  onShowSubagentsChange?: (value: boolean) => void;
 }
 
 /**
@@ -136,6 +140,8 @@ export const ProjectView: React.FC<ProjectViewProps> = (props) => {
         agentModels={props.agentModels}
         onOpenSettings={props.onOpenSettings}
         sessions={group.allSessions}
+        showSubagents={props.showSubagents}
+        onShowSubagentsChange={props.onShowSubagentsChange}
         retryingSessions={props.retryingSessions}
         onResumeSession={props.onRetrySession}
         onDeleteSession={props.onDeleteSession}

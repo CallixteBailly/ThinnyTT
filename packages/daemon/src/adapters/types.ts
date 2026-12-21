@@ -143,7 +143,19 @@ export interface DiscoveredSession {
   child?: boolean;
   /** The reading saw whether a turn of the session is running, not only the outcome of the last one that ended. */
   observesWork?: boolean;
+  /** The id of its parent in the store of the agent, for a subagent. Null or absent for a main session. */
+  parentNativeId?: string | null;
+  /** The definition the agent used to launch this subagent, when the store of the agent keeps it. */
+  subagentType?: string | null;
+  /** What the agent asked of this subagent, when the store of the agent keeps it. */
+  subagentTask?: string | null;
 }
+
+/**
+ * One entry of a transcript read from an agent, before it belongs to a session of the base. It
+ * may name the session its own reading launched as a subagent, by the id the agent gave it.
+ */
+export type ImportedMessage = Omit<SessionMessage, "id" | "sessionId"> & { childNativeId?: string | null };
 
 /** What a session was given first, as its agent keeps it: what a title is written from. */
 export interface SessionOpening {
@@ -265,12 +277,14 @@ export interface AgentAdapter {
   loadDiscoveredMessages?(
     nativeSessionId: string,
     cwd: string,
-  ): Promise<Array<Omit<SessionMessage, "id" | "sessionId">>>;
+  ): Promise<ImportedMessage[]>;
   /**
    * What a session was given first, read for a title to be written. Null when the base keeps
    * nothing of it, or when the session is gone.
    */
   readSessionOpening?(nativeSessionId: string): Promise<SessionOpening | null>;
+  /** For sessions ThinnyTT already knows: the id of the parent of each in the store of the agent, null for a main one. */
+  readSessionParents?(nativeSessionIds: readonly string[]): Promise<Map<string, string | null>>;
   startOrContinueTurn(opts: StartTurnOptions): {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;

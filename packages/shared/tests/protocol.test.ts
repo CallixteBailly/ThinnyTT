@@ -4,6 +4,7 @@ import {
   buildSlimeState,
   computeSlimeMood,
   DEFAULT_ASSISTANT_NAME,
+  DEFAULT_SETTINGS,
   isMissionActive,
   isSessionVisibleInSlime,
   normalizeAssistantName,
@@ -214,6 +215,12 @@ describe("shared slime protocol helpers", () => {
     expect(routineRunOutcome({ ...undelivered, status: "skipped", error: "Monthly spending limit reached." }, null)).toBe("skipped");
     expect(routineRunOutcome({ ...undelivered, status: "skipped", reason: "missed" }, null)).toBe("missed");
     expect(routineRunOutcome({ ...undelivered, status: "failed", error: "The folder of the task no longer exists." }, null)).toBe("failed");
+  });
+});
+
+describe("the settings of the subagents", () => {
+  test("the setting of the subagents in the lists is off by default", () => {
+    expect(DEFAULT_SETTINGS.subagentsInLists).toBe(false);
   });
 });
 

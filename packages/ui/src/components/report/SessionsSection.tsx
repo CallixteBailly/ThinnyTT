@@ -127,6 +127,10 @@ export const SessionRow: React.FC<SessionRowProps> = ({ state, session, nowMs, c
 export interface SessionsSectionProps {
   /** Every session of the project, as the shell holds them. The archived ones are left out here. */
   sessions: readonly UiSession[];
+  /** The setting that shows the subagents in the lists: the switch at the head carries it. */
+  showSubagents: boolean;
+  /** Changes that setting: the shell saves it and reads the state again, so the lists follow. */
+  onShowSubagentsChange: (value: boolean) => void;
   /** The sessions whose last order runs again. */
   retryingSessions: Readonly<Record<string, boolean>>;
   /** A write runs on the tab. */
@@ -141,9 +145,10 @@ export interface SessionsSectionProps {
 
 /**
  * The sessions of a project by state: what runs, what waits for the owner, what stopped and is to
- * resume, what is over. Each state has its colour, at the head and on every row.
+ * resume, what is over. Each state has its colour, at the head and on every row. The switch at the
+ * head asks to show the subagents the session of each row launched, as the daemon keeps them.
  */
-export const SessionsSection: React.FC<SessionsSectionProps> = ({ sessions, retryingSessions, busy, failure, onOpen, onResume, onDelete }) => {
+export const SessionsSection: React.FC<SessionsSectionProps> = ({ sessions, showSubagents, onShowSubagentsChange, retryingSessions, busy, failure, onOpen, onResume, onDelete }) => {
   const t = useT();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -178,6 +183,18 @@ export const SessionsSection: React.FC<SessionsSectionProps> = ({ sessions, retr
 
   return (
     <div className="ksess">
+      {/* The switch of the subagents, drawn as the settings draw theirs: flat, at rest, no coloured edge */}
+      <div className="ksess-subagents">
+        <label htmlFor="ksess-show-subagents">{t("showSubagents")}</label>
+        <input
+          id="ksess-show-subagents"
+          className="switch"
+          type="checkbox"
+          role="switch"
+          checked={showSubagents}
+          onChange={(event) => onShowSubagentsChange(event.target.checked)}
+        />
+      </div>
       <p className="ksess-legend" aria-label={t("sessionsLegendLabel")}>
         {SESSION_STATES.map((state) => (
           <span key={state} className={`kstate is-${state}${byState[state].length === 0 ? " is-zero" : ""}`}>

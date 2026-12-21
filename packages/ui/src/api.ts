@@ -51,6 +51,7 @@ import type {
   SessionMessage,
   SessionRecord,
   SessionUsageSummary,
+  SubagentSummary,
   SkillSummary,
   BaseSkill,
   SkillSourceInfo,
@@ -319,6 +320,8 @@ export interface SessionListFilters {
   archived?: boolean;
   projectId?: string;
   agentType?: AgentType;
+  /** A subagent sits in the answer only when the query asks for it: "show" alone changes the default. */
+  subagents?: "hide" | "show";
 }
 
 export interface CreateSessionInput {
@@ -339,6 +342,10 @@ export interface SessionDetailResponse {
   gitStatus: string;
   goal: SessionGoal | null;
   usage: SessionUsageSummary;
+  /** The subagents this session launched, as the daemon answers them: the oldest first. */
+  subagents?: SubagentSummary[];
+  /** The session this one is a subagent of, when the daemon knows it. Null for a main session. */
+  parent?: { id: string; title: string } | null;
 }
 
 /** A command the daemon runs itself, without a model turn. */
@@ -861,6 +868,7 @@ export const api = {
     if (filters?.archived !== undefined) params.set("archived", String(filters.archived));
     if (filters?.projectId) params.set("projectId", filters.projectId);
     if (filters?.agentType) params.set("agentType", filters.agentType);
+    if (filters?.subagents) params.set("subagents", filters.subagents);
     const qs = params.toString();
     const res = await requestJson<UiSession[] | { sessions: UiSession[] }>(
       `/api/sessions${qs ? `?${qs}` : ""}`
@@ -899,6 +907,8 @@ export const api = {
       gitStatus?: string | { branch?: string | null; summary?: string } | null;
       goal?: SessionGoal | null;
       usage?: SessionUsageSummary;
+      subagents?: SubagentSummary[];
+      parent?: { id: string; title: string } | null;
     }>(`/api/sessions/${encodeURIComponent(id)}`);
 
     // The daemon sends the git state as an object (branch, dirty files, a summary).
@@ -924,6 +934,8 @@ export const api = {
           costUsd: null,
           last: null,
         },
+      subagents: raw.subagents ?? [],
+      parent: raw.parent ?? null,
     };
   },
 

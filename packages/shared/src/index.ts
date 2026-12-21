@@ -236,8 +236,38 @@ export interface SessionRecord {
   pinnedSkills?: string[];
   /** The specialist invoked for the last order of the session; its later orders are briefed with it. */
   specialistId?: string | null;
+  /** The id of the session this one is a subagent of, in the store of its agent. Null for a main session. */
+  parentNativeId?: string | null;
+  /** The session this one is a subagent of, once ThinnyTT knows it. Null for a main session or an orphan. */
+  parentSessionId?: string | null;
+  /** The definition the agent used to launch this subagent. */
+  subagentType?: string | null;
+  /** What the agent asked of this subagent, in its words. */
+  subagentTask?: string | null;
+  /** The subagents of this session ThinnyTT knows. On a main session alone. */
+  subagentCount?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Whether the session was launched by the agent of another session. */
+export function isSubagent(session: Pick<SessionRecord, "parentNativeId">): boolean {
+  return session.parentNativeId != null;
+}
+
+/** What the page of a session says of one of its subagents. */
+export interface SubagentSummary {
+  id: string;
+  title: string;
+  status: SessionStatus;
+  agentType: AgentType;
+  subagentType: string | null;
+  subagentTask: string | null;
+  createdAt: string;
+  updatedAt: string;
+  costUsd: number;
+  lastTurnMs: number | null;
+  lastSummary: string;
 }
 
 /** One session of a project, as the inspection of the project reads it. A thin SessionRecord. */
@@ -408,6 +438,8 @@ export interface SessionMessage {
   spillId?: string | null;
   /** Size in bytes of that full output. */
   spillBytes?: number | null;
+  /** The session this call launched as a subagent, when ThinnyTT knows it. On the call that launches one. */
+  childSessionId?: string | null;
   createdAt: string;
 }
 
@@ -966,6 +998,8 @@ export interface SearchResult {
   agentType: AgentType;
   status: SessionStatus;
   archivedAt: string | null;
+  /** The session is a subagent of another one, named here by its native id. Null for a main session. */
+  parentNativeId?: string | null;
   /** Text around the match, or the session summary when only the title matched. */
   snippet: string;
   createdAt: string;
@@ -1106,6 +1140,8 @@ export interface ThinnySettings {
   isolatedBrowserRunner: "chrome" | "docker";
   /** When true, the assistant looks at the mailbox by itself and says what needs the owner. */
   automaticPreparation: boolean;
+  /** When true, the lists of sessions show the subagents beside the main sessions. */
+  subagentsInLists: boolean;
   agentBinaries: {
     claude: string;
     zcode: string;
@@ -2075,6 +2111,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   isolatedBrowserEnabled: false,
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,
+  subagentsInLists: false,
   agentBinaries: {
     claude: "claude",
     zcode: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",

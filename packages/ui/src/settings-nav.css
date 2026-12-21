@@ -35,7 +35,7 @@
 .settings-nav-heading {
   margin: var(--sp-4) 0 var(--sp-1);
   padding: 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.5;
   color: var(--console-text-faint);
@@ -46,7 +46,7 @@
   justify-content: flex-start;
   width: 100%;
   padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 500;
   text-align: left;
 }
@@ -65,7 +65,7 @@
   flex: 1 0 100%;
   max-width: 100%;
   padding: 0 var(--sp-2) var(--sp-1) 24px;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 400;
   line-height: 1.4;
   color: var(--console-text-faint);
@@ -80,7 +80,7 @@
 
 .settings-nav-empty {
   margin: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-faint);
 }
@@ -128,7 +128,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -169,7 +169,7 @@
 
   .settings-tab {
     width: auto;
-    font-size: var(--fs-12);
+    font-size: var(--fs-small);
   }
 
   /* A row of pages keeps no room for a dot: the page that wears one shows it. */

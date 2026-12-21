@@ -1259,6 +1259,19 @@ const dict = {
     contextUnavailable: "Le contexte n'a pas pu être lu.",
     composerStage: "Étape : {stage}",
     composerStageModel: "Modèle : {model}",
+    // Les sous-agents d'une session : la bande sous l'en-tête, la ligne de sa mère, la carte de l'appel
+    subagentsStrip: "Sous-agents",
+    subagentsOf: "Sous-agent de {title}",
+    subagentsRunning: "{count} en cours",
+    subagentsFailed: "{count} en échec",
+    subagentOpen: "Ouvrir",
+    subagentType: "Définition",
+    subagentUntitled: "Sous-agent",
+    // Le réglage qui montre les sous-agents dans les listes, la figure d'une carte de tâches, la marque d'une recherche
+    showSubagents: "Afficher les sous-agents",
+    subagentsOnCardOne: "{count} sous-agent",
+    subagentsOnCardMany: "{count} sous-agents",
+    subagentMark: "Sous-agent",
   },
   en: {
     appName: "ThinnyTT",
@@ -2498,6 +2511,19 @@ const dict = {
     contextUnavailable: "The context could not be read.",
     composerStage: "Stage: {stage}",
     composerStageModel: "Model: {model}",
+    // The subagents of a session: the strip under the head, the line of its mother, the card of the call
+    subagentsStrip: "Subagents",
+    subagentsOf: "Subagent of {title}",
+    subagentsRunning: "{count} running",
+    subagentsFailed: "{count} failed",
+    subagentOpen: "Open",
+    subagentType: "Definition",
+    subagentUntitled: "Subagent",
+    // The setting that shows the subagents in the lists, the figure of a task card, the mark of a search row
+    showSubagents: "Show subagents",
+    subagentsOnCardOne: "{count} subagent",
+    subagentsOnCardMany: "{count} subagents",
+    subagentMark: "Subagent",
   },
 } as const;
 

@@ -230,7 +230,7 @@ describe("a base written before the session could be deleted", () => {
       const reopened = new ThinnyDatabase(dbPath);
       try {
         expect(reopened.getSession(session.id)?.title).toBe("Old session");
-        expect(reopened.deleteSession(session.id)).toBe(true);
+        expect(reopened.deleteSession(session.id)).toEqual([session.id]);
         const range = { startIso: "2026-12-01T00:00:00.000Z", endIso: "2027-01-01T00:00:00.000Z" };
         expect(reopened.listTurnUsageWithSessions(range.startIso, range.endIso)[0]).toMatchObject({
           sessionId: null,

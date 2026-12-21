@@ -13,6 +13,8 @@ export interface ChatActions {
    * runs. The transcript gives each turn its own `onOpenReport` from it.
    */
   onOpenTurnReport?: (turnId: string) => void;
+  /** Opens the page of another session: the subagent a tool call launched. */
+  onOpenSession?: (sessionId: string) => void;
 }
 
 const NO_ACTIONS: ChatActions = { onOpenFile: () => undefined };
