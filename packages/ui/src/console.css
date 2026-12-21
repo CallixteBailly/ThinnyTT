@@ -85,15 +85,50 @@
   --h-band: 96px;
   --h-head: 48px;
 
-  /* Type: the system stack, tabular figures everywhere numbers appear */
+  /* The application of the Mac: the band under the buttons of the window, the sidebar and the
+     controls, by the measures of the system (read on macOS 26): a band of 66 pt whose toolbar
+     starts 16 pt below the top edge, the buttons of the window from 19 to 79 pt, controls of 24
+     and 20 pt. On the scale of the owner, 16 stands for the 14 of the system. */
+  --h-window: 66px;
+  --h-window-margin: 16px;
+  --w-traffic: 88px;
+  --w-sidebar: 248px;
+  --h-control: 24px;
+  --h-control-sm: 20px;
+
+  /* The materials, read from the ladder of the theme: the content of the page, the window (the
+     toolbar and the sidebar, one material) and the card of a group. A light theme turns them over
+     in themes.css, as the system draws its light windows: the band and the sidebar in the grey of
+     the strip, the content one step lighter, the card the lightest tone of all. */
+  --mac-content: var(--console-ground);
+  --mac-material: var(--console-surface);
+  --mac-card: var(--console-strip);
+  /* The controls of the Mac, read on the same ladder: the bezel of a button comes forward, a field
+     and the track of a segmented control are hollow, a row answers the pointer one step and the
+     open row comes forward. */
+  --mac-bezel: var(--console-raise);
+  --mac-bezel-hover: var(--console-raise-hover);
+  --mac-field: var(--console-well);
+  --mac-track: var(--console-well);
+  --mac-row-hover: var(--console-strip-hover);
+  --mac-row-on: var(--console-raise);
+  /* A row of a source list: 28 px, as the system draws its rows of the sidebar and its items of a menu */
+  --h-row: 28px;
+
+  /* The ring of the keyboard focus: the accent of the console at a third, three pixels wide, as
+     the system draws it around the control the keyboard reaches */
+  --focus-ring: 3px solid color-mix(in oklab, var(--mark-yellow) 34%, transparent);
+
+  /* Type: the system stack, tabular figures everywhere numbers appear. The scale is the one of the
+     system: 13 for the body and a row, 11 for what is small, 15 for a title, 20 for a page, 22 for
+     a view. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --fs-11: 11px;
-  --fs-12: 12px;
-  --fs-14: 14px;
-  --fs-16: 16px;
-  --fs-20: 20px;
-  --fs-28: 28px;
+  --fs-small: 11px;
+  --fs-body: 13px;
+  --fs-title: 15px;
+  --fs-page: 20px;
+  --fs-display: 22px;
 
   /* Corners: one scale, 6, 8, 12 and 16 px, and pills */
   --radius-sm: 6px;
@@ -129,29 +164,11 @@
 
 * {
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--console-line-strong) transparent;
-}
-
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-*::-webkit-scrollbar-thumb {
-  background: var(--console-line-strong);
-  background-clip: padding-box;
-  border: 2px solid transparent;
-  border-radius: var(--radius-pill);
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background: var(--console-raise);
-  background-clip: padding-box;
-}
-
-*::-webkit-scrollbar-track {
-  background: transparent;
+  /* The scrollers are those of the Mac: drawn by the system over the content while it scrolls and
+     gone at rest, as in every application of the system. A thumb of our own, always seen, said
+     "web page"; the system follows the setting of the owner (overlay or always shown). */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 }
 
 /* The native cancel button of input[type=search] ships a blue accent; the field draws
@@ -167,7 +184,7 @@
     center / 12px 12px no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E")
     center / 12px 12px no-repeat;
-  cursor: pointer;
+  cursor: default;
 }
 
 html,
@@ -179,12 +196,14 @@ body,
 
 body {
   font-family: var(--font-sans);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
-  background: var(--console-ground);
+  background: var(--mac-content);
   color: var(--console-text);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* The arrow of the system over everything that is not text: a hand over a button said "web page" */
+  cursor: default;
 }
 
 input,
@@ -197,17 +216,24 @@ textarea {
 }
 
 button {
-  cursor: pointer;
+  cursor: default;
 }
 
 button:disabled {
-  cursor: not-allowed;
+  cursor: default;
   opacity: 0.5;
 }
 
+/* The ring of the focus, as the system draws it: the accent of the console at a third, three
+   pixels wide, around whatever control the keyboard reaches. Only a link keeps the hand. */
 :focus-visible {
-  outline: 2px solid var(--mark-yellow);
-  outline-offset: 1px;
+  outline: var(--focus-ring);
+  outline-offset: 0;
+}
+
+a[href],
+[role="link"] {
+  cursor: pointer;
 }
 
 input,
@@ -257,7 +283,7 @@ textarea {
   background: var(--signal-yellow);
   color: var(--on-yellow);
   font-family: inherit;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -289,7 +315,7 @@ textarea {
   background: transparent;
   border: 0;
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   border-radius: var(--radius);
   /* The ring of the live mark takes the tone behind it */
@@ -346,7 +372,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -374,7 +400,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -383,7 +409,7 @@ textarea {
   border: 0;
   padding: 0;
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   transition: color var(--speed);
 }
@@ -430,12 +456,12 @@ textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .session-row > em {
   font-style: normal;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   flex: none;
 }
 
@@ -545,7 +571,7 @@ textarea {
 }
 
 .console-centre-head h1 {
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
   font-weight: 600;
   line-height: 1.2;
   margin: 0;
@@ -553,7 +579,7 @@ textarea {
 }
 
 .console-centre-head p {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   line-height: 1.33;
   margin: 0;
@@ -602,9 +628,9 @@ textarea {
   border: 0;
   border-radius: var(--radius-pill);
   color: var(--console-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
   box-shadow: var(--shadow-2);
 }
@@ -618,7 +644,7 @@ textarea {
 .btn {
   height: 32px;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   border-radius: var(--radius);
   background: var(--console-strip);
   border: 1px solid var(--console-line);
@@ -655,13 +681,13 @@ textarea {
 .btn-sm {
   height: 28px;
   padding: 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .mini-btn {
   height: 24px;
   padding: 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   border-radius: var(--radius-sm);
   background: var(--console-chip);
   border: 0;
@@ -699,7 +725,7 @@ textarea {
   background: var(--console-ground);
   border: 0;
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   height: 24px;
   padding: 0 var(--sp-2);
@@ -727,7 +753,7 @@ textarea {
   border-radius: var(--radius);
   padding: 0 var(--sp-2);
   color: var(--console-text);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   transition: border-color var(--speed) var(--ease);
 }
 
@@ -770,7 +796,7 @@ select.field {
   justify-content: space-between;
   gap: var(--sp-2);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .cselect-trigger:hover {
@@ -826,13 +852,13 @@ select.field {
   border-radius: var(--radius);
   background: transparent;
   color: var(--console-text);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -855,12 +881,12 @@ select.field {
 
 .cselect-opt-hint {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 .field-hint {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   margin: 0;
 }
@@ -884,7 +910,7 @@ select.field {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .conn-banner-actions {
@@ -895,7 +921,7 @@ select.field {
 .notice {
   padding: var(--sp-2) var(--sp-4);
   border-radius: var(--radius);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .notice-warn {
@@ -946,7 +972,7 @@ select.field {
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text);
   overflow: hidden;
@@ -956,7 +982,7 @@ select.field {
 
 .approval-state {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--mark-yellow);
 }
@@ -965,7 +991,7 @@ select.field {
   grid-column: 1;
   grid-row: 2;
   margin-top: var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text-muted);
   white-space: pre-wrap;
@@ -1022,12 +1048,12 @@ select.field {
 
 .jarvis-id b {
   display: block;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 
 .jarvis-id span {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1061,7 +1087,7 @@ select.field {
   border: 0;
   border-radius: var(--radius);
   padding: 0 var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   color: var(--console-text);
   transition: border-color var(--speed) var(--ease);
 }
@@ -1086,7 +1112,7 @@ select.field {
   border-radius: var(--radius-lg);
   background: var(--signal-yellow);
   color: var(--on-yellow);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   transition: background var(--speed) var(--ease);
 }
@@ -1162,7 +1188,7 @@ select.field {
 }
 
 .panel-head h2 {
-  font-size: var(--fs-28);
+  font-size: var(--fs-display);
   font-weight: 600;
   line-height: 1.2;
   margin: 0;
@@ -1170,7 +1196,7 @@ select.field {
 
 .panel-head .isub {
   margin-top: var(--sp-1);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1181,7 +1207,7 @@ select.field {
 }
 
 .panel-section h3 {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
   margin: 0;
@@ -1191,12 +1217,12 @@ select.field {
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .table th {
   text-align: left;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
   padding: var(--sp-2) var(--sp-4);
@@ -1223,7 +1249,7 @@ select.field {
 
 .modal .table {
   table-layout: fixed;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .modal .table th,
@@ -1261,7 +1287,7 @@ select.field {
 }
 
 .modal h2 {
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
   font-weight: 600;
   margin: 0;
 }
@@ -1280,7 +1306,7 @@ select.field {
 }
 
 .form-row label {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -1295,7 +1321,7 @@ select.field {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .check input {
@@ -1325,7 +1351,7 @@ select.field {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1355,7 +1381,7 @@ select.field {
   flex-direction: column;
   gap: var(--sp-1);
   line-height: 1.5;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   overflow-wrap: anywhere;
 }
 
@@ -1398,7 +1424,7 @@ select.field {
   display: flex;
   gap: var(--sp-2);
   align-items: center;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1412,7 +1438,7 @@ select.field {
 /* Diff viewer */
 .diff {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   background: var(--console-well);
   border: 1px solid var(--console-line);
   border-radius: var(--radius-lg);
@@ -1476,7 +1502,7 @@ select.field {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--console-text);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .bubble-actions {
@@ -1492,7 +1518,7 @@ select.field {
   gap: var(--sp-2);
   min-width: 0;
   padding: var(--sp-1) 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .action-glyph {
@@ -1522,7 +1548,7 @@ select.field {
 
 .action-state {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -1541,7 +1567,7 @@ select.field {
 /* ============ Additions from the console shell ============ */
 
 .inspector-empty-note {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   color: var(--console-text-faint);
   margin: 0;
 }
@@ -1599,7 +1625,7 @@ select.field {
   border: 0;
   color: var(--console-text);
   font-family: inherit;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   overflow-y: auto;
 }
@@ -1625,7 +1651,7 @@ select.field {
   height: 32px;
   border: 0;
   border-radius: var(--radius);
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease), opacity var(--speed) var(--ease);
 }
 
@@ -1752,14 +1778,14 @@ select.field {
 }
 
 .cua-live-title {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text);
   white-space: nowrap;
 }
 
 .cua-live-meta {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1787,7 +1813,7 @@ select.field {
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-1) 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
   border-bottom: 1px solid var(--console-line);
 }
@@ -1809,7 +1835,7 @@ select.field {
 .cua-live-idx,
 .cua-live-dur {
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
   flex: none;
@@ -1864,7 +1890,7 @@ select.field {
   padding: var(--sp-2) var(--sp-4);
   background: var(--console-strip-active);
   border-radius: var(--radius-lg);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1872,7 +1898,7 @@ select.field {
 }
 
 .msg-time {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1887,7 +1913,7 @@ select.field {
   margin: 0;
   padding: 0 var(--sp-4);
   text-align: center;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-faint);
   white-space: pre-wrap;
@@ -1905,7 +1931,7 @@ select.field {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -1946,9 +1972,9 @@ select.field {
   border: 0;
   border-radius: var(--radius);
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
   transition: color var(--speed) var(--ease), background var(--speed) var(--ease);
 }
 
@@ -1987,7 +2013,7 @@ select.field {
 /* Why the turn failed, as the daemon read it: said in the words of the console, over the words of the agent */
 .msg-error-cause {
   margin: 0 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text);
   overflow-wrap: anywhere;
@@ -2000,7 +2026,7 @@ select.field {
   max-height: 240px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--signal-red-text);
   white-space: pre-wrap;
@@ -2016,7 +2042,7 @@ select.field {
 .reasoning {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .reasoning-summary {
@@ -2025,7 +2051,7 @@ select.field {
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-4);
   color: var(--console-text-muted);
-  cursor: pointer;
+  cursor: default;
   list-style: none;
 }
 
@@ -2046,7 +2072,7 @@ select.field {
 
 .reasoning-duration {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -2084,7 +2110,7 @@ details[open] > summary .disclosure-chevron {
 .tool-group {
   border: 1px solid var(--console-line);
   border-radius: var(--radius-lg);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .tool-group-summary {
@@ -2093,7 +2119,7 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-4);
   color: var(--console-text-muted);
-  cursor: pointer;
+  cursor: default;
   list-style: none;
 }
 
@@ -2122,7 +2148,7 @@ details[open] > summary .disclosure-chevron {
 
 .tool-group-failed {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -2142,7 +2168,7 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-2);
   min-width: 0;
   padding: var(--sp-2) var(--sp-4);
-  cursor: pointer;
+  cursor: default;
   list-style: none;
   transition: background var(--speed) var(--ease);
 }
@@ -2216,14 +2242,14 @@ details[open] > summary .disclosure-chevron {
 }
 
 .tool-duration {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
 .tool-state {
   flex: none;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -2249,7 +2275,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
   white-space: pre-wrap;
@@ -2282,7 +2308,7 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-sm);
   color: var(--console-text-muted);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   vertical-align: middle;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
@@ -2304,7 +2330,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.6;
   color: var(--console-text);
   overflow-wrap: anywhere;
@@ -2352,25 +2378,25 @@ details[open] > summary .disclosure-chevron {
 }
 
 .chat-h-h1 {
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
 }
 
 .chat-h-h2 {
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
 }
 
 .chat-h-h3 {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .chat-h-h4 {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 500;
 }
 
 .chat-h-h5,
 .chat-h-h6 {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -2430,7 +2456,7 @@ details[open] > summary .disclosure-chevron {
   background: var(--console-well);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .chat-link {
@@ -2452,7 +2478,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .chat-image-note {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -2476,7 +2502,7 @@ details[open] > summary .disclosure-chevron {
 
 .codeblock-lang {
   font-family: var(--font-mono);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -2486,7 +2512,7 @@ details[open] > summary .disclosure-chevron {
   max-height: 320px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   white-space: pre;
   tab-size: 2;
@@ -2504,7 +2530,7 @@ details[open] > summary .disclosure-chevron {
 .chat-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.4;
 }
 
@@ -2589,13 +2615,13 @@ details[open] > summary .disclosure-chevron {
 
 .taskblock-head h3 {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text);
 }
 
 .taskblock-meta {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -2653,7 +2679,7 @@ details[open] > summary .disclosure-chevron {
 .task-text {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -2665,14 +2691,14 @@ details[open] > summary .disclosure-chevron {
 .task-active {
   display: block;
   font-style: normal;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 .task-state {
   flex: none;
   margin-top: 2px;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -2692,7 +2718,7 @@ details[open] > summary .disclosure-chevron {
 .task.is-agent .task-text > span {
   display: inline-block;
   margin-right: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -2727,9 +2753,9 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 500;
-  cursor: pointer;
+  cursor: default;
   white-space: nowrap;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
@@ -2797,7 +2823,7 @@ details[open] > summary .disclosure-chevron {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .nod-brand-copy {
@@ -2808,7 +2834,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-brand-copy strong,
 .nod-brand-copy b {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.2;
   color: var(--console-text);
   overflow: hidden;
@@ -2817,7 +2843,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-brand-copy span {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -2838,10 +2864,10 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   background: transparent;
   color: var(--console-text-muted);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 500;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -2904,7 +2930,7 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-pill);
   background: var(--console-raise);
   color: var(--console-text);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2924,9 +2950,9 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   background: var(--console-surface);
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -3058,7 +3084,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-welcome h1 {
   margin: 0;
-  font-size: var(--fs-28);
+  font-size: var(--fs-display);
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--console-text);
@@ -3067,7 +3093,7 @@ details[open] > summary .disclosure-chevron {
 .nod-welcome-hint {
   margin: 0;
   max-width: 480px;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text-muted);
 }
@@ -3083,7 +3109,7 @@ details[open] > summary .disclosure-chevron {
   align-items: center;
   gap: var(--sp-1);
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -3105,7 +3131,7 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-lg);
   color: var(--console-text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease), border-color var(--speed) var(--ease);
 }
 
@@ -3116,13 +3142,13 @@ details[open] > summary .disclosure-chevron {
 
 .nod-starter-card strong,
 .nod-starter-card b {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
 }
 
 .nod-starter-card span {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
 }
@@ -3161,7 +3187,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-msg-body {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.6;
   color: var(--console-text);
   overflow-wrap: anywhere;
@@ -3194,7 +3220,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-msg-time {
   padding: 0 var(--sp-2);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -3233,20 +3259,20 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-action-card-title {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   color: var(--console-text);
 }
 
 .nod-action-card-detail {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text);
 }
 
 .nod-action-card-meta {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -3267,7 +3293,7 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-sm);
   background: var(--console-well);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3286,7 +3312,7 @@ details[open] > summary .disclosure-chevron {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -3316,7 +3342,7 @@ details[open] > summary .disclosure-chevron {
 .nod-live-text {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -3329,8 +3355,8 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius-sm);
   background: var(--console-strip);
   color: var(--console-text-muted);
-  font-size: var(--fs-11);
-  cursor: pointer;
+  font-size: var(--fs-small);
+  cursor: default;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -3353,7 +3379,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   align-items: baseline;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .nod-live-step-label {
@@ -3402,8 +3428,8 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   color: var(--console-text);
-  font-size: var(--fs-12);
-  cursor: pointer;
+  font-size: var(--fs-small);
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -3434,16 +3460,16 @@ details[open] > summary .disclosure-chevron {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .nod-task-popover-head b {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .nod-task-popover-sub {
   margin: var(--sp-2) 0 0;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -3476,7 +3502,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-task-item-title {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text);
   overflow: hidden;
@@ -3485,7 +3511,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-task-item-meta {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -3505,8 +3531,8 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius-pill);
   color: var(--console-text);
-  font-size: var(--fs-12);
-  cursor: pointer;
+  font-size: var(--fs-small);
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -3535,7 +3561,7 @@ details[open] > summary .disclosure-chevron {
 .nod-composer-send {
   height: 36px;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   flex: none;
 }
 
@@ -3592,9 +3618,9 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   background: transparent;
   color: var(--console-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -3627,7 +3653,7 @@ details[open] > summary .disclosure-chevron {
   background: transparent;
   color: var(--console-text);
   font-family: var(--font-sans);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
   outline: none;
 }
@@ -3644,7 +3670,7 @@ details[open] > summary .disclosure-chevron {
    under every class that draws a heading of its own. */
 :where(.nod-page, .nod-section-scroll, .nod-project) :where(h2) {
   margin: var(--sp-4) 0 var(--sp-2);
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
   line-height: 1.35;
   color: var(--console-text);
@@ -3652,7 +3678,7 @@ details[open] > summary .disclosure-chevron {
 
 :where(.nod-page, .nod-section-scroll, .nod-project) :where(h3, h4) {
   margin: var(--sp-4) 0 var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.4;
   color: var(--console-text);
@@ -3682,7 +3708,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-section-header h1 {
   margin: 0;
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
   font-weight: 600;
   line-height: 1.3;
   color: var(--console-text);
@@ -3691,7 +3717,7 @@ details[open] > summary .disclosure-chevron {
 /* The sentence under the title says what the view is for: one line, 4px under the title */
 .nod-section-header p {
   margin: var(--sp-1) 0 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text-muted);
 }
@@ -3706,7 +3732,7 @@ details[open] > summary .disclosure-chevron {
 .nod-tasks-active h2,
 .nod-tasks-schedules h2 {
   margin: 0 0 var(--sp-2);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -3787,7 +3813,7 @@ details[open] > summary .disclosure-chevron {
 .nod-month-label {
   min-width: 140px;
   text-align: center;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
   text-transform: capitalize;
@@ -3807,7 +3833,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-summary-sentence {
   margin: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   line-height: 1.5;
   color: var(--console-text);
 }
@@ -3819,7 +3845,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line-strong);
   border-radius: var(--radius);
   color: var(--signal-red-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 500;
 }
 
@@ -3841,7 +3867,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-limit-field label {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -3868,13 +3894,13 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-kpi span {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
 .nod-kpi strong,
 .nod-kpi b {
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--console-text);
@@ -3890,7 +3916,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-head h3 {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -3898,7 +3924,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -3940,7 +3966,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-axis {
   fill: var(--console-text-faint);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3967,7 +3993,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-point {
   fill: var(--console-text);
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Only the selected day wears the yellow */
@@ -3982,7 +4008,7 @@ details[open] > summary .disclosure-chevron {
   fill: var(--mark-yellow);
   fill-opacity: 0;
   pointer-events: all;
-  cursor: pointer;
+  cursor: default;
 }
 
 .nod-chart-hit:hover {
@@ -3995,7 +4021,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-chart-readout {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -4017,7 +4043,7 @@ details[open] > summary .disclosure-chevron {
 .nod-ledger-head h2,
 .nod-ledger-head h3 {
   margin: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 
@@ -4031,7 +4057,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   padding: 0 var(--sp-1);
 }
@@ -4073,7 +4099,7 @@ details[open] > summary .disclosure-chevron {
   background: transparent;
   color: var(--console-text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -4086,13 +4112,13 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-ledger-time {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
 .nod-ledger-title {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4100,13 +4126,13 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-ledger-agent {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
 .nod-ledger-tokens,
 .nod-ledger-cost {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   color: var(--console-text-muted);
 }
@@ -4138,7 +4164,7 @@ details[open] > summary .disclosure-chevron {
   flex: 1 1 320px;
   min-width: 0;
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text);
   overflow-wrap: anywhere;
@@ -4146,14 +4172,14 @@ details[open] > summary .disclosure-chevron {
 
 .nod-ledger-tokens .is-code {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .nod-ledger-meta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -4177,7 +4203,7 @@ details[open] > summary .disclosure-chevron {
   align-items: center;
   gap: var(--sp-2);
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -4208,7 +4234,7 @@ details[open] > summary .disclosure-chevron {
   border: 0;
   background: transparent;
   color: var(--console-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   outline: none;
 }
 
@@ -4221,7 +4247,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   color: var(--console-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .nod-add-row {
@@ -4246,7 +4272,7 @@ details[open] > summary .disclosure-chevron {
 .kban-add > .btn {
   height: 36px;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .nod-card-list {
@@ -4295,7 +4321,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-item-text {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--console-text);
 }
@@ -4305,7 +4331,7 @@ details[open] > summary .disclosure-chevron {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-1);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4325,7 +4351,7 @@ details[open] > summary .disclosure-chevron {
   background: var(--chip-tone, var(--console-strip));
   border: 1px solid var(--console-line);
   color: var(--console-text-muted);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -4388,7 +4414,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-import-head h3 {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 /* The prompt to copy: the words of the block in the mono type of the scale, wrapped as any
@@ -4405,7 +4431,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-muted);
 }
@@ -4421,7 +4447,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-import-prompt .btn {
   font-family: var(--font-sans);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 /* In the Simple, a filter chip sits on the row under the page tabs: the height of a tab, so the
@@ -4447,14 +4473,14 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   color: var(--console-text);
   font-family: var(--font-sans);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.5;
   resize: vertical;
 }
 
 .nod-status-note {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--signal-green-text);
 }
 
@@ -4484,7 +4510,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-time-field label {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -4496,7 +4522,7 @@ details[open] > summary .disclosure-chevron {
   margin-top: var(--sp-1);
   padding-top: var(--sp-1);
   border-top: 1px solid var(--console-line);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4504,14 +4530,14 @@ details[open] > summary .disclosure-chevron {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
-  cursor: pointer;
+  cursor: default;
 }
 
 .sched-check-row input[type="checkbox"] {
   accent-color: var(--signal-yellow);
-  cursor: pointer;
+  cursor: default;
 }
 
 .nod-skill-top {
@@ -4531,7 +4557,7 @@ details[open] > summary .disclosure-chevron {
   border: 1px solid var(--console-line);
   border-radius: var(--radius);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-muted);
   white-space: pre-wrap;
@@ -4550,7 +4576,7 @@ details[open] > summary .disclosure-chevron {
 
 .nod-ideas-head h3 {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -4578,13 +4604,13 @@ details[open] > summary .disclosure-chevron {
 }
 
 .nod-idea-runs {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   font-variant-numeric: tabular-nums;
 }
 
 .nod-idea-title {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
 }
@@ -4592,7 +4618,7 @@ details[open] > summary .disclosure-chevron {
 .nod-idea-desc {
   margin: 0;
   flex: 1;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
 }
@@ -4646,12 +4672,12 @@ details[open] > summary .disclosure-chevron {
 
 .task-header {
   display: block;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .task-time {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4674,26 +4700,26 @@ details[open] > summary .disclosure-chevron {
 }
 
 .task-options span {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .task-options em {
   font-style: normal;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
 .task-hint {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-faint);
 }
 
 .goal-text {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -4720,7 +4746,7 @@ details[open] > summary .disclosure-chevron {
 .usage {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .usage th,
@@ -4765,7 +4791,7 @@ details[open] > summary .disclosure-chevron {
 .context-path {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
   overflow-wrap: anywhere;
@@ -4803,7 +4829,7 @@ details[open] > summary .disclosure-chevron {
 .deliverable-flags {
   display: flex;
   gap: var(--sp-2);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4811,7 +4837,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   gap: var(--sp-1);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .deliverable-counts .diff-add,
@@ -4869,18 +4895,18 @@ details[open] > summary .disclosure-chevron {
 
 .cmd-usage {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
 .cmd-desc {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
 .cmd-hint {
   padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4888,7 +4914,7 @@ details[open] > summary .disclosure-chevron {
   flex: none;
   margin: 0 var(--sp-4) var(--sp-2);
   padding: var(--sp-2) var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -4927,7 +4953,7 @@ details[open] > summary .disclosure-chevron {
   border: 0;
   outline: none;
   color: var(--console-text);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   caret-color: var(--signal-yellow);
 }
 
@@ -4959,7 +4985,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .search-row-title {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4967,7 +4993,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .search-row-meta {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -4978,7 +5004,7 @@ details[open] > summary .disclosure-chevron {
   overflow: hidden;
   overflow-wrap: anywhere;
   margin-top: var(--sp-1);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
 }
@@ -5064,27 +5090,27 @@ details[open] > summary .disclosure-chevron {
 
 .sched-title {
   margin: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .sched-state {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .sched-prompt {
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .sched-meta {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -5097,7 +5123,7 @@ details[open] > summary .disclosure-chevron {
 .sched-actions .mini-btn {
   height: 24px;
   padding: 0 var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .sched-runs {
@@ -5116,7 +5142,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .sched-run-time {
@@ -5143,7 +5169,7 @@ details[open] > summary .disclosure-chevron {
 
 .sched-form h3 {
   margin: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
 }
 
@@ -5158,7 +5184,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .sched-label {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
 }
@@ -5200,25 +5226,25 @@ details[open] > summary .disclosure-chevron {
 
 .skill-name {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
 .skill-meta {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 .skill-desc {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
   overflow-wrap: anywhere;
 }
 
 .skill-path {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5254,7 +5280,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skill-source-name {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
   text-decoration: underline;
@@ -5267,21 +5293,21 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skill-source-meta {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   color: var(--console-text-faint);
 }
 
 .skill-source-desc {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-muted);
 }
 
 .skill-source-state {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .skill-source-state.is-ready {
@@ -5294,14 +5320,14 @@ details[open] > summary .disclosure-chevron {
 
 .skill-source-line {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   overflow-wrap: anywhere;
 }
 
 .skill-source-line code {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
@@ -5318,14 +5344,14 @@ details[open] > summary .disclosure-chevron {
 
 .connector-code {
   font-family: var(--font-mono);
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--console-text);
 }
 
 .connector-guide {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -5333,7 +5359,7 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  cursor: pointer;
+  cursor: default;
   color: var(--console-text);
   list-style: none;
 }
@@ -5369,7 +5395,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skillbar-label {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -5383,7 +5409,7 @@ details[open] > summary .disclosure-chevron {
 }
 
 .skillbar-none {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -5400,7 +5426,7 @@ details[open] > summary .disclosure-chevron {
 
 .skill-chip-name {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5424,7 +5450,7 @@ details[open] > summary .disclosure-chevron {
 
 /* A skill whose tool is missing on this machine: said in faint text, next to its name. */
 .skill-chip-flag {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
 }
@@ -5439,7 +5465,7 @@ details[open] > summary .disclosure-chevron {
   border: 0;
   border-radius: 50%;
   color: var(--console-text-faint);
-  cursor: pointer;
+  cursor: default;
   transition: color var(--speed) var(--ease), background var(--speed) var(--ease);
 }
 
@@ -5457,8 +5483,8 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   color: var(--console-text);
   font-family: inherit;
-  font-size: var(--fs-12);
-  cursor: pointer;
+  font-size: var(--fs-small);
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -5480,7 +5506,7 @@ details[open] > summary .disclosure-chevron {
   border-radius: var(--radius);
   color: var(--console-text);
   font-family: inherit;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   transition: border-color var(--speed) var(--ease);
 }
 
@@ -5511,7 +5537,7 @@ details[open] > summary .disclosure-chevron {
   background: transparent;
   border: 0;
   border-radius: var(--radius);
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -5526,17 +5552,17 @@ details[open] > summary .disclosure-chevron {
 
 .skill-picker-name {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text);
 }
 
 .skill-picker-src {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 .skill-picker-desc {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5547,13 +5573,13 @@ details[open] > summary .disclosure-chevron {
 .skill-picker-more {
   margin: 0;
   padding: var(--sp-2);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 .skillbar-error {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--signal-red-text);
 }
 
@@ -5567,14 +5593,14 @@ details[open] > summary .disclosure-chevron {
 }
 
 .recap-inline-label {
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
 }
 
 .recap-inline p {
   margin: var(--sp-1) 0 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
 
@@ -5636,7 +5662,7 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-4);
   margin: 0;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
 }
@@ -5689,7 +5715,7 @@ details[open] > summary .disclosure-chevron {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 20px;
 }
@@ -5697,7 +5723,7 @@ details[open] > summary .disclosure-chevron {
 .srow-sub {
   display: flex;
   min-width: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   line-height: 16px;
 }
@@ -5724,7 +5750,7 @@ details[open] > summary .disclosure-chevron {
 
 .srow-time b {
   display: block;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
@@ -5732,7 +5758,7 @@ details[open] > summary .disclosure-chevron {
 
 .srow-time span {
   display: block;
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   line-height: 16px;
 }
@@ -5759,7 +5785,7 @@ details[open] > summary .disclosure-chevron {
   padding: var(--sp-2) var(--sp-4);
   border-radius: var(--radius);
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
 
@@ -5834,7 +5860,7 @@ details[open] > summary .disclosure-chevron {
 .fold-summary {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -5845,7 +5871,7 @@ details[open] > summary .disclosure-chevron {
   flex: none;
   width: 96px;
   text-align: right;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -5891,7 +5917,7 @@ details[open] > summary .disclosure-chevron {
   border: 0;
   border-radius: var(--radius-pill);
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
 }
@@ -5926,7 +5952,7 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-4);
   margin: 0;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
 }
@@ -6006,19 +6032,19 @@ details[open] > summary .disclosure-chevron {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
   line-height: 22px;
 }
 
 .fiche-state {
   flex: none;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .fiche-summary {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   line-height: 16px;
   white-space: nowrap;
@@ -6037,7 +6063,7 @@ details[open] > summary .disclosure-chevron {
 .fiche-meta {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
   overflow: hidden;
@@ -6074,14 +6100,14 @@ details[open] > summary .disclosure-chevron {
 }
 
 .fiche-elapsed {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 22px;
   white-space: nowrap;
 }
 
 .fiche-fig {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   line-height: 16px;
   white-space: nowrap;
@@ -6176,7 +6202,7 @@ details[open] > summary .disclosure-chevron {
   background: none;
   border: 1px solid transparent;
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius);
@@ -6240,7 +6266,7 @@ details[open] > summary .disclosure-chevron {
 .set-group-title {
   margin: 0;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.5;
   color: var(--console-text-faint);
@@ -6252,7 +6278,7 @@ details[open] > summary .disclosure-chevron {
   max-width: 58ch;
   margin: 0;
   padding: 0 var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-muted);
 }
@@ -6283,19 +6309,19 @@ details[open] > summary .disclosure-chevron {
 }
 
 .set-row-label {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
   color: var(--console-text);
 }
 
 /* The label of a switch or of a field acts on it: the pointer says so */
 label.set-row-label {
-  cursor: pointer;
+  cursor: default;
 }
 
 .set-row-desc {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-muted);
 }
@@ -6303,7 +6329,7 @@ label.set-row-label {
 /* What a row reports as it stands: the state of a service, the outcome of a command */
 .set-row-note {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-faint);
 }
@@ -6328,7 +6354,7 @@ label.set-row-label {
 
 /* A value the reader cannot change here */
 .set-value {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   color: var(--console-text);
   text-align: right;
 }
@@ -6339,7 +6365,7 @@ label.set-row-label {
   background: var(--console-chip);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   white-space: nowrap;
 }
 
@@ -6366,14 +6392,14 @@ code.is-code {
 /* A field that carries an identifier (a command, an address, the name of a model) */
 .field.is-code {
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 /* The identifiers of the settings words are 12, as the lines that carry them */
 .set-row-desc .is-code,
 .set-facts .is-code,
 .set-note .is-code {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 /* In the settings, a list closes on its last row, and the heading of its first section has the
@@ -6442,7 +6468,7 @@ code.is-code {
 .set-table {
   min-width: 480px;
   table-layout: fixed;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }
 
 .set-table .clip {
@@ -6466,7 +6492,7 @@ code.is-code {
 /* A sentence inside a block: an empty state, the outcome of a command */
 .set-note {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-faint);
 }
@@ -6521,7 +6547,7 @@ code.is-code {
   border-radius: var(--radius-sm);
   background: var(--console-chip);
   color: var(--console-text-muted);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   line-height: 1;
   font-weight: 600;
 }
@@ -6555,7 +6581,7 @@ code.is-code {
 /* The mark of a service the owner added, next to the button that takes it out */
 .oc-added-mark {
   color: var(--console-text-muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   white-space: nowrap;
 }
 
@@ -6605,7 +6631,7 @@ code.is-code {
 }
 
 .spec-caption {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-faint);
 }
@@ -6619,7 +6645,7 @@ code.is-code {
 .phone-address {
   display: block;
   font-family: var(--font-mono);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text);
   white-space: nowrap;
@@ -6633,7 +6659,7 @@ code.is-code {
 }
 
 .phone-code-digits {
-  font-size: var(--fs-28);
+  font-size: var(--fs-display);
   font-weight: 600;
   letter-spacing: 0.16em;
   font-variant-numeric: tabular-nums;
@@ -6641,7 +6667,7 @@ code.is-code {
 }
 
 .phone-code-note {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--console-text-faint);
 }
@@ -6659,7 +6685,7 @@ code.is-code {
   margin: 0;
   border-radius: var(--radius-pill);
   background: var(--console-raise);
-  cursor: pointer;
+  cursor: default;
   transition: background var(--speed) var(--ease);
 }
 
@@ -6792,20 +6818,20 @@ code.is-code {
   align-items: baseline;
   gap: var(--sp-2);
   margin: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--console-text);
 }
 
 .journal-count {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 400;
   color: var(--console-text-muted);
 }
 
 .journal-empty {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -6848,7 +6874,7 @@ code.is-code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   font-weight: 500;
   color: var(--console-text);
 }
@@ -6856,7 +6882,7 @@ code.is-code {
 .jrow-meta,
 .jrow-detail,
 .jrow-time {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -6886,7 +6912,7 @@ code.is-code {
 }
 
 .jrow-notes li {
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
@@ -6905,11 +6931,11 @@ code.is-code {
   gap: var(--sp-2) var(--sp-4);
   padding-top: var(--sp-4);
   border-top: 1px solid var(--console-line);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
 }
 
-.journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); font-size: var(--fs-12); color: var(--console-text-muted); }
+.journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); font-size: var(--fs-small); color: var(--console-text-muted); }
 
 /* The projects of the Simple: their list, then the journal of the one that is open.
    What the other tabs of a project draw is in project-tabs.css. */
@@ -6934,12 +6960,12 @@ code.is-code {
    that tells one project from another */
 .nod-project-path {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
 /* What the tabs of a project draw (the report, the actions, the skills, the context) is in project-tabs.css. */
-.composer-stage { margin: 0 0 var(--sp-1); font-size: var(--fs-12); color: var(--console-text-muted); }
+.composer-stage { margin: 0 0 var(--sp-1); font-size: var(--fs-small); color: var(--console-text-muted); }
 
 /* ============================================================
    Touch and taste: the press, and the wrapping of the text

@@ -51,7 +51,7 @@
 /* A long title runs on two lines, then ends in an ellipsis; the whole of it is in its title. */
 .session-title {
   margin: 0;
-  font-size: var(--fs-20);
+  font-size: var(--fs-page);
   font-weight: 600;
   line-height: 1.2;
   display: -webkit-box;
@@ -66,7 +66,7 @@
  * shrink: alone in the row, a loose separator loses its spaces. */
 .session-meta {
   margin: var(--sp-1) 0 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
   white-space: nowrap;
   display: flex;
@@ -86,7 +86,7 @@
 /* Why the session is in error, as the daemon read it: a little clearer than the line above it. */
 .session-cause {
   margin: var(--sp-1) 0 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -142,7 +142,7 @@
   background: none;
   border: 1px solid transparent;
   color: var(--console-text-faint);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius);
@@ -310,7 +310,7 @@
 
 .report-fact b {
   display: block;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
   /* A label keeps its line: the widest one names where the columns stop */
@@ -319,7 +319,7 @@
 
 .report-fact-value {
   margin: var(--sp-1) 0 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.45;
 }
 
@@ -336,7 +336,7 @@
 /* A second line under a value: the rhythm of a task under its title */
 .report-fact-detail {
   margin: 0;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   color: var(--console-text-faint);
 }
@@ -404,7 +404,7 @@
 }
 
 .report-band-bar {
-  height: var(--fs-16);
+  height: var(--sp-4);
   display: flex;
   column-gap: 2px;
   background: var(--console-well);
@@ -444,7 +444,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1) var(--sp-4);
-  font-size: var(--fs-11);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -489,7 +489,7 @@
 
 .report-opener {
   margin: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   font-weight: 600;
   color: var(--console-text);
 }
@@ -510,7 +510,7 @@
 .report-point-num {
   width: var(--sp-12);
   flex: none;
-  font-size: var(--fs-28);
+  font-size: var(--fs-display);
   font-weight: 600;
   line-height: 1;
   color: var(--signal-grey);
@@ -519,7 +519,7 @@
 .report-point p {
   margin: 0;
   min-width: 0;
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
   line-height: 1.6;
 }
 
@@ -528,7 +528,7 @@
   padding: var(--sp-2) var(--sp-4);
   background: var(--signal-yellow-dim);
   color: var(--signal-yellow-text);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
   border-radius: var(--radius);
 }
@@ -556,22 +556,22 @@
 /* The answer reads as a document: the body of the Markdown steps up to 16px, its tables to 14px,
    and none of its headings rises above the opener of the answer */
 .report-doc .chat-md {
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
 }
 
 .report-doc .chat-h-h1 {
-  font-size: var(--fs-16);
+  font-size: var(--fs-title);
 }
 
 .report-doc .chat-table {
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .report-sign {
   margin-top: var(--sp-8);
   border-top: 1px solid var(--console-line);
   padding-top: var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
 
@@ -589,7 +589,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1) var(--sp-6);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   line-height: 1.45;
 }
 
@@ -628,7 +628,7 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.6;
   color: var(--console-text-muted);
 }
@@ -679,10 +679,10 @@
   padding: var(--sp-1) 0;
   border-radius: var(--radius);
   list-style: none;
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-faint);
-  cursor: pointer;
+  cursor: default;
   transition: color var(--speed) var(--ease);
 }
 
@@ -705,7 +705,7 @@
 /* The lines of the recap, as the agent wrote them, under the page they sum up */
 .report-recap-lines p {
   margin: 0 0 var(--sp-1);
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
 
@@ -717,5 +717,5 @@
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-4);
-  font-size: var(--fs-12);
+  font-size: var(--fs-small);
 }

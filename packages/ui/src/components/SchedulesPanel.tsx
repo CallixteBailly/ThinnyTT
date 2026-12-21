@@ -242,7 +242,7 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
         </button>
         <button
           type="button"
-          className="mini-btn"
+          className="mini-btn is-destructive"
           disabled={busy}
           onClick={() => void act(() => api.deleteSchedule(schedule.id))}
         >

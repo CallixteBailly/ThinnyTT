@@ -80,4 +80,15 @@ describe("plainExcerpt", () => {
   test("leaves an empty text empty", () => {
     expect(plainExcerpt("   \n ")).toBe("");
   });
+
+  test("keeps the words of a link cut before its end, as the title a session kept short can be", () => {
+    // The first order of a session, cut where it was stored: the address of the link is not whole.
+    expect(plainExcerpt("[$impeccable](/Users/anthonybailly/.zcode/skills/impeccab…")).toBe("$impeccable");
+    expect(plainExcerpt("Voir [le rapport](https://example.com/a/ra")).toBe("Voir le rapport");
+  });
+
+  test("leaves the rest of a text of several lines when a link mark is left open on one of them", () => {
+    // A line broken inside its sentence reads on one line; the mark stays, as before this rule.
+    expect(plainExcerpt("Voir [doc](lien\nLa suite du texte.")).toBe("Voir [doc](lien La suite du texte.");
+  });
 });

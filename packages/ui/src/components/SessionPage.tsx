@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isSessionVisibleInSlime,
+  plainExcerpt,
   type ApprovalRequest,
   type ScheduleRecord,
   type SessionGoal,
@@ -362,7 +363,9 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   const token = statusToken(session.status);
   const stateLabel = t(STATUS_LABELS[session.status]);
   const openInSlime = isSessionVisibleInSlime(session);
-  const title = session.title?.trim() || t("untitledSession");
+  // The title is read in plain words, as the rows of the lists read it: a link an agent left open
+  // in a title kept short shows its words, not its address.
+  const title = plainExcerpt(session.title ?? "") || t("untitledSession");
   const pendingApprovalList = approvals.filter(
     (a) => a.sessionId === session.id && a.status === "pending"
   );

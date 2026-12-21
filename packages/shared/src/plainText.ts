@@ -58,6 +58,9 @@ export function stripMarkdown(text: string): string {
  */
 export function plainExcerpt(text: string): string {
   return stripMarkdown(text)
+    // A link cut before its end, as the title a session kept short can be: on a text of one line,
+    // its words stay and the address that was cut goes
+    .replace(/\[([^\]\n]*)\]\([^)\n]*$/g, "$1")
     .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200D\u20E3\uFE0F]+/gu, " ")
     // An empty line separates two blocks as a mark does
     .replace(/[ \t]*\r?\n[ \t\r\n]*\r?\n[ \t]*/g, " · ")

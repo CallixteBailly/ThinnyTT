@@ -1,0 +1,917 @@
+/*
+ * The application of the Mac.
+ *
+ * Loaded after every other sheet of the console, it turns their rules towards the grammar of a
+ * window of the system (macOS 26, measured on the owner's Mac): one band of 66 px under the buttons
+ * of the window, over a source list and the content; a page as lists and inset groups; controls of
+ * 24 px, and of 20 px when small; the system sans at 13 and 11; the arrow over everything but a
+ * link; the scrollers of the system. The nine themes, the marks of the four states, the press and
+ * the movement that explains stay those of DESIGN.md. This sheet paints no colour of its own: every
+ * tone is read on the ladder of the theme through the tokens --mac-* of console.css.
+ *
+ * Where the band comes from: .nod-main paints a strip of 66 px at its top, over everything that
+ * scrolls, and every title of a view stands in that strip, above it. The sidebar paints the same
+ * material and keeps the first 66 px for the buttons of the window (from 12 to 72 px) and the name
+ * of the assistant. The shell draws no title bar of its own: the window has a full-size content
+ * view, and the page asks it to move when the pointer goes down in the band (macWindow.ts).
+ *
+ * The lists and the groups are inset cards: one card for a list, its rows parted by a hairline.
+ * The checklist is the mark of a state drawn as a circle: open while the work waits, filled while
+ * it runs, filled and ticked once it is done.
+ */
+
+/* ============ Controls: 24 px, and 20 px when small ============ */
+
+/* A push button comes forward one step and keeps a hairline: its label reads at 13, regular */
+.btn {
+  height: var(--h-control);
+  border-radius: var(--radius);
+  background: var(--mac-bezel);
+  border-color: var(--console-line-strong);
+  font-weight: 400;
+}
+
+.btn:hover {
+  background: var(--mac-bezel-hover);
+  border-color: var(--console-line-strong);
+}
+
+.btn-sm {
+  height: var(--h-control-sm);
+}
+
+.mini-btn {
+  height: var(--h-control-sm);
+}
+
+/* The segmented control of the system: a hollow track of two pixels, segments of 20 px, the open
+ * one coming forward without an edge */
+.seg {
+  gap: 2px;
+  padding: 2px;
+  border-color: var(--console-line);
+  border-radius: var(--radius);
+  background: var(--mac-track);
+}
+
+.seg-btn {
+  height: var(--h-control-sm);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--console-text-muted);
+  font-weight: 500;
+}
+
+.seg-btn:hover {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.seg-btn.is-on {
+  background: var(--mac-row-on);
+  color: var(--console-text);
+}
+
+/* A field is hollow, 24 px, with the edge that bounds a control; the focus draws the ring of the
+ * system around it */
+.field {
+  height: var(--h-control);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  border-color: var(--console-line-strong);
+  background: var(--mac-field);
+}
+
+.field:focus {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+  border-color: var(--console-line-strong);
+}
+
+select.field {
+  background-position: calc(100% - 16px) center, calc(100% - 12px) center;
+}
+
+/* The menu of a select: rows of 24 px, the row under the pointer in the accent, the chosen one
+ * marked with a tick in the room every row keeps for it */
+.cselect-menu {
+  gap: 0;
+  padding: var(--sp-1);
+  border-radius: var(--radius-lg);
+}
+
+.cselect-option {
+  min-height: var(--h-control);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+}
+
+.cselect-option::before {
+  content: "";
+  flex: none;
+  width: var(--sp-2);
+  height: var(--sp-1);
+  margin-right: var(--sp-2);
+  border-bottom: 2px solid transparent;
+  border-left: 2px solid transparent;
+}
+
+.cselect-option:hover,
+.cselect-option.is-hi {
+  background: var(--signal-yellow);
+  color: var(--on-yellow);
+}
+
+/* The hint of an option follows the ink of its row, a step lighter: in the accent as at rest */
+.cselect-opt-hint {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.cselect-option.is-sel {
+  background: transparent;
+  color: var(--console-text);
+  font-weight: 400;
+}
+
+.cselect-option.is-sel::before {
+  border-bottom-color: var(--console-text);
+  border-left-color: var(--console-text);
+  transform: rotate(-45deg);
+}
+
+/* A table of the system: a head of 11, rows of 24 px parted by a hairline */
+.table th,
+.table td {
+  padding: var(--sp-1) var(--sp-4);
+}
+
+/* ============ The window: the band and the source list ============ */
+
+.nod-shell {
+  background: var(--mac-material);
+}
+
+.nod-sidebar {
+  width: var(--w-sidebar);
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2) var(--sp-2);
+  background: var(--mac-material);
+}
+
+/* The band over the source list: the buttons of the window, then the assistant. Its row is the
+ * band itself, so the name stands on the line of the buttons (40 px from the top edge). */
+.nod-sidebar-top {
+  flex: none;
+  height: var(--h-window);
+  gap: var(--sp-1);
+  margin: 0 calc(-1 * var(--sp-2));
+  padding: var(--h-window-margin) var(--sp-2) var(--h-window-margin) var(--w-traffic);
+}
+
+/* The name of the assistant and its count stay on one line each, as in the title bar of the system */
+.nod-brand-copy span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nod-brand-copy strong,
+.nod-brand-copy b {
+  font-weight: 600;
+}
+
+.nod-nav {
+  gap: 0;
+}
+
+/* The name of a group of the source list: 11, above its rows */
+.nod-nav-heading {
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--console-text-faint);
+}
+
+.nod-nav-btn {
+  min-height: var(--h-row);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--console-text);
+  font-weight: 400;
+}
+
+.nod-nav-btn > svg {
+  color: var(--console-text-muted);
+}
+
+.nod-nav-btn:hover {
+  background: var(--mac-row-hover);
+  color: var(--console-text);
+}
+
+.nod-nav-btn.is-on,
+.nod-nav-btn.is-active {
+  background: var(--mac-row-on);
+  border-color: transparent;
+  color: var(--console-text);
+}
+
+.nod-nav-btn.is-on > svg,
+.nod-nav-btn.is-active > svg {
+  color: var(--console-text);
+}
+
+/* A count is a figure in the ink of the list, at the end of the row: never a pill */
+.nod-nav-count {
+  margin-left: var(--sp-2);
+  padding: 0;
+  background: none;
+  color: var(--console-text-faint);
+  font-weight: 400;
+}
+
+.nod-nav-btn.is-on .nod-nav-count,
+.nod-nav-btn.is-active .nod-nav-count {
+  color: var(--console-text);
+}
+
+.nod-nav-count.is-alert {
+  color: var(--signal-red-text);
+}
+
+/* The spend of the month is a row of the list too: its name, then its figure in the strong ink */
+.nod-budget-pill {
+  min-height: var(--h-row);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--console-text-muted);
+  font-size: var(--fs-body);
+}
+
+.nod-budget-pill strong,
+.nod-budget-pill b {
+  color: var(--console-text);
+  font-weight: 600;
+}
+
+.nod-budget-pill:hover {
+  background: var(--mac-row-hover);
+  color: var(--console-text);
+}
+
+.nod-budget-pill.is-alert {
+  background: transparent;
+  color: var(--signal-red-text);
+}
+
+.nod-budget-pill.is-alert:hover {
+  background: var(--mac-row-hover);
+}
+
+.nod-sidebar-foot {
+  padding-top: var(--sp-2);
+  border-top: 0;
+}
+
+.nod-main {
+  position: relative;
+  background: var(--mac-content);
+}
+
+/* The band: a strip of the material of the window over the first 66 px of the content, closed by
+ * a hairline, as the system parts its toolbar from what scrolls under it. A title stands above it
+ * (z-index 4); what scrolls passes under it. */
+.nod-main::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: var(--h-window);
+  border-bottom: 1px solid var(--console-line);
+  background: var(--mac-material);
+  pointer-events: none;
+}
+
+/* With the sidebar folded, its bar stands over the band of every view and holds one thing: the
+ * way to open the sidebar, right after the buttons of the window. The name of the view follows it
+ * in the band; what the view shows starts under the band, as before. The bar lets everything
+ * pass but its own button. */
+.nod-collapsed-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 5;
+  height: var(--h-window);
+  padding: 0 var(--sp-4) 0 var(--w-traffic);
+  border-bottom: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.nod-collapsed-bar > * {
+  pointer-events: auto;
+}
+
+.nod-collapsed-bar .nod-brand-inline {
+  display: none;
+}
+
+/* The room the bar takes at the left of the band: the buttons of the window, then the way to open
+ * the sidebar, then the inset of the content */
+.nod-main:has(> .nod-collapsed-bar) .nod-windowbar {
+  padding-left: calc(var(--w-traffic) + var(--h-control-sm) + var(--sp-4));
+}
+
+.nod-main:has(> .nod-collapsed-bar) .nod-windowbar .nod-windowbar-title {
+  max-width: none;
+  margin: 0;
+}
+
+.nod-main:has(> .nod-collapsed-bar) .nod-section-scroll > .nod-section-header h1 {
+  max-width: none;
+  margin-right: calc(-1 * var(--sp-4));
+  margin-left: calc(-1 * var(--sp-4));
+  padding-left: calc(var(--w-traffic) + var(--h-control-sm) + var(--sp-4));
+}
+
+.nod-main:has(> .nod-collapsed-bar) .nod-section-settings > .nod-section-header h1,
+.nod-main:has(> .nod-collapsed-bar) .session-top {
+  padding-left: calc(var(--w-traffic) + var(--h-control-sm) + var(--sp-4));
+}
+
+/* The page of a project keeps its way back in the band, after the way to open the sidebar. Where
+ * the window is narrow its content passes under that way: the way back steps aside, by the room
+ * the edge of the page lacks (the page is 880 wide at the most, centred). */
+.nod-main:has(> .nod-collapsed-bar) .nod-project > .nod-project-back {
+  margin-left: max(0px, calc(var(--w-traffic) + var(--h-control-sm) - var(--sp-4) - max(0px, (100vw - 880px - 2 * var(--sp-4)) / 2)));
+}
+
+/* ============ The titles of the views ============ */
+
+/* Discuter: the band carries the name of the view on the line of the reading column */
+.nod-windowbar {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--h-window);
+  padding: 0 var(--sp-4);
+}
+
+.nod-windowbar-title {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--console-text);
+  user-select: none;
+}
+
+.nod-chat-scroll {
+  padding: 0 var(--sp-4) var(--sp-6);
+}
+
+/* The other views name themselves in the first heading of their header. The header keeps no box:
+ * its heading is the band and stays there while the rest scrolls, its sentence is the lead of the
+ * content. The heading stands on the inner edge of the column of the view, where its content starts. */
+.nod-section-scroll {
+  padding: 0 var(--sp-4) var(--sp-6);
+}
+
+.nod-section-header {
+  display: contents;
+}
+
+.nod-section-scroll > .nod-section-header h1,
+.nod-project > .nod-section-header h1,
+.nod-section-settings > .nod-section-header h1 {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  height: var(--h-window);
+  margin: 0 auto;
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-page);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--console-text);
+  user-select: none;
+}
+
+.nod-section-scroll > .nod-section-header h1,
+.nod-project > .nod-section-header h1 {
+  position: sticky;
+  top: 0;
+  max-width: 880px;
+}
+
+.nod-section-scroll > .nod-section-header p {
+  max-width: 880px;
+  margin: var(--sp-4) auto;
+  padding: 0 var(--sp-4);
+}
+
+/* The page of a project carries its way back in the band, on the edge of its content, and the
+ * name of the project right after it on the same row, as the page of a session does. The way back
+ * floats at the left of the band and holds its line while the page scrolls; the name is a block
+ * of its own flow, so that it starts after the way back and never under it, and a name too long
+ * for the band is cut with an ellipsis. The page keeps the margins of its first line to itself. */
+.nod-project:has(> .nod-project-back) {
+  display: flow-root;
+}
+
+.nod-project > .nod-project-back {
+  position: sticky;
+  top: calc((var(--h-window) - var(--h-control-sm)) / 2);
+  z-index: 5;
+  float: left;
+  display: flex;
+  width: fit-content;
+  margin: calc((var(--h-window) - var(--h-control-sm)) / 2) var(--sp-2) 0 0;
+  padding-left: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.nod-project > .nod-project-back:hover {
+  background: var(--mac-bezel);
+}
+
+.nod-project > .nod-project-back:active {
+  background: var(--mac-bezel-hover);
+}
+
+.nod-project > .nod-project-back + .nod-section-header h1 {
+  display: block;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  line-height: var(--h-window);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nod-project > .nod-section-header p {
+  margin: 0 0 var(--sp-4);
+}
+
+/* The sections of a tab of a project are a segmented control too, the smaller one: the same
+ * grammar as the tabs of a session. It belongs to the content and scrolls with it, as the row of
+ * the tabs of the project does; no hairline closes it. */
+.ptabs {
+  position: static;
+  flex-wrap: nowrap;
+  gap: 2px;
+  width: fit-content;
+  margin: 0 0 var(--sp-4);
+  padding: 2px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  background: var(--mac-track);
+}
+
+.ptabs::after {
+  display: none;
+}
+
+.ptab {
+  height: var(--h-control-sm);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--console-text-muted);
+  font-weight: 500;
+}
+
+.ptab:hover {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.ptab:active {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.ptab.is-on {
+  background: var(--mac-row-on);
+  color: var(--console-text);
+}
+
+.ptab.is-on:hover {
+  background: var(--mac-row-on);
+  color: var(--console-text);
+}
+
+/* Réglages: the name of the view in the band, its sentence under it, then the column of the pages */
+.nod-section-settings {
+  padding: 0;
+}
+
+.nod-section-settings > .nod-section-header h1 {
+  flex: none;
+  align-self: stretch;
+  margin: 0;
+}
+
+.nod-section-settings > .nod-section-header p {
+  margin: var(--sp-4) var(--sp-4) var(--sp-2);
+  padding: 0;
+}
+
+/* The tabs of a project are a segmented control: as wide as their names, never as the page */
+.nod-project > .seg {
+  width: fit-content;
+}
+
+/* ============ The session page: its band and its segmented control ============ */
+
+.session-page {
+  background: var(--mac-content);
+}
+
+.session-top {
+  position: relative;
+  z-index: 4;
+  min-height: var(--h-window);
+  padding: 0 var(--sp-4);
+  border-bottom: 0;
+  background: transparent;
+}
+
+/* The name of a session follows its way back in the band, on one line: 15. The page keeps its
+ * actions at the right of the band, so the name takes the room left to it. */
+.session-title {
+  font-size: var(--fs-title);
+  -webkit-line-clamp: 1;
+}
+
+/* Its tabs are a segmented control, on the content under the band */
+.session-tabs {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  height: var(--sp-8);
+  margin: 0 var(--sp-4) var(--sp-2);
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  background: var(--mac-track);
+}
+
+.session-tab {
+  height: var(--h-control-sm);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--console-text-muted);
+  font-weight: 500;
+}
+
+.session-tab:hover {
+  background: var(--console-strip-hover);
+  color: var(--console-text);
+}
+
+.session-tab.is-on {
+  background: var(--mac-row-on);
+  color: var(--console-text);
+}
+
+/* ============ Lists, cards and groups ============ */
+
+/* A list is one inset card: its rows parted by a hairline, no box inside the box */
+.nod-card-list {
+  gap: 0;
+  overflow: hidden;
+  background: var(--mac-card);
+  border-radius: var(--radius-lg);
+}
+
+.nod-card-list > .nod-item-card {
+  padding: var(--sp-2) var(--sp-4);
+  background: transparent;
+  border: 0;
+}
+
+/* The hairline between two rows starts and ends inside the card, 16 px from its edges */
+.nod-card-list > .nod-item-card + .nod-item-card {
+  position: relative;
+}
+
+.nod-card-list > .nod-item-card + .nod-item-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--sp-4);
+  left: var(--sp-4);
+  height: 1px;
+  background: var(--console-line);
+}
+
+.nod-item-card {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--mac-card);
+}
+
+.nod-item-text {
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+}
+
+/* A chip names an agent or a tool: 11, without an edge, one step of shade */
+.nod-chip {
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--console-well);
+  font-weight: 400;
+}
+
+/* A card of an idea: its source and its cost read as one caption, in the muted ink. The source is
+ * a word of that line, never a pill above the name of the idea. */
+.nod-idea-meta {
+  justify-content: flex-start;
+  gap: var(--sp-1);
+  color: var(--console-text-muted);
+}
+
+.nod-idea-meta .nod-chip {
+  padding: 0;
+  background: none;
+  color: var(--console-text-muted);
+}
+
+.nod-idea-meta .nod-chip::after {
+  content: "·";
+  margin-left: var(--sp-1);
+}
+
+.nod-idea-meta .nod-idea-runs {
+  color: var(--console-text-muted);
+}
+
+/* The action that destroys stands apart from the others, in the red of the signals, as the system
+ * sets a destructive action apart */
+.mini-btn.is-destructive {
+  margin-left: var(--sp-4);
+  color: var(--signal-red-text);
+}
+
+.mini-btn.is-destructive:hover {
+  background: var(--mac-bezel-hover);
+  color: var(--signal-red-text);
+}
+
+.mini-btn.is-destructive:active {
+  background: var(--mac-bezel-hover);
+  color: var(--signal-red-text);
+}
+
+/* The summary of a view, a section, a chart, a way to start: cards of the same material */
+.nod-summary-card,
+.nod-section-card,
+.nod-chart-card,
+.nod-starter-card,
+.nod-action-card {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--mac-card);
+}
+
+.nod-task-bar {
+  border: 0;
+  background: var(--mac-card);
+}
+
+/* The routines: one card under the heading of their section, its rows parted by a hairline */
+.nod-tasks-schedules .sched {
+  padding: 0 var(--sp-4);
+  background: var(--mac-card);
+  border-radius: var(--radius-lg);
+}
+
+.sched-row {
+  padding: var(--sp-2) 0;
+}
+
+/* The settings: the column of the pages is a source list on the material of the window; a page
+ * is inset groups, a group a card whose rows a hairline parts */
+.settings-tabs {
+  padding: var(--sp-2);
+  background: var(--mac-material);
+}
+
+.settings-nav-heading {
+  margin: var(--sp-4) 0 var(--sp-1);
+  padding: 0 var(--sp-2);
+}
+
+.settings-tab {
+  min-height: var(--h-row);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--console-text);
+}
+
+.settings-pane {
+  padding: var(--sp-4) var(--sp-4) var(--sp-12);
+}
+
+.set-group {
+  gap: var(--sp-1);
+}
+
+.set-group-title {
+  padding: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.set-group-hint {
+  padding: 0;
+}
+
+.set-rows {
+  padding: 0 var(--sp-4);
+  background: var(--mac-card);
+  border-radius: var(--radius-lg);
+}
+
+.set-row {
+  padding: var(--sp-2) 0;
+}
+
+/* ============ The checklist ============ */
+
+/* The mark of a state in a list is a circle of 16: open while the work waits, filled while it
+ * runs, filled and ticked once it is done. It stands outside the row of the head, at its left: a
+ * title longer than the line wraps under itself, never under the mark. The colour stays in the
+ * mark alone: the ring is drawn inside the circle, never as the edge of a control. A filled
+ * circle reads the fill of the signal, the same on every theme; a ring reads its mark, darker on
+ * a light ground. */
+.nod-item-head:has(> .dot) {
+  position: relative;
+  padding-left: calc(var(--sp-4) + var(--sp-1));
+}
+
+.nod-item-head > .dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  box-shadow: inset 0 0 0 1.5px var(--console-line-strong);
+  background: transparent;
+}
+
+.nod-item-head > .dot-running {
+  box-shadow: none;
+  background: var(--signal-yellow);
+}
+
+.nod-item-head > .dot-waiting {
+  box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+  background: transparent;
+}
+
+.nod-item-head > .dot-error {
+  box-shadow: none;
+  background: var(--signal-red);
+}
+
+.nod-item-head > .dot-completed {
+  box-shadow: none;
+  background: var(--signal-green);
+}
+
+.nod-item-head > .dot-completed::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 4.5px;
+  width: 4px;
+  height: 8px;
+  border-right: 2px solid var(--on-yellow);
+  border-bottom: 2px solid var(--on-yellow);
+  transform: rotate(45deg);
+}
+
+/* The way back is a button of a toolbar: its name alone, the bezel only under the pointer */
+.session-back .btn {
+  padding-left: var(--sp-1);
+  background: transparent;
+  border-color: transparent;
+}
+
+.session-back .btn:hover {
+  background: var(--mac-bezel);
+}
+
+/* ============ Discuter: the thread and its composer ============ */
+
+/* The message of the owner is a bubble that comes forward one step; the answer is plain text */
+.nod-msg.is-user .nod-msg-body {
+  border-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-sm);
+  background: var(--console-raise);
+}
+
+.nod-msg-foot {
+  min-height: var(--h-control);
+}
+
+.nod-composer-dock {
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
+  border-top: 0;
+  background: var(--mac-content);
+}
+
+/* The composer is one hollow field, round as the fields of Messages: the microphone at its left,
+ * the way to send at its right, a round button in the accent that carries its arrow alone */
+.nod-composer {
+  gap: var(--sp-2);
+  padding: var(--sp-1);
+  border-color: var(--console-line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--mac-field);
+}
+
+.nod-composer:focus-within {
+  outline: var(--focus-ring);
+  outline-offset: 0;
+  border-color: var(--console-line-strong);
+}
+
+.mic-btn {
+  width: var(--h-control);
+  height: var(--h-control);
+  background: transparent;
+}
+
+.mic-btn:hover {
+  background: var(--console-raise);
+}
+
+.mic-btn.is-live:hover {
+  background: var(--signal-yellow-hover);
+}
+
+.nod-composer-input {
+  height: var(--h-control);
+}
+
+.nod-composer-send {
+  width: var(--h-control);
+  height: var(--h-control);
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* The word of the button stays for assistive technology; the arrow says it on the screen */
+.nod-composer-send > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============ The sheet ============ */
+
+/* What asks for a name or a confirmation is a sheet of the window: the material of the window,
+ * corners of 16, a title of 15 */
+.modal {
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--mac-material);
+}
+
+.modal h2 {
+  font-size: var(--fs-title);
+}

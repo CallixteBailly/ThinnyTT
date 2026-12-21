@@ -109,15 +109,25 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
 
     if (!self.window) {
         NSRect frame = NSMakeRect(0, 0, 1240, 820);
+        // The page draws its own band under the buttons of the window (mac.css): the content takes
+        // the whole window and the title bar turns transparent. An empty toolbar gives the band its
+        // height of 66 pt and sets the buttons of the window on the line of a toolbar, 40 pt from
+        // the top edge. The band moves the window itself: the page asks for it (macWindow.ts).
         NSWindowStyleMask style = (NSWindowStyleMaskTitled |
                                    NSWindowStyleMaskClosable |
                                    NSWindowStyleMaskMiniaturizable |
-                                   NSWindowStyleMaskResizable);
+                                   NSWindowStyleMaskResizable |
+                                   NSWindowStyleMaskFullSizeContentView);
         NSWindow *win = [[NSWindow alloc] initWithContentRect:frame
                                                     styleMask:style
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
-        win.title = @"ThinnyTT Control Plane";
+        win.titlebarAppearsTransparent = YES;
+        win.titleVisibility = NSWindowTitleHidden;
+        win.title = @"ThinnyTT";
+        NSToolbar *band = [[NSToolbar alloc] initWithIdentifier:@"com.thinnytt.band"];
+        band.showsBaselineSeparator = NO;
+        win.toolbar = band;
         win.minSize = NSMakeSize(900, 600);
         [self applyConsolePaletteToWindow:win];
         win.releasedWhenClosed = NO;
@@ -273,6 +283,23 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
             [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
             NSString *path = [dir stringByAppendingPathComponent:@"webview-status.json"];
             [jsonData writeToFile:path atomically:YES];
+        }
+        return;
+    }
+
+    // The page asks for the move of its window from the band at its top (macWindow.ts). The message
+    // comes a few milliseconds after the pointer went down: the event the application still holds
+    // carries the move, as a title bar would. A double click there zooms, as on any title bar.
+    if ([action isEqualToString:@"windowDrag"]) {
+        NSEvent *current = [NSApp currentEvent];
+        if (current && self.window.isVisible) {
+            [self.window performWindowDragWithEvent:current];
+        }
+        return;
+    }
+    if ([action isEqualToString:@"windowZoom"]) {
+        if (self.window.isVisible) {
+            [self.window performZoom:nil];
         }
         return;
     }
