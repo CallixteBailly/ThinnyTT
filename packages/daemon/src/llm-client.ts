@@ -81,25 +81,29 @@ export class LlmApiError extends Error {
   }
 }
 
-/** The host of a custom endpoint is the machine itself, or a public host over HTTPS. */
-function resolveCustomEndpoint(baseUrl: string | undefined): string {
+/** The address of a provider the owner added, canonical and without the path of a request. */
+function customBase(baseUrl: string | undefined): string {
   const canonical = normalizeByokCustomBaseUrl(baseUrl ?? "");
   if (!canonical) {
     throw new LlmApiError("No endpoint set for the custom provider", null);
   }
-  const withoutSuffix = canonical.replace(/\/+$/, "");
-  if (/\/chat\/completions$/.test(withoutSuffix)) {
-    // The endpoint is already whole: it is used as it stands.
-    return withoutSuffix;
-  }
-  return `${withoutSuffix}/chat/completions`;
+  // An address written whole, with the path of a request to the models or to a chat, is kept for what it names.
+  return canonical.replace(/\/+$/, "").replace(/\/(chat\/completions|models)$/, "");
+}
+
+/**
+ * The endpoint of a request to a provider the owner added: its address, then the path of the
+ * request. The host of such an endpoint is the machine itself, or a public host over HTTPS.
+ */
+function resolveCustomEndpoint(baseUrl: string | undefined, path: "/chat/completions" | "/models"): string {
+  return `${customBase(baseUrl)}${path}`;
 }
 
 /** The endpoint of a request, from the static table, or from the endpoint of the custom provider. */
 function resolveEndpoint(spec: LlmClientSpec, model: string, stream: boolean): string {
   const provider = getLlmProvider(spec.providerId);
   if (!provider) {
-    return resolveCustomEndpoint(spec.baseUrl);
+    return resolveCustomEndpoint(spec.baseUrl, "/chat/completions");
   }
   return resolveProviderEndpoint(spec.providerId, { model, stream });
 }
@@ -539,4 +543,112 @@ export async function testProviderKey(options: LlmKeyTestOptions): Promise<ByokK
     clearTimeout(timer);
     if (alarm) clearTimeout(alarm);
   }
+}
+
+export interface CustomModelsOptions {
+  /** The address of the provider the owner added. */
+  baseUrl: string;
+  /** The key of that endpoint, when it asks for one: it goes into the header of the request and nowhere else. */
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+  /** How long the call may take. Default 15 seconds. */
+  timeoutMs?: number;
+}
+
+/** How many ids of models a reading keeps, and how many bytes of an answer it reads: an endpoint that serves thousands says its first ones. */
+const CUSTOM_MODELS_MAX = 500;
+const CUSTOM_MODELS_BYTES_MAX = 2_000_000;
+
+/**
+ * The body of an answer as text, and no more than `maxBytes` of it: what comes past is neither
+ * read nor kept, and the call is cut. A body may be long without saying how long it is.
+ */
+async function readBounded(res: Response, maxBytes: number): Promise<string> {
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new LlmApiError("The answer of the endpoint is too large", null);
+  }
+  if (!res.body) return await res.text();
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) throw new LlmApiError("The answer of the endpoint is too large", null);
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    if (error instanceof LlmApiError) throw error;
+    throw new LlmApiError(`Network error: ${error instanceof Error ? error.message : "unknown"}`, null);
+  }
+  const joined = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+
+/**
+ * The ids of the models an endpoint that speaks the dialect of OpenAI serves (`GET /models`), in
+ * the order it gives them. A failure is an `LlmApiError` that quotes nothing of the key.
+ */
+export async function listCustomModels(options: CustomModelsOptions): Promise<string[]> {
+  const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const url = resolveCustomEndpoint(options.baseUrl, "/models");
+  const apiKey = options.apiKey ?? "";
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  const attempt = (async (): Promise<string> => {
+    const res = await doFetch(url, {
+      method: "GET",
+      redirect: "error",
+      ...(apiKey ? { headers: { authorization: `Bearer ${apiKey}` } } : {}),
+      signal: controller.signal,
+    });
+    if (!res.ok) await raiseForStatus(res, apiKey);
+    return await readBounded(res, CUSTOM_MODELS_BYTES_MAX);
+  })();
+  // The attempt is read once by the race below; when the deadline wins, its failure is not one
+  // nobody looked at.
+  attempt.catch(() => undefined);
+  let alarm: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<never>((_, reject) => {
+    alarm = setTimeout(() => reject(new LlmApiError("No answer in time", null)), timeoutMs);
+    alarm.unref?.();
+  });
+  let text: string;
+  try {
+    text = await Promise.race([attempt, deadline]);
+  } catch (error) {
+    if (error instanceof LlmApiError) throw error;
+    throw new LlmApiError(`Network error: ${error instanceof Error ? error.message : "unknown"}`, null);
+  } finally {
+    clearTimeout(timer);
+    if (alarm) clearTimeout(alarm);
+  }
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text) as unknown;
+  } catch {
+    // A body that is not a list says nothing worth quoting.
+    throw new LlmApiError("The endpoint did not answer with a list of models", null);
+  }
+  const source = body && typeof body === "object" ? (body as { data?: unknown; models?: unknown }) : {};
+  const list = Array.isArray(source.data) ? source.data : Array.isArray(source.models) ? source.models : [];
+  const ids: string[] = [];
+  for (const entry of list) {
+    const id = typeof entry === "string" ? entry : entry && typeof entry === "object" ? String((entry as { id?: unknown }).id ?? "") : "";
+    const trimmed = id.trim();
+    if (trimmed && !ids.includes(trimmed)) ids.push(trimmed);
+    if (ids.length >= CUSTOM_MODELS_MAX) break;
+  }
+  return ids;
 }

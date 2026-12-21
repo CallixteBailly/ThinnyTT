@@ -188,6 +188,74 @@ export interface ProjectRecord {
   updatedAt: string;
 }
 
+/**
+ * What tells a folder is a project, as the reading of a folder names it: a repository, a manifest
+ * of a language, or sources alone.
+ */
+export const PROJECT_KINDS = [
+  "git",
+  "node",
+  "deno",
+  "python",
+  "rust",
+  "go",
+  "java",
+  "kotlin",
+  "dotnet",
+  "swift",
+  "dart",
+  "ruby",
+  "php",
+  "elixir",
+  "cpp",
+  "c",
+  "csharp",
+  "zig",
+  "julia",
+  "haskell",
+  "scala",
+  "nix",
+  "godot",
+  "unity",
+  "r",
+  "javascript",
+  "typescript",
+  "shell",
+  "lua",
+] as const;
+
+/** A folder the daemon found to be a project, by what it holds. */
+export interface DetectedProject {
+  /** The absolute path of the folder. */
+  path: string;
+  /** The name of the folder. */
+  name: string;
+  /** What told the folder is a project, in the order found: ids of `PROJECT_KINDS`. */
+  kinds: string[];
+  /** The files and folders that told it (`package.json`, `.git`), or the extensions of its sources. */
+  markers: string[];
+}
+
+/** How many projects one ask adds at the most. */
+export const PROJECTS_BATCH_MAX = 100;
+
+/** What the reading of a folder found. */
+export interface DetectProjectsResult {
+  /** The folder read, absolute. */
+  root: string;
+  /** The projects found, by path. */
+  projects: DetectedProject[];
+  /** How many folders were read. */
+  scanned: number;
+  /** True when the reading stopped at its budget (folders or time): there may be more, deeper. */
+  truncated: boolean;
+}
+
+/** What the route answers: the reading, each project saying whether ThinnyTT knows it already. */
+export interface DetectProjectsResponse extends DetectProjectsResult {
+  projects: Array<DetectedProject & { known: boolean }>;
+}
+
 /** Why a turn ended before its work was done, as the daemon read it. */
 export type SessionFailureKind = "sleep" | "network" | "quota" | "model" | "protocol" | "silent" | "restart";
 
@@ -1071,8 +1139,14 @@ export interface ThinnySettings {
   byokFlash: RouteSlotBinding;
   /** The provider and the model that answer the reasonings. */
   byokDeep: RouteSlotBinding;
-  /** Canonical origin of the OpenAI-compatible endpoint typed by hand (Ollama, LM Studio). */
+  /**
+   * Canonical origin of the OpenAI-compatible endpoint typed by hand (Ollama, LM Studio), as the
+   * settings kept it before providers could be added one by one. It now follows the first of
+   * them: the endpoint of the provider whose id is `custom`, or empty.
+   */
   byokCustomBaseUrl: string;
+  /** The providers the owner added by hand: an OpenAI-compatible endpoint, its name, its models. */
+  byokCustomProviders: ByokCustomProvider[];
   agentModels: AgentModelMap;
   acpCommand: string;
   computerUseEnabled: boolean;
@@ -1238,12 +1312,46 @@ export interface ByokKeyTestResult {
   error: string | null;
 }
 
+/** How many providers the owner may add by hand: past that, the page would not be read. */
+export const BYOK_CUSTOM_PROVIDERS_MAX = 12;
+/** The length of the name of a provider added by hand. */
+export const BYOK_CUSTOM_NAME_MAX = 40;
+/** The length of the id of a model, and how many a provider added by hand keeps. */
+export const BYOK_MODEL_ID_MAX = 200;
+export const BYOK_CUSTOM_MODELS_MAX = 200;
+
+/** The id of a provider added by hand: `custom`, then `custom-2`, `custom-3`, as the page numbers them. */
+const BYOK_CUSTOM_ID = /^custom(?:-[a-z0-9]{1,8})?$/;
+
+/** True for the id of a provider added by hand. */
+export function isByokCustomProviderId(value: unknown): value is string {
+  return typeof value === "string" && BYOK_CUSTOM_ID.test(value.trim());
+}
+
+/**
+ * A provider the owner added by hand: an endpoint that speaks the dialect of OpenAI (Ollama, LM
+ * Studio, a gateway). Its key is not here: it sits in the Keychain of the machine, under its id.
+ */
+export interface ByokCustomProvider {
+  id: string;
+  /** As the owner wrote it: a provider written by the routes always has one. Empty only for the single endpoint an older settings kept, which the page names by default. */
+  name: string;
+  /** Canonical, as `normalizeByokCustomBaseUrl` keeps an endpoint: never a credential, never a space. */
+  baseUrl: string;
+  /** The ids of its models, in the order the page offers them. */
+  models: string[];
+}
+
 /** One provider of the BYOK page, with the state of its key and never the key itself. */
 export interface ByokProviderStatus {
   id: string;
   label: string;
   /** How the daemon speaks to this provider. */
   apiStyle: "openai-chat" | "anthropic-messages" | "google-gemini";
+  /** True for a provider the owner added by hand, with its name (which may be empty) and its endpoint. */
+  custom?: boolean;
+  name?: string;
+  baseUrl?: string;
   /** The variables of the environment read before the key saved in the app, in order. */
   keyEnvVars: string[];
   /** True when one of those variables holds a key in the environment of the daemon. */
@@ -2029,9 +2137,9 @@ export function normalizeOpenConnectorAddedSetting(value: unknown): string[] {
 
 /** The share of the context window at which an agent compacts: a whole number from 1 to 90, 0 to leave the rule of the agent, else the default. */
 /**
- * The endpoint of the custom provider, kept canonical: `http` only for the loopback of the machine
- * (Ollama, LM Studio), `https` anywhere else, never a credential, never a space. Anything else
- * comes back empty.
+ * The endpoint of a provider added by hand, kept canonical: `http` only for the loopback of the
+ * machine (Ollama, LM Studio), `https` anywhere else, never a credential, never a space, never a
+ * query nor a fragment (the path of a request is appended to it). Anything else comes back empty.
  */
 export function normalizeByokCustomBaseUrl(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -2043,6 +2151,7 @@ export function normalizeByokCustomBaseUrl(value: unknown): string {
   } catch {
     return "";
   }
+  if (parsed.search || parsed.hash) return "";
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
   if (parsed.protocol === "https:" && !loopback) {
@@ -2054,6 +2163,66 @@ export function normalizeByokCustomBaseUrl(value: unknown): string {
     return trimmed.replace(/\/+$/, "");
   }
   return "";
+}
+
+/** The id of a model of a provider added by hand: letters, digits and the signs a model is named with, no space. */
+const BYOK_MODEL_ID = /^[A-Za-z0-9._:/@-]{1,200}$/;
+
+/**
+ * The models of a provider added by hand, as the page and the routes hand them over: a list, or a
+ * text where a line or a comma ends each. Each id once, in the order it came, whole: what is not
+ * such an id is dropped.
+ */
+export function normalizeByokModelIds(value: unknown): string[] {
+  const raw: unknown[] = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\n,]+/) : [];
+  const kept: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const id = entry.trim();
+    if (!BYOK_MODEL_ID.test(id) || kept.includes(id)) continue;
+    kept.push(id);
+    if (kept.length >= BYOK_CUSTOM_MODELS_MAX) break;
+  }
+  return kept;
+}
+
+/** The name of a provider added by hand: one line of at most forty signs. Empty is allowed. */
+export function normalizeByokCustomName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, BYOK_CUSTOM_NAME_MAX);
+}
+
+/**
+ * The providers the owner added by hand, as the settings keep them: each with the id of such a
+ * provider, an endpoint kept canonical (so refused when it carries a credential or a plain host),
+ * and its models. A raw patch of the settings can carry anything: what is not such a provider is
+ * dropped here, so no word of it ever enters a request or the name of a Keychain item.
+ * `legacyBaseUrl` is the endpoint the settings kept before the list existed: when it is set and
+ * nothing took the id `custom`, it becomes the first of them.
+ */
+export function normalizeByokCustomProviders(value: unknown, legacyBaseUrl?: unknown): ByokCustomProvider[] {
+  const kept: ByokCustomProvider[] = [];
+  const take = (raw: unknown): void => {
+    if (!raw || typeof raw !== "object") return;
+    const entry = raw as Record<string, unknown>;
+    if (!isByokCustomProviderId(entry.id)) return;
+    const id = entry.id.trim();
+    const baseUrl = normalizeByokCustomBaseUrl(entry.baseUrl);
+    // An id twice, or an endpoint refused: the entry is not a provider.
+    if (!baseUrl || kept.some((provider) => provider.id === id)) return;
+    kept.push({ id, name: normalizeByokCustomName(entry.name), baseUrl, models: normalizeByokModelIds(entry.models) });
+  };
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (kept.length >= BYOK_CUSTOM_PROVIDERS_MAX) break;
+      take(entry);
+    }
+  }
+  const legacy = normalizeByokCustomBaseUrl(legacyBaseUrl);
+  if (legacy && kept.length < BYOK_CUSTOM_PROVIDERS_MAX && !kept.some((provider) => provider.id === "custom")) {
+    kept.unshift({ id: "custom", name: "", baseUrl: legacy, models: [] });
+  }
+  return kept;
 }
 
 /** The binding of a lane: a known provider id, an empty model, and nothing else kept. */
@@ -2103,6 +2272,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   byokFlash: { providerId: "auto", model: "" },
   byokDeep: { providerId: "auto", model: "" },
   byokCustomBaseUrl: "",
+  byokCustomProviders: [],
   agentModels: {
     claude: "",
     zcode: "",

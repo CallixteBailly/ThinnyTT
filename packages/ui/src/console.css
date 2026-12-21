@@ -885,6 +885,22 @@ select.field {
   color: var(--console-text-faint);
 }
 
+/* A choice that wears a mark (the logo of a provider): the name follows it on the same line and is
+   the one that gives way when the line is short */
+.cselect-label.has-leading,
+.cselect-opt-label.has-leading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.cselect-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .field-hint {
   font-size: var(--fs-small);
   color: var(--console-text-faint);
@@ -1309,6 +1325,21 @@ select.field {
   font-size: var(--fs-small);
   font-weight: 600;
   color: var(--console-text-muted);
+}
+
+/* The line of a name of a field and of the command that acts on the field: the name at the left,
+   the command at the right, on the row above the field */
+.form-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+/* An action that destroys stands apart from its neighbours, and keeps the red in the word alone
+   until it is armed */
+.set-control .is-destructive {
+  margin-left: var(--sp-4);
 }
 
 .form-grid {

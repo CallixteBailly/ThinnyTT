@@ -1,9 +1,11 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export interface ConsoleSelectOption {
   value: string;
   label: string;
   hint?: string;
+  /** A mark at the left of the name, in the trigger and in the menu: the logo of a provider. */
+  leading?: ReactNode;
 }
 
 export interface ConsoleSelectProps {
@@ -115,7 +117,14 @@ export const ConsoleSelect: React.FC<ConsoleSelectProps> = ({
         }}
         onKeyDown={handleKeyDown}
       >
-        <span className="cselect-label">{selectedOption?.label ?? (value || placeholder)}</span>
+        <span className={`cselect-label${selectedOption?.leading ? " has-leading" : ""}`}>
+          {selectedOption?.leading}
+          {selectedOption?.leading ? (
+            <span className="cselect-text">{selectedOption?.label ?? (value || placeholder)}</span>
+          ) : (
+            selectedOption?.label ?? (value || placeholder)
+          )}
+        </span>
         <span className="cselect-caret" aria-hidden="true" />
       </button>
 
@@ -143,7 +152,10 @@ export const ConsoleSelect: React.FC<ConsoleSelectProps> = ({
                 onMouseEnter={() => setHighlightIdx(idx)}
                 onClick={() => commit(opt.value)}
               >
-                <span className="cselect-opt-label">{opt.label}</span>
+                <span className={`cselect-opt-label${opt.leading ? " has-leading" : ""}`}>
+                  {opt.leading}
+                  {opt.leading ? <span className="cselect-text">{opt.label}</span> : opt.label}
+                </span>
                 {opt.hint && <span className="cselect-opt-hint">{opt.hint}</span>}
               </button>
             );

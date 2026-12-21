@@ -5,18 +5,26 @@ import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import {
   ASSISTANT_KEY_VAR,
+  BYOK_CUSTOM_PROVIDERS_MAX,
   DEFAULT_DAEMON_PORT,
+  PROJECTS_BATCH_MAX,
+  isByokCustomProviderId,
+  normalizeByokCustomBaseUrl,
+  normalizeByokCustomName,
+  normalizeByokModelIds,
   normalizeMemoryArea,
   normalizeMemoryStage,
   normalizeRuleCategory,
   type AgentType,
   type AssistantMemoryPayload,
+  type ByokCustomProvider,
   type ComputerUseActionRequest,
   type ComputerUseBatchRequest,
   type LanguageCode,
   type MemoryArea,
   type MemoryStage,
   type ProjectBranches,
+  type ProjectRecord,
   type ResolvedLanguage,
   type ServerEvent,
   type SpecialistsOverview,
@@ -28,14 +36,18 @@ import { MAX_FACT_CHARS, isRecordableFact, isSafeFact } from "./assistant-memory
 import {
   MemoryByokKeyStore,
   buildByokProvidersPayload,
+  byokCustomProvider,
+  customProvidersOf,
   isByokProviderId,
+  nextCustomProviderId,
   resolveByokKey,
   byokSlotModel,
   type ByokKeyStore,
 } from "./byok";
-import { testProviderKey } from "./llm-client";
+import { listCustomModels, testProviderKey } from "./llm-client";
 import { readBuildStamp } from "./build-stamp";
 import { isKnowledgePart } from "./project-knowledge";
+import { detectProjects, expandHomePath } from "./project-detection";
 import { mergeProjectSkills, noteKey } from "./project-scope";
 import {
   buildMemoryImportPrompt,
@@ -704,15 +716,156 @@ async function handleByokKeyRoute(
       return jsonResponse(req, { ok: false, status: null, latencyMs: 0, error: "No model to test with" });
     }
     const settings = orchestrator.db.getSettings();
-    const result = await testProviderKey({
-      providerId: id,
-      apiKey: key,
-      model,
-      baseUrl: settings.byokCustomBaseUrl,
-    });
+    // A provider the owner added is asked at its own address.
+    const baseUrl = byokCustomProvider(customProvidersOf(settings), id)?.baseUrl;
+    const result = await testProviderKey({ providerId: id, apiKey: key, model, baseUrl });
     return jsonResponse(req, result);
   }
   return jsonResponse(req, { error: "Method not allowed" }, 405);
+}
+
+/** The text of a field of a request, trimmed, and empty when it is not a text. */
+function bodyText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Writes the key typed for a provider the owner adds, before anything of the provider is written:
+ * a provider never sits in the settings without the key it was given. Null when it went, else the
+ * answer that says why it did not. The key goes to the Keychain and nowhere else.
+ */
+async function saveTypedByokKey(
+  req: Request,
+  byokKeys: ByokKeyStore,
+  providerId: string,
+  typed: string,
+): Promise<Response | null> {
+  if (!typed) return null;
+  if (!isValidSecretValue(typed)) {
+    return jsonResponse(req, { error: "Key refused", saved: false }, 400);
+  }
+  try {
+    await byokKeys.set(providerId, typed);
+  } catch {
+    return jsonResponse(req, { error: "Keychain unavailable", saved: false }, 500);
+  }
+  return null;
+}
+
+/**
+ * The providers the owner adds by hand: written, corrected, erased, or asked for the models they
+ * serve. A provider keeps its name, its address and its models in the settings, and its key in the
+ * Keychain under its own id. Erased, it takes its key with it, and a lane that named it comes back
+ * to auto. Nothing here answers a key.
+ */
+async function handleByokCustomRoute(
+  req: Request,
+  method: string,
+  providerId: string | null,
+  readingModels: boolean,
+  orchestrator: ThinnyOrchestrator,
+  byokKeys: ByokKeyStore,
+): Promise<Response> {
+  const db = orchestrator.db;
+  const list = (): ByokCustomProvider[] => customProvidersOf(db.getSettings());
+  const writeList = (providers: ByokCustomProvider[], lanes?: Partial<Pick<ThinnySettings, "byokFlash" | "byokDeep">>): void => {
+    db.updateSettings({ byokCustomProviders: providers, ...(lanes ?? {}) });
+  };
+
+  if (providerId !== null && (!isByokCustomProviderId(providerId) || byokCustomProvider(list(), providerId) === null)) {
+    return jsonResponse(req, { error: "Unknown provider" }, 404);
+  }
+  const existing = providerId === null ? null : byokCustomProvider(list(), providerId);
+
+  if (readingModels) {
+    // The models an address serves, read with the key typed in the sheet. The key saved for the
+    // provider is read only when the address asked is the one it was saved for: a key never goes
+    // to an address the owner is still writing. An address not written yet gives its models with
+    // the typed key, or with none. Nothing of the reading is kept; the sheet writes its models
+    // with the provider.
+    if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
+    const body = await parseJsonBody(req);
+    const asked = normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    const baseUrl = asked || existing?.baseUrl || "";
+    if (!baseUrl) return jsonResponse(req, { ok: false, error: "Endpoint refused" });
+    const typed = bodyText(body.value);
+    const saved = existing && baseUrl === existing.baseUrl ? await resolveByokKey(byokKeys, process.env, existing.id) : null;
+    const key = typed || saved?.key || "";
+    let read: string[];
+    try {
+      read = await listCustomModels({ baseUrl, ...(key ? { apiKey: key } : {}) });
+    } catch (error) {
+      // The failure of the endpoint says nothing of the key: the error of the client already took it out.
+      const reason = error instanceof Error ? error.message : "The endpoint did not answer";
+      return jsonResponse(req, { ok: false, error: reason.slice(0, 200) });
+    }
+    return jsonResponse(req, { ok: true, models: normalizeByokModelIds(read) });
+  }
+
+  if (providerId === null || existing === null) {
+    // A provider is added: its name, its address and the models written for it, its key when one is typed.
+    if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
+    const current = list();
+    if (current.length >= BYOK_CUSTOM_PROVIDERS_MAX) {
+      return jsonResponse(req, { error: "Too many providers" }, 400);
+    }
+    const body = await parseJsonBody(req);
+    const baseUrl = normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    if (!baseUrl) return jsonResponse(req, { error: "Endpoint refused" }, 400);
+    const name = normalizeByokCustomName(bodyText(body.name));
+    if (!name) return jsonResponse(req, { error: "Name required" }, 400);
+    const id = nextCustomProviderId(current);
+    const refused = await saveTypedByokKey(req, byokKeys, id, bodyText(body.apiKey));
+    if (refused) return refused;
+    const provider: ByokCustomProvider = { id, name, baseUrl, models: normalizeByokModelIds(body.models) };
+    writeList([...current, provider]);
+    return jsonResponse(req, { provider }, 201);
+  }
+
+  if (method === "PATCH") {
+    // A provider is corrected: a field absent from the request keeps its value, a blank key keeps the saved one.
+    const body = await parseJsonBody(req);
+    const baseUrl = body.baseUrl === undefined ? existing.baseUrl : normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    if (!baseUrl) return jsonResponse(req, { error: "Endpoint refused" }, 400);
+    const name = body.name === undefined ? existing.name : normalizeByokCustomName(bodyText(body.name));
+    if (!name) return jsonResponse(req, { error: "Name required" }, 400);
+    const refused = await saveTypedByokKey(req, byokKeys, existing.id, bodyText(body.apiKey));
+    if (refused) return refused;
+    const provider: ByokCustomProvider = {
+      ...existing,
+      name,
+      baseUrl,
+      models: body.models === undefined ? existing.models : normalizeByokModelIds(body.models),
+    };
+    writeList(list().map((entry) => (entry.id === existing.id ? provider : entry)));
+    return jsonResponse(req, { provider });
+  }
+
+  if (method === "DELETE") {
+    // A provider is erased with its key, and the lanes that named it come back to auto. The key
+    // goes first: were the settings not to be written then, the provider would still be there, to
+    // be erased again, and no key would stay in the Keychain with no provider left to name it.
+    await byokKeys.delete(existing.id);
+    const settings = db.getSettings();
+    const rest = list().filter((entry) => entry.id !== existing.id);
+    writeList(rest, {
+      byokFlash: settings.byokFlash.providerId === existing.id ? { providerId: "auto", model: "" } : settings.byokFlash,
+      byokDeep: settings.byokDeep.providerId === existing.id ? { providerId: "auto", model: "" } : settings.byokDeep,
+    });
+    return jsonResponse(req, { removed: true });
+  }
+  return jsonResponse(req, { error: "Method not allowed" }, 405);
+}
+
+/**
+ * The writings of the list of the custom providers one after the other: each reads the list and
+ * writes it whole, so two at once would lose one. The readings of models are not held.
+ */
+let customProviderWrites: Promise<unknown> = Promise.resolve();
+function oneCustomProviderWriteAtATime(write: () => Promise<Response>): Promise<Response> {
+  const answer = customProviderWrites.then(write, write);
+  customProviderWrites = answer.catch(() => undefined);
+  return answer;
 }
 
 async function handleApiRequest(
@@ -743,6 +896,18 @@ async function handleApiRequest(
     return jsonResponse(
       req,
       await buildByokProvidersPayload(orchestrator.db.getSettings(), byokKeys, process.env),
+    );
+  }
+  // The providers the owner adds by hand, each with its address, its models and its own key. The
+  // models are read at an address before the provider is written too.
+  const byokCustomModelsMatch = pathname.match(/^\/api\/byok\/custom(?:\/([^/]+))?\/models$/);
+  if (byokCustomModelsMatch) {
+    return await handleByokCustomRoute(req, method, byokCustomModelsMatch[1] ?? null, true, orchestrator, byokKeys);
+  }
+  const byokCustomMatch = pathname.match(/^\/api\/byok\/custom(?:\/([^/]+))?$/);
+  if (byokCustomMatch) {
+    return await oneCustomProviderWriteAtATime(() =>
+      handleByokCustomRoute(req, method, byokCustomMatch[1] ?? null, false, orchestrator, byokKeys),
     );
   }
 
@@ -848,6 +1013,58 @@ async function handleApiRequest(
   // Projects
   if (method === "GET" && pathname === "/api/projects") {
     return jsonResponse(req, { projects: orchestrator.db.listProjects() });
+  }
+
+  // The projects a folder holds, read by what each of its folders holds: to add several at once.
+  if (method === "POST" && pathname === "/api/projects/detect") {
+    const body = await parseJsonBody(req);
+    const path = typeof body.path === "string" ? body.path.trim() : "";
+    if (!path) {
+      return jsonResponse(req, { error: "Folder path is required" }, 400);
+    }
+    let isFolder = false;
+    try {
+      isFolder = statSync(expandHomePath(path)).isDirectory();
+    } catch {
+      isFolder = false;
+    }
+    if (!isFolder) {
+      return jsonResponse(req, { error: "Folder not found" }, 400);
+    }
+    const result = await detectProjects(path);
+    const known = new Set(orchestrator.db.listProjects().map((project) => resolve(project.path)));
+    return jsonResponse(req, {
+      ...result,
+      projects: result.projects.map((project) => ({ ...project, known: known.has(project.path) })),
+    });
+  }
+
+  // Several projects added at once, one after the other: a folder that cannot be added is said
+  // and the others are added anyway.
+  if (method === "POST" && pathname === "/api/projects/batch") {
+    const body = await parseJsonBody(req);
+    const paths = Array.isArray(body.paths)
+      ? [...new Set(body.paths.filter((path): path is string => typeof path === "string" && path.trim() !== "").map((path) => path.trim()))]
+      : [];
+    if (paths.length === 0) {
+      return jsonResponse(req, { error: "Project paths are required" }, 400);
+    }
+    if (paths.length > PROJECTS_BATCH_MAX) {
+      return jsonResponse(req, { error: "Too many projects" }, 400);
+    }
+    const added: ProjectRecord[] = [];
+    const failed: Array<{ path: string; error: string }> = [];
+    for (const written of paths) {
+      // A path written from the home (`~/...`) is read as such, as the detection read it.
+      const path = expandHomePath(written);
+      try {
+        if (!existsSync(path)) throw new Error("Folder not found");
+        added.push(await orchestrator.addProject({ path }));
+      } catch (error) {
+        failed.push({ path: written, error: error instanceof Error ? error.message : "Folder not added" });
+      }
+    }
+    return jsonResponse(req, { added, failed }, 201);
   }
 
   if (method === "POST" && pathname === "/api/projects") {

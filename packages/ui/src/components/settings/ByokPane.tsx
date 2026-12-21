@@ -1,10 +1,14 @@
-import React, { useEffect, useState } from "react";
-import type { ByokKeyTestResult, ByokProviderStatus, ThinnySettings } from "@thinnytt/shared";
+import React, { useEffect, useRef, useState } from "react";
+import type { ByokCustomProvider, ByokKeyTestResult, ByokProviderStatus, ThinnySettings } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
+import { CustomProviderSheet, byokCustomFailure } from "./CustomProviderSheet";
+import { ProviderLogo, ProviderLogoSlot } from "./ProviderLogo";
 import {
   SelectRow,
+  SettingBlock,
   SettingGroup,
+  SettingNote,
   SettingRow,
   SwitchRow,
   TextField,
@@ -15,8 +19,14 @@ import {
 /** Value of a model selector that leaves its list: an exact id typed in the field below. */
 const CUSTOM_MODEL_SENTINEL = "__custom__";
 const AUTO_PROVIDER = "auto";
+/** How long the delete of a provider waits for its second click. */
+const CONFIRM_MS = 4000;
 
-/** The keys of the providers, on the page Fournisseurs: one key per provider, the endpoint of the custom one, and the two lanes of the routing. */
+/**
+ * The keys of the providers, on the page Fournisseurs: one key per provider of the page, each
+ * under its logo; the providers the owner adds by hand, each with its address, its models and its
+ * own key; and the two lanes of the routing, which name any of them.
+ */
 export const ByokPane: React.FC = () => {
   const t = useT();
   const s = useStr();
@@ -29,6 +39,13 @@ export const ByokPane: React.FC = () => {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [tests, setTests] = useState<Record<string, ByokKeyTestResult | undefined>>({});
+  // The sheet of a provider added by hand: closed, open to add one, or open on the one corrected.
+  const [sheet, setSheet] = useState<"add" | ByokProviderStatus | null>(null);
+  // The provider whose delete waits for a second click.
+  const [armedId, setArmedId] = useState<string | null>(null);
+  const [customBusy, setCustomBusy] = useState(false);
+  const [customNote, setCustomNote] = useState("");
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (status.byok) return;
@@ -43,6 +60,13 @@ export const ByokPane: React.FC = () => {
       active = false;
     };
   }, [status.byok, setByok]);
+
+  useEffect(
+    () => () => {
+      if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+    },
+    [],
+  );
 
   /** Reads the keys again, and says it to the column, which wears a dot on the page while no key is there. */
   const readAgain = async () => {
@@ -124,11 +148,62 @@ export const ByokPane: React.FC = () => {
     return s("byokStatusMissing");
   };
 
-  /** The providers a lane may name: those the daemon knows, the custom one included. */
+  const providers = payload?.providers ?? [];
+  const pageProviders = providers.filter((provider) => !provider.custom);
+  const customProviders = providers.filter((provider) => provider.custom);
+  /** The name of a provider as the page says it: one added without a name has the name of the page. */
+  const shownName = (provider: ByokProviderStatus): string =>
+    provider.custom && !provider.name ? s("byokCustomUntitled") : provider.label;
+
+  /** The providers a lane may name: those of the page, then those the owner added, each under its logo. */
   const providerOptions = [
-    { value: AUTO_PROVIDER, label: s("byokSlotAuto") },
-    ...(payload?.providers ?? []).map((provider) => ({ value: provider.id, label: provider.label })),
+    { value: AUTO_PROVIDER, label: s("byokSlotAuto"), leading: <ProviderLogoSlot /> },
+    ...providers.map((provider) => ({
+      value: provider.id,
+      label: shownName(provider),
+      leading: <ProviderLogo providerId={provider.id} name={shownName(provider)} />,
+    })),
   ];
+
+  const disarm = () => {
+    if (confirmTimer.current !== null) clearTimeout(confirmTimer.current);
+    setArmedId(null);
+  };
+
+  const openSheet = (next: "add" | ByokProviderStatus) => {
+    disarm();
+    setCustomNote("");
+    setSheet(next);
+  };
+
+  /** The daemon kept a provider added by hand: the sheet closes and the keys are read again. */
+  const handleCustomSaved = (provider: ByokCustomProvider) => {
+    setSheet(null);
+    setCustomNote(s("byokCustomSavedNote", { name: provider.name }));
+    void readAgain().catch(() => undefined);
+  };
+
+  // A first click arms the delete, a second one runs it. The provider goes with its key.
+  const handleCustomDelete = async (provider: ByokProviderStatus) => {
+    if (armedId !== provider.id) {
+      disarm();
+      setArmedId(provider.id);
+      confirmTimer.current = setTimeout(() => setArmedId(null), CONFIRM_MS);
+      return;
+    }
+    disarm();
+    setCustomBusy(true);
+    setCustomNote("");
+    try {
+      await api.deleteByokCustomProvider(provider.id);
+      await readAgain();
+      setCustomNote(s("byokCustomDeletedNote", { name: shownName(provider) }));
+    } catch (err) {
+      setCustomNote(byokCustomFailure(err instanceof Error ? err.message : "", s));
+    } finally {
+      setCustomBusy(false);
+    }
+  };
 
   const slot = (which: "flash" | "deep") => (which === "flash" ? settings.byokFlash : settings.byokDeep);
   const patchSlot = (which: "flash" | "deep", patch: Partial<ThinnySettings["byokFlash"]>): Partial<ThinnySettings> =>
@@ -202,19 +277,16 @@ export const ByokPane: React.FC = () => {
       </SettingGroup>
 
       <SettingGroup title={s("byokGroupKeys")}>
-        <TextField
-          id="set-byok-custom-url"
-          label={s("byokCustomUrlLabel")}
-          description={s("byokCustomUrlDesc")}
-          type="url"
-          value={settings.byokCustomBaseUrl ?? ""}
-          placeholder="http://localhost:11434/v1"
-          onCommit={(next) => void change({ byokCustomBaseUrl: next.trim() })}
-        />
-        {(payload?.providers ?? []).map((provider) => (
+        {pageProviders.map((provider) => (
           <SettingRow
             key={provider.id}
-            label={provider.label}
+            labelClassName="oc-service-head"
+            label={
+              <>
+                <ProviderLogo providerId={provider.id} name={provider.label} />
+                {provider.label}
+              </>
+            }
             htmlFor={`set-byok-key-${provider.id}`}
             description={statusLine(provider)}
             note={notes[provider.id] ?? ""}
@@ -268,6 +340,78 @@ export const ByokPane: React.FC = () => {
           </SettingRow>
         ))}
       </SettingGroup>
+
+      <SettingGroup title={s("byokGroupCustom")} hint={s("byokCustomIntro")}>
+        {customProviders.length === 0 && <SettingRow label={s("byokCustomEmpty")} />}
+        {customProviders.map((provider) => {
+          const name = shownName(provider);
+          const count =
+            provider.models.length === 0
+              ? s("byokCustomModelsNone")
+              : provider.models.length === 1
+                ? s("byokCustomModelsOne")
+                : s("byokCustomModelsMany", { count: provider.models.length });
+          const keyLine = provider.envKey
+            ? s("byokStatusEnv", { env: provider.keyEnvVars[0] ?? "" })
+            : provider.keySaved
+              ? s("byokStatusSaved")
+              : s("byokStatusMissing");
+          const armed = armedId === provider.id;
+          return (
+            <SettingRow
+              key={provider.id}
+              labelClassName="oc-service-head"
+              label={
+                <>
+                  <ProviderLogo providerId={provider.id} name={name} />
+                  {name}
+                </>
+              }
+              description={
+                <>
+                  <span className="is-code">{provider.baseUrl}</span>
+                  {` · ${count} · ${keyLine}`}
+                </>
+              }
+            >
+              <div className="set-control">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={customBusy}
+                  onClick={() => openSheet(provider)}
+                >
+                  {t("actionEdit")}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm is-destructive${armed ? " btn-danger" : ""}`}
+                  disabled={customBusy}
+                  onClick={() => void handleCustomDelete(provider)}
+                >
+                  {armed ? s("ttsDeleteConfirm") : t("delete")}
+                </button>
+              </div>
+            </SettingRow>
+          );
+        })}
+        <SettingBlock>
+          <div className="cua-actions">
+            <button type="button" className="btn btn-sm" disabled={customBusy} onClick={() => openSheet("add")}>
+              {s("byokCustomAdd")}
+            </button>
+          </div>
+          <SettingNote live>{customNote}</SettingNote>
+        </SettingBlock>
+      </SettingGroup>
+
+      {sheet !== null && (
+        <CustomProviderSheet
+          provider={sheet === "add" ? null : sheet}
+          onClose={() => setSheet(null)}
+          onSaved={handleCustomSaved}
+        />
+      )}
     </div>
   );
 };
