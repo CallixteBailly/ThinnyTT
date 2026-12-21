@@ -53,6 +53,9 @@ touch("mu/Project.toml", "nu/App.sln", "nested/deep/omega/package.json");
 touch("nested/dist/y/package.json", "hidden/.dot/package.json");
 // Under the root the owner chose, `dist` and `target` can be the name of a project: they are read.
 touch("dist/x/package.json", "target/Cargo.toml");
+// Sources alone: a project two levels under the root, part of something else deeper.
+touch("loose-check/tools/a.py", "loose-check/tools/b.py", "loose-check/tools/c.py");
+touch("loose-check/deep/loose/a.py", "loose-check/deep/loose/b.py", "loose-check/deep/loose/c.py");
 folder("lambda");
 symlinkSync(at("gamma"), at("lambda/linked"));
 
@@ -73,6 +76,7 @@ describe("the reading of the projects of a folder", () => {
       "eta",
       "gamma",
       "kappa",
+      "loose-check/tools",
       "mu",
       "nested/deep/omega",
       "nu",
@@ -120,6 +124,15 @@ describe("the reading of the projects of a folder", () => {
     // Two sources are not a project, and an empty folder is none.
     expect(result.projects.map((project) => project.path)).not.toContain(at("theta"));
     expect(result.projects.map((project) => project.path)).not.toContain(at("iota"));
+  });
+
+  test("reads sources alone as a project near the root alone: deeper, they are part of something else", async () => {
+    const paths = (await detectProjects(tree)).projects.map((project) => project.path);
+    // Two levels under the root: a folder of scripts. Three: the sources of a project that has no manifest there.
+    expect(paths).toContain(at("loose-check/tools"));
+    expect(paths).not.toContain(at("loose-check/deep/loose"));
+    // Read from a root of its own, the same folder is at its first level: it is a project there.
+    expect((await detectProjects(at("loose-check/deep"))).projects.map((project) => project.path)).toEqual([at("loose-check/deep/loose")]);
   });
 
   test("never enters a symbolic link, a hidden folder, nor what a project keeps or builds", async () => {

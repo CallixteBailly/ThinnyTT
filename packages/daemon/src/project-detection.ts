@@ -68,6 +68,12 @@ const LOOSE_SOURCES: ReadonlyArray<readonly [kind: string, extensions: string[]]
 /** How many sources of one language a folder needs to be read as a project of sources alone. */
 const LOOSE_MIN_FILES = 3;
 
+/**
+ * How deep under the root a folder of sources alone still reads as a project. A folder of scripts
+ * sits near the root; deeper, sources belong to something else (a `src/auth` of a snapshot).
+ */
+const LOOSE_MAX_DEPTH = 2;
+
 /** What a project keeps of its dependencies: never read, wherever it sits. */
 const DEPENDENCY_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
@@ -134,7 +140,7 @@ function matches(entryName: string, markerName: string): boolean {
 }
 
 /** What the folder holds that tells it is a project, or null when nothing does. */
-function projectOf(dir: string, entries: Dirent[]): DetectedProject | null {
+function projectOf(dir: string, entries: Dirent[], sourcesAlone: boolean): DetectedProject | null {
   // Sorted: a folder answers its names in the order of the file system, which is not one to show.
   const names = entries.map((entry) => entry.name).sort();
   const kinds: string[] = [];
@@ -150,7 +156,9 @@ function projectOf(dir: string, entries: Dirent[]): DetectedProject | null {
   }
   if (kinds.length > 0) return { path: dir, name: basename(dir) || dir, kinds, markers };
 
-  // No manifest: sources of one language, enough of them, tell a project too (a folder of scripts).
+  // No manifest: sources of one language, enough of them, tell a project too (a folder of scripts),
+  // near the root alone. Deeper, a folder of sources is part of something else (a `src/auth`).
+  if (!sourcesAlone) return null;
   let best: DetectedProject | null = null;
   for (const [kind, extensions] of LOOSE_SOURCES) {
     const held = names.filter((name) => {
@@ -202,7 +210,7 @@ export async function detectProjects(rootInput: string, options: DetectProjectsO
     const next: Array<{ dir: string; depth: number }> = [];
     for (const item of read) {
       if (!item) continue;
-      const project = projectOf(item.dir, item.entries);
+      const project = projectOf(item.dir, item.entries, item.depth <= LOOSE_MAX_DEPTH);
       if (project) found.push(project);
       if (project && item.dir !== root) continue;
       if (item.depth >= maxDepth) continue;
