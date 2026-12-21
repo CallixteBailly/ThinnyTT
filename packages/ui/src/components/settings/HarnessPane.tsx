@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { HarnessInventory, HarnessItem, HarnessKind, HarnessTool, HarnessFile, ProjectRecord } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useT, useLang, type TKey } from "../../i18n";
@@ -6,8 +6,10 @@ import { formatRelativeTime } from "../../projectUtils";
 import {
   HARNESS_KINDS,
   HARNESS_ROWS_MAX,
+  HARNESS_SCOPE_PLUGINS,
   HARNESS_TOOLS,
   filterHarnessItems,
+  laneFilter,
   type HarnessFilter,
 } from "../../harness";
 import { HarnessReader } from "../HarnessReader";
@@ -22,9 +24,6 @@ import { useStr } from "./primitives";
 
 /** Why a line is said above the list: the inventory could not be read, or a file left it. */
 export type HarnessFailure = "inventory" | "gone";
-
-/** The value of the scope filter that keeps the plugins alone. */
-export const HARNESS_SCOPE_PLUGINS = "__plugins__";
 
 export interface HarnessViewProps {
   inventory: HarnessInventory;
@@ -112,7 +111,7 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
         ))}
         <select
           className="field"
-          aria-label={t("inventoryToolAll")}
+          aria-label={t("inventoryTool")}
           value={filter.tool}
           onChange={(event) => onFilter({ tool: event.target.value as HarnessFilter["tool"] })}
         >
@@ -125,7 +124,7 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
         </select>
         <select
           className="field"
-          aria-label={t("inventoryScopeAccount")}
+          aria-label={t("inventoryScope")}
           value={choice}
           onChange={(event) => onScope(event.target.value)}
         >
@@ -179,10 +178,14 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
       )}
       {inventory.warnings.length > 0 && (
         <div className="harness-warnings">
-          <p>{t("inventoryWarnings", { count: inventory.warnings.length })}</p>
+          <p>
+            {t(inventory.warnings.length === 1 ? "inventoryWarningOne" : "inventoryWarningMany", {
+              count: inventory.warnings.length,
+            })}
+          </p>
           <ul>
-            {inventory.warnings.map((line) => (
-              <li key={line}>{line}</li>
+            {inventory.warnings.map((line, index) => (
+              <li key={index}>{line}</li>
             ))}
           </ul>
         </div>
@@ -203,6 +206,9 @@ export const HarnessPane: React.FC<{ projects: readonly ProjectRecord[] }> = ({ 
   const [failure, setFailure] = useState<HarnessFailure | null>(null);
   // When the reading came back, so the date of the reading says "à l'instant" once, then ages.
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // The request the answers in flight belong to: one taken at each change of lane or each new
+  // call, so an answer that comes back late is dropped instead of drawing what is no longer shown.
+  const ticket = useRef(0);
 
   const project =
     choice === "account" || choice === HARNESS_SCOPE_PLUGINS
@@ -216,17 +222,18 @@ export const HarnessPane: React.FC<{ projects: readonly ProjectRecord[] }> = ({ 
 
   useEffect(() => {
     let active = true;
+    const mine = ++ticket.current;
     setInventory(null);
     setFile(null);
     setFailure(null);
     api.getHarness(projectId).then(
       (res) => {
-        if (!active) return;
+        if (!active || ticket.current !== mine) return;
         setInventory(res.inventory);
         setNowMs(Date.now());
       },
       () => {
-        if (active) setFailure("inventory");
+        if (active && ticket.current === mine) setFailure("inventory");
       },
     );
     return () => {
@@ -236,22 +243,31 @@ export const HarnessPane: React.FC<{ projects: readonly ProjectRecord[] }> = ({ 
 
   /** Reads the inventory again now, on the lane the page shows. */
   const refresh = () => {
+    const mine = ++ticket.current;
     api.refreshHarness(projectId).then(
       (res) => {
+        if (ticket.current !== mine) return;
         setInventory(res.inventory);
         setFailure(null);
         setNowMs(Date.now());
       },
-      () => setFailure("inventory"),
+      () => {
+        if (ticket.current === mine) setFailure("inventory");
+      },
     );
   };
 
   /** Opens the file of a row; one the inventory no longer holds is said by its own word. */
   const read = (target: HarnessItem) => {
+    const mine = ++ticket.current;
     setFailure(null);
     api.readHarnessFile(target.path).then(
-      (res) => setFile(res.file),
+      (res) => {
+        if (ticket.current !== mine) return;
+        setFile(res.file);
+      },
       (err: unknown) => {
+        if (ticket.current !== mine) return;
         const status = err instanceof Error ? (err as Error & { status?: number }).status : undefined;
         setFailure(status === 404 ? "gone" : "inventory");
       },
@@ -260,6 +276,8 @@ export const HarnessPane: React.FC<{ projects: readonly ProjectRecord[] }> = ({ 
 
   const changeScope = (next: string) => {
     setChoice(next);
+    // The lane is written into the filter, or the plugins lane would draw the account again.
+    setFilter((prev) => laneFilter(prev, next));
     setFile(null);
     setFailure(null);
   };

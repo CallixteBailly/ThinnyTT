@@ -17,6 +17,19 @@ export interface HarnessFilter {
   query: string;
 }
 
+/** The value of the scope filter that keeps the plugins alone. */
+export const HARNESS_SCOPE_PLUGINS = "__plugins__";
+
+/**
+ * The filter of a lane: the plugins keep their own alone, the account leaves them out, a project
+ * keeps the account and its own. The kind, the tool and the words of the request are kept.
+ */
+export function laneFilter(filter: HarnessFilter, lane: string): HarnessFilter {
+  const scope: HarnessFilter["scope"] =
+    lane === HARNESS_SCOPE_PLUGINS ? "plugin" : lane === "account" ? "account" : "project";
+  return { ...filter, scope };
+}
+
 /** A word read alike with or without its accents, in either case. */
 const fold = (text: string): string =>
   text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

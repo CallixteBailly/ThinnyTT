@@ -6,7 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { HarnessFile, HarnessInventory, HarnessItem, ProjectRecord } from "@thinnytt/shared";
 import {
   HARNESS_ROWS_MAX,
+  HARNESS_SCOPE_PLUGINS,
   filterHarnessItems,
+  laneFilter,
   splitFrontMatter,
   type HarnessFilter,
 } from "../src/harness";
@@ -62,13 +64,13 @@ function inventory(items: HarnessItem[], patch: Partial<HarnessInventory> = {}):
 
 /** What the page shows for one inventory, without a file open and without a failure. */
 const NO_FILTER: HarnessFilter = { kind: "all", tool: "all", scope: "account", query: "" };
-const NO_PROJECTS: readonly ProjectRecord[] = [project("p1", "ThinnyTT")];
+const PROJECTS: readonly ProjectRecord[] = [project("p1", "ThinnyTT")];
 
 function renderView(props: Partial<HarnessViewProps> = {}, lang: UiLang = "fr"): string {
   const element: ReactElement = createElement(HarnessView, {
     inventory: props.inventory ?? inventory([item()]),
     filter: NO_FILTER,
-    projects: NO_PROJECTS,
+    projects: PROJECTS,
     project: null,
     file: null,
     failure: null,
@@ -122,6 +124,25 @@ describe("the helpers of the inventory", () => {
     expect(filterHarnessItems(items, { ...all, query: "explorateur code" })).toHaveLength(1);
     expect(filterHarnessItems(items, { ...all, query: "revue github" })).toHaveLength(0);
     expect(filterHarnessItems(items, { ...all, query: "lint" })).toHaveLength(1);
+  });
+
+  test("the lane of the scope is written into the filter", () => {
+    const prev: HarnessFilter = { kind: "hook", tool: "zcode", scope: "account", query: "lint" };
+    // The plugins lane keeps the plugins alone.
+    expect(laneFilter(prev, HARNESS_SCOPE_PLUGINS)).toEqual({
+      kind: "hook",
+      tool: "zcode",
+      scope: "plugin",
+      query: "lint",
+    });
+    // The account lane leaves them out, a project keeps the account and its own.
+    expect(laneFilter(prev, "account").scope).toBe("account");
+    expect(laneFilter(prev, "p1").scope).toBe("project");
+    // The kind, the tool and the words are kept.
+    const kept = laneFilter(prev, "p1");
+    expect(kept.kind).toBe("hook");
+    expect(kept.tool).toBe("zcode");
+    expect(kept.query).toBe("lint");
   });
 
   test("the front matter is split from the body", () => {
@@ -214,7 +235,29 @@ describe("the view of the inventory", () => {
     expect(html).toContain("5 de plus");
   });
 
+  test("the plugins lane draws the plugins alone, none of the account", () => {
+    const html = renderView({
+      inventory: inventory([
+        item({ name: "competence-du-compte" }),
+        item({ name: "competence-de-plugin", scope: "plugin", source: "ecc" }),
+      ]),
+      filter: { kind: "all", tool: "all", scope: "plugin", query: "" },
+    });
+    expect(html.match(/class="harness-row"/g)).toHaveLength(1);
+    expect(html).toContain("competence-de-plugin");
+    expect(html).not.toContain("competence-du-compte");
+  });
+
   test("the warnings are listed under the list, one line each", () => {
+    const one = renderView({
+      inventory: inventory([item()], { warnings: ["un dossier illisible"] }),
+    });
+    expect(one).toContain("1 avertissement");
+    expect(one).not.toContain("1 avertissements");
+    expect(one).toContain("un dossier illisible");
+    expect(renderView({ inventory: inventory([item()], { warnings: ["un dossier illisible"] }) }, "en")).toContain(
+      "1 warning",
+    );
     const html = renderView({
       inventory: inventory([item()], { warnings: ["deux fichiers passés", "un dossier illisible"] }),
     });
