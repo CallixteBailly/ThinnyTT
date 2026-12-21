@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
@@ -30,6 +30,8 @@ import {
   type ComputerUseStepEvent,
   type ContextFileName,
   type DaemonSnapshot,
+  type HarnessFile,
+  type HarnessInventory,
   type KnowledgePart,
   type OrderPreview,
   type ProjectAction,
@@ -151,6 +153,7 @@ import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { closesWithReport } from "./task-recap";
 import { buildOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
+import { buildHarnessInventory, maskSecrets, readHarnessFiles, thinnyHarnessItems } from "./harness-inventory";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
@@ -169,6 +172,31 @@ const PROJECT_INSPECTION_SESSIONS_MAX = 50;
 const PROJECT_INSPECTION_SKILLS_MAX = 60;
 /** Start of the transcript note left when an order hands a session over to a specialist. */
 const SPECIALIST_NOTE_PREFIX = "Specialist invoked: ";
+/** An inventory read stays current for a minute; beyond, the next ask reads the files again. */
+const HARNESS_TTL_MS = 60_000;
+/** The bytes read of a file of the inventory asked alone. */
+const HARNESS_READ_BYTES = 65_536;
+/**
+ * A file of settings or of installs is never shown beyond the names its items carry: a masking by
+ * pattern is no proof that a file of settings holds no secret left.
+ */
+const HARNESS_FILE_NAMES_REFUSED = new Set([
+  ".mcp.json",
+  "settings.json",
+  "settings.local.json",
+  "config.json",
+  "config.yaml",
+  "installed_plugins.json",
+  "known_marketplaces.json",
+]);
+
+/**
+ * The home a reading of the inventory looks into, taken at each reading: the HOME the process
+ * holds (a test sets it to a folder of its own), else the one of the account.
+ */
+function harnessHome(): string | null {
+  return process.env.HOME || homedir();
+}
 
 function formatProgressText(raw: string, maxLen = PROGRESS_MAX_CHARS): string | null {
   const normalized = raw.replace(/\s+/g, " ").trim();
@@ -383,6 +411,8 @@ export class ThinnyOrchestrator {
   private readonly recoveries = new Map<string, PendingRecovery>();
   /** The sessions whose last order the daemon already ran again: one automatic retry per order. */
   private readonly autoRetried = new Set<string>();
+  /** The inventories read, kept a minute: by id of project, or "" for the account. */
+  private readonly harnessInventories = new Map<string, { at: number; inventory: HarnessInventory }>();
   private settling = false;
 
   constructor(options: OrchestratorOptions) {
@@ -905,6 +935,113 @@ export class ThinnyOrchestrator {
       return content === null ? { ok: false, reason: "Unreadable skill" } : { ok: true, skill: { name: listed.name, source: null, path: listed.path, content } };
     }
     return { ok: false, reason: "Unknown skill" };
+  }
+
+  // The inventory of the tools of the agents: what Claude Code, ZCode, Hermes, the shared folder,
+  // a project and ThinnyTT itself declare, kept a minute by project.
+
+  /** The key of the cache entry of a reading: the id of the project, or "" for the account. An unknown project is refused. */
+  private harnessKey(projectId?: string | null): string {
+    if (!projectId) return "";
+    if (!this.db.getProject(projectId)) {
+      const error = new Error("Project not found") as Error & { status: number };
+      error.status = 404;
+      throw error;
+    }
+    return projectId;
+  }
+
+  /** Reads the files of the agents now, and adds what ThinnyTT holds in its own base. */
+  private readHarnessNow(key: string): HarnessInventory {
+    const project = key === "" ? null : this.db.getProject(key);
+    // A project with no folder on record is read like the account.
+    const read = readHarnessFiles({ home: harnessHome(), projectPath: project?.path || null });
+    return buildHarnessInventory(
+      {
+        items: [
+          ...read.items,
+          ...thinnyHarnessItems({
+            sources: this.skillBase.sources(),
+            learned: this.db.listLearnedSkills(),
+            specialists: this.specialists.list(),
+          }),
+        ],
+        warnings: read.warnings,
+      },
+      new Date(this.now()).toISOString(),
+    );
+  }
+
+  /** The inventory of the account, or of a project chosen; read again when the last reading is older than a minute. */
+  public harnessInventory(projectId?: string | null): HarnessInventory {
+    const key = this.harnessKey(projectId);
+    const held = this.harnessInventories.get(key);
+    if (held && this.now() - held.at < HARNESS_TTL_MS) return held.inventory;
+    const inventory = this.readHarnessNow(key);
+    this.harnessInventories.set(key, { at: this.now(), inventory });
+    return inventory;
+  }
+
+  /** The same, read again now. */
+  public refreshHarnessInventory(projectId?: string | null): HarnessInventory {
+    const key = this.harnessKey(projectId);
+    const inventory = this.readHarnessNow(key);
+    this.harnessInventories.set(key, { at: this.now(), inventory });
+    return inventory;
+  }
+
+  /**
+   * A file the inventory lists, read up to 64 KB; null for any other path. The account and every
+   * project are read, and one of them must name the path asked, by real path: a file shown in the
+   * section of a project opens too. A folder is never read as a file (a plugin holds one as its
+   * path), and a file of settings or of installs is never shown.
+   */
+  public readHarnessFile(path: string): HarnessFile | null {
+    if (!isAbsolute(path)) return null;
+    let asked: string;
+    try {
+      asked = realpathSync(path);
+    } catch {
+      return null;
+    }
+    if (HARNESS_FILE_NAMES_REFUSED.has(basename(asked).toLowerCase())) return null;
+    const home = harnessHome();
+    const reads = [
+      readHarnessFiles({ home, projectPath: null }),
+      ...this.db.listProjects().map((project) => readHarnessFiles({ home, projectPath: project.path || null })),
+    ];
+    for (const read of reads) {
+      const listed = read.items.some((item) => {
+        if (item.path === "") return false;
+        try {
+          return realpathSync(item.path) === asked;
+        } catch {
+          return false;
+        }
+      });
+      if (!listed) continue;
+      try {
+        if (!statSync(asked).isFile()) return null;
+      } catch {
+        return null;
+      }
+      let fd: number;
+      try {
+        fd = openSync(asked, "r");
+      } catch {
+        return null;
+      }
+      try {
+        const buffer = Buffer.alloc(HARNESS_READ_BYTES);
+        const bytes = readSync(fd, buffer, 0, HARNESS_READ_BYTES, 0);
+        return { path: asked, content: maskSecrets(buffer.toString("utf8", 0, bytes)) };
+      } catch {
+        return null;
+      } finally {
+        closeSync(fd);
+      }
+    }
+    return null;
   }
 
   /** Characters of a context file the console reads, at the most. */

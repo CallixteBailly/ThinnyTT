@@ -208,6 +208,12 @@ describe("The rules of the second ear", () => {
     expect(isRemotePathAllowed("PATCH", "/api/projects/p1")).toBe(false);
   });
 
+  test("a phone reads the inventory and never asks a refresh", () => {
+    expect(isRemotePathAllowed("GET", "/api/harness")).toBe(true);
+    expect(isRemotePathAllowed("GET", "/api/harness/file?path=%2Ftmp%2Fx.md")).toBe(true);
+    expect(isRemotePathAllowed("POST", "/api/harness/refresh")).toBe(false);
+  });
+
   test("refuses the scope of the skills and the specialists from a phone", () => {
     expect(isRemotePathAllowed("PATCH", "/api/projects/p1/skills")).toBe(false);
     expect(isRemotePathAllowed("PATCH", "/api/projects/p1/skills/")).toBe(false);

@@ -52,6 +52,8 @@ export function isRemotePathAllowed(method: string, pathname: string): boolean {
   if (method !== "GET" && (pathname === "/api/specialists" || pathname.startsWith("/api/specialists/"))) {
     return false;
   }
+  // The inventory is read from a phone; asking it again is done from the Mac.
+  if (method !== "GET" && pathname.startsWith("/api/harness")) return false;
   // The branches and the settings of a project are changed from the Mac alone.
   const projectWrite = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
   if (method !== "GET" && projectWrite && (projectWrite[2] === undefined || projectWrite[2]?.startsWith("/skills") || projectWrite[2]?.startsWith("/branches"))) {
