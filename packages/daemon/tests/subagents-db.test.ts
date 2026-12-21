@@ -383,6 +383,102 @@ describe("the link of a subagent to its mother, in the base", () => {
     expect(() => new ThinnyDatabase(path)).not.toThrow();
   });
 
+  test("the base says what it holds of the subagents of an agent", () => {
+    const db = makeDb();
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-m1",
+      cwd: "/tmp/delta",
+      title: "The mother",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-c1",
+      cwd: "/tmp/delta",
+      title: "Find the bug",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "z-m1",
+      subagentType: "Explore",
+      subagentTask: "Find the bug",
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "zcode",
+      nativeSessionId: "z-c2",
+      cwd: "/tmp/delta",
+      title: "Child z-c2",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "z-m1",
+    });
+    db.upsertDiscoveredSession({
+      projectId: null,
+      projectName: "delta",
+      agentType: "claude",
+      nativeSessionId: "c-c1",
+      cwd: "/tmp/delta",
+      title: "Another agent",
+      status: "idle",
+      lastSummary: "",
+      createdAt: at(-10_000),
+      updatedAt: at(-10_000),
+      archivedAt: null,
+      child: true,
+      parentNativeId: "c-m1",
+      subagentType: "general-purpose",
+      subagentTask: "Another agent",
+    });
+
+    const known = db.knownSubagents("zcode");
+    expect(known.tasks.size).toBe(1);
+    expect(known.tasks.get("z-c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    // No main session in it, and nothing of another agent.
+    expect(known.tasks.has("z-m1")).toBe(false);
+    expect(known.tasks.has("c-c1")).toBe(false);
+    expect(known.readVersions.size).toBe(0);
+  });
+
+  test("a reading of a mother is remembered at its version, and replaced by the next", () => {
+    const db = makeDb();
+    db.recordSubagentReads("zcode", [["m1", "v1"]]);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v1");
+
+    db.recordSubagentReads("zcode", [["m1", "v2"]]);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v2");
+
+    // An empty reading writes nothing: what was remembered stands.
+    db.recordSubagentReads("zcode", []);
+    expect(db.knownSubagents("zcode").readVersions.get("m1")).toBe("v2");
+    expect(db.knownSubagents("claude").readVersions.size).toBe(0);
+  });
+
+  test("the table of the reads is tolerated the next time", () => {
+    const db = makeDb();
+    db.recordSubagentReads("zcode", [["m1", "v1"]]);
+    const path = db.dbPath;
+    db.close();
+    expect(() => new ThinnyDatabase(path)).not.toThrow();
+  });
+
   /** The call of a transcript that launches a subagent, before and after it names the child. */
   const launchingCall = (more: Partial<ImportedMessage> = {}): ImportedMessage => ({
     role: "tool",

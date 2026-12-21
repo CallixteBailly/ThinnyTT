@@ -87,8 +87,6 @@ export interface ZCodeAdapterOptions {
   dbPath?: string;
   /** How many of the sessions changed last are read at each discovery. */
   recentLimit?: number;
-  /** Told each time the spawns of a mother are read again in its transcript. For the tests. */
-  onSpawnRead?: (motherId: string) => void;
 }
 
 interface ZCodeSessionRow {
@@ -211,7 +209,6 @@ export class ZCodeAdapter implements AgentAdapter {
   private readonly getAcpServerBin: () => string;
   private readonly dbPath: string;
   private readonly recentLimit: number;
-  private readonly onSpawnRead?: (motherId: string) => void;
   /** The compaction of a context still running for a session, by its native id: a next turn waits for it. */
   private readonly housekeeping = new Map<string, Promise<void>>();
   /** Where the last compaction of a session landed, and under which line, so that one is not started again at once. */
@@ -233,7 +230,6 @@ export class ZCodeAdapter implements AgentAdapter {
     this.dbPath = options.dbPath ?? join(homedir(), ".zcode", "cli", "db", "db.sqlite");
     const limit = options.recentLimit ?? RECENT_SESSIONS;
     this.recentLimit = Number.isInteger(limit) && limit > 0 ? limit : RECENT_SESSIONS;
-    this.onSpawnRead = options.onSpawnRead;
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -315,11 +311,43 @@ export class ZCodeAdapter implements AgentAdapter {
       // long as the mother did not change.
       const spawnByChild = new Map<string, { type: string | null; task: string | null }>();
       if (withParent) {
+        const known = request.knownSubagents;
+        const mothers = new Map<string, ZCodeSessionRow>();
+        const children = new Map<string, ZCodeSessionRow[]>();
         for (const row of rows) {
-          if (row.parent_id) continue;
-          for (const [childId, spawn] of this.spawnsOf(opened, row.id, String(row.time_updated ?? ""))) {
-            spawnByChild.set(childId, spawn);
+          if (row.parent_id) {
+            const list = children.get(row.parent_id) ?? [];
+            list.push(row);
+            children.set(row.parent_id, list);
+          } else {
+            mothers.set(row.id, row);
           }
+        }
+        for (const [motherId, list] of children) {
+          const mother = mothers.get(motherId);
+          // Her transcript is not in this reading: as today, nothing names her children here.
+          if (!mother) continue;
+          const version = String(mother.time_updated ?? "");
+          const kept = this.spawns.get(motherId);
+          if (kept !== undefined && kept.motherUpdated === version) {
+            for (const [childId, spawn] of kept.byChild) spawnByChild.set(childId, spawn);
+            continue;
+          }
+          // A reading goes through the mother for a child that nothing accounts for: neither the
+          // base (the task of the child), nor a reading the base remembers at this very version.
+          const readHere = version !== "" ? known?.readVersions.get(motherId) : undefined;
+          const unknown = list.some((child) => !known?.tasks.has(child.id));
+          if (!unknown || readHere === version) continue;
+          const read = this.spawnsOf(opened, motherId, version);
+          if (read === null) continue;
+          for (const [childId, spawn] of read) spawnByChild.set(childId, spawn);
+          request.noteSpawnRead?.(motherId, version);
+        }
+        // A child the reading did not name keeps what the base holds of it.
+        for (const row of rows) {
+          if (!row.parent_id || spawnByChild.has(row.id)) continue;
+          const spawn = known?.tasks.get(row.id);
+          if (spawn) spawnByChild.set(row.id, spawn);
         }
       }
 
@@ -455,13 +483,13 @@ export class ZCodeAdapter implements AgentAdapter {
    * that opened the child, read in the transcript of the mother. Read once per mother, and again
    * only when the mother changed since; the cap of the children is silent, a reading that runs
    * every thirty seconds may not flood the log. A base that keeps no transcript, or a part that
-   * is not JSON, answers nothing.
+   * is not JSON, answers null: nothing is cached, so the next reading tries again.
    */
   private spawnsOf(
     db: Database,
     motherId: string,
     motherUpdated: string,
-  ): Map<string, { type: string | null; task: string | null }> {
+  ): Map<string, { type: string | null; task: string | null }> | null {
     const kept = this.spawns.get(motherId);
     if (kept && kept.motherUpdated === motherUpdated) return kept.byChild;
     const byChild = new Map<string, { type: string | null; task: string | null }>();
@@ -488,8 +516,8 @@ export class ZCodeAdapter implements AgentAdapter {
       this.spawns.set(motherId, { motherUpdated, byChild });
     } catch {
       // No transcript, or a part that cannot be read: the children keep the title of their store.
+      return null;
     }
-    this.onSpawnRead?.(motherId);
     return byChild;
   }
 

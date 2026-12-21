@@ -172,6 +172,19 @@ export interface DiscoveryRequest {
    * was last seen.
    */
   refreshIds?: readonly string[];
+  /**
+   * What the base holds of the subagents of an agent that reads a child through its mother: the
+   * definition and the task of each child a reading named, by the id of the child, and for each
+   * mother the version of her record at which a reading last went through her transcript. Such an
+   * agent answers a known child without reading, and reads a mother only for a child that neither
+   * of them accounts for.
+   */
+  knownSubagents?: {
+    tasks: ReadonlyMap<string, { type: string | null; task: string | null }>;
+    readVersions: ReadonlyMap<string, string>;
+  };
+  /** Called by such an agent for each mother whose transcript a reading went through, with the version read. */
+  noteSpawnRead?: (motherId: string, motherUpdated: string) => void;
 }
 
 export interface TurnApprovalRequest {

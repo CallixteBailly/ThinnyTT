@@ -65,6 +65,7 @@ import {
   compactionNote,
   truncateSummary,
   type AgentAdapter,
+  type DiscoveryRequest,
   type DiscoveredSession,
   type McpServerSpec,
   type TurnHandle,
@@ -1502,10 +1503,23 @@ export class ThinnyOrchestrator {
       }
     }
 
+    // What the reading of ZCode went through: the version of each mother whose transcript it read,
+    // remembered once the sessions of the reading are in the base, so a mother with no child left
+    // unaccounted is not read again at the next pass.
+    const spawnReads = new Map<string, string>();
     const discoveredGroups = await Promise.all(
       adapterList.map(async (adapter) => {
+        // The agent that reads a child through its mother is handed what the base holds of the
+        // subagents, and notes the mothers whose transcript it went through.
+        const request: DiscoveryRequest = { refreshIds: readAgain.get(adapter.agentType) };
+        if (adapter.agentType === "zcode") {
+          request.knownSubagents = this.db.knownSubagents("zcode");
+          request.noteSpawnRead = (motherId, motherUpdated) => {
+            spawnReads.set(motherId, motherUpdated);
+          };
+        }
         try {
-          return await adapter.discoverSessions({ refreshIds: readAgain.get(adapter.agentType) });
+          return await adapter.discoverSessions(request);
         } catch {
           return [];
         }
@@ -1630,6 +1644,7 @@ export class ThinnyOrchestrator {
     // and remembers the mothers its upserts linked. Each mother whose family changed reads her
     // record again, count included: her card follows without waiting for the next reading, even
     // when she stands outside the window of the re-reads.
+    this.db.recordSubagentReads("zcode", spawnReads);
     for (const id of new Set([...this.db.takeRelinkedMothers(), ...this.db.linkSubagents()])) {
       const mother = this.db.getSession(id);
       if (mother) this.emit({ type: "session.updated", payload: mother });

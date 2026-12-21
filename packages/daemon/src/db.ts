@@ -1573,6 +1573,12 @@ export class ThinnyDatabase {
         // Column already exists
       }
     }
+    // Nothing prunes this table: a row per mother ever read, her version replaced at each reading.
+    this.db
+      .query(
+        "CREATE TABLE IF NOT EXISTS subagent_reads (agent_type TEXT NOT NULL, mother_native_id TEXT NOT NULL, read_version TEXT NOT NULL, PRIMARY KEY (agent_type, mother_native_id))",
+      )
+      .run();
     this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)").run();
   }
 
@@ -2439,6 +2445,58 @@ export class ThinnyDatabase {
     const mothers = [...this.relinkedMothers];
     this.relinkedMothers.clear();
     return mothers;
+  }
+
+  /**
+   * What the base holds of the subagents of an agent: the definition and the task of each child a
+   * reading named, by the id the agent gave it, and for each mother the version of her record at
+   * which a reading last went through her transcript. The reading hands both to the agent, which
+   * answers a known child without reading her mother again.
+   */
+  public knownSubagents(agentType: AgentType): {
+    tasks: Map<string, { type: string | null; task: string | null }>;
+    readVersions: Map<string, string>;
+  } {
+    const tasks = new Map<string, { type: string | null; task: string | null }>();
+    for (const row of this.db
+      .query<{ native_session_id: string | null; subagent_type: string | null; subagent_task: string | null }, [string]>(
+        `SELECT native_session_id, subagent_type, subagent_task FROM sessions
+         WHERE agent_type = ? AND parent_native_id IS NOT NULL AND (subagent_type IS NOT NULL OR subagent_task IS NOT NULL)`,
+      )
+      .all(agentType)) {
+      if (row.native_session_id) {
+        tasks.set(row.native_session_id, { type: row.subagent_type, task: row.subagent_task });
+      }
+    }
+    const readVersions = new Map<string, string>();
+    for (const row of this.db
+      .query<{ mother_native_id: string; read_version: string }, [string]>(
+        "SELECT mother_native_id, read_version FROM subagent_reads WHERE agent_type = ?",
+      )
+      .all(agentType)) {
+      readVersions.set(row.mother_native_id, row.read_version);
+    }
+    return { tasks, readVersions };
+  }
+
+  /**
+   * The versions a reading went through the transcripts of mothers at, one row per mother, hers
+   * replaced by the reading that follows. Written once the sessions of the reading are in the
+   * base: a daemon that dies before leaves the next reading read those mothers again, not skip
+   * them. Nothing writes on an empty reading.
+   */
+  public recordSubagentReads(agentType: AgentType, reads: Iterable<readonly [string, string]>): void {
+    const pairs = [...reads];
+    if (pairs.length === 0) return;
+    const upsert = this.db.query(
+      `INSERT INTO subagent_reads (agent_type, mother_native_id, read_version) VALUES (?, ?, ?)
+       ON CONFLICT(agent_type, mother_native_id) DO UPDATE SET read_version = excluded.read_version`,
+    );
+    this.db.transaction(() => {
+      for (const [motherNativeId, readVersion] of pairs) {
+        upsert.run(agentType, motherNativeId, readVersion);
+      }
+    })();
   }
 
   /** The native ids of the sessions read from an agent, not deleted. */

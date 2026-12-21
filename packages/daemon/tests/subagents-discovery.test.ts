@@ -24,6 +24,8 @@ class ScriptedAdapter implements AgentAdapter {
   public failParents = false;
   /** The ids of the re-read each reading was handed, one entry by reading. */
   public readonly refreshes: Array<readonly string[]> = [];
+  /** The request each reading was handed, one entry by reading. */
+  public readonly requests: DiscoveryRequest[] = [];
 
   constructor(agentType: AgentType, items: DiscoveredSession[] = []) {
     this.agentType = agentType;
@@ -41,6 +43,7 @@ class ScriptedAdapter implements AgentAdapter {
   }
 
   public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+    this.requests.push(request ?? {});
     this.refreshes.push(request?.refreshIds ?? []);
     return this.items;
   }
@@ -103,6 +106,51 @@ afterEach(async () => {
 });
 
 describe("ThinnyOrchestrator reads the subagents of a group", () => {
+  test("the reading hands the adapter what the base holds and remembers the versions it read", async () => {
+    // The agent of ZCode notes the reading of a mother: the orchestrator must remember it.
+    class NotingZcode extends ScriptedAdapter {
+      public async discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]> {
+        const items = await super.discoverSessions(request);
+        request?.noteSpawnRead?.("m1", "v1");
+        return items;
+      }
+    }
+
+    const zcode = new NotingZcode("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true, subagentType: "Explore", subagentTask: "Find the bug" }),
+    ]);
+    const claude = new ScriptedAdapter("claude");
+    const hermes = new ScriptedAdapter("hermes");
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude, zcode, hermes },
+    });
+
+    // First reading: the base holds nothing of the subagents yet.
+    await orchestrator.discoverExternalSessions();
+    const first = zcode.requests[0] ?? {};
+    expect(first.knownSubagents?.tasks.size).toBe(0);
+    expect(first.knownSubagents?.readVersions.size).toBe(0);
+    expect(first.refreshIds).toBeUndefined();
+
+    // What the reading answered and the version it noted stand in the base.
+    const known = orchestrator.db.knownSubagents("zcode");
+    expect(known.tasks.get("c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    expect(known.readVersions.get("m1")).toBe("v1");
+
+    // The second reading is handed both.
+    await orchestrator.discoverExternalSessions();
+    const second = zcode.requests[1]?.knownSubagents;
+    expect(second?.tasks.get("c1")).toEqual({ type: "Explore", task: "Find the bug" });
+    expect(second?.readVersions.get("m1")).toBe("v1");
+    // The agents that read no child through a mother receive none of it.
+    expect(claude.requests[0]?.knownSubagents).toBeUndefined();
+    expect(claude.requests[0]?.noteSpawnRead).toBeUndefined();
+    expect(hermes.requests[0]?.knownSubagents).toBeUndefined();
+    expect(hermes.requests[0]?.noteSpawnRead).toBeUndefined();
+  });
+
   test("a mother is recorded before its children", async () => {
     // The reading answers the child first: the mother is written before it all the same.
     const zcode = new ScriptedAdapter("zcode", [
