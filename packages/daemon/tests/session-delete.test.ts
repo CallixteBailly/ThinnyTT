@@ -181,6 +181,30 @@ describe("deleting a session", () => {
     expect(events.some((event) => event.type === "project_action.updated" && event.payload.id === action.id && event.payload.sessionId === null)).toBe(true);
   });
 
+  test("the deletion of a child announces its mother again, with the count less one", async () => {
+    server = await startQuietServer();
+    const { record, path } = server.project("delta");
+    const db = server.db;
+    const mother = db.createSession({ projectId: record.id, projectName: record.name, agentType: "claude", nativeSessionId: "native-m", cwd: path, title: "The mother", origin: "discovered" });
+    db.createSession({ projectId: record.id, projectName: record.name, agentType: "claude", nativeSessionId: "native-c", cwd: path, title: "The child", origin: "discovered", parentSessionId: mother.id });
+    const events: ServerEvent[] = [];
+    server.orchestrator.onEvent((event) => events.push(event));
+
+    expect((await server.call("DELETE", `/api/sessions/${db.getSessionByNativeId("claude", "native-c")!.id}`)).status).toBe(200);
+    const motherUpdates = events
+      .filter((event) => event.type === "session.updated")
+      .map((event) => event.payload as SessionRecord);
+    expect(motherUpdates.map((session) => [session.id, session.subagentCount])).toEqual([[mother.id, 0]]);
+
+    // The deletion of a mother with her family announces none of them again.
+    const second = db.createSession({ projectId: record.id, projectName: record.name, agentType: "claude", nativeSessionId: "native-m2", cwd: path, title: "The second mother", origin: "discovered" });
+    db.createSession({ projectId: record.id, projectName: record.name, agentType: "claude", nativeSessionId: "native-c2", cwd: path, title: "The second child", origin: "discovered", parentSessionId: second.id });
+    events.length = 0;
+    expect((await server.call("DELETE", `/api/sessions/${second.id}`)).status).toBe(200);
+    expect(events.filter((event) => event.type === "session.updated")).toEqual([]);
+    expect(db.getSession(second.id)).toBeNull();
+  });
+
   test("keeps what the session cost in the figures of the usage, under its name", async () => {
     const { session } = await make();
     server!.db.addTurnUsage(session.id, { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.5, model: "glm", createdAt: AT });

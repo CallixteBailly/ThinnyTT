@@ -74,6 +74,19 @@ describe("the routes of the subagents", () => {
     expect(detail.parent).toBeNull();
   });
 
+  test("the detail of a mother says how many subagents she has", async () => {
+    const { mother, first } = await makeFamily();
+
+    const res = await server!.call("GET", `/api/sessions/${mother.id}`);
+    expect(res.status).toBe(200);
+    const detail = (await res.json()) as { session: SessionRecord; subagents: SubagentSummary[] };
+    expect(detail.session.subagentCount).toBe(2);
+    expect(detail.subagents).toHaveLength(2);
+
+    const childRes = await server!.call("GET", `/api/sessions/${first.id}`);
+    expect(((await childRes.json()) as { session: SessionRecord }).session.subagentCount).toBe(0);
+  });
+
   test("the detail of a subagent names its mother, and an orphan answers none", async () => {
     const { mother, first } = await makeFamily();
     server!.db.upsertDiscoveredSession({

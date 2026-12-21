@@ -88,10 +88,10 @@ describe("the link of a subagent to its mother, in the base", () => {
 
   test("a main session carries the count of its subagents", () => {
     const db = makeDb();
-    makeMother(db);
+    const mother = makeMother(db);
     makeChild(db, "native-c1", { parentNativeId: "native-m" });
     makeChild(db, "native-c2", { parentNativeId: "native-m" });
-    expect(db.linkSubagents()).toBe(2);
+    expect(db.linkSubagents()).toEqual([mother.id]);
 
     const byNative = new Map(
       db.listSessions({ subagents: "show" }).map((session) => [session.nativeSessionId, session]),
@@ -102,6 +102,32 @@ describe("the link of a subagent to its mother, in the base", () => {
 
     const lone = db.createSession({ projectId: null, projectName: "delta", agentType: "claude", cwd: "/tmp/delta", title: "Alone" });
     expect(db.listSessions().find((session) => session.id === lone.id)?.subagentCount).toBe(0);
+  });
+
+  test("a session read alone says how many subagents it has", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    makeChild(db, "native-c2", { parentNativeId: "native-m" });
+    db.linkSubagents();
+
+    expect(db.getSession(mother.id)?.subagentCount).toBe(2);
+    expect(db.getSessionByNativeId("claude", "native-m")?.subagentCount).toBe(2);
+    const lone = db.createSession({ projectId: null, projectName: "delta", agentType: "claude", cwd: "/tmp/delta", title: "Alone" });
+    expect(db.getSession(lone.id)?.subagentCount).toBe(0);
+
+    db.deleteSession(db.getSessionByNativeId("claude", "native-c1")!.id);
+    expect(db.getSession(mother.id)?.subagentCount).toBe(1);
+  });
+
+  test("a second link writes nothing and answers no mother", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    makeChild(db, "native-c2", { parentNativeId: "native-m" });
+    expect(db.linkSubagents()).toEqual([mother.id]);
+    expect(db.linkSubagents()).toEqual([]);
+    expect(db.getSession(mother.id)?.subagentCount).toBe(2);
   });
 
   test("a subagent is linked to its mother once the mother is known", () => {
@@ -123,7 +149,7 @@ describe("the link of a subagent to its mother, in the base", () => {
       archivedAt: null,
     });
 
-    expect(db.linkSubagents()).toBe(1);
+    expect(db.linkSubagents()).toEqual([mother.id]);
     expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(mother.id);
   });
 
@@ -314,7 +340,9 @@ describe("the link of a subagent to its mother, in the base", () => {
     const db = makeDb();
     makeMother(db);
     makeChild(db, "native-c1", { parentNativeId: "native-m" });
-    expect(db.setSessionParents("claude", [["native-c1", "native-m"]])).toBe(1);
+    expect(db.setSessionParents("claude", [["native-c1", "native-m"]])).toEqual([
+      db.getSessionByNativeId("claude", "native-m")!.id,
+    ]);
     expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(
       db.getSessionByNativeId("claude", "native-m")!.id,
     );

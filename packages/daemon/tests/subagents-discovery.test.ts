@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
-import type { AgentAvailability, AgentType, SessionMessage } from "@thinnytt/shared";
+import type { AgentAvailability, AgentType, ServerEvent, SessionMessage, SessionRecord } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveredSession,
@@ -178,6 +178,44 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     await orchestrator.discoverExternalSessions();
     const mother = orchestrator.db.getSessionByNativeId("zcode", "m1");
     expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBe(mother!.id);
+  });
+
+  test("a mother is announced again with her count when a reading links a child", async () => {
+    // The rows are built once: a reading that answers them unchanged changes no record.
+    const motherRow = row("zcode", "m1");
+    const firstChildRow = row("zcode", "c1", { parentNativeId: "m1", child: true });
+    const secondChildRow = row("zcode", "c2", { parentNativeId: "m1", child: true });
+    const zcode = new ScriptedAdapter("zcode", [motherRow, firstChildRow]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    const events: ServerEvent[] = [];
+    orchestrator.onEvent((event) => events.push(event));
+    const motherCounts = (): Array<number | undefined> =>
+      events
+        .filter(
+          (event) =>
+            event.type === "session.updated" &&
+            (event.payload as SessionRecord).nativeSessionId === "m1",
+        )
+        .map((event) => (event.payload as SessionRecord).subagentCount);
+
+    // Pass 1: her record without a child, then her record once the reading linked the child.
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1]);
+
+    // Pass 2 brings a second child: one event more for the mother, count moved.
+    zcode.items = [motherRow, firstChildRow, secondChildRow];
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1, 2]);
+
+    // Pass 3 reads the same sessions unchanged: the mother is announced by nothing.
+    const before = events.length;
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1, 2]);
+    expect(events.length).toBe(before);
   });
 
   test("the rows written before are linked once", async () => {

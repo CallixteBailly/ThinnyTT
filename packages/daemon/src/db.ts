@@ -525,7 +525,6 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     parentSessionId: row.parent_session_id ?? null,
     subagentType: row.subagent_type ?? null,
     subagentTask: row.subagent_task ?? null,
-    subagentCount: 0,
     diagnosis: readDiagnosis(row.diagnosis_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1849,11 +1848,22 @@ export class ThinnyDatabase {
       .map(mapSessionRow);
   }
 
+  /**
+   * The record of a session with its subagents counted: one indexed count by the parent it names
+   * (`idx_sessions_parent` covers it). A session without a child reads 0.
+   */
+  private readWithSubagentCount(record: SessionRecord): SessionRecord {
+    const counted = this.db
+      .query<{ total: number }, [string]>("SELECT COUNT(*) AS total FROM sessions WHERE parent_session_id = ?")
+      .get(record.id);
+    return { ...record, subagentCount: counted?.total ?? 0 };
+  }
+
   public getSession(id: string): SessionRecord | null {
     const row = this.db
       .query<SessionRow, [string]>("SELECT * FROM sessions WHERE id = ?")
       .get(id);
-    return row ? mapSessionRow(row) : null;
+    return row ? this.readWithSubagentCount(mapSessionRow(row)) : null;
   }
 
   public getSessionByNativeId(agentType: AgentType, nativeSessionId: string): SessionRecord | null {
@@ -1862,7 +1872,7 @@ export class ThinnyDatabase {
         "SELECT * FROM sessions WHERE agent_type = ? AND native_session_id = ? LIMIT 1",
       )
       .get(agentType, nativeSessionId);
-    return row ? mapSessionRow(row) : null;
+    return row ? this.readWithSubagentCount(mapSessionRow(row)) : null;
   }
 
   public createSession(input: {
@@ -2357,9 +2367,10 @@ export class ThinnyDatabase {
   /**
    * Writes the parent the agent names for sessions already known, then links every subagent of
    * that agent. A null parent clears the link in the same write, so the session reads main again
-   * and its old mother counts it no more. Answers how many are linked.
+   * and its old mother counts it no more. Answers the ids of the mothers whose children were
+   * written.
    */
-  public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): number {
+  public setSessionParents(agentType: AgentType, pairs: ReadonlyArray<readonly [string, string | null]>): string[] {
     const SLICE = 400;
     for (let start = 0; start < pairs.length; start += SLICE) {
       const slice = pairs.slice(start, start + SLICE).map(([nativeSessionId, parentNativeId]) => [nativeSessionId, parentNativeId] as const);
@@ -2381,25 +2392,32 @@ export class ThinnyDatabase {
   }
 
   /**
-   * Links each subagent of the base to the session of its mother, when the mother is there.
-   * Answers how many are linked.
+   * Links each subagent of the base to the session of its mother, when the mother is there, and
+   * leaves alone a child already linked to the mother it names: a pass of reading rewrites
+   * nothing of a family that stands. Answers the distinct ids of the mothers whose children were
+   * written in the call, so a mother whose family changed reads her record again.
    */
-  public linkSubagents(): number {
-    const result = this.db
-      .query(
+  public linkSubagents(): string[] {
+    const rows = this.db
+      .query<{ parent_session_id: string }, []>(
         `UPDATE sessions
          SET parent_session_id = (
            SELECT m.id FROM sessions m
            WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
          )
          WHERE parent_native_id IS NOT NULL
+           AND parent_session_id IS NOT (
+             SELECT m.id FROM sessions m
+             WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
+           )
            AND EXISTS (
              SELECT 1 FROM sessions m
              WHERE m.agent_type = sessions.agent_type AND m.native_session_id = sessions.parent_native_id
-           )`,
+           )
+         RETURNING parent_session_id`,
       )
-      .run();
-    return result.changes;
+      .all();
+    return [...new Set(rows.map((row) => row.parent_session_id))];
   }
 
   /** The native ids of the sessions read from an agent, not deleted. */

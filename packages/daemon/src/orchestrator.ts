@@ -1626,8 +1626,13 @@ export class ThinnyOrchestrator {
       }
     }
     // The children whose mother only the reading brought: the groups are in, the base links each
-    // child that names a mother it holds.
-    this.db.linkSubagents();
+    // child that names a mother it holds. Each mother whose family changed reads her record
+    // again, count included: her card follows without waiting for the next reading, even when
+    // she stands outside the window of the re-reads.
+    for (const id of this.db.linkSubagents()) {
+      const mother = this.db.getSession(id);
+      if (mother) this.emit({ type: "session.updated", payload: mother });
+    }
 
     if (changedSessions.length > 0) {
       this.emitSlimeState();
@@ -2918,6 +2923,12 @@ export class ThinnyOrchestrator {
     // The whole family is announced: the console takes every member off its lists.
     for (const id of removed) {
       this.emit({ type: "session.deleted", payload: { id } });
+    }
+    // A child taken alone changes the count its mother carries: she reads her record again. A
+    // mother taken with her family carries no parent, and announces nothing more.
+    if (existing.parentSessionId) {
+      const mother = this.db.getSession(existing.parentSessionId);
+      if (mother) this.emit({ type: "session.updated", payload: mother });
     }
     this.emitSlimeState();
     return existing;
