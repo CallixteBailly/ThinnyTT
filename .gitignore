@@ -15,6 +15,7 @@ macos/ThinnyShell/.build/
 # Local visual review output and agent execution state
 **/.impeccable/review/
 .superpowers/
+.zcode/plans/
 
 # Coverage and TypeScript build caches
 coverage/
