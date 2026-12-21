@@ -138,6 +138,19 @@ describe("the reader of the files of the harness", () => {
     expect(JSON.stringify({ items: read.items, warnings: read.warnings })).not.toContain(token);
   });
 
+  test("the home of a hook command is shortened wherever it stands, and a longer path that starts like it stays whole", () => {
+    const home = tempDir("thinny-harness-shorten-");
+    const command = `[ ! -f '${join(home, "skills", "check.sh")}' ] || ${join(home, "bin", "guard.sh")} ${home}-extra/bin/tool --run`;
+    write(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }] } }),
+    );
+
+    const read = readHarnessFiles({ home, projectPath: null });
+    const named = read.items.find((item) => item.kind === "hook" && item.name === "PreToolUse / Bash");
+    expect(named?.description).toBe(`[ ! -f '~/skills/check.sh' ] || ~/bin/guard.sh ${home}-extra/bin/tool --run`);
+  });
+
   test("a command says its hint and its tools", () => {
     const home = tempDir("thinny-harness-command-");
     write(

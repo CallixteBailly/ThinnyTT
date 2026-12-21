@@ -146,9 +146,11 @@ function isCredentialName(name: string): boolean {
   );
 }
 
-/** The occurrences of the home in a text become `~`. */
+/** The occurrences of the path of the home in a text become `~`, at the start or between quotes alike; a longer path that merely starts with the same letters stays whole. */
 function shortenHome(text: string, home: string | null): string {
-  return home ? text.split(home).join("~") : text;
+  if (!home) return text;
+  const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`${escaped}(?=/|$)`, "g"), "~");
 }
 
 /** The first bytes of a file, or null when it cannot be read. */
