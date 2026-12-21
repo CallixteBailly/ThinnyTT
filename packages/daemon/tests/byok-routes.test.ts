@@ -566,6 +566,14 @@ describe("the providers the owner adds by hand", () => {
           baseUrl: "http://gateway.example.com/v1",
         });
         expect(refusedAddress.json).toEqual({ ok: false, error: "Endpoint refused" });
+        // The address of the request wins over the one of the provider written.
+        await callJson(baseUrl, "/api/byok/custom/custom/models", "POST", headers, {
+          baseUrl: "https://gateway.example.com/same/v1",
+        });
+        expect(asked.at(-1)).toEqual({
+          url: "https://gateway.example.com/same/v1/models",
+          authorization: `Bearer ${OWN_KEY}`,
+        });
         // Nothing was written for a reading.
         expect((await readSettings(baseUrl, headers)).byokCustomProviders.map((provider) => provider.id)).toEqual([
           "custom",

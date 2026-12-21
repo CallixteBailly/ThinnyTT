@@ -775,11 +775,12 @@ async function handleByokCustomRoute(
   const existing = providerId === null ? null : byokCustomProvider(list(), providerId);
 
   if (readingModels) {
-    // The models an address serves, read with the key typed or the saved one. A provider not
-    // written yet gives its address; nothing of the reading is kept, the sheet writes its models.
+    // The models an address serves, read with the key typed or the saved one. The address of the
+    // request wins: a provider not written yet gives its own. Nothing of the reading is kept, the
+    // sheet writes its models with the provider.
     if (method !== "POST") return jsonResponse(req, { error: "Method not allowed" }, 405);
     const body = await parseJsonBody(req);
-    const baseUrl = existing ? existing.baseUrl : normalizeByokCustomBaseUrl(bodyText(body.baseUrl));
+    const baseUrl = normalizeByokCustomBaseUrl(bodyText(body.baseUrl)) || existing?.baseUrl || "";
     if (!baseUrl) return jsonResponse(req, { ok: false, error: "Endpoint refused" });
     const typed = bodyText(body.value);
     const key = typed || (existing ? (await resolveByokKey(byokKeys, process.env, existing.id))?.key ?? "" : "");
