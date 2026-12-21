@@ -104,10 +104,13 @@ export function detectNoteOf(
   ].join(" ");
 }
 
+/** A project of a reading, as the daemon answers it: it says whether ThinnyTT knows it already. */
+export type DetectedProjectRow = DetectedProject & { known: boolean };
+
 /** The projects a folder holds, one row each: ticked to be added, or said as known already. */
 export const DetectedProjectList: React.FC<{
   lang: UiLang;
-  projects: readonly DetectedProject[];
+  projects: readonly DetectedProjectRow[];
   ticked: Readonly<Record<string, boolean>>;
   disabled?: boolean;
   onToggle: (path: string) => void;
