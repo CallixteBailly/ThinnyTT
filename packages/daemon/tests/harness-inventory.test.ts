@@ -231,6 +231,38 @@ describe("the reader of the files of the harness", () => {
     });
   });
 
+  test("a file whose name says a credential is never read nor listed", () => {
+    const home = tempDir("thinny-harness-credential-");
+    const markers = [
+      "hooktokenmarker001",
+      "hookauthmarker00002",
+      "hookcredentialsmarker3",
+      "hookenvmarker000004",
+      "agenttokenmarker0005",
+    ];
+    write(join(home, ".claude", "hooks", "token-rotate.sh"), `#!/bin/sh\n# ${markers[0]}\n`);
+    mkdirSync(join(home, ".claude", "hooks", "api.key"), { recursive: true });
+    write(join(home, ".claude", "hooks", "auth.json"), JSON.stringify({ marker: markers[1] }));
+    write(join(home, ".claude", "hooks", "credentials.json"), JSON.stringify({ marker: markers[2] }));
+    write(join(home, ".claude", "hooks", ".env"), `MARKER=${markers[3]}\n`);
+    write(join(home, ".claude", "agents", "token-note.md"), `---\nname: token-note\ndescription: ${markers[4]}\n---\n`);
+    // Normal neighbours stay listed.
+    write(join(home, ".claude", "hooks", "pre-commit.sh"), "#!/bin/sh\n# Keeps the tree clean.\n");
+    write(join(home, ".claude", "agents", "reviewer.md"), "---\nname: reviewer\ndescription: Reviews a diff.\n---\n");
+
+    const read = readHarnessFiles({ home, projectPath: null });
+    const names = read.items.map((item) => item.name);
+    for (const credential of ["token-rotate.sh", "api.key", "auth.json", ".env", "credentials.json", "token-note"]) {
+      expect(names).not.toContain(credential);
+    }
+    const shown = JSON.stringify({ items: read.items, warnings: read.warnings });
+    for (const marker of markers) {
+      expect(shown).not.toContain(marker);
+    }
+    expect(names).toContain("pre-commit.sh");
+    expect(names).toContain("reviewer");
+  });
+
   test("the servers are named and nothing else", () => {
     const home = tempDir("thinny-harness-mcp-home-");
     const project = tempDir("thinny-harness-mcp-project-");
