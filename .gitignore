@@ -11,3 +11,11 @@ packages/daemon/dist/
 macos/ThinnyShell/.build/
 .playwright-mcp/
 .mimosa/
+
+# Local visual review output and agent execution state
+**/.impeccable/review/
+.superpowers/
+
+# Coverage and TypeScript build caches
+coverage/
+*.tsbuildinfo
