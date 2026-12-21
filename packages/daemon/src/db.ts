@@ -1005,6 +1005,9 @@ export interface NewSpecialistInput {
 
 export class ThinnyDatabase {
   private readonly db: Database;
+  // The mothers whose child the write of an upsert linked again: remembered for the reading,
+  // since linkSubagents answers nothing for a link it did not write itself.
+  private readonly relinkedMothers = new Set<string>();
   public readonly dbPath: string;
 
   constructor(dbPath: string = getDefaultDbPath()) {
@@ -2082,7 +2085,14 @@ export class ThinnyDatabase {
         existing.id,
       );
 
-    return this.getSession(existing.id)!;
+    const updated = this.getSession(existing.id)!;
+    // The write may have linked the child to its mother itself: remembered, so the reading can
+    // announce her even when the link step finds nothing left to write.
+    const linkedTo = updated.parentSessionId ?? null;
+    if (linkedTo !== null && linkedTo !== (existing.parentSessionId ?? null)) {
+      this.relinkedMothers.add(linkedTo);
+    }
+    return updated;
   }
 
   /**
@@ -2418,6 +2428,17 @@ export class ThinnyDatabase {
       )
       .all();
     return [...new Set(rows.map((row) => row.parent_session_id))];
+  }
+
+  /**
+   * The mothers whose child the write of an upsert linked again: their distinct ids, once each,
+   * and the memory emptied. The reading calls it beside the link step, so a mother whose child
+   * came back to her during a pass is announced like one linked by that step.
+   */
+  public takeRelinkedMothers(): string[] {
+    const mothers = [...this.relinkedMothers];
+    this.relinkedMothers.clear();
+    return mothers;
   }
 
   /** The native ids of the sessions read from an agent, not deleted. */

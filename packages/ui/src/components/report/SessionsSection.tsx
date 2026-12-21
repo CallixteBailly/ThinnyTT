@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { plainExcerpt, type SessionRecord } from "@thinnytt/shared";
+import { isSubagent, plainExcerpt, type SessionRecord } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { failureLine } from "../../failureLine";
 import { useLang, useT, type TKey } from "../../i18n";
@@ -58,7 +58,12 @@ export const SessionRow: React.FC<SessionRowProps> = ({ state, session, nowMs, c
   const shown = cause || live || sessionSummaryLine(session, lang);
   const deletable = !atWork(session);
 
-  const meta = [agent, formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang, nowMs)];
+  const meta = [
+    // The row of a child says what it is first, in this line alone: no chip posed beside its title.
+    ...(isSubagent(session) ? [t("subagentMark")] : []),
+    agent,
+    formatRelativeTime(session.lastActivityAt ?? session.updatedAt, lang, nowMs),
+  ];
   // A session its owner closed is away from the Slime: the row says it, since it is still listed.
   if (session.closedAt !== null) meta.push(t("sessionWasClosed"));
   if (!deletable) meta.push(t("sessionDeleteAfterTurn"));

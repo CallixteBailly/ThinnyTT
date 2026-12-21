@@ -130,6 +130,25 @@ describe("the link of a subagent to its mother, in the base", () => {
     expect(db.getSession(mother.id)?.subagentCount).toBe(2);
   });
 
+  test("an upsert that relinks a child names its mother once", () => {
+    const db = makeDb();
+    const mother = makeMother(db);
+    // The child stands first, its mother unknown: the link stays null.
+    makeChild(db, "native-c1", { parentNativeId: "native-m" });
+    expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBeNull();
+
+    // The reading brings the child again, its mother now in the base: the write of the upsert
+    // links it itself, and the mother it linked is remembered.
+    makeChild(db, "native-c1", { parentNativeId: "native-m", updatedAt: at(-9_000) });
+    expect(db.getSessionByNativeId("claude", "native-c1")?.parentSessionId).toBe(mother.id);
+    expect(db.takeRelinkedMothers()).toEqual([mother.id]);
+    expect(db.takeRelinkedMothers()).toEqual([]);
+
+    // A reading that leaves the link as it was names no mother again.
+    makeChild(db, "native-c1", { parentNativeId: "native-m", updatedAt: at(-8_000) });
+    expect(db.takeRelinkedMothers()).toEqual([]);
+  });
+
   test("a subagent is linked to its mother once the mother is known", () => {
     const db = makeDb();
     makeChild(db, "native-c1", { parentNativeId: "native-m" });

@@ -1625,11 +1625,12 @@ export class ThinnyOrchestrator {
         });
       }
     }
-    // The children whose mother only the reading brought: the groups are in, the base links each
-    // child that names a mother it holds. Each mother whose family changed reads her record
-    // again, count included: her card follows without waiting for the next reading, even when
-    // she stands outside the window of the re-reads.
-    for (const id of this.db.linkSubagents()) {
+    // The children whose mother only the reading brought, and the links the writes of the reading
+    // made themselves: the groups are in, the base links each child that names a mother it holds,
+    // and remembers the mothers its upserts linked. Each mother whose family changed reads her
+    // record again, count included: her card follows without waiting for the next reading, even
+    // when she stands outside the window of the re-reads.
+    for (const id of new Set([...this.db.takeRelinkedMothers(), ...this.db.linkSubagents()])) {
       const mother = this.db.getSession(id);
       if (mother) this.emit({ type: "session.updated", payload: mother });
     }

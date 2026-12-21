@@ -218,6 +218,45 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     expect(events.length).toBe(before);
   });
 
+  test("the mother is announced with her count when the reading itself relinks her child", async () => {
+    const zcode = new ScriptedAdapter("zcode", [
+      row("zcode", "c1", { parentNativeId: "m1", child: true }),
+    ]);
+    orchestrator = new ThinnyOrchestrator({
+      db: new ThinnyDatabase(":memory:"),
+      autoDiscoverOnInit: false,
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+    });
+    const events: ServerEvent[] = [];
+    orchestrator.onEvent((event) => events.push(event));
+    const motherCounts = (): Array<number | undefined> =>
+      events
+        .filter(
+          (event) =>
+            event.type === "session.updated" &&
+            (event.payload as SessionRecord).nativeSessionId === "m1",
+        )
+        .map((event) => (event.payload as SessionRecord).subagentCount);
+
+    // Pass 1 answers the child alone: no mother in the base, the child stays unlinked.
+    await orchestrator.discoverExternalSessions();
+    expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBeNull();
+    expect(motherCounts()).toEqual([]);
+
+    // Pass 2 brings mother and child together: the write of the child links it to the mother it
+    // now holds, so the mother is announced at her arrival with the count 0, then again with the
+    // count 1 once the link was written.
+    zcode.items = [
+      row("zcode", "c1", { parentNativeId: "m1", child: true }),
+      row("zcode", "m1"),
+    ];
+    await orchestrator.discoverExternalSessions();
+    expect(motherCounts()).toEqual([0, 1]);
+    expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBe(
+      orchestrator.db.getSessionByNativeId("zcode", "m1")!.id,
+    );
+  });
+
   test("the rows written before are linked once", async () => {
     const db = new ThinnyDatabase(":memory:");
     const written: Array<[AgentType, string]> = [
