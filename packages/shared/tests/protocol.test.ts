@@ -230,6 +230,12 @@ describe("the settings of the subagents", () => {
   });
 });
 
+describe("the settings of the voice shortcuts", () => {
+  test("the spoken local shortcuts are on by default", () => {
+    expect(DEFAULT_SETTINGS.voiceLocalCommands).toBe(true);
+  });
+});
+
 describe("the types of the inventory of the harness", () => {
   test("one item, one inventory and one file carry the fields of the brief", () => {
     const kinds: HarnessKind[] = ["skill", "subagent", "hook", "command", "plugin", "mcp"];

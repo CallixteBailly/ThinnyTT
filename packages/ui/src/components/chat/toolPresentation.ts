@@ -133,6 +133,8 @@ const CATEGORY_ALIASES: Record<string, ToolCategory> = {
 
   computer: "computer",
   computer_batch: "computer",
+  // A spoken shortcut the owner said: it runs like a Computer Use action, and reads as one.
+  local_command: "computer",
   computer_find_elements: "computer",
   computer_click_element: "computer",
   // The same tools, as the agents get them from the MCP server of the daemon (mcp:thinnytt/...).

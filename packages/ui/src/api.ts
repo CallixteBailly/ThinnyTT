@@ -1553,6 +1553,13 @@ export const api = {
     });
   },
 
+  /** Asks the daemon to stop the batch of Computer Use that runs: it stops at its next step. */
+  async cancelComputerUse(): Promise<{ cancelled: boolean }> {
+    return requestJson<{ cancelled: boolean }>("/api/computer-use/cancel", {
+      method: "POST",
+    });
+  },
+
   async clearComputerUseSteps(): Promise<void> {
     await requestJson("/api/computer-use/steps", { method: "DELETE" });
   },

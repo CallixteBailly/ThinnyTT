@@ -2306,6 +2306,11 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true });
   }
 
+  // D12: asks the batch in progress to stop at its next step.
+  if (method === "POST" && pathname === "/api/computer-use/cancel") {
+    return jsonResponse(req, { cancelled: orchestrator.computerUse.cancelRun() });
+  }
+
   // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it
   // reaches the first ear. The owner reads the state, asks for a code, revokes a phone.
   if (pathname === "/api/remote" && (method === "GET" || method === "POST")) {

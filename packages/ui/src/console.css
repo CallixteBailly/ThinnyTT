@@ -5513,6 +5513,12 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-1);
 }
 
+/* Between two groups of a guide: a title that follows a list detaches from it, while the title
+   of the first group stays attached to its own list */
+.connector-guide > .set-facts + .set-note {
+  margin-top: var(--sp-2);
+}
+
 .skillbar {
   display: flex;
   flex-direction: column;

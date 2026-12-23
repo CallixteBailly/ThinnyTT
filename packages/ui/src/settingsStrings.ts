@@ -163,6 +163,18 @@ export const SETTINGS_STRINGS = {
     hotkeyValue: "Option+Espace",
     hotkeyDesc:
       "Déclenche un ordre. Micro toujours actif : il arrête l'écoute, ou revient au mot de réveil.",
+    // Voix : les raccourcis parlés et la liste de leurs phrases
+    voiceShortcutsSwitch: "Raccourcis vocaux",
+    voiceShortcutsHint: "Phrases reconnues sans passer par l'assistant.",
+    voiceShortcutsGroup_scroll: "Défilement",
+    voiceShortcutsGroup_tabs: "Onglets",
+    voiceShortcutsGroup_navigation: "Navigation",
+    voiceShortcutsGroup_zoom: "Zoom",
+    voiceShortcutsGroup_apps: "Applications",
+    voiceShortcutsGroup_text: "Texte",
+    voiceShortcutsGroup_keys: "Touches",
+    voiceShortcutsGroup_pointer: "Pointeur",
+    voiceShortcutsSpokenNote: "« Stop » arrête une séquence d'actions en cours ; « encore » répète le dernier défilement.",
     // Voix : Qwen3-TTS, the engine, the voice, the style, the studio and the kept voices
     ttsEngineLabel: "Moteur",
     ttsStateMissing: "Non installé.",
@@ -228,6 +240,17 @@ export const SETTINGS_STRINGS = {
       "Quand un tour s'arrête avant la fin de son ordre parce que le Mac s'est mis en veille, que le réseau est tombé ou que la limite du plan est atteinte, ThinnyTT relance l'ordre lui-même, une seule fois, quand la cause est passée. Jamais pour une tâche planifiée ni pour une mission.",
     // Contrôle du Mac
     computerUseDesc: "Prête ses outils d'écran aux tâches : clics, clavier, applications, captures.",
+    // Le bouton d'arrêt du flux Computer Use, et ce qu'il dit quand l'arrêt ne passe pas
+    computerUseStop: "Arrêter",
+    computerUseStopRefused: "Le démon n'avait plus rien à arrêter.",
+    computerUseStopFailed: "Le démon n'a pas répondu : {detail}",
+    // La ligne d'une séquence arrêtée avant sa fin : pourquoi, dit à la console, avec ce qui a été repris
+    computerUseStoppedOwner: "Arrêté : tu as repris la main ({what})",
+    computerUseStoppedNoChange: "Arrêté : rien n'a changé à l'écran",
+    computerUseStoppedCancelled: "Arrêté : sur ta demande",
+    computerUseHandoverKeyboard: "clavier",
+    computerUseHandoverMouse: "souris",
+    computerUseHandoverPointer: "pointeur",
     requireApprovalDesc: "Chaque action interactive sur l'écran attend ton accord.",
     permissionDesc:
       "Accès que macOS accorde à ThinnyTT. À accorder dans Réglages Système tant qu'il est requis.",
@@ -464,6 +487,18 @@ export const SETTINGS_STRINGS = {
     hotkeyValue: "Option+Space",
     hotkeyDesc:
       "Starts an order. With the microphone always on, it stops the listening, or comes back to the wake word.",
+    // Voice: the spoken shortcuts and the list of their phrases
+    voiceShortcutsSwitch: "Voice shortcuts",
+    voiceShortcutsHint: "Phrases recognized without going through the assistant.",
+    voiceShortcutsGroup_scroll: "Scrolling",
+    voiceShortcutsGroup_tabs: "Tabs",
+    voiceShortcutsGroup_navigation: "Navigation",
+    voiceShortcutsGroup_zoom: "Zoom",
+    voiceShortcutsGroup_apps: "Apps",
+    voiceShortcutsGroup_text: "Text",
+    voiceShortcutsGroup_keys: "Keys",
+    voiceShortcutsGroup_pointer: "Pointer",
+    voiceShortcutsSpokenNote: "\"Stop\" stops a batch of actions in progress; \"encore\" repeats the last scroll.",
     // Voice: Qwen3-TTS, the engine, the voice, the style, the studio and the kept voices
     ttsEngineLabel: "Engine",
     ttsStateMissing: "Not installed.",
@@ -527,6 +562,17 @@ export const SETTINGS_STRINGS = {
     autoRetryDesc:
       "When a turn stops before its order is done because the Mac went to sleep, the network failed or the limit of the plan was reached, ThinnyTT runs the order again by itself, once, when the cause has passed. Never for a scheduled task or a mission.",
     computerUseDesc: "Lends its screen tools to the tasks: clicks, keyboard, apps, captures.",
+    // The stop button of the Computer Use feed, and what it says when the stop does not go through
+    computerUseStop: "Stop",
+    computerUseStopRefused: "The daemon had nothing left to stop.",
+    computerUseStopFailed: "The daemon did not answer: {detail}",
+    // The line of a batch stopped before its end: why, said to the console, with what was taken
+    computerUseStoppedOwner: "Stopped: you took over ({what})",
+    computerUseStoppedNoChange: "Stopped: nothing changed on screen",
+    computerUseStoppedCancelled: "Stopped: at your request",
+    computerUseHandoverKeyboard: "keyboard",
+    computerUseHandoverMouse: "mouse",
+    computerUseHandoverPointer: "pointer",
     requireApprovalDesc: "Each interactive action on the screen waits for your agreement.",
     permissionDesc:
       "An access macOS grants to ThinnyTT. Grant it in System Settings while it is required.",

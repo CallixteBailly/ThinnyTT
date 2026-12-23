@@ -79,6 +79,7 @@ import { ZCodeAdapter } from "./adapters/zcode";
 import { readBuildStamp, type BuildStamp } from "./build-stamp";
 import { COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
+import { stoppedSubtitle } from "./computer-use-guard";
 import { parseCommand, SESSION_COMMANDS } from "./commands";
 import { getDefaultDbPath, holdsOnlyImportedMessages, ThinnyDatabase, type SessionListFilters, type UpsertDiscoveredSessionInput } from "./db";
 import {
@@ -634,7 +635,9 @@ export class ThinnyOrchestrator {
       }, 7000);
     } else {
       this.computerUseActive = false;
-      this.computerUseSubtitle = `${prefix}Erreur : ${step.error ?? step.label}`;
+      // A run that stopped (D7, D10, D12) says so in its own words, without "Erreur :".
+      const stoppedText = stoppedSubtitle(step.stopped, step.handover);
+      this.computerUseSubtitle = `${prefix}${stoppedText ?? `Erreur : ${step.error ?? step.label}`}`;
       this.computerUseClearTimer = setTimeout(() => {
         this.computerUseSubtitle = "";
         this.computerUseClearTimer = null;
@@ -745,6 +748,11 @@ export class ThinnyOrchestrator {
   public currentMonthSpendUsd(): number {
     const range = monthRange(null, new Date(this.now()));
     return this.db.sumTurnCostInRange(range.startIso, range.endIso);
+  }
+
+  /** The voice state as it was set, before the mood the sessions and the steps bend it into. */
+  public getVoiceState(): VoiceState {
+    return this.voiceState;
   }
 
   public setVoiceState(state: VoiceState, subtitle = ""): SlimeStatePayload {

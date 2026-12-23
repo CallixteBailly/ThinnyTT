@@ -11,6 +11,7 @@ ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that supp
 - **Voice and text.** Use Apple speech recognition and synthesis, an optional local Qwen3-TTS engine, or a cloud voice provider. Wake the assistant with “hello <name>”.
 - **Goals and schedules.** Continue a session toward an objective or run tasks once, at intervals, daily, or weekly.
 - **Skills.** Discover project and user skills, pin them to sessions, and select relevant guides from the bundled skill sources.
+- **Voice shortcuts.** A short spoken order ("scroll down", "next tab", "open Chrome") runs with no model call, in French and in English. A Computer Use run stops when the owner takes the keyboard or the mouse back, and the assistant is told when an input changed nothing on screen.
 - **Computer Use.** Let Claude Code sessions work with macOS applications through the native helper when enabled in Settings.
 - **Connectors.** Chat through an authorized Telegram bot or let the assistant read your Outlook inbox through Microsoft Graph.
 
