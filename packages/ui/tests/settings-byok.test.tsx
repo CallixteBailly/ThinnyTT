@@ -383,7 +383,7 @@ describe("the column of the settings", () => {
     expect(group?.id).toBe("agents");
     expect(group?.pages[0]).toBe("providers");
     // No page of the keys on its own: they sit with the model and the key of the assistant.
-    expect(SETTINGS_TABS).toHaveLength(15);
+    expect(SETTINGS_TABS).toHaveLength(16);
   });
 
   test("wears the dot while BYOK is asked for and no key answers it", () => {

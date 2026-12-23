@@ -1,6 +1,7 @@
 import {
   countActions,
   isSessionVisibleInSlime,
+  matchLocalCommand,
   normalizeRuleCategory,
   type AgentType,
   type JarvisActionResult,
@@ -8,6 +9,7 @@ import {
   type JarvisMission,
   type JarvisSpeakPayload,
   type LanguageCode,
+  type LocalCommandMatch,
   type MissionStep,
   type PendingProposal,
   type ProjectRecord,
@@ -78,6 +80,7 @@ import {
   type OpenAiAssistantMessage,
   type ReplyDeltaSink,
 } from "./model-stream";
+import { LocalCommandRunner } from "./local-commands-runner";
 import type { ThinnyOrchestrator } from "./orchestrator";
 import type { OutlookMessage } from "./outlook-connector";
 import { normalizeScheduleTiming, type ScheduleInput } from "./schedule";
@@ -543,6 +546,8 @@ export class JarvisSupervisor {
   public followUps: AssistantFollowUps | null = null;
   /** What the current turn answers: a follow-up says what came of it. */
   private currentQuestion: { text: string; language: ResolvedLanguage } | null = null;
+  /** The runner of the spoken shortcuts, built on the first order; the rules are read again at each run. */
+  private voiceShortcutsRunner: LocalCommandRunner | null = null;
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
@@ -704,6 +709,15 @@ export class JarvisSupervisor {
     if (input.source === "voice" && this.spoken.echoes(input.text)) {
       return this.ignoreEcho(input.text, language);
     }
+    // A short spoken order that is a known shortcut runs on the Mac with no model call (D2, D3).
+    // Null (a stop with no run in progress, an encore too late) goes on to the model as before.
+    if (input.source === "voice" && settings.voiceLocalCommands !== false) {
+      const shortcut = matchLocalCommand(input.text);
+      if (shortcut) {
+        const outcome = await this.runVoiceShortcut(shortcut, language, input.text, Boolean(input.quiet));
+        if (outcome) return outcome;
+      }
+    }
     // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
     // the question stays the one of that request.
     if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
@@ -845,6 +859,88 @@ export class JarvisSupervisor {
       });
     } finally {
       this.orchestrator.setVoiceState("idle");
+    }
+  }
+
+  /** The runner of the spoken shortcuts, built on the first order. */
+  private voiceShortcuts(): LocalCommandRunner {
+    if (!this.voiceShortcutsRunner) {
+      this.voiceShortcutsRunner = new LocalCommandRunner({
+        computerUse: this.orchestrator.computerUse,
+        policy: (toolName, args) => {
+          // The same evaluation as executeTool, on the server, read again at each order: the
+          // rules of the owner change.
+          const rules = this.orchestrator.db.listRules();
+          const settings = this.orchestrator.db.getSettings();
+          return evaluateOwnerPolicy({ toolName, args, rules, standingInstruction: settings.standingInstruction });
+        },
+      });
+    }
+    return this.voiceShortcutsRunner;
+  }
+
+  /**
+   * Runs a spoken shortcut and keeps the exchange in the thread like any other turn: the order
+   * stored as a message of the user, the reply through `finalizeReply`, quiet when it worked (D4:
+   * a shortcut that worked says nothing aloud, its effect is on the screen). Null when the order
+   * depends on a context that is absent: the hook above then leaves everything as it was, and the
+   * order goes on to the model exactly as before.
+   */
+  private async runVoiceShortcut(
+    shortcut: LocalCommandMatch,
+    language: ResolvedLanguage,
+    orderText: string,
+    quiet: boolean,
+  ): Promise<JarvisReply | null> {
+    const settings = this.orchestrator.db.getSettings();
+    // The Slime shows the thinking during the whole shortcut: an app that opens, a scroll with its
+    // look of the screen, last longer than the state should flicker for. Wrapped whole: this hook
+    // sits outside the try of `handleMessage`, so a shortcut that throws would leave the Slime in
+    // thinking until the next turn.
+    const stateBefore = this.orchestrator.getVoiceState();
+    try {
+      this.orchestrator.setVoiceState(
+        "thinking",
+        language === "en" ? `${settings.assistantName} thinking...` : `${settings.assistantName} reflechit...`,
+      );
+      const outcome = await this.voiceShortcuts().run(shortcut, language);
+      if (!outcome) {
+        // The order goes on to the model exactly as before: the state goes back where it was.
+        this.orchestrator.setVoiceState(stateBefore);
+        return null;
+      }
+      const userMsg = this.orchestrator.db.addJarvisMessage({
+        role: "user",
+        source: "voice",
+        language,
+        text: orderText,
+        speechText: null,
+        actions: [],
+        missionId: null,
+      });
+      this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
+      try {
+        return this.finalizeReply({
+          language,
+          source: "voice",
+          replyText: outcome.replyText,
+          speechText: outcome.speechText,
+          actions: [outcome.action],
+          missionId: null,
+          // Quiet follows the channel (a reply read elsewhere says nothing) as well as the outcome
+          // (D4: a shortcut that worked says nothing aloud).
+          quiet: quiet || outcome.ok,
+        });
+      } finally {
+        this.orchestrator.setVoiceState("idle");
+      }
+    } finally {
+      // Every exit that did not reach one of the restores above, a throw first of all, puts the
+      // state back where it was. The paths above left "idle" or handed the order to the model;
+      // the guard keeps this from fighting what they set.
+      if (this.orchestrator.getVoiceState() === "thinking") {
+        this.orchestrator.setVoiceState(stateBefore);
+      }
     }
   }
 

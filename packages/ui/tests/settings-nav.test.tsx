@@ -38,10 +38,10 @@ function buttons(html: string): string[] {
 }
 
 describe("the column of the settings", () => {
-  test("holds fifteen pages in four groups, in the order the reader comes to them", () => {
+  test("holds sixteen pages in four groups, in the order the reader comes to them", () => {
     expect(SETTINGS_GROUPS.map((group) => [group.id, [...group.pages]])).toEqual([
       ["preferences", ["general", "appearance", "voice", "notifications"]],
-      ["agents", ["providers", "assistant", "agents", "skills", "projects"]],
+      ["agents", ["providers", "assistant", "agents", "skills", "inventory", "projects"]],
       ["connections", ["plugins", "mac", "browser", "vault", "devices"]],
       ["more", ["usage"]],
     ]);
@@ -54,6 +54,7 @@ describe("the column of the settings", () => {
       "assistant",
       "agents",
       "skills",
+      "inventory",
       "projects",
       "plugins",
       "mac",
@@ -75,6 +76,7 @@ describe("the column of the settings", () => {
       "<span>Assistant</span>",
       "<span>Agents</span>",
       "<span>Compétences</span>",
+      "<span>Inventaire</span>",
       "<span>Projets</span>",
       "<span>Plugins</span>",
       "<span>Contrôle du Mac</span>",
@@ -104,6 +106,7 @@ describe("the column of the settings", () => {
       "<span>Assistant</span>",
       "<span>Agents</span>",
       "<span>Skills</span>",
+      "<span>Inventory</span>",
       "<span>Projects</span>",
       "<span>Plugins</span>",
       "<span>Mac control</span>",
@@ -135,7 +138,7 @@ describe("the column of the settings", () => {
         `<button id="settings-tab-${tab}" type="button" class="settings-tab is-on" aria-current="page" tabindex="0">`,
       );
       expect(html.match(/tabindex="0"/g)).toHaveLength(1);
-      expect(html.match(/tabindex="-1"/g)).toHaveLength(14);
+      expect(html.match(/tabindex="-1"/g)).toHaveLength(15);
       // A page that waits for nothing says nothing: no dot, no tooltip.
       expect(html).not.toContain('class="dot');
       expect(html).not.toContain("title=");
@@ -188,7 +191,7 @@ describe("the search of the settings", () => {
     expect(tabs("linear")).toEqual(["plugins"]);
     expect(tabs("wake")).toEqual(["voice"]);
     expect(tabs("compactage")).toEqual(["agents"]);
-    expect(tabs("plugins")).toEqual(["plugins"]);
+    expect(tabs("plugins")).toEqual(["plugins", "inventory"]);
     expect(tabs("devices")).toEqual(["devices"]);
     expect(tabs("fournisseurs")).toEqual(["providers"]);
   });
@@ -203,6 +206,7 @@ describe("the search of the settings", () => {
     expect(searchSettings("agents", "fr")).toEqual([
       { tab: "agents", words: ["Agents"] },
       { tab: "assistant", words: ["agents"] },
+      { tab: "inventory", words: ["sous-agents"] },
     ]);
     expect(searchSettings("agent", "fr")?.[0]).toEqual({ tab: "agents", words: ["Agents", "agent par défaut", "default agent"] });
     for (const hit of searchSettings("re", "fr") ?? []) expect(hit.words.length).toBeLessThanOrEqual(4);
@@ -213,7 +217,7 @@ describe("the search of the settings", () => {
     expect(tabs("telegram whatsapp")).toEqual(["notifications"]);
     expect(tabs("telegram budget")).toEqual([]);
     // A page whose name answers comes first, before a page that merely holds the word.
-    expect(tabs("agents")).toEqual(["agents", "assistant"]);
+    expect(tabs("agents")).toEqual(["agents", "assistant", "inventory"]);
     expect(tabs("telegram", "en")).toEqual(["notifications"]);
   });
 

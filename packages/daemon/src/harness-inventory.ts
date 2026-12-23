@@ -132,9 +132,25 @@ function usableName(name: string): boolean {
   return name !== "" && name !== "." && name !== ".." && !name.includes("/") && !name.includes(sep);
 }
 
-/** The occurrences of the home in a text become `~`. */
+/** True for a name that says a credential: such a file is never opened, listed or warned about. */
+function isCredentialName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === "auth.json" ||
+    lower === "credentials.json" ||
+    lower === ".env" ||
+    lower.startsWith(".env.") ||
+    lower.endsWith(".key") ||
+    lower.endsWith(".pem") ||
+    lower.startsWith("token")
+  );
+}
+
+/** The occurrences of the path of the home in a text become `~` when a terminator of a command follows: a slash, a blank, a quote, a closing sign, a punctuation of a shell, or the end of the text. A longer name that merely starts with the same letters stays whole. */
 function shortenHome(text: string, home: string | null): string {
-  return home ? text.split(home).join("~") : text;
+  if (!home) return text;
+  const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`${escaped}(?=[/ \\t\\n'")\\]};:=,]|$)`, "g"), "~");
 }
 
 /** The first bytes of a file, or null when it cannot be read. */
@@ -283,7 +299,7 @@ function walkDefinitions(list: HarnessItem[], root: string, tool: HarnessTool, s
   const entries = listFolder(root);
   if (!entries) return;
   for (const entry of entries.sort()) {
-    if (!usableName(entry) || entry.startsWith(".") || !entry.endsWith(".md")) continue;
+    if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry) || !entry.endsWith(".md")) continue;
     try {
       addDefinition(list, join(root, entry), tool, scope);
     } catch {
@@ -347,7 +363,7 @@ function walkCommands(list: HarnessItem[], root: string, depth: number, tool: Ha
   const entries = listFolder(root);
   if (!entries) return;
   for (const entry of entries.sort()) {
-    if (!usableName(entry) || entry.startsWith(".")) continue;
+    if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry)) continue;
     if (entry.endsWith(".md")) {
       try {
         addCommand(list, join(root, entry), tool, scope);
@@ -397,7 +413,7 @@ function walkHookFiles(list: HarnessItem[], root: string, tool: HarnessTool, sco
   const entries = listFolder(root);
   if (!entries) return;
   for (const entry of entries.sort()) {
-    if (!usableName(entry) || entry.startsWith(".")) continue;
+    if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry)) continue;
     const file = join(root, entry);
     const text = readHead(file);
     if (text == null) continue;

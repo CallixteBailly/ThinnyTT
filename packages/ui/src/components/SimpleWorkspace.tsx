@@ -30,6 +30,7 @@ import { AGENT_LABELS, statusLabel, formatRelativeTime, sessionSummaryLine } fro
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { slimeBlobClass } from "../slimeBlob";
+import { batchStillRunning } from "../stoppedRun";
 import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
 import { IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
@@ -292,7 +293,10 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   };
 
   const tasksBadgeCount = runningSessions.length + pendingApprovals.length + activeMissions.length;
-  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0;
+  // A batch of Computer Use runs: the live line wakes for it, even with no session of its own.
+  // A running step older than two minutes no longer counts: the daemon is gone.
+  const batchRunning = computerUseSteps.some((step) => batchStillRunning(step, Date.now()));
+  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0 || batchRunning;
   const showSessionPage = Boolean(selectedSessionId);
 
   return (

@@ -73,6 +73,9 @@ export * from "./stages";
 
 export * from "./tts";
 
+// The spoken shortcuts that run on the Mac without going to a model: phrases and pure matcher.
+export * from "./local-commands";
+
 export type AgentType = "claude" | "zcode" | "hermes" | "acp";
 
 export type SessionStatus =
@@ -1178,6 +1181,8 @@ export interface ThinnySettings {
   alwaysOnMicrophone: boolean;
   // When true, the always-on microphone only takes an order after the wake phrase ("hello <name>")
   wakeWordEnabled: boolean;
+  /** When true, the spoken shortcuts (tabs, scroll, keys) run on the Mac without going to a model. */
+  voiceLocalCommands: boolean;
   /** What the interface, the voice and the prompts call the assistant. */
   assistantName: string;
   /** When true the assistant recalls the conversation and what it learned about the user. */
@@ -1456,6 +1461,12 @@ export interface ComputerUseActionRequest {
   label?: string;
 }
 
+/** Why a run of Computer Use orders stopped before its end. */
+export type ComputerUseStopReason = "owner" | "no_change" | "cancelled";
+
+/** What the owner took when a run stopped for a handover (D7). */
+export type ComputerUseHandoverKind = "keyboard" | "mouse" | "pointer";
+
 export interface ComputerUseActionResult {
   ok: boolean;
   action: ComputerUseActionName;
@@ -1463,6 +1474,12 @@ export interface ComputerUseActionResult {
   error?: string;
   durationMs?: number;
   stepId?: string;
+  /** Why the helper stopped the run before its end, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
+  /** What the owner took, when the run stopped for a handover; null while nothing stopped it. */
+  handover?: ComputerUseHandoverKind | null;
+  /** True when the screen visibly changed during the action. */
+  visibleChange?: boolean;
 }
 
 export interface ComputerUseBatchRequest {
@@ -1480,6 +1497,8 @@ export interface ComputerUseBatchResult {
   durationMs: number;
   results: ComputerUseActionResult[];
   error?: string;
+  /** Why the helper stopped the batch before its end, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
 }
 
 export interface ComputerUseStepEvent {
@@ -1493,6 +1512,10 @@ export interface ComputerUseStepEvent {
   status: "running" | "ok" | "error";
   durationMs?: number;
   error?: string;
+  /** Why the helper stopped the run at this step, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
+  /** What the owner took at this step, when the run stopped for a handover; null otherwise. */
+  handover?: ComputerUseHandoverKind | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2292,6 +2315,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   slimeVisible: true,
   alwaysOnMicrophone: false,
   wakeWordEnabled: true,
+  voiceLocalCommands: true,
   assistantName: DEFAULT_ASSISTANT_NAME,
   assistantMemory: true,
   projectMemory: true,

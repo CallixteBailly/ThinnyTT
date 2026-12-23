@@ -2,6 +2,8 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Carbon/Carbon.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import "ScreenSignature.h"
 
 static void printJsonAndExit(NSDictionary *payload, int code) {
     NSError *err = nil;
@@ -104,6 +106,9 @@ static id _Nullable axCopyAttribute(AXUIElementRef elem, CFStringRef attr) {
 
 /** The characters of a text kept whole: a document, a page or a terminal can hold far more. */
 static const NSUInteger AX_FULL_TEXT_MAX = 32000;
+
+/** A pointer that moves further than this while typing means the owner grabbed the machine back. */
+static const CGFloat TYPE_POINTER_TOLERANCE = 10.0;
 
 static NSString * _Nullable axStringCapped(id val, NSUInteger maxLen, BOOL keepEnd) {
     if (!val) return nil;
@@ -511,6 +516,40 @@ static void performClickAtPoint(CGPoint pt, BOOL isRight, NSInteger clicks) {
     }
 }
 
+/** The rectangle that covers every rectangle of the list, or CGRectNull for an empty list. */
+static CGRect ThinnyUnionOfRects(const CGRect *rects, CFIndex count) {
+    if (!rects || count <= 0) return CGRectNull;
+    CGRect unionRect = rects[0];
+    for (CFIndex i = 1; i < count; i++) {
+        unionRect = CGRectUnion(unionRect, rects[i]);
+    }
+    return unionRect;
+}
+
+/** The rectangle over every active display, or the main display when the list fails or is empty. */
+static CGRect ThinnyScreensBounds(void) {
+    CGDisplayCount count = 0;
+    CGRect rect = CGRectNull;
+    if (CGGetActiveDisplayList(0, NULL, &count) == kCGErrorSuccess && count > 0) {
+        CGDirectDisplayID *displays = (CGDirectDisplayID *)malloc(sizeof(CGDirectDisplayID) * count);
+        if (displays) {
+            CGDisplayCount found = 0;
+            if (CGGetActiveDisplayList(count, displays, &found) == kCGErrorSuccess && found > 0) {
+                CGRect *bounds = (CGRect *)malloc(sizeof(CGRect) * (size_t)found);
+                if (bounds) {
+                    for (CGDisplayCount i = 0; i < found; i++) {
+                        bounds[i] = CGDisplayBounds(displays[i]);
+                    }
+                    rect = ThinnyUnionOfRects(bounds, (CFIndex)found);
+                    free(bounds);
+                }
+            }
+            free(displays);
+        }
+    }
+    return CGRectIsNull(rect) ? CGDisplayBounds(CGMainDisplayID()) : rect;
+}
+
 int main(int argc, const char * argv[]) {
     @autoreleasepool {
         NSMutableArray<NSString *> *args = [NSMutableArray array];
@@ -896,6 +935,65 @@ int main(int argc, const char * argv[]) {
             }, 0);
         }
 
+        // Read only commands: they answer without the Accessibility permission.
+        if ([cmd isEqualToString:@"activity"]) {
+            CGPoint pt = ThinnyPointerLocation();
+            CGEventSourceStateID state = kCGEventSourceStateCombinedSessionState;
+            printJsonAndExit(@{
+                @"ok": @YES,
+                @"pointer": @{@"x": @(pt.x), @"y": @(pt.y)},
+                @"sinceKeyDown": @(CGEventSourceSecondsSinceLastEventType(state, kCGEventKeyDown)),
+                @"sinceLeftMouseDown": @(CGEventSourceSecondsSinceLastEventType(state, kCGEventLeftMouseDown)),
+                @"sinceRightMouseDown": @(CGEventSourceSecondsSinceLastEventType(state, kCGEventRightMouseDown)),
+                @"sinceScrollWheel": @(CGEventSourceSecondsSinceLastEventType(state, kCGEventScrollWheel)),
+            }, 0);
+        }
+
+        if ([cmd isEqualToString:@"screen-signature"]) {
+            if (!CGPreflightScreenCaptureAccess()) {
+                printJsonAndExit(@{@"ok": @NO, @"error": @"Screen Recording permission required"}, 1);
+            }
+            if (@available(macOS 15.2, *)) {
+                dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+                __block CGImageRef captured = NULL;
+                __block NSError *captureError = nil;
+                // Every active display, not the main one alone: a click on a window of a second
+                // display must show in the signature too.
+                [SCScreenshotManager captureImageInRect:ThinnyScreensBounds()
+                                      completionHandler:^(CGImageRef image, NSError *error) {
+                    // The image is kept and never released on purpose: the helper is one shot and
+                    // exits below, so a wrong release would crash while the leak dies with the
+                    // process. Revisit only if the helper ever becomes long-lived.
+                    captured = image;
+                    captureError = error;
+                    dispatch_semaphore_signal(sem);
+                }];
+                dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+                // No image, or an empty one: the check cannot run, it must never look like "nothing changed".
+                if (!captured || CGImageGetWidth(captured) == 0 || CGImageGetHeight(captured) == 0) {
+                    printJsonAndExit(@{@"ok": @NO, @"error": captureError.localizedDescription ?: @"Screen capture failed"}, 1);
+                }
+                UInt8 *cells = (UInt8 *)malloc((size_t)THINNY_GRID_COLUMNS * (size_t)THINNY_GRID_ROWS);
+                BOOL gridOk = ThinnyGridFromImage(captured, cells);
+                if (!gridOk) {
+                    free(cells);
+                    printJsonAndExit(@{@"ok": @NO, @"error": @"Could not read the captured image"}, 1);
+                }
+                // The miniature stays in the memory of the process: nothing of the screen reaches disk.
+                NSData *data = [NSData dataWithBytes:cells
+                                              length:(NSUInteger)THINNY_GRID_COLUMNS * (NSUInteger)THINNY_GRID_ROWS];
+                free(cells);
+                printJsonAndExit(@{
+                    @"ok": @YES,
+                    @"columns": @(THINNY_GRID_COLUMNS),
+                    @"rows": @(THINNY_GRID_ROWS),
+                    @"cells": [data base64EncodedStringWithOptions:0],
+                }, 0);
+            } else {
+                printJsonAndExit(@{@"ok": @NO, @"error": @"Needs macOS 15.2"}, 1);
+            }
+        }
+
         // All input injection commands below require Accessibility permission
         if (!AXIsProcessTrusted()) {
             printJsonAndExit(@{@"ok": @NO, @"error": @"Accessibility permission required"}, 1);
@@ -969,6 +1067,9 @@ int main(int argc, const char * argv[]) {
                 usleep(12000);
             }
 
+            // The pointer is read before the first character, then after each key up: if it moved
+            // by more than the tolerance, the owner is using the machine and typing stops.
+            CGPoint pointerOrigin = ThinnyPointerLocation();
             CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
             NSUInteger len = text.length;
             for (NSUInteger i = 0; i < len; i++) {
@@ -989,6 +1090,16 @@ int main(int argc, const char * argv[]) {
                     CFRelease(upEv);
                 }
                 usleep(2500);
+                if (ThinnyPointerLeft(pointerOrigin, ThinnyPointerLocation(), TYPE_POINTER_TOLERANCE)) {
+                    if (src) CFRelease(src);
+                    printJsonAndExit(@{
+                        @"ok": @NO,
+                        @"error": @"Typing stopped: the pointer moved",
+                        @"interrupted": @YES,
+                        @"typed": @(i + 1),
+                        @"length": @(len),
+                    }, 1);
+                }
             }
             if (src) CFRelease(src);
 

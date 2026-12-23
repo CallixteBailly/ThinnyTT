@@ -42,6 +42,7 @@ clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
 chmod +x "$MACOS_DIR/ThinnyShell"
 
 echo "[ThinnyTT] Compiling native macOS thinny-cua helper with clang..."
+# ScreenCaptureKit is weak linked so the helper still loads on macOS 13.0 (screen-signature checks 15.2 itself).
 clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
   -mmacosx-version-min=13.0 \
   "$ROOT_DIR/macos/ThinnyCUA/main.m" \
@@ -49,6 +50,7 @@ clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
   -framework ApplicationServices \
   -framework CoreGraphics \
   -framework Carbon \
+  -weak_framework ScreenCaptureKit \
   -o "$DIST_DIR/thinny-cua"
 chmod +x "$DIST_DIR/thinny-cua"
 cp "$DIST_DIR/thinny-cua" "$RESOURCES_DIR/thinny-cua"

@@ -120,6 +120,7 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
     'id="set-specialist-model"',
   ],
   skills: ['id="set-skill-auto"', 'id="set-skill-model-choice"'],
+  inventory: [],
   projects: [],
   plugins: [
     'id="set-outlook-client-id"',
@@ -146,23 +147,23 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
 const EVERY_ROW = Object.values(OWN_ROWS).flat();
 
 describe("the pages of the settings", () => {
-  test("are fifteen, in a view that has no box with a save button", () => {
+  test("are sixteen, in a view that has no box with a save button", () => {
     for (const tab of PAGES) {
       const html = render(tab);
       expect(html).not.toContain("<form");
       expect(html).not.toContain('type="submit"');
       expect(html).not.toContain("modal");
-      expect(html.match(/class="settings-pane"/g)).toHaveLength(15);
+      expect(html.match(/class="settings-pane"/g)).toHaveLength(16);
     }
   });
 
-  test("open one, and keep the fourteen others hidden and empty until they are opened", () => {
+  test("open one, and keep the fifteen others hidden and empty until they are opened", () => {
     for (const tab of PAGES) {
       const html = render(tab);
       expect(html).toContain(
         `<section id="settings-pane-${tab}" aria-labelledby="settings-tab-${tab}" class="settings-pane">`,
       );
-      expect(html.match(/ hidden=""/g)).toHaveLength(14);
+      expect(html.match(/ hidden=""/g)).toHaveLength(15);
     }
   });
 

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import {
   ASSISTANT_KEY_VAR,
@@ -1867,6 +1867,34 @@ async function handleApiRequest(
     return jsonResponse(req, { skills: orchestrator.skillBase.present(skills) });
   }
 
+  // The inventory of the tools of the agents: what the agents, the shared folder, a project and
+  // ThinnyTT itself declare. With `project`, the id of a project: its items are in the answer too.
+  if (method === "GET" && pathname === "/api/harness") {
+    const projectId = url.searchParams.get("project");
+    if (projectId && !orchestrator.db.getProject(projectId)) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { inventory: orchestrator.harnessInventory(projectId) });
+  }
+  if (method === "POST" && pathname === "/api/harness/refresh") {
+    const projectId = url.searchParams.get("project");
+    if (projectId && !orchestrator.db.getProject(projectId)) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    return jsonResponse(req, { inventory: orchestrator.refreshHarnessInventory(projectId) });
+  }
+
+  // One file of the inventory, asked by the path the list showed: a path the reading never listed
+  // is refused, and so is a relative path, a folder and a file of settings or of installs.
+  if (method === "GET" && pathname === "/api/harness/file") {
+    const asked = url.searchParams.get("path") ?? "";
+    const file = isAbsolute(asked) ? orchestrator.readHarnessFile(asked) : null;
+    if (!file) {
+      return jsonResponse(req, { error: "File not in the inventory" }, 404);
+    }
+    return jsonResponse(req, { file });
+  }
+
   // The specialists: what the daemon wrote for the lines of work met so far, and what each tool can
   // start with. The owner reads the list, changes a specialist by hand, writes a new one, or forgets it.
   if (method === "GET" && pathname === "/api/specialists") {
@@ -2276,6 +2304,11 @@ async function handleApiRequest(
   if (method === "DELETE" && pathname === "/api/computer-use/steps") {
     orchestrator.clearComputerUseSteps();
     return jsonResponse(req, { ok: true });
+  }
+
+  // D12: asks the batch in progress to stop at its next step.
+  if (method === "POST" && pathname === "/api/computer-use/cancel") {
+    return jsonResponse(req, { cancelled: orchestrator.computerUse.cancelRun() });
   }
 
   // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it

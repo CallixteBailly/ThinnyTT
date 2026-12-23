@@ -5362,6 +5362,111 @@ details[open] > summary .disclosure-chevron {
   color: var(--console-text);
 }
 
+/* ============ The inventory of the tools of the agents (settings tab, project page) ============ */
+
+/* The head of the inventory: the kinds, then the tool, the scope, the search and the reading */
+.harness-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.harness-readat {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+/* The rows: one line each, the hairline of the lists between them */
+.harness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.harness-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--sp-4);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--console-line);
+}
+
+.harness-kind {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+  white-space: nowrap;
+}
+
+.harness-name {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--console-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harness-tools {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+  white-space: nowrap;
+}
+
+.harness-desc {
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harness-more,
+.harness-empty,
+.harness-reading {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+/* What the reading could not hold: said once, then one line by warning */
+.harness-warnings {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+.harness-warnings p {
+  margin: 0;
+}
+
+.harness-warnings ul {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-4);
+}
+
+/* The facts of a file the reader holds open: the key, then the value */
+.harness-facts {
+  list-style: none;
+  margin: var(--sp-2) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.harness-fact-key {
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+.harness-fact-value {
+  font-size: var(--fs-small);
+  color: var(--console-text);
+}
+
 /* The device code of a sign-in: a value to type elsewhere */
 .connector-device-box {
   display: flex;
@@ -5406,6 +5511,12 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
+}
+
+/* Between two groups of a guide: a title that follows a list detaches from it, while the title
+   of the first group stays attached to its own list */
+.connector-guide > .set-facts + .set-note {
+  margin-top: var(--sp-2);
 }
 
 .skillbar {

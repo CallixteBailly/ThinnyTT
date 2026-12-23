@@ -119,6 +119,8 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   ignored_echo: "jarvisToolEcho",
   computer_status: "jarvisToolComputerStatus",
   computer_batch: "jarvisToolComputerBatch",
+  // A spoken shortcut the owner said, run without a model: its summary says what it did.
+  local_command: "jarvisToolLocalCommand",
   computer_list_apps: "jarvisToolComputerListApps",
   computer_list_windows: "jarvisToolComputerListWindows",
   computer_read_ui: "jarvisToolComputerReadUi",
