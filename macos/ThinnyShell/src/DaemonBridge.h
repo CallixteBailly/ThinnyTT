@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisSpeech:(ThinnyJarvisSpeech *)speech;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisMessage:(ThinnyJarvisSpeech *)message;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveApprovalCreated:(ThinnyApprovalItem *)approval;
+// The marks of the guide mode: the event of computer_use.ink, read as a dictionary (D12, D14).
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveInk:(NSDictionary *)event;
 @end
 
 @interface DaemonBridge : NSObject

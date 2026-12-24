@@ -6,6 +6,7 @@
 #import "HotkeyManager.h"
 #import "SlimePanelController.h"
 #import "MainWindowController.h"
+#import "ThinnyInkOverlay.h"
 
 @interface AppDelegate () <
     DaemonBridgeDelegate,
@@ -18,6 +19,8 @@
 @property (nonatomic, strong) HotkeyManager *hotkeyManager;
 @property (nonatomic, strong) SlimePanelController *slimeController;
 @property (nonatomic, strong) MainWindowController *mainWindowController;
+// The marks of the guide mode, drawn over the screen (D14).
+@property (nonatomic, strong) ThinnyInkOverlay *inkOverlay;
 
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSMenuItem *statusSummaryItem;
@@ -65,6 +68,9 @@
     self.mainWindowController = [[MainWindowController alloc] init];
     self.mainWindowController.delegate = self;
     self.mainWindowController.daemonBridge = self.daemonBridge;
+
+    // The accent of the controls, the one the rings of the system read with.
+    self.inkOverlay = [[ThinnyInkOverlay alloc] initWithAccent:[NSColor controlAccentColor]];
 
     self.hotkeyManager = [[HotkeyManager alloc] init];
     __weak typeof(self) weakSelf = self;
@@ -707,6 +713,10 @@
     if (self.slimeController.isSlimeVisible && !self.slimeController.isDrawerOpen) {
         [self.slimeController openDrawer];
     }
+}
+
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveInk:(NSDictionary *)event {
+    [self.inkOverlay apply:event];
 }
 
 #pragma mark - VoiceControllerDelegate

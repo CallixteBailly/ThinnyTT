@@ -526,6 +526,12 @@ didOpenWithProtocol:(nullable NSString *)protocol {
             if (approval && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveApprovalCreated:)]) {
                 [self.delegate daemonBridge:self didReceiveApprovalCreated:approval];
             }
+        } else if ([type isEqualToString:@"computer_use.ink"]) {
+            // The marks of the guide mode: the shell draws them, the daemon only sends (D14). An
+            // older shell that does not know the event ignores it, as with any unknown event.
+            if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveInk:)]) {
+                [self.delegate daemonBridge:self didReceiveInk:payloadDict];
+            }
         } else if ([type isEqualToString:@"schedule.updated"] ||
                    [type isEqualToString:@"schedule.deleted"] ||
                    [type isEqualToString:@"jarvis.mission_updated"] ||
