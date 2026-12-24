@@ -63,7 +63,8 @@ export function withProgram(
 /**
  * The page Agents: the agent a new session starts with, the model each agent starts with, the
  * command of the ACP agent, the programs that launch them, what the daemon found, how the
- * sessions run, and the specialists.
+ * sessions run, what each agent declares, the built-in agent (its approvals and its model), and
+ * the specialists.
  */
 export const AgentsPane: React.FC = () => {
   const t = useT();
@@ -285,6 +286,28 @@ export const AgentsPane: React.FC = () => {
 
       <SettingGroup title={s("agentMatrixSection")} hint={s("agentMatrixDesc")}>
         {matrix.length > 0 ? <CapabilityMatrix agents={matrix} lang={lang} /> : null}
+      </SettingGroup>
+
+      <SettingGroup title={s("builtinSection")}>
+        <SelectRow
+          id="set-thinny-approvals"
+          label={s("builtinApprovalsLabel")}
+          description={s("builtinApprovalsDesc")}
+          value={settings.thinnyApprovals}
+          options={[
+            { value: "ask", label: s("builtinApprovalsAsk") },
+            { value: "never", label: s("builtinApprovalsNever") },
+          ]}
+          onChange={(value) => void change({ thinnyApprovals: value as ThinnySettings["thinnyApprovals"] })}
+        />
+        <TextField
+          id="set-thinny-model"
+          label={s("builtinModelLabel")}
+          description={s("builtinModelDesc")}
+          value={settings.thinnyModel ?? ""}
+          mono
+          onCommit={(next) => change({ thinnyModel: next.trim() })}
+        />
       </SettingGroup>
 
       <SpecialistsGroup />

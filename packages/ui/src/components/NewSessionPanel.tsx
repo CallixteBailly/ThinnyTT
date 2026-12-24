@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AGENT_MODEL_PRESETS,
+  type AgentMatrixEntry,
   type AgentModelMap,
   type AgentType,
   type ModelsCatalogPayload,
   type ProjectRecord,
 } from "@thinnytt/shared";
 import { api, type CreateSessionInput } from "../api";
-import { AGENT_LABELS, useT } from "../i18n";
+import { AGENT_LABELS, useT, type Translate } from "../i18n";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 import { IconClose } from "./Icons";
 
@@ -19,9 +20,29 @@ export interface NewSessionPanelProps {
   initialCwd?: string;
   onClose: () => void;
   onCreate: (input: CreateSessionInput) => Promise<void>;
+  /** Opens the settings on the page of the agents, where a provider is chosen for the assistant. */
+  onOpenSettings?: () => void;
 }
 
-const AGENT_TYPES: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+const AGENT_TYPES: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
+
+/**
+ * The options of the agent select of a new session: the built-in agent first, and an agent the
+ * daemon could not find wears the hint Unavailable. Pure, so it stays easy to test.
+ */
+export function newSessionAgentOptions(
+  agents: readonly Pick<AgentMatrixEntry, "agentType" | "installed">[],
+  t: Translate,
+): ConsoleSelectOption[] {
+  return AGENT_TYPES.map((type) => {
+    const found = agents.find((agent) => agent.agentType === type);
+    return {
+      value: type,
+      label: type === "acp" ? t("acpCustomLabel") : AGENT_LABELS[type],
+      ...(found && !found.installed ? { hint: t("thinnyUnavailable") } : {}),
+    };
+  });
+}
 
 export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
   projects,
@@ -31,6 +52,7 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
   initialCwd,
   onClose,
   onCreate,
+  onOpenSettings,
 }) => {
   const initialProject = projects.find((p) => p.id === initialProjectId) ?? null;
 
@@ -51,6 +73,9 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
   const [agentType, setAgentType] = useState<AgentType>(initialAgent);
   const [model, setModel] = useState<string>(agentModels?.[initialAgent] ?? "");
   const [catalog, setCatalog] = useState<ModelsCatalogPayload | null>(null);
+  // What the daemon found of each agent, from the same matrix the settings show: an agent it
+  // could not find wears a hint on its option, and a submit with it shows the reason instead.
+  const [agentMatrix, setAgentMatrix] = useState<AgentMatrixEntry[]>([]);
   const [title, setTitle] = useState("");
   const [useWorktree, setUseWorktree] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -66,6 +91,14 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
         if (active) setCatalog(res);
       })
       .catch(() => {});
+    void api
+      .getAgents()
+      .then((entries) => {
+        if (active) setAgentMatrix(entries);
+      })
+      .catch(() => {
+        // The daemon did not answer: no hint shows, and the submit is not held back.
+      });
     return () => {
       active = false;
     };
@@ -90,12 +123,8 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
   );
 
   const agentOptions: ConsoleSelectOption[] = useMemo(
-    () =>
-      AGENT_TYPES.map((type) => ({
-        value: type,
-        label: type === "acp" ? t("acpCustomLabel") : AGENT_LABELS[type],
-      })),
-    [t]
+    () => newSessionAgentOptions(agentMatrix, t),
+    [agentMatrix, t]
   );
 
   const modelOptions: ConsoleSelectOption[] = useMemo(() => {
@@ -133,6 +162,14 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
 
     if (!cwd) {
       setError(t("selectProjectOrPath"));
+      return;
+    }
+
+    // An agent the daemon could not find never starts a session: the submit says why instead.
+    // The built-in agent names its own reason; the others keep the hint of their option.
+    const chosen = agentMatrix.find((entry) => entry.agentType === agentType);
+    if (chosen && !chosen.installed) {
+      setError(agentType === "thinny" ? t("thinnyNoModelReason") : t("thinnyUnavailable"));
       return;
     }
 
@@ -239,6 +276,11 @@ export const NewSessionPanel: React.FC<NewSessionPanelProps> = ({
                 onChange={(val) => handleAgentChange(val as AgentType)}
                 ariaLabelledBy="new-session-agent-label"
               />
+              {onOpenSettings && (
+                <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
+                  {t("settings")}
+                </button>
+              )}
             </div>
 
             <div className="form-row">

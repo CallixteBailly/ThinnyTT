@@ -391,7 +391,7 @@ export const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey
   { mode: "cloud", labelKey: "cloudVoice" },
 ];
 
-export const AGENT_TYPES: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+export const AGENT_TYPES: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
 
 /** How the console names an agent, the custom ACP agent included. */
 export function agentLabel(type: AgentType, t: Translate): string {

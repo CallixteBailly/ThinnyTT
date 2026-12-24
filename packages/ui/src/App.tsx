@@ -68,6 +68,7 @@ import { createThrottle } from "./journalRefresh";
 import { useProjectJournal } from "./useProjectJournal";
 import { useProjectServers } from "./useProjectServers";
 import { NewSessionPanel } from "./components/NewSessionPanel";
+import { effectiveDefaultAgent } from "./agentDefaults";
 import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
 import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { SessionPage, type GoalAction } from "./components/SessionPage";
@@ -1621,12 +1622,15 @@ export const App: React.FC = () => {
       {newSessionOpen && (
         <NewSessionPanel
           projects={projects}
-          defaultAgent={settings.defaultAgent}
+          // The default agent the daemon found: when it is missing and the built-in agent stands
+          // ready, a new session starts with the built-in agent.
+          defaultAgent={effectiveDefaultAgent(settings.defaultAgent, agents)}
           agentModels={settings.agentModels}
           initialProjectId={newSessionProjectId}
           initialCwd={newSessionInitialCwd}
           onClose={() => setNewSessionOpen(false)}
           onCreate={handleCreateSession}
+          onOpenSettings={() => openSettingsOn("agents")}
         />
       )}
     </LangProvider>
