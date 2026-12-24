@@ -16,7 +16,7 @@ ThinnyTT is a local orchestrator that pilots every AI coding agent on the machin
 
 ## Positioning
 
-A floating companion (a chibi, the Slime by default among six) that carries the open sessions on the desktop, plus a voice-first supervisor (Jarvis) that answers both out loud and in text. T3 Code was named by the user as the reference for the control panel on 2026-12-02; on 2026-12-06 the user named Claude desktop and Codex desktop as the references for its look. ThinnyTT differs from all three by being local-only, voice-driven, and living on the desktop rather than in a browser.
+A floating companion (a chibi, the Slime by default among fourteen) that carries the open sessions on the desktop, plus a voice-first supervisor (Jarvis) that answers both out loud and in text. T3 Code was named by the user as the reference for the control panel on 2026-12-02; on 2026-12-06 the user named Claude desktop and Codex desktop as the references for its look. ThinnyTT differs from all three by being local-only, voice-driven, and living on the desktop rather than in a browser.
 
 ## Operating Context
 
@@ -39,7 +39,7 @@ A floating companion (a chibi, the Slime by default among six) that carries the 
 
 ## Brand Commitments
 
-- Name: ThinnyTT. The assistant persona is Jarvis. The desktop avatar is a chibi: the Slime by default, with nine others to choose from (Slime Pousse, Champignon, Slime Roi, Mécha, Golem, Cat, Robot, Ghost, Bunny). The five first are sprite packs of one painted style with an animation for each of the eight states; the others are drawn in code, each with its gestures.
+- Name: ThinnyTT. The assistant persona is Jarvis. The desktop avatar is a chibi: the Slime by default, with thirteen others to choose from (Slime Pousse, Champignon, Slime Roi, Mécha, Golem, Gobelin (pixel), Champignon (pixel), Œil volant (pixel), Squelette (pixel), Cat, Robot, Ghost, Bunny). The five first are sprite packs of one painted style, the four next are monsters in pixel art drawn without smoothing, all nine with an animation for each of the eight states; the others are drawn in code, each with its gestures.
 - The user's global UI rules are binding: no Lucide icons, no gradient text, no emojis in headings or buttons, no glassmorphism (opaque surfaces only), neutral borders only, transitions of 200 ms or less, no badges above titles, plain factual vocabulary, strict spacing scale (4, 8, 16, 24, 32, 48, 64 px), no scroll fade-in, no Space Grotesk and no serif accents, no grain overlays, no em dashes, no hover-only ghost buttons, no lift or scale on hover.
 - Interface language: French and English. The user asked for the interface in both languages.
 - Standing preference on the look (2026-12-06): the interface sits alongside Claude desktop and Codex desktop, and their craft level is the bar: a dark warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth and short smooth transitions. Asked in words: « le design est trop plat et pas smooth je veux que ça soit comme claude desktop, dodex desktop etc ». The flat studio console look came before it and is retired.

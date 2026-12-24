@@ -38,8 +38,9 @@ import {
 } from "../packages/shared/src/index";
 
 // What the chibis of the desktop decide and draw (ThinnyChibi.m, ThinnyChibiArt.m): the registry,
-// the names, the keys of the gestures, the events they answer, the sheets of the five packs, the
-// eight states and the marks they wear, and what each chibi really covers in its square. Compiled
+// the names, the keys of the gestures, the events they answer, the sheets of the nine packs, the
+// eight states and the marks they wear, the pixels kept square for those drawn in pixel art, and
+// what each chibi really covers in its square. Compiled
 // with the compiler the app uses and driven line by line; the probe holds the checks written on the
 // real geometry, so these tests read verdicts and not constants. Without clang (no command line
 // tools) the shell could not be built either: the suite says so and moves on.
@@ -170,8 +171,8 @@ suite("the chibis of the desktop", () => {
     };
     const french = words("fr");
     const english = words("en");
-    expect(french.names).toEqual(["Slime", "Slime Pousse", "Champignon", "Slime Roi", "Mécha", "Golem", "Chat", "Robot", "Fantôme", "Lapin"]);
-    expect(english.names).toEqual(["Slime", "Sprout Slime", "Mushroom", "King Slime", "Mech", "Golem", "Cat", "Robot", "Ghost", "Bunny"]);
+    expect(french.names).toEqual(["Slime", "Slime Pousse", "Champignon", "Slime Roi", "Mécha", "Golem", "Gobelin (pixel)", "Champignon (pixel)", "Œil volant (pixel)", "Squelette (pixel)", "Chat", "Robot", "Fantôme", "Lapin"]);
+    expect(english.names).toEqual(["Slime", "Sprout Slime", "Mushroom", "King Slime", "Mech", "Golem", "Goblin (pixel)", "Mushroom (pixel)", "Flying eye (pixel)", "Skeleton (pixel)", "Cat", "Robot", "Ghost", "Bunny"]);
     // A clip is named by its own pack when its sheets say more than a hop.
     const word = (id: string, clip: string) => pairs.findIndex(([who, what]) => who === id && what === clip);
     expect(french.clips.slice(word("slime", "hop"), word("slime", "bounce") + 1)).toEqual([
@@ -191,6 +192,11 @@ suite("the chibis of the desktop", () => {
       english.clips[word("mech", "hop")], english.clips[word("mech", "leap")], english.clips[word("mech", "hurt")], english.clips[word("mech", "sleep")],
       english.clips[word("golem", "hop")], english.clips[word("golem", "leap")],
     ]).toEqual(["Trot", "Attack", "Hop", "Split", "Slam", "March", "Shot", "Overheat", "Shutdown", "Walk", "Attack"]);
+    // The packs in pixel art name their sheets: a run, a flight, a walk, an attack, a hit taken.
+    expect([
+      french.clips[word("pix-goblin", "hop")], french.clips[word("pix-goblin", "leap")], french.clips[word("pix-goblin", "hurt")],
+      french.clips[word("pix-eye", "hop")], french.clips[word("pix-skeleton", "hop")], english.clips[word("pix-skeleton", "hurt")],
+    ]).toEqual(["Course", "Attaque", "Coup reçu", "Vol", "Marche", "Take hit"]);
     // And those are the words of the shared package, name by name.
     expect(french.names).toEqual(ids.map((id) => avatarName(id, "fr")));
     expect(english.names).toEqual(ids.map((id) => avatarName(id, "en")));
@@ -277,9 +283,9 @@ suite("the chibis of the desktop", () => {
     expect(event(listed, state(0, 0, 0))).toBe("done");
   });
 
-  test("the five packs are there, with the sheets of the shared package, and a frame is read where it stands", () => {
+  test("the nine packs are there, with the sheets of the shared package, and a frame is read where it stands", () => {
     // The packs come from the folder of the interface: a folder a chibi.
-    expect(run([`packs\t${PACKS}`])[0]).toBe("loaded sprout mushroom king mech golem missing ");
+    expect(run([`packs\t${PACKS}`])[0]).toBe("loaded sprout mushroom king mech golem pix-goblin pix-mushroom pix-eye pix-skeleton missing ");
     const framesOf = (avatar: (typeof SPRITES)[number]) => avatarSheets(avatar.id).reduce((sum, entry) => sum + entry.frames, 0);
     for (const avatar of SPRITES) {
       const entries = avatarSheets(avatar.id);
@@ -319,6 +325,25 @@ suite("the chibis of the desktop", () => {
     // A sheet that loops turns, a sheet that plays once holds its last frame.
     expect(run(["frame\tsprout\tidle\t0\t1", "frame\tsprout\tidle\t0.124\t1", "frame\tsprout\tidle\t0.125\t1", "frame\tsprout\tidle\t4.375\t1", "frame\tsprout\tdeath\t10\t0", "frame\tsprout\tdeath\t-1\t1"])).toEqual(["0", "0", "1", "0", "20", "0"]);
   });
+
+  test("the packs in pixel art are drawn without smoothing: on a Retina screen every pixel of their sheets is square", () => {
+    // The flag is the one of the shared package, pack by pack.
+    expect(run(SPRITES.map((avatar) => `crisp\t${avatar.id}`))).toEqual(SPRITES.map((avatar) => (avatar.pack?.crisp ? "1" : "0")));
+    // The first and the last frame of every sheet, drawn as the floating window draws them: every run
+    // of one colour, along the rows and down the columns, is a whole number of pixels of the sheet,
+    // and a pixel of the sheet covers, at the scale of the sheet on two pixels a point, a whole
+    // number of pixels of the screen (three at 1.5, two at 1).
+    const crisp = SPRITES.filter((avatar) => avatar.pack?.crisp);
+    expect(crisp.map((avatar) => avatar.id)).toEqual(["pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton"]);
+    const asks = crisp.flatMap((avatar) =>
+      avatarSheets(avatar.id).flatMap((entry) => [0, entry.frames - 1].map((frame) => [avatar.id, entry.sheet, frame] as const)),
+    );
+    expect(asks.length).toBeGreaterThan(30);
+    run(asks.map(([id, sheet, frame]) => `crispruns\t${id}\t${sheet}\t${frame}`)).forEach((line, index) => {
+      const [id, sheet] = asks[index]!;
+      expect(line, `${id} ${sheet}`).toBe(`ok ${Math.round(avatarSheet(id, sheet).scale * 2)}`);
+    });
+  }, 60_000);
 
   test("the pose, the frame and the event read by the shell are those of the shared package, over a grid of moments and of states", () => {
     // A pose at ten moments of each gesture, and on either side of its clip. The probe reads four
@@ -503,7 +528,7 @@ suite("the chibis of the desktop", () => {
     }
   });
 
-  test("everything a chibi draws stays inside its square: the drawing, the five packs, zoom included", () => {
+  test("everything a chibi draws stays inside its square: the drawing, the nine packs, zoom included", () => {
     expect(run(["drawnfits"])[0]).toBe("ok");
     const frames = SPRITES.reduce((sum, avatar) => sum + avatarSheets(avatar.id).reduce((count, entry) => count + entry.frames, 0), 0);
     const [fits, read] = run(["packfits"])[0]!.split(" ");
@@ -516,7 +541,7 @@ suite("the chibis of the desktop", () => {
 
   test("at rest every chibi stands inside the frame the console draws around it, the head of every pack whole", () => {
     // Measured by the probe on the real geometry: the five chibis drawn in code at three breaths,
-    // then every frame of every sheet of the five packs at its scale, the sheet of the attack alone
+    // then every frame of every sheet of the nine packs at its scale, the sheet of the attack alone
     // let pass.
     const [fits, checked] = run(["framefits"])[0]!.split(" ");
     expect(fits).toBe("ok");
@@ -548,7 +573,8 @@ suite("the chibis of the desktop", () => {
     expect(counts.size).toBe(AVATARS.length * MOODS.length);
     for (const avatar of AVATARS) {
       for (const mood of MOODS) {
-        expect(counts.get(`${avatar.id} ${mood}`), `${avatar.id} ${mood}`).toBeGreaterThan(1000);
+        // The figures in pixel art are small, and lie flat when they end: a lower floor for them.
+        expect(counts.get(`${avatar.id} ${mood}`), `${avatar.id} ${mood}`).toBeGreaterThan(avatar.pack?.crisp ? 400 : 1000);
       }
     }
   }, 60_000);
@@ -564,7 +590,7 @@ suite("the chibis of the desktop", () => {
     expect(lines).toHaveLength(2 + GESTURES.length + 2);
     expect(lines.slice(0, 2 + GESTURES.length).every((line) => line.endsWith("\t1"))).toBe(true);
     expect(lines[lines.length - 1]).toBe(`${states} 1`);
-    // The ten chibis by the eight moods.
+    // The fourteen chibis by the eight moods.
     expect(pngSize(grid)).toEqual([96 + 128 * AVATARS.length, 20 + 128 * MOODS.length]);
     expect(existsSync(join(workDir, "grid-dark.png"))).toBe(true);
     for (const clip of GESTURES) {

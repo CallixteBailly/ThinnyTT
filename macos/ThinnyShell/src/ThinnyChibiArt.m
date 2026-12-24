@@ -1114,8 +1114,20 @@ static NSMutableDictionary<NSString *, id> *PackRegistry(void) {
                                      provider, NULL, NO, kCGRenderingIntentDefault);
     if (image) {
         CGContextSaveGState(ctx);
-        CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-        CGContextDrawImage(ctx, ThinnyChibiSheetCellRectInViewAt(_identifier, sheet, scale), image);
+        CGRect rect = ThinnyChibiSheetCellRectInViewAt(_identifier, sheet, scale);
+        CGAffineTransform ctm = CGContextGetCTM(ctx);
+        // A pack in pixel art is drawn without smoothing while a pixel of its sheet covers a whole
+        // pixel of the screen at the least, so that its pixels stay square; a small image, the menu,
+        // keeps the smoothing. Its cell is then set on whole pixels of the screen: on a half one,
+        // the pixels along an edge of the art would come out uneven.
+        if (ThinnyChibiPackIsCrisp(_identifier) && ctm.b == 0.0 && ctm.c == 0.0 && scale * fabs(ctm.a) >= 1.0 && scale * fabs(ctm.d) >= 1.0) {
+            CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+            rect.origin.x = (round(rect.origin.x * ctm.a + ctm.tx) - ctm.tx) / ctm.a;
+            rect.origin.y = (round(rect.origin.y * ctm.d + ctm.ty) - ctm.ty) / ctm.d;
+        } else {
+            CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+        }
+        CGContextDrawImage(ctx, rect, image);
         CGContextRestoreGState(ctx);
         CGImageRelease(image);
     }

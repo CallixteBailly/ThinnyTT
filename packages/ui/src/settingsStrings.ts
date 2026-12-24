@@ -185,7 +185,7 @@ export const SETTINGS_STRINGS = {
     chibiAnimationsLabel: "Animations",
     chibiAnimationsDesc: "Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul à ce qui se passe.",
     chibiStatesLabel: "États",
-    chibiCredit: "Les sprites des cinq packs (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), sous licence CC0.",
+    chibiCredit: "Les sprites des cinq packs peints (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), ceux des quatre en pixel art (Gobelin, Champignon, Œil volant, Squelette) de LuizMelo (luizmelo.itch.io), sous licence CC0.",
     // Assistant
     groupIdentity: "Identité",
     groupModel: "Assistant",
@@ -717,7 +717,7 @@ export const SETTINGS_STRINGS = {
     chibiAnimationsLabel: "Animations",
     chibiAnimationsDesc: "A state shows the chibi as it is then, an animation plays that gesture here. On the desktop, all of it plays on its own as things happen.",
     chibiStatesLabel: "States",
-    chibiCredit: "The sprites of the five packs (Sprout Slime, Mushroom, King Slime, Mech, Golem) are by SpriteCanvas (spritecanvas.com), under the CC0 licence.",
+    chibiCredit: "The sprites of the five painted packs (Sprout Slime, Mushroom, King Slime, Mech, Golem) are by SpriteCanvas (spritecanvas.com), those of the four in pixel art (Goblin, Mushroom, Flying eye, Skeleton) by LuizMelo (luizmelo.itch.io), under the CC0 licence.",
     groupIdentity: "Identity",
     groupModel: "Assistant",
     groupModelHint: "The model that answers the assistant, and the key that opens it.",

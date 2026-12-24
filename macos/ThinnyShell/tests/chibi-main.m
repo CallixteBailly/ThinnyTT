@@ -28,6 +28,9 @@ static const CGFloat kTailRoom = 4.5;
 // A chibi covers more pixels than this in a mood, and two of them differ by more than this. The least
 // is under the puddle of the smallest pack, mid-melt (the King Slime in standby covers 1479).
 static const NSInteger kInkedLeast = 1000;
+// A pack in pixel art covers fewer points: its figures are small and lie flat when they end (the
+// Goblin in standby covers 489).
+static const NSInteger kInkedLeastPixel = 400;
 static const NSInteger kInkedApart = 80;
 // What a state shows in the images and the checks of ink: this many seconds into the mood.
 static const NSTimeInterval kInto = 0.9;
@@ -335,7 +338,7 @@ static NSArray<NSString *> *ThinnyInked(void) {
             }
             CGContextRelease(ctx);
             [lines addObject:[NSString stringWithFormat:@"inked\t%@\t%@\t%ld", chibi, mood, (long)count]];
-            if (count < kInkedLeast) {
+            if (count < (ThinnyChibiPackIsCrisp(chibi) ? kInkedLeastPixel : kInkedLeast)) {
                 [faults addObject:[NSString stringWithFormat:@"%@ %@ %ld", chibi, mood, (long)count]];
             }
             if ([mood isEqualToString:@"idle"]) {
@@ -431,6 +434,65 @@ static NSString *ThinnyPackFits(void) {
         [faults addObject:@"..."];
     }
     return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)drawn];
+}
+
+// The runs of one colour along the lines of a bitmap (its rows, or its columns when `down` is set),
+// where a pixel of a sheet covers `art` pixels of the screen: the runs that touch neither end of
+// their line and are not a whole number of them. A sheet drawn with smoothing, or at a rate that
+// cuts a pixel in two, has some; one drawn without, none.
+static NSArray<NSString *> *ThinnyRunFaults(CGContextRef ctx, NSInteger side, NSInteger art, BOOL down) {
+    const uint8_t *bytes = CGBitmapContextGetData(ctx);
+    size_t stride = CGBitmapContextGetBytesPerRow(ctx);
+    NSMutableArray<NSString *> *faults = [NSMutableArray array];
+    for (NSInteger line = 0; line < side && faults.count < 6; line += 1) {
+        // A line of pixels: the row `line` read across, or the column `line` read down.
+        #define THINNY_PIXEL(at) (bytes + (down ? (size_t)line * stride + (size_t)(at) * 4 : (size_t)(at) * stride + (size_t)line * 4))
+        NSInteger start = 0;
+        for (NSInteger at = 1; at <= side; at += 1) {
+            BOOL same = at < side && memcmp(THINNY_PIXEL(at), THINNY_PIXEL(start), 4) == 0;
+            if (same) {
+                continue;
+            }
+            NSInteger run = at - start;
+            // A run cut by an end of the bitmap (the window) may be any length.
+            if (start > 0 && at < side && run % art != 0) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %ld at %ld: %ld", down ? @"column" : @"row", (long)line, (long)start, (long)run]];
+            }
+            start = at;
+        }
+        #undef THINNY_PIXEL
+    }
+    return faults;
+}
+
+// Whether a frame of a sheet is drawn in square pixels on a Retina screen: the frame is drawn in a
+// bitmap of two pixels a point, and every run of one colour is a whole number of pixels of the
+// sheet. It answers "ok <pixel of the sheet, in pixels of the screen>", or the first runs that are
+// not.
+static NSString *ThinnyCrispRuns(NSString *chibi, NSString *sheet, NSInteger index) {
+    ThinnyChibiPack *pack = ThinnyPacks[chibi];
+    if (!pack) {
+        return @"nopack";
+    }
+    if ([pack frameCountOfSheet:sheet] <= 0) {
+        return @"missing";
+    }
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(chibi, sheet);
+    NSInteger side = (NSInteger)(kSquare * 2);
+    CGContextRef ctx = ThinnyBitmap(side, side, nil);
+    CGContextScaleCTM(ctx, 2.0, 2.0);
+    [pack drawSheet:sheet frame:index inContext:ctx tone:ThinnySlimeLookForMood(@"working").body];
+    // A pixel of the sheet at the scale of the sheet, on two pixels a point: a whole number for the
+    // packs in pixel art, which take no other rates than 1.5 and 1.
+    NSInteger art = (NSInteger)lround(info.scale * 2.0);
+    NSMutableArray<NSString *> *faults = [ThinnyRunFaults(ctx, side, art, NO) mutableCopy];
+    [faults addObjectsFromArray:ThinnyRunFaults(ctx, side, art, YES)];
+    CGContextRelease(ctx);
+    if (faults.count > 6) {
+        faults = [[faults subarrayWithRange:NSMakeRange(0, 6)] mutableCopy];
+        [faults addObject:@"..."];
+    }
+    return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)art];
 }
 
 // Whether every frame stands inside the square through each clip of each pack, the sheet joining its
@@ -743,6 +805,25 @@ static NSString *ThinnyStateStrip(NSString *chibi, NSString *path) {
     return [NSString stringWithFormat:@"%@ %d", path, written];
 }
 
+// A frame of a sheet of a pack in pixel art, drawn as on a Retina screen (two pixels a point) in an
+// image of the square of 128 points, on the wallpaper of the desktop: for eyes to see.
+static NSString *ThinnyCrispImage(NSString *chibi, NSString *sheet, NSInteger index, NSString *path) {
+    ThinnyChibiPack *pack = ThinnyPacks[chibi];
+    if (!pack) {
+        return @"nopack";
+    }
+    if ([pack frameCountOfSheet:sheet] <= 0) {
+        return @"missing";
+    }
+    NSInteger side = (NSInteger)(kSquare * 2);
+    CGContextRef ctx = ThinnyBitmap(side, side, ThinnyShade(0x5b6470));
+    CGContextScaleCTM(ctx, 2.0, 2.0);
+    [pack drawSheet:sheet frame:index inContext:ctx tone:ThinnySlimeLookForMood(@"working").body];
+    BOOL written = ThinnyWritePNG(ctx, path);
+    CGContextRelease(ctx);
+    return [NSString stringWithFormat:@"%@ %d", path, written];
+}
+
 #pragma mark - main
 
 // Everything written to the standard input, up to its end. Read through poll rather than through
@@ -859,7 +940,7 @@ int main(void) {
             } else if ([command isEqualToString:@"sheets"]) {
                 for (NSString *sheet in ThinnyChibiSheets(second)) {
                     ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(second, sheet);
-                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f\t%.0f %.0f\t%ld\t%.0f %.0f\t%.0f %.0f\t%.4f", sheet, (long)info.frames,
+                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f\t%.0f %.0f\t%ld\t%.0f %.0f\t%g %g\t%.4f", sheet, (long)info.frames,
                                     info.fps, info.cell.width, info.cell.height, (long)info.perRow, info.sheet.width, info.sheet.height,
                                     info.pivot.x, info.pivot.y, info.scale]];
                 }
@@ -924,6 +1005,12 @@ int main(void) {
                 [out addObject:[NSString stringWithFormat:@"%ld", (long)ThinnyMarkInk(second, third, fourth.doubleValue)]];
             } else if ([command isEqualToString:@"packfits"]) {
                 [out addObject:ThinnyPackFits()];
+            } else if ([command isEqualToString:@"crisp"]) {
+                [out addObject:ThinnyChibiPackIsCrisp(second) ? @"1" : @"0"];
+            } else if ([command isEqualToString:@"crispruns"]) {
+                [out addObject:ThinnyCrispRuns(second, third, fourth.integerValue)];
+            } else if ([command isEqualToString:@"crispimage"]) {
+                [out addObject:ThinnyCrispImage(second, third, fourth.integerValue, parts[4])];
             } else if ([command isEqualToString:@"clipfits"]) {
                 [out addObject:ThinnyClipFits()];
             } else if ([command isEqualToString:@"framefits"]) {

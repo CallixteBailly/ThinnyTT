@@ -126,13 +126,14 @@ export type SlimeMood =
 /**
  * The chibi that floats on the desktop and stands in the window. `slime` is the Slime of the app
  * and the default, drawn in code with the Cat, the Robot, the Ghost and the Bunny. The others are
- * drawn from sprite sheets published under CC0 by SpriteCanvas, in one painted style: the Slime
- * Pousse, the Champignon, the Slime Roi, the Mécha and the Golem.
+ * drawn from sprite sheets published under CC0: five painted the same way by SpriteCanvas (the Slime
+ * Pousse, the Champignon, the Slime Roi, the Mécha and the Golem), then four in pixel art by LuizMelo
+ * (the Gobelin, the Champignon, the Œil volant and the Squelette, each followed by "(pixel)").
  */
-export const AVATAR_IDS = ["slime", "sprout", "mushroom", "king", "mech", "golem", "cat", "robot", "ghost", "bunny"] as const;
+export const AVATAR_IDS = ["slime", "sprout", "mushroom", "king", "mech", "golem", "pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton", "cat", "robot", "ghost", "bunny"] as const;
 export type AvatarId = (typeof AVATAR_IDS)[number];
 /** The chibis drawn from image sheets. */
-export type SpriteAvatarId = "sprout" | "mushroom" | "king" | "mech" | "golem";
+export type SpriteAvatarId = "sprout" | "mushroom" | "king" | "mech" | "golem" | "pix-goblin" | "pix-mushroom" | "pix-eye" | "pix-skeleton";
 /** The chibis drawn in code. */
 export type DrawnAvatarId = Exclude<AvatarId, SpriteAvatarId>;
 
@@ -184,8 +185,10 @@ export interface AvatarSpec {
  * the largest round rate at which every frame stands inside the frame the console draws around a
  * figure (24 to 112 across, 30 to 114 up, the foot on AVATAR_SHEET_FOOT), so that a chibi drawn
  * from images fills its place in the window as the chibis drawn in code do. The sheet of its attack
- * alone may pass the frame. A sheet drawn at another rate than the rest is reached through a zoom
- * (avatarSheetScaleAt). The shell holds the same tables (ThinnyChibi.m) and the same readings.
+ * alone may pass the frame, never the square of 128 points: a sheet whose drawing runs wide, a slash
+ * or a fall, takes the largest round rate that keeps it inside. A sheet drawn at another rate than
+ * the rest is reached through a zoom (avatarSheetScaleAt). The shell holds the same tables
+ * (ThinnyChibi.m) and the same readings.
  */
 export interface AvatarSheet {
   /** The name of the sheet in its pack, and of its file after the dash. */
@@ -212,6 +215,12 @@ export interface AvatarPack {
   readonly roles: Readonly<Record<AvatarSheetRole, string>>;
   /** The centre of the mark of the chibi in the square of 128 points, on the upper right of its head, clear of its face. */
   readonly mark: readonly [number, number];
+  /**
+   * True for a pack drawn in pixel art, a pixel of its sheets the unit of its drawing: the shell and
+   * the page draw it without smoothing while a pixel of the sheet covers a whole pixel of the
+   * screen, so that its pixels stay square.
+   */
+  readonly crisp: boolean;
 }
 
 const sheet = (name: string, frames: number, fps: number, cell: readonly [number, number], pivot: readonly [number, number], scale: number): AvatarSheet =>
@@ -225,10 +234,14 @@ const MUSHROOM_CELL: readonly [number, number] = [221, 156];
 const MUSHROOM_FOOT: readonly [number, number] = [102, 143];
 const GOLEM_CELL: readonly [number, number] = [288, 301];
 const GOLEM_FOOT: readonly [number, number] = [149, 271];
+const PIX_CELL: readonly [number, number] = [150, 150];
 
 /**
- * The five packs, read on 2026-12-24. The scale of each sheet was read on its own frames, as the
- * largest round rate that keeps every one of them inside the frame of the console.
+ * The nine packs, read on 2026-12-24. The scale of each sheet was read on its own frames, as the
+ * largest round rate that keeps every one of them inside the frame of the console, and inside the
+ * square of 128 points. The four packs in pixel art (LuizMelo, "Monsters Creatures Fantasy") take
+ * no other rates than 1.5 and 1: a pixel of their sheets then covers exactly three and two pixels
+ * of a Retina screen, and stays square.
  */
 const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
   sprout: {
@@ -242,6 +255,7 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
     ],
     roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
     mark: [88, 104],
+    crisp: false,
   },
   mushroom: {
     file: "mushroom",
@@ -255,6 +269,7 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
     ],
     roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
     mark: [90, 106],
+    crisp: false,
   },
   king: {
     file: "slime-boss",
@@ -267,6 +282,7 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
     ],
     roles: { rest: "idle", move: "hop", act: "split", pain: "slam", end: "death" },
     mark: [92, 106],
+    crisp: false,
   },
   mech: {
     file: "mech-bot",
@@ -279,6 +295,7 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
     ],
     roles: { rest: "idle", move: "march", act: "laser", pain: "overheat", end: "shutdown" },
     mark: [98, 107],
+    crisp: false,
   },
   golem: {
     file: "golem",
@@ -292,6 +309,71 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
     ],
     roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
     mark: [92, 107],
+    crisp: false,
+  },
+  // The four monsters of LuizMelo, in cells of 150 x 150 and drawn to the pixel, four or eight frames
+  // on their single row. At 1.5 a pixel of a sheet covers three pixels of a Retina screen, at 1 two.
+  "pix-goblin": {
+    file: "goblin",
+    sheets: [
+      sheet("idle", 4, 6, PIX_CELL, [75, 101], 1.5),
+      sheet("run", 8, 12, PIX_CELL, [75, 101], 1.5),
+      // Its slash runs from one edge of the square to the other, and it falls to the right when it
+      // ends: those two sheets are drawn at 1, or the window would cut them.
+      sheet("attack", 8, 12, PIX_CELL, [75, 101], 1),
+      sheet("takehit", 4, 12, PIX_CELL, [75, 101], 1.5),
+      sheet("death", 4, 8, PIX_CELL, [75, 101], 1),
+    ],
+    roles: { rest: "idle", move: "run", act: "attack", pain: "takehit", end: "death" },
+    mark: [91, 100],
+    crisp: true,
+  },
+  "pix-mushroom": {
+    file: "mushroom",
+    sheets: [
+      sheet("idle", 4, 6, PIX_CELL, [76, 101], 1.5),
+      sheet("run", 8, 12, PIX_CELL, [76, 101], 1.5),
+      // Its sparks reach the right edge of the square.
+      sheet("attack", 8, 12, PIX_CELL, [76, 101], 1.5),
+      // It is knocked down to the left: at 1.5 it would pass the frame of the console.
+      sheet("takehit", 4, 12, PIX_CELL, [76, 101], 1),
+      sheet("death", 4, 8, PIX_CELL, [76, 101], 1.5),
+    ],
+    roles: { rest: "idle", move: "run", act: "attack", pain: "takehit", end: "death" },
+    mark: [84, 102],
+    crisp: true,
+  },
+  // The flying eye has no walk: it flies at rest as at work, eight pixels above the floor. Its four
+  // sheets are drawn at the same rate: it never changes size.
+  "pix-eye": {
+    file: "eye",
+    sheets: [
+      sheet("flight", 8, 10, PIX_CELL, [76.5, 101], 1.5),
+      sheet("attack", 8, 12, PIX_CELL, [76.5, 101], 1.5),
+      sheet("takehit", 4, 12, PIX_CELL, [76.5, 101], 1.5),
+      sheet("death", 4, 8, PIX_CELL, [76.5, 101], 1.5),
+    ],
+    roles: { rest: "flight", move: "flight", act: "attack", pain: "takehit", end: "death" },
+    mark: [99, 106],
+    crisp: true,
+  },
+  // The skeleton is the tallest of the four: drawn at 1.5, its raised sword reaches the top of the
+  // frame. Its foot stands two pixels right of the middle of its figure, so that the whole of it,
+  // the sword included, sits at the centre. Its slash is long, and it is knocked down and falls
+  // wide: those three sheets are drawn at 1, or the window would cut them. Its mark sits under its
+  // sword, at the right of its body: the upper right is the sword.
+  "pix-skeleton": {
+    file: "skeleton",
+    sheets: [
+      sheet("idle", 4, 6, PIX_CELL, [84, 101], 1.5),
+      sheet("walk", 4, 8, PIX_CELL, [84, 101], 1.5),
+      sheet("attack", 8, 12, PIX_CELL, [84, 101], 1),
+      sheet("takehit", 4, 12, PIX_CELL, [84, 101], 1),
+      sheet("death", 4, 8, PIX_CELL, [84, 101], 1),
+    ],
+    roles: { rest: "idle", move: "walk", act: "attack", pain: "takehit", end: "death" },
+    mark: [97, 80],
+    crisp: true,
   },
 };
 
@@ -323,7 +405,7 @@ function drawnAvatar(id: AvatarId): AvatarSpec {
   return { id, clips: GESTURES, idle: GESTURE_IDLE, events: GESTURE_EVENTS, sheets: false };
 }
 
-/** Every chibi, the default first, then those drawn from images, then those drawn in code. The shell holds the same registry (ThinnyChibi.m). */
+/** Every chibi, the default first, then those drawn from painted images, then those drawn in pixel art, then those drawn in code. The shell holds the same registry (ThinnyChibi.m). */
 export const AVATARS: readonly AvatarSpec[] = [
   drawnAvatar("slime"),
   spriteAvatar("sprout"),
@@ -331,6 +413,10 @@ export const AVATARS: readonly AvatarSpec[] = [
   spriteAvatar("king"),
   spriteAvatar("mech"),
   spriteAvatar("golem"),
+  spriteAvatar("pix-goblin"),
+  spriteAvatar("pix-mushroom"),
+  spriteAvatar("pix-eye"),
+  spriteAvatar("pix-skeleton"),
   drawnAvatar("cat"),
   drawnAvatar("robot"),
   drawnAvatar("ghost"),
@@ -605,6 +691,10 @@ export const AVATAR_NAMES: Readonly<Record<AvatarId, { readonly fr: string; read
   king: { fr: "Slime Roi", en: "King Slime" },
   mech: { fr: "Mécha", en: "Mech" },
   golem: { fr: "Golem", en: "Golem" },
+  "pix-goblin": { fr: "Gobelin (pixel)", en: "Goblin (pixel)" },
+  "pix-mushroom": { fr: "Champignon (pixel)", en: "Mushroom (pixel)" },
+  "pix-eye": { fr: "Œil volant (pixel)", en: "Flying eye (pixel)" },
+  "pix-skeleton": { fr: "Squelette (pixel)", en: "Skeleton (pixel)" },
   cat: { fr: "Chat", en: "Cat" },
   robot: { fr: "Robot", en: "Robot" },
   ghost: { fr: "Fantôme", en: "Ghost" },
@@ -645,6 +735,10 @@ const PACK_CLIP_NAMES: Readonly<Record<string, Readonly<Record<string, { readonl
     sleep: { fr: "Extinction", en: "Shutdown" },
   },
   golem: { hop: { fr: "Marche", en: "Walk" }, leap: { fr: "Attaque", en: "Attack" } },
+  "pix-goblin": { hop: { fr: "Course", en: "Run" }, leap: { fr: "Attaque", en: "Attack" }, hurt: { fr: "Coup reçu", en: "Take hit" } },
+  "pix-mushroom": { hop: { fr: "Course", en: "Run" }, leap: { fr: "Attaque", en: "Attack" }, hurt: { fr: "Coup reçu", en: "Take hit" } },
+  "pix-eye": { hop: { fr: "Vol", en: "Flight" }, leap: { fr: "Attaque", en: "Attack" }, hurt: { fr: "Coup reçu", en: "Take hit" } },
+  "pix-skeleton": { hop: { fr: "Marche", en: "Walk" }, leap: { fr: "Attaque", en: "Attack" }, hurt: { fr: "Coup reçu", en: "Take hit" } },
 };
 
 /** The name of a clip in a language; those of its own pack when `id` is given. */
