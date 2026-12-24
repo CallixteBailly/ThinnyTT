@@ -2,6 +2,8 @@ import { splitTaskOutput } from "./report";
 
 import type { StageModels, TurnModel } from "./stages";
 import type { WorkStage } from "./actions";
+import type { ReadinessReport } from "./readiness";
+import type { LocalCommandKind } from "./local-commands";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
@@ -75,6 +77,9 @@ export * from "./tts";
 
 // The spoken shortcuts that run on the Mac without going to a model: phrases and pure matcher.
 export * from "./local-commands";
+
+// The readiness of ThinnyTT on this Mac: the checks, their pages and their sentences.
+export * from "./readiness";
 
 /** The agents ThinnyTT knows. Codex is read from its app: its sessions are listed, no turn is started in it. */
 export type AgentType = "claude" | "zcode" | "hermes" | "acp" | "codex";
@@ -587,6 +592,8 @@ export interface JarvisActionResult {
   projectId?: string;
   /** Agent driven by this action, when it starts or continues a session. */
   agentType?: AgentType;
+  /** For open_settings: the id of the readiness check whose page opens. */
+  target?: string;
 }
 
 /** Semantic area of a saved memory, inspired by Nod's categorized memory view. */
@@ -1169,6 +1176,10 @@ export interface ThinnySettings {
   acpCommand: string;
   computerUseEnabled: boolean;
   computerUseRequireApproval: boolean;
+  /** The mode of Computer Use: live acts, dry_run shows its target, guide never acts (D10). */
+  computerUseMode: ComputerUseMode;
+  /** Who answers the four short questions of the decider: the local rules or the model (D15). */
+  deciderMode: "local" | "model";
   /** When true, each order is briefed with the skills of the base that answer it. */
   skillAutoSelect: boolean;
   /**
@@ -1431,6 +1442,101 @@ export interface ComputerUseAxNode {
   depth: number;
 }
 
+/** The mode of Computer Use: live acts, dry_run shows its target and posts nothing, guide never acts (D10). */
+export type ComputerUseMode = "live" | "dry_run" | "guide";
+
+/** The mark a guide action draws (D12). */
+export type ComputerUseGuideInk = "point" | "circle" | "highlight" | "arrow" | "label" | "clear";
+
+/** A rect in points of the screen, top-left origin. */
+export interface ComputerUseRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ComputerUsePoint {
+  x: number;
+  y: number;
+}
+
+/** How a click by element was carried out (D18). */
+export type ComputerUsePressedBy = "accessibility" | "mouse";
+
+/** How the owner started a voice request (D3). */
+export type VoiceStartedBy = "hotkey_tap" | "hotkey_hold" | "wake_word" | "always_on";
+
+/** The six clocks of a voice request, in ms since the end of speech (D4). */
+export type VoiceClockName = "endpoint" | "feedback" | "pointer" | "action" | "answer" | "done";
+
+/** What the shell sends with each partial and with the order (D3). Every field is optional on the wire. */
+export interface VoiceRequestMeta {
+  requestId: string;
+  speechEndedAt?: number;
+  committedAt?: number;
+  startedBy?: VoiceStartedBy;
+  stt?: "local" | "cloud";
+  wakeWord?: boolean;
+}
+
+export type VoiceLatencyGroupName = "shortcut_live" | "shortcut" | "turn";
+
+export interface VoiceLatencyStat {
+  p50: number;
+  p95: number;
+  n: number;
+}
+
+export interface VoiceLatencyGroup {
+  group: VoiceLatencyGroupName;
+  count: number;
+  /** The time of the transcript is kept beside the six clocks and counted apart. */
+  clocks: Partial<Record<VoiceClockName | "transcript", VoiceLatencyStat>>;
+}
+
+export interface VoiceLatencyReport {
+  groups: VoiceLatencyGroup[];
+  generatedAt: string;
+  /** The orders dropped as not for him (D16). */
+  ignored: number;
+  /** When the oldest request kept started; null with no request. */
+  since: string | null;
+}
+
+/** A verdict of the decider (D15). */
+export interface DeciderVerdictDto {
+  kind: "for_me" | "done" | "risky" | "stale";
+  answer: boolean | null;
+  confidence: number;
+  reason: string;
+  backend: "local" | "model";
+  ms: number;
+}
+
+export type ComputerUseInkKind = "target" | "ring" | "point" | "circle" | "highlight" | "arrow" | "label";
+
+export interface ComputerUseInkShape {
+  id: string;
+  kind: ComputerUseInkKind;
+  /** The frame of a ring, a circle, a highlight and a label. */
+  rect?: ComputerUseRect;
+  /** The point of a target, a point and the tip of an arrow. */
+  tip?: ComputerUsePoint;
+  /** Where the tail of an arrow starts. */
+  tail?: ComputerUsePoint;
+  /** The words of a label, 60 characters at most. */
+  text?: string;
+}
+
+/** What the daemon asks the shell to draw (D11, D12). */
+export interface ComputerUseInkEvent {
+  shapes: ComputerUseInkShape[];
+  ttlMs: number;
+  /** True to erase every mark before drawing the shapes. */
+  clearAll: boolean;
+}
+
 export type ComputerUseActionName =
   | "status"
   | "request_permissions"
@@ -1447,7 +1553,8 @@ export type ComputerUseActionName =
   | "scroll"
   | "type"
   | "key"
-  | "wait";
+  | "wait"
+  | "guide";
 
 export interface ComputerUseActionRequest {
   action: ComputerUseActionName;
@@ -1474,10 +1581,21 @@ export interface ComputerUseActionRequest {
   maxDepth?: number;
   maxNodes?: number;
   label?: string;
+  /** For guide: the mark to draw. */
+  ink?: ComputerUseGuideInk;
+  /** For guide: the rect the mark frames. */
+  rect?: ComputerUseRect;
+  /** For guide with ink arrow: where the tail starts. */
+  fromX?: number;
+  fromY?: number;
+  /** For guide with ink label: the words, 60 characters at most. */
+  caption?: string;
+  /** For click_element: auto presses through Accessibility first, mouse clicks as before. */
+  press?: "auto" | "mouse";
 }
 
 /** Why a run of Computer Use orders stopped before its end. */
-export type ComputerUseStopReason = "owner" | "no_change" | "cancelled";
+export type ComputerUseStopReason = "owner" | "no_change" | "cancelled" | "stale";
 
 /** What the owner took when a run stopped for a handover (D7). */
 export type ComputerUseHandoverKind = "keyboard" | "mouse" | "pointer";
@@ -1495,6 +1613,21 @@ export interface ComputerUseActionResult {
   handover?: ComputerUseHandoverKind | null;
   /** True when the screen visibly changed during the action. */
   visibleChange?: boolean;
+  /** True when nothing was posted: the action ran in dry_run. */
+  simulated?: boolean;
+  /** What a simulated action would have touched. */
+  target?: ComputerUseRect | ComputerUsePoint | null;
+  summary?: string;
+  /** True when the mode refused the action. */
+  refused?: boolean;
+  /** Why the action was refused, when it was. */
+  reason?: string;
+  pressedBy?: ComputerUsePressedBy;
+  /** Whether the screen changed after a press: null without ScreenCaptureKit. */
+  verified?: boolean | null;
+  /** The judgment of the decider on this action, when it was asked. */
+  risk?: DeciderVerdictDto;
+  mode?: ComputerUseMode;
 }
 
 export interface ComputerUseBatchRequest {
@@ -1514,6 +1647,10 @@ export interface ComputerUseBatchResult {
   error?: string;
   /** Why the helper stopped the batch before its end, when it did; null while nothing stopped it. */
   stopped?: ComputerUseStopReason | null;
+  /** The judgment at the end of the batch, when it was asked; null when it timed out. */
+  done?: DeciderVerdictDto | null;
+  riskySteps?: number;
+  mode?: ComputerUseMode;
 }
 
 export interface ComputerUseStepEvent {
@@ -1531,6 +1668,8 @@ export interface ComputerUseStepEvent {
   stopped?: ComputerUseStopReason | null;
   /** What the owner took at this step, when the run stopped for a handover; null otherwise. */
   handover?: ComputerUseHandoverKind | null;
+  mode?: ComputerUseMode;
+  risk?: DeciderVerdictDto;
   createdAt: string;
   updatedAt: string;
 }
@@ -1672,7 +1811,10 @@ export type ServerEvent =
   | { type: "slime.state"; payload: SlimeStatePayload }
   | { type: "settings.updated"; payload: ThinnySettings }
   | { type: "computer_use.step"; payload: ComputerUseStepEvent }
-  | { type: "computer_use.clear"; payload: Record<string, never> };
+  | { type: "computer_use.clear"; payload: Record<string, never> }
+  | { type: "voice.shortcut"; payload: { requestId: string; kind: LocalCommandKind; ok: boolean; at: number } }
+  | { type: "computer_use.ink"; payload: ComputerUseInkEvent }
+  | { type: "readiness.updated"; payload: ReadinessReport };
 
 export function isSessionVisibleInSlime(session: Pick<SessionRecord, "status" | "closedAt" | "archivedAt">): boolean {
   return session.status !== "archived" && session.archivedAt === null && session.closedAt === null;
@@ -2323,6 +2465,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   acpCommand: "",
   computerUseEnabled: true,
   computerUseRequireApproval: false,
+  computerUseMode: "live",
+  deciderMode: "model",
   skillAutoSelect: true,
   skillModelChoice: true,
   specialistAgents: true,

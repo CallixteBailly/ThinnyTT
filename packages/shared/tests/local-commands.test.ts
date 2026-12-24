@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   LOCAL_COMMAND_GROUPS,
+  LOCAL_COMMAND_PHRASE_TEXTS,
+  isGuideOrder,
+  localCommandIsPrefixOfLonger,
   matchLocalCommand,
   normalizeSpokenOrder,
   VOICE_APPS,
@@ -43,6 +46,19 @@ const KIND_LIST: Record<LocalCommandKind, true> = {
   double_click: true,
   right_click: true,
   stop: true,
+  fullscreen: true,
+  next_space: true,
+  previous_space: true,
+  mission_control: true,
+  show_desktop: true,
+  next_window: true,
+  minimize: true,
+  cut: true,
+  new_window: true,
+  clear_ink: true,
+  mode_guide: true,
+  mode_dry_run: true,
+  mode_live: true,
 };
 const ALL_KINDS: readonly LocalCommandKind[] = Object.keys(KIND_LIST) as LocalCommandKind[];
 
@@ -313,7 +329,7 @@ describe("matchLocalCommand", () => {
 });
 
 describe("LOCAL_COMMAND_GROUPS", () => {
-  test("holds the eight rows of the settings table", () => {
+  test("holds the nine rows of the settings table", () => {
     expect(LOCAL_COMMAND_GROUPS.map((group) => group.id)).toEqual([
       "scroll",
       "tabs",
@@ -323,6 +339,7 @@ describe("LOCAL_COMMAND_GROUPS", () => {
       "text",
       "keys",
       "pointer",
+      "mac",
     ]);
   });
 
@@ -372,5 +389,103 @@ describe("VOICE_APPS", () => {
     for (const aliases of Object.values(VOICE_APPS)) {
       expect(Object.isFrozen(aliases)).toBe(true);
     }
+  });
+});
+
+describe("the thirteen shortcuts of the Mac (D20)", () => {
+  test("the thirteen new kinds match their phrases", () => {
+    expect(matchLocalCommand("plein écran")).toEqual({ kind: "fullscreen" });
+    expect(matchLocalCommand("full screen")).toEqual({ kind: "fullscreen" });
+    expect(matchLocalCommand("bureau suivant")).toEqual({ kind: "next_space" });
+    expect(matchLocalCommand("bureau précédent")).toEqual({ kind: "previous_space" });
+    expect(matchLocalCommand("mission control")).toEqual({ kind: "mission_control" });
+    expect(matchLocalCommand("affiche le bureau")).toEqual({ kind: "show_desktop" });
+    expect(matchLocalCommand("show desktop")).toEqual({ kind: "show_desktop" });
+    expect(matchLocalCommand("fenêtre suivante")).toEqual({ kind: "next_window" });
+    expect(matchLocalCommand("next window")).toEqual({ kind: "next_window" });
+    expect(matchLocalCommand("réduis la fenêtre")).toEqual({ kind: "minimize" });
+    expect(matchLocalCommand("minimize")).toEqual({ kind: "minimize" });
+    expect(matchLocalCommand("coupe")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("cut")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("nouvelle fenêtre")).toEqual({ kind: "new_window" });
+    expect(matchLocalCommand("new window")).toEqual({ kind: "new_window" });
+    expect(matchLocalCommand("efface l'écran")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("efface")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("mode guide")).toEqual({ kind: "mode_guide" });
+    expect(matchLocalCommand("guide mode")).toEqual({ kind: "mode_guide" });
+    expect(matchLocalCommand("mode essai")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("essai à blanc")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("dry run")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("mode normal")).toEqual({ kind: "mode_live" });
+    expect(matchLocalCommand("live mode")).toEqual({ kind: "mode_live" });
+  });
+
+  test("no older row steals coupe, efface, clear or cut: the orders of today keep their kinds", () => {
+    // Read before adding the rows: no existing pattern holds coupe, efface, clear or cut,
+    // and the older orders around them still answer their own kind.
+    expect(matchLocalCommand("coupe")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("copie")).toEqual({ kind: "copy" });
+    expect(matchLocalCommand("colle")).toEqual({ kind: "paste" });
+    expect(matchLocalCommand("clique")).toEqual({ kind: "click" });
+    expect(matchLocalCommand("efface")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("efface l'écran")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear the screen")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("cut")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("recharge")).toEqual({ kind: "reload" });
+    expect(matchLocalCommand("stop")).toEqual({ kind: "stop" });
+  });
+
+  test("a phrase that begins a longer phrase waits longer", () => {
+    expect(localCommandIsPrefixOfLonger("descends")).toBe(true);
+    expect(localCommandIsPrefixOfLonger("descends un peu")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("recharge")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("bonjour")).toBe(false);
+    // "efface" begins "efface l ecran" (both are clear_ink), so the grace holds too.
+    expect(localCommandIsPrefixOfLonger("efface")).toBe(true);
+    // An order that is not a shortcut at all never begins one.
+    expect(localCommandIsPrefixOfLonger("montre moi le bouton")).toBe(false);
+  });
+
+  test("an order that asks to be shown runs in guide", () => {
+    expect(isGuideOrder("montre moi où est le bouton envoyer")).toBe(true);
+    expect(isGuideOrder("show me the save button")).toBe(true);
+    expect(isGuideOrder("où se trouve le menu Fichier")).toBe(true);
+    expect(isGuideOrder("how do I export a PDF")).toBe(true);
+    expect(isGuideOrder("montre le bureau")).toBe(false);
+    expect(isGuideOrder("")).toBe(false);
+  });
+});
+
+describe("LOCAL_COMMAND_PHRASE_TEXTS", () => {
+  test("holds the normalized spoken phrases of the table, longest first, without a duplicate", () => {
+    expect(Object.isFrozen(LOCAL_COMMAND_PHRASE_TEXTS)).toBe(true);
+    const seen = new Set<string>();
+    for (const phrase of LOCAL_COMMAND_PHRASE_TEXTS) {
+      expect(phrase.length).toBeGreaterThan(0);
+      expect(phrase).toBe(normalizeSpokenOrder(phrase));
+      expect(seen.has(phrase)).toBe(false);
+      seen.add(phrase);
+    }
+    for (let i = 1; i < LOCAL_COMMAND_PHRASE_TEXTS.length; i += 1) {
+      expect(LOCAL_COMMAND_PHRASE_TEXTS[i]!.length).toBeLessThanOrEqual(LOCAL_COMMAND_PHRASE_TEXTS[i - 1]!.length);
+    }
+  });
+
+  test("every phrase is accepted by the matcher, and the ones that grow hold their longer forms", () => {
+    for (const phrase of LOCAL_COMMAND_PHRASE_TEXTS) {
+      expect(matchLocalCommand(phrase)).not.toBeNull();
+    }
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends un peu");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends tout en bas");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("efface l ecran");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("plein ecran");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("mode essai");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("ouvre le terminal");
+    // The plus and more tails nest under their short form and are left out, so a short
+    // phrase is never reported as the beginning of a longer one.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).not.toContain("descends un peu plus");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).not.toContain("scroll down a bit more");
   });
 });
