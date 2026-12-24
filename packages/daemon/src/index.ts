@@ -15,6 +15,7 @@ export { AcpClient, AcpAgentAdapter } from "./adapters/acp-client";
 export { ClaudeAdapter } from "./adapters/claude";
 export { ZCodeAdapter } from "./adapters/zcode";
 export { HermesAdapter } from "./adapters/hermes";
+export { CodexAdapter } from "./adapters/codex";
 
 if (import.meta.main) {
   if (process.argv[2] === "computer-use-mcp") {

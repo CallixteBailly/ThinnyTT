@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { ApprovalRequest } from "@thinnytt/shared";
+import { isReadOnlyAgent, type ApprovalRequest } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { useT, type Translate, type UiLang } from "../i18n";
 import { AGENT_LABELS, formatRelativeTime, sessionSummaryLine } from "../projectUtils";
@@ -186,7 +186,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
                         <span>{t("since")}</span>
                       </span>
                     </button>
-                    {state === "failed" && (
+                    {state === "failed" && !isReadOnlyAgent(session.agentType) && (
                       <div className="srow-actions">
                         <button
                           type="button"

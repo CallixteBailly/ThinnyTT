@@ -1364,8 +1364,14 @@ async function handleApiRequest(
     }
     // A tool an unknown name would reach no adapter for: refused before anything reads it. The
     // mapped record binds the names to the union: a tool added to `AgentType` without a line here
-    // is a compile error, never a 400 to a tool the daemon has.
-    const agentTools: { [K in AgentType]: K } = { claude: "claude", zcode: "zcode", hermes: "hermes", acp: "acp" };
+    // is a compile error, never a 400 to a tool the daemon has. Codex starts no turn: no order is
+    // previewed for it.
+    const agentTools: { [K in Exclude<AgentType, "codex">]: K } = {
+      claude: "claude",
+      zcode: "zcode",
+      hermes: "hermes",
+      acp: "acp",
+    };
     const agentType = typeof body.agentType === "string" ? body.agentType : undefined;
     if (agentType !== undefined && !(Object.values(agentTools) as string[]).includes(agentType)) {
       return jsonResponse(req, { error: "agentType must be one of the tools" }, 400);
@@ -1909,6 +1915,7 @@ async function handleApiRequest(
         zcode: [...toolModels("zcode")],
         hermes: [...toolModels("hermes")],
         acp: [],
+        codex: [],
       },
       ...(projectId ? { use: orchestrator.db.specialistUseOf(projectId) } : {}),
     } satisfies SpecialistsOverview);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ACTION_STATUSES, plainExcerpt, type ActionStatus, type ProjectAction, type ProjectActionsView, type SessionRecord, type WorkStage } from "@thinnytt/shared";
+import { ACTION_STATUSES, isReadOnlyAgent, plainExcerpt, type ActionStatus, type ProjectAction, type ProjectActionsView, type SessionRecord, type WorkStage } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { failureLine } from "../../failureLine";
 import { labelColon, useLang, useT, type TKey } from "../../i18n";
@@ -286,7 +286,7 @@ export const ActionsBoard: React.FC<ActionsBoardProps> = ({
           <button type="button" className="mini-btn" disabled={!idle} onClick={() => onOpen(session.id)}>
             {t("open")}
           </button>
-          {state === "error" ? (
+          {state === "error" && !isReadOnlyAgent(session.agentType) ? (
             <button type="button" className="mini-btn" disabled={!idle || retrying} onClick={() => onResumeSession?.(session.id)}>
               {retrying ? t("sessionResuming") : t("sessionResume")}
             </button>

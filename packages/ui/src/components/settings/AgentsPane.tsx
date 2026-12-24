@@ -42,6 +42,7 @@ function withModel(
     zcode: models?.zcode ?? "",
     hermes: models?.hermes ?? "",
     acp: models?.acp ?? "",
+    codex: models?.codex ?? "",
     [agent]: value,
   };
 }
@@ -84,6 +85,8 @@ export const AgentsPane: React.FC = () => {
     wanted !== undefined &&
     !wanted.installed &&
     !(wanted.agentType === "acp" && !acpCommand.trim());
+  // Codex is read from its app: the table of the detection says so under its heading, once found.
+  const codexInstalled = agents.some((agent) => agent.agentType === "codex" && agent.installed);
 
   return (
     <div className="settings-column">
@@ -193,7 +196,10 @@ export const AgentsPane: React.FC = () => {
         />
       </SettingGroup>
 
-      <SettingGroup title={t("agentDetection")}>
+      <SettingGroup
+        title={t("agentDetection")}
+        hint={codexInstalled ? s("codexReadOnlyNote") : undefined}
+      >
         <SettingBlock flush>
           <div className="set-scroll">
             <table className="table set-table">

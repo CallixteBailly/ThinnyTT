@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  isReadOnlyAgent,
   isSessionVisibleInSlime,
   plainExcerpt,
   type ApprovalRequest,
@@ -387,7 +388,9 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   const failed = session.status === "error";
   // Why the session is in error, when the daemon read its cause.
   const cause = failed ? failureLine(session, lang) : null;
-  const showComposer = Boolean(onSendSessionMessage) && session.status !== "archived";
+  // A session of Codex is read from its app: no order, no stop, no retry and no schedule leaves from here.
+  const readOnly = isReadOnlyAgent(session.agentType);
+  const showComposer = Boolean(onSendSessionMessage) && session.status !== "archived" && !readOnly;
   const showJump = tab === "transcript" && !pinned;
 
   const tabs: { id: SessionTab; label: string }[] = [
@@ -435,7 +438,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           {cause && <p className="session-cause">{cause}</p>}
         </div>
         <div className="session-actions">
-          {onScheduleSession && (
+          {onScheduleSession && !readOnly && (
             <button
               type="button"
               className="btn btn-sm"
@@ -444,7 +447,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
               {ntr(lang, "scheduleThisTask")}
             </button>
           )}
-          {!showComposer && isRunning && (
+          {!showComposer && !readOnly && isRunning && (
             <button
               type="button"
               className="btn btn-sm btn-danger"
@@ -456,7 +459,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
             </button>
           )}
           {/* The head keeps the same actions on every tab: the error block of the transcript offers its own retry. */}
-          {failed && (
+          {failed && !readOnly && (
             <button
               type="button"
               className="btn btn-sm"
@@ -646,7 +649,15 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           )}
         </div>
 
-        {(commandReply && tab === "transcript") || showComposer ? (
+        {readOnly && tab === "transcript" ? (
+          <div className="session-foot">
+            <div className="session-foot-inner">
+              <p className="composer-reply" role="status">
+                {ntr(lang, "codexReadOnlyNote")}
+              </p>
+            </div>
+          </div>
+        ) : (commandReply && tab === "transcript") || showComposer ? (
           <div className="session-foot">
             <div className="session-foot-inner">
               {commandReply && tab === "transcript" && (

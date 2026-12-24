@@ -123,6 +123,7 @@ export function buildModelsCatalog(assistantKeySaved: boolean): ModelsCatalogPay
     zcode: dedupeStrings([...zcodeLocal, ...AGENT_MODEL_PRESETS.zcode]),
     hermes: dedupeStrings([...hermesLocal, ...AGENT_MODEL_PRESETS.hermes]),
     acp: [...AGENT_MODEL_PRESETS.acp],
+    codex: [...AGENT_MODEL_PRESETS.codex],
   };
 
   const providers: Record<JarvisProvider, string[]> = {

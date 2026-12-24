@@ -305,6 +305,7 @@ NSString *ThinnyQuickAgentName(NSString *agentType) {
     if ([lower isEqualToString:@"zcode"]) return @"ZCode";
     if ([lower isEqualToString:@"hermes"]) return @"Hermes";
     if ([lower isEqualToString:@"acp"]) return @"ACP";
+    if ([lower isEqualToString:@"codex"]) return @"Codex";
     return agentType.length > 0 ? agentType : ThinnyT(ThinnyTextAgent);
 }
 
