@@ -94,7 +94,7 @@ Read on the tree `05b8c26` (2026-12-20) and on his machine the same evening. The
 
 ### The inventory
 
-- **A. One scanner over the files, computed when a page asks for it (chosen).** `harness-inventory.ts`: a pure function over a file system it is given, kept 30 seconds by the daemon.
+- **A. One scanner over the files, computed when a page asks for it (chosen).** `harness-inventory.ts`: a pure function over a file system it is given, kept 60 seconds by the daemon.
 - B. A table filled at start: the start already takes seconds, and the table is false as soon as a file moves.
 - C. Ask each agent its list (`claude plugin list`, `zcode skills list`): one process each, formats that are not documented, and nothing lists hooks or commands.
 
@@ -380,7 +380,7 @@ Each says where it changes.
 6. The figures of a subagent stay its own, the usage report counts it: no roll-up anywhere.
 7. Deleting a mother deletes its subagents: `deleteSession`.
 8. A subagent of Claude Code kept in the file of its mother (`isSidechain`) is not shown: `loadDiscoveredMessages` of `claude.ts`.
-9. The inventory is read from the files when a page asks, kept 30 seconds, and never reads an `env` block: `HARNESS_TTL_MS`, the reader of settings in `harness-inventory.ts`.
+9. The inventory is read from the files when a page asks, kept 60 seconds, and never reads an `env` block: `HARNESS_TTL_MS`, the reader of settings in `harness-inventory.ts`.
 10. A definition lives in ThinnyTT; its file in an agent tool is marked and never replaces another: `exportSubagentFile` in `subagents.ts`.
 11. A definition available goes to every session Claude Code that ThinnyTT launches: `acceptsInlineSubagents` in `claude.ts`.
 12. The assistant delegates by creating a session of its own: the tool `delegate` in `jarvis.ts`.

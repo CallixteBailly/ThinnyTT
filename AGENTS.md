@@ -1,34 +1,18 @@
-# Repository Guidelines
+# ThinnyTT
 
-## Project Structure
+macOS, Command Line Tools, Bun 1.2+. Run `bun install` at the root, then
+`bun run dev:daemon` and `bun run dev:ui` (5173) in separate terminals.
 
-ThinnyTT is a macOS app with three Bun workspaces. Each keeps source in `src/` and tests in `tests/`.
-
-- `packages/shared` defines HTTP and WebSocket contracts, shared types, and Slime state transitions. Start here when changing messages exchanged by the daemon and UI.
-- `packages/daemon` runs the local server, SQLite storage, agent adapters, and Jarvis supervisor.
-- `packages/ui` contains the React console. Put components in `src/components/` and static assets in `public/`.
-- `macos/ThinnyShell` hosts the Objective-C shell, floating Slime, voice controls, and WKWebView. Native and bundle integration tests live in the repository’s top-level `tests/`.
-
-## Development and Build Commands
-
-Use macOS with Apple Command Line Tools, Bun 1.2 or newer, and a local agent such as Claude Code. Run commands from the repository root.
-
-- `bun install` installs workspace dependencies.
-- Run `bun run dev:daemon` and `bun run dev:ui` in separate terminals. Vite serves the console on port 5173.
-- `bun run typecheck` checks all three workspaces with strict TypeScript settings.
-- `bun run build:app` builds the macOS bundle. Launch it with `open dist/ThinnyTT.app`.
-
-## Coding Style and Naming
-
-Use two-space indentation, double quotes, and semicolons in TypeScript. Use PascalCase for React components and camelCase for functions and hooks, such as `useProjectJournal`. Import shared contracts from `@thinnytt/shared`. The root package defines no lint or formatting script.
-
-## Testing
-
-Use `bun:test` and name files `*.test.ts` or `*.test.tsx`. Add regression cases in the affected workspace. Run `bun run test` for all workspace suites or `bun test packages/ui/tests/actions-board.test.tsx` for one file. Rebuild the app before running `bun run test:e2e` so bundle checks exercise your changes.
-
-## Commits and Pull Requests
-
-Follow recent commits with a lowercase prefix, optional scope, and concise French summary, such as `fix(ui): conserver la session sélectionnée`. Describe the behavior change, link relevant issues, and list checks run. Include screenshots for visible changes.
+- Write code, comments, tests and agent instructions in English. Keep localized UI strings in their target language.
+- For HTTP/WS changes, start in `packages/shared` (`@thinnytt/shared`), then check `daemon` and `ui`.
+- Strict TypeScript, two spaces, double quotes, semicolons. PascalCase components,
+  camelCase functions and hooks. Add `bun:test` regressions under each workspace's `tests/` (`*.test.ts` or `*.test.tsx`).
+- Target a workspace with `bun run agent check ui` (see [agent commands](.agents/README.md)).
+  Run `bun run typecheck` and `bun run test` across workspaces.
+  For macOS, run `bun run build:app && bun run test:e2e`.
+- Load only relevant skills from `.agents/skills/`. Avoid bulk reads of
+  `skills/` (bundled catalog), `docs/` and `dist/`. Summarize logs.
+- Use a lowercase commit prefix, optional scope and short French summary. Include behavior, issues, checks and UI screenshots in PRs.
 
 <!-- codebase-memory-mcp:start -->
 ## Code Discovery for Agents

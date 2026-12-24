@@ -12,6 +12,7 @@ import {
   type BandState,
 } from "../simpleBoard";
 import { IconChevron } from "./Icons";
+import { Chibi } from "./Chibi";
 
 /** The figures of the rows follow the clock while the list is shown. */
 const CLOCK_TICK_MS = 30_000;
@@ -133,7 +134,7 @@ export const SimpleBoard: React.FC<SimpleBoardProps> = ({
   if (sessions.length === 0) {
     return (
       <div className="strips-empty">
-        <div className="slime-blob is-idle" aria-hidden="true" />
+        <Chibi mood="idle" />
         <p>{t("noOpenSessions")}</p>
       </div>
     );

@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SETTINGS, type ByokProvidersPayload, type ThinnySettings } from "@thinnytt/shared";
 import { SETTINGS_TABS, SettingsPanel, type SettingsTab } from "../src/components/SettingsPanel";
 import { withProgram } from "../src/components/settings/AgentsPane";
+import { SkillsPane } from "../src/components/settings/SkillsPane";
+import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
 import { LangProvider, type UiLang } from "../src/i18n";
 
 // The pages of the settings, one per subject as T3 Code and Paseo have them: what each shows
@@ -121,6 +125,8 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
   ],
   skills: ['id="set-skill-auto"', 'id="set-skill-model-choice"'],
   inventory: [],
+  marketplace: ['class="mk-actions"'],
+  automations: ['id="set-hooks-enabled"'],
   projects: [],
   plugins: [
     'id="set-outlook-client-id"',
@@ -147,23 +153,27 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
 const EVERY_ROW = Object.values(OWN_ROWS).flat();
 
 describe("the pages of the settings", () => {
-  test("are sixteen, in a view that has no box with a save button", () => {
+  test("render every page without a global save form", () => {
     for (const tab of PAGES) {
       const html = render(tab);
-      expect(html).not.toContain("<form");
-      expect(html).not.toContain('type="submit"');
+      if (tab === "marketplace") {
+        expect(html.match(/<form class="mk-actions"/g)).toHaveLength(2);
+      } else {
+        expect(html).not.toContain("<form");
+        expect(html).not.toContain('type="submit"');
+      }
       expect(html).not.toContain("modal");
-      expect(html.match(/class="settings-pane"/g)).toHaveLength(16);
+      expect(html.match(/class="settings-pane"/g)).toHaveLength(PAGES.length);
     }
   });
 
-  test("open one, and keep the fifteen others hidden and empty until they are opened", () => {
+  test("open one page and keep the others hidden and empty until opened", () => {
     for (const tab of PAGES) {
       const html = render(tab);
       expect(html).toContain(
         `<section id="settings-pane-${tab}" aria-labelledby="settings-tab-${tab}" class="settings-pane">`,
       );
-      expect(html.match(/ hidden=""/g)).toHaveLength(15);
+      expect(html.match(/ hidden=""/g)).toHaveLength(PAGES.length - 1);
     }
   });
 
@@ -205,13 +215,14 @@ describe("what each page holds", () => {
     expect(general).not.toContain("Depuis le téléphone");
   });
 
-  test("Apparence holds the colours of the console and its two themes", () => {
+  test("Apparence holds the colours of the console, its two themes and its chibi", () => {
     const appearance = pane(render("appearance"), "appearance");
     expect(appearance).toContain("Apparence");
     expect(appearance).toContain("Thème en clair");
     expect(appearance).toContain("Thème en sombre");
     expect(appearance).not.toContain("Langue");
-    expect(appearance.match(/role="radio"/g)).toHaveLength(9);
+    // Nine themes and six chibis, each chosen by a radio.
+    expect(appearance.match(/role="radio"/g)).toHaveLength(15);
   });
 
   test("Notifications holds Telegram and WhatsApp, and leaves Outlook to Plugins", () => {
@@ -347,5 +358,49 @@ describe("what could be set nowhere in the settings", () => {
     expect(assistant).toContain("Personal writing style");
     const agents = pane(render("agents", { lang: "en" }), "agents");
     expect(agents).toContain("Programs");
+  });
+});
+
+describe("the page Compétences", () => {
+  /** The pane alone, in the providers it needs: the language, and a settings bag that answers nothing. */
+  function renderSkills(lang: UiLang): string {
+    const bag: SettingsBag = {
+      settings: { ...DEFAULT_SETTINGS },
+      agents: [],
+      change: async () => true,
+      status: { catalog: null, assistantKeySaved: false, computerUse: null, byok: null },
+      setAssistantKeySaved: () => undefined,
+      setComputerUse: () => undefined,
+      setByok: () => undefined,
+    };
+    const element: ReactElement = createElement(SkillsPane, {
+      onOpenInventory: () => undefined,
+    });
+    return renderToStaticMarkup(
+      createElement(LangProvider, { lang }, createElement(SettingsProvider, { value: bag }, element)),
+    ).replaceAll("&#x27;", "'");
+  }
+
+  test("points to the inventory instead of the list of the installed", () => {
+    const french = renderSkills("fr");
+    expect(french).toContain(
+      "Les compétences installées dans tes outils, celles de tes projets et de leurs dossiers sont dans l'inventaire.",
+    );
+    expect(french).toContain(">Ouvrir l'inventaire</button>");
+    expect(french).not.toContain("Compétences installées");
+    expect(french).not.toContain("Mes compétences");
+    const english = renderSkills("en");
+    expect(english).toContain(
+      "The skills installed in your tools, those of your projects and of their folders are in the inventory.",
+    );
+    expect(english).toContain(">Open the inventory</button>");
+    expect(english).not.toContain("Installed skills");
+    expect(english).not.toContain("My skills only");
+  });
+
+  test("asks the daemon for no installed skill: its source holds no call of listSkills", () => {
+    const uiRoot = new URL("..", import.meta.url).pathname;
+    const source = readFileSync(join(uiRoot, "src/components/settings/SkillsPane.tsx"), "utf8");
+    expect(source.includes("listSkills")).toBe(false);
   });
 });

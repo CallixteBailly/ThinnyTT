@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)slimePanelDidRequestToggleLanguage:(SlimePanelController *)controller;
 - (void)slimePanelDidRequestSyncSessions:(SlimePanelController *)controller;
 - (void)slimePanelDidRequestHideSlime:(SlimePanelController *)controller;
+/// The owner chose the chibi that floats on the desktop: the identifier of one of ThinnyChibiAll().
+- (void)slimePanel:(SlimePanelController *)controller didRequestAvatar:(NSString *)avatar;
 @end
 
 @interface SlimePanelController : NSObject
@@ -34,6 +36,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)updateVoiceState:(NSString *)voiceState; // "idle", "listening", "thinking", "speaking"
 - (void)updateAudioLevel:(float)level;
 - (void)updateJarvisDisplayText:(NSString *)text isLiveTranscript:(BOOL)isLive;
+/// Plays a clip of the chibi shown. A clip it does not have plays nothing.
+- (void)playClip:(NSString *)clip;
 /// Re-applies every translatable label after the interface language changed (FR / EN).
 - (void)refreshLocalizedStrings;
 

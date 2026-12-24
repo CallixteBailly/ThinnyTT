@@ -19,6 +19,7 @@ import {
   type McpServerSpec,
   type SessionOpening,
   type StartTurnOptions,
+  type InlineSubagent,
   type TurnHandle,
   type TurnResult,
 } from "./types";
@@ -115,9 +116,11 @@ export function buildClaudeArgs(input: {
   sessionId: string;
   /** `--resume` the session, or start it under `--session-id`. */
   resume: boolean;
+  pluginDirs?: readonly string[];
   mcpServers?: readonly McpServerSpec[];
   /** Tools kept away from the agent: whole MCP servers, named `mcp__<server>`. */
   deniedTools?: readonly string[];
+  subagents?: readonly InlineSubagent[];
 }): string[] {
   const args = [
     input.binaryPath,
@@ -136,6 +139,26 @@ export function buildClaudeArgs(input: {
     args.push("--model", input.model.trim());
   }
   args.push(...(input.resume ? ["--resume", input.sessionId] : ["--session-id", input.sessionId]));
+  if (input.subagents?.length) {
+    // Leave room for the order, MCP arguments and environment in the process argument limit.
+    const maxBytes = 120_000;
+    const entries: string[] = [];
+    let bytes = 2;
+    for (const item of input.subagents) {
+      const entry = `${JSON.stringify(item.slug)}:${JSON.stringify({
+        description: item.description,
+        prompt: item.prompt,
+        ...(item.tools?.length ? { tools: item.tools } : {}),
+        ...(item.model ? { model: item.model } : {}),
+      })}`;
+      const entryBytes = Buffer.byteLength(entry) + Number(entries.length > 0);
+      if (bytes + entryBytes > maxBytes) break;
+      entries.push(entry);
+      bytes += entryBytes;
+    }
+    if (entries.length > 0) args.push("--agents", `{${entries.join(",")}}`);
+  }
+  for (const dir of input.pluginDirs ?? []) args.push("--plugin-dir", dir);
   if (input.mcpServers && input.mcpServers.length > 0) {
     // Each server is given as one JSON string, and its tools are all allowed up front. Both
     // options take several values, so they close the line.
@@ -157,6 +180,7 @@ export class ClaudeAdapter implements AgentAdapter {
   public readonly agentType = "claude" as const;
   public readonly acceptsMcpServers = true;
   public readonly acceptsDeniedTools = true;
+  public readonly acceptsInlineSubagents = true;
   private readonly getBinary: () => string;
   private readonly projectsDir: string;
 
@@ -804,6 +828,8 @@ export class ClaudeAdapter implements AgentAdapter {
         resume: Boolean(opts.nativeSessionId),
         mcpServers: opts.mcpServers,
         deniedTools: opts.deniedTools,
+        pluginDirs: opts.pluginDirs,
+        subagents: opts.subagents,
       });
       if (!opts.nativeSessionId) {
         opts.callbacks.onNativeSessionId?.(resolvedNativeId);

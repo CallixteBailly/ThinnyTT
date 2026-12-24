@@ -20,6 +20,8 @@ const READING_TOOLS: ReadonlySet<string> = new Set([
   "computer_find_elements",
   "computer_screenshot",
   "list_schedules",
+  "list_hooks",
+  "list_commands",
   "list_actions",
 ]);
 
@@ -33,6 +35,11 @@ export const MAX_IDENTICAL_ACTION_CALLS = 3;
  */
 export const ORDER_TOOLS: Readonly<Record<string, number>> = {
   create_session: 1,
+  delegate: 1,
+  save_skill: 1,
+  promote_learned_skill: 1,
+  create_subagent: 1,
+  set_goal: 1,
   continue_session: 1,
   send_order: 1,
   approve_request: 1,
@@ -40,6 +47,10 @@ export const ORDER_TOOLS: Readonly<Record<string, number>> = {
   close_session: 1,
   archive_session: 1,
   create_schedule: 1,
+  create_hook: 1,
+  delete_hook: 1,
+  create_command: 1,
+  delete_command: 1,
   create_action: 1,
   set_schedule_enabled: 1,
   delete_schedule: 1,

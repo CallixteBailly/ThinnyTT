@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { SessionMessage, SessionStatus } from "@thinnytt/shared";
+import type { SessionMessage, SessionStatus, ThinnySettings } from "@thinnytt/shared";
 import { DEFAULT_SETTINGS, isSessionVisibleInSlime } from "@thinnytt/shared";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -439,6 +439,11 @@ describe("ThinnyDatabase", () => {
     expect(updatedSettings.language).toBe("en");
     expect(updatedSettings.agentBinaries.claude).toBe("/usr/local/bin/claude");
     expect(updatedSettings.agentBinaries.hermes).toBe(DEFAULT_SETTINGS.agentBinaries.hermes);
+    // The chibi is kept as it comes when the settings know it, and falls back to the Slime otherwise.
+    expect(updatedSettings.avatar).toBe(DEFAULT_SETTINGS.avatar);
+    expect(db.updateSettings({ avatar: "cat" }).avatar).toBe("cat");
+    expect(db.getSettings().avatar).toBe("cat");
+    expect(db.updateSettings({ avatar: "dragon" } as unknown as Partial<ThinnySettings>).avatar).toBe("slime");
   });
 
   test("reads the last messages of a session, answered in ascending date", () => {

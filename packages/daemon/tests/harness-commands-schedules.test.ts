@@ -130,6 +130,7 @@ describe("Slash commands of the composer", () => {
     expect(parseCommand("/a/b")).toBeNull();
 
     expect(isSessionCommand("/pause")).toBe(true);
+    expect(isSessionCommand("/loop Check records")).toBe(true);
     expect(isSessionCommand("/Nope")).toBe(false);
     expect(isSessionCommand("pause")).toBe(false);
     expect(SESSION_COMMANDS.map((command) => command.name)).toEqual([
@@ -279,19 +280,23 @@ describe("Session objective, full output, commands and search over HTTP", () => 
     // The objective follows its route: set while the turn runs, paused, resumed, reached, removed.
     const set = await help(handle, `${sessionPath}/goal`, {
       method: "PUT",
-      body: JSON.stringify({ objective: "Fix the weekly report", maxRounds: 3 }),
+      body: JSON.stringify({ objective: "Fix the weekly report", maxRounds: 3, maxCostUsd: 2, maxMinutes: 45, verifyCommand: "fixture-check" }),
     });
     expect(set.status).toBe(200);
     expect(((await set.json()) as { goal: { phase: string; maxRounds: number; roundsStarted: number } }).goal).toMatchObject({
       phase: "active",
       maxRounds: 3,
+      maxCostUsd: 2,
+      maxMinutes: 45,
+      verifyCommand: "fixture-check",
     });
     const paused = await help(handle, `${sessionPath}/goal/pause`, { method: "POST" });
     expect(((await paused.json()) as { goal: { phase: string } }).goal.phase).toBe("paused");
-    const resumed = await help(handle, `${sessionPath}/goal/resume`, { method: "POST", body: JSON.stringify({ maxRounds: 5 }) });
+    const resumed = await help(handle, `${sessionPath}/goal/resume`, { method: "POST", body: JSON.stringify({ maxRounds: 5, maxCostUsd: 3 }) });
     expect(((await resumed.json()) as { goal: { phase: string; maxRounds: number } }).goal).toMatchObject({
       phase: "active",
       maxRounds: 5,
+      maxCostUsd: 3,
     });
     const detail = (await (await help(handle, sessionPath)).json()) as {
       goal: { objective: string } | null;

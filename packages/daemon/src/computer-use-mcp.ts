@@ -1,5 +1,6 @@
 import { computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
-import { COMPUTER_USE_MCP_NAME, requestComputerUse, type ComputerUseIpcReply } from "./computer-use-ipc";
+import { THINNY_TOOL_SCHEMAS } from "./thinny-tools";
+import { COMPUTER_USE_MCP_NAME, requestComputerUse, type ComputerUseIpcReply, type ComputerUseIpcRequest } from "./computer-use-ipc";
 
 /** The MCP protocol versions this server speaks. The newest is the one it answers with. */
 const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
@@ -21,16 +22,16 @@ const INSTRUCTIONS = [
  * The tools as the MCP protocol carries them. The schema of the input travels under `inputSchema`:
  * a client that finds anything else there refuses the whole list, and the agent gets no tool.
  */
-function mcpTools(): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> {
-  return computerUseToolSchemas().map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    inputSchema: tool.input_schema,
-  }));
+function mcpTools(thinnyOnly: boolean): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> {
+  if (thinnyOnly) return THINNY_TOOL_SCHEMAS;
+  return [
+    ...computerUseToolSchemas().map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.input_schema })),
+    ...THINNY_TOOL_SCHEMAS,
+  ];
 }
 
 /** Asks the daemon for one action or batch, on its local socket. */
-export type ComputerUseSocketCall = (request: { action?: unknown; batch?: unknown }) => Promise<ComputerUseIpcReply>;
+export type ComputerUseSocketCall = (request: Omit<ComputerUseIpcRequest, "id">) => Promise<ComputerUseIpcReply>;
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -53,12 +54,17 @@ function recordOf(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-async function callTool(params: Record<string, unknown>, call: ComputerUseSocketCall): Promise<unknown> {
+async function callTool(params: Record<string, unknown>, call: ComputerUseSocketCall, thinnyOnly: boolean): Promise<unknown> {
   const name = typeof params.name === "string" ? params.name : "";
   const args = params.arguments;
   let reply: ComputerUseIpcReply;
   try {
-    if (name === "computer_batch") {
+    if (name.startsWith("thinny_")) {
+      if (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args))) return toolError("Malformed ThinnyTT arguments");
+      reply = await call({ thinnyTool: { name, args: recordOf(args) } });
+    } else if (thinnyOnly) {
+      return toolError(`Unknown ThinnyTT tool: ${name}`);
+    } else if (name === "computer_batch") {
       reply = await call({ batch: args ?? {} });
     } else {
       const action = computerRequestFromTool(name, args);
@@ -76,7 +82,7 @@ async function callTool(params: Record<string, unknown>, call: ComputerUseSocket
  * The reply to one JSON-RPC message, or null when there is none to send (a notification).
  * Only `tools/call` reaches the socket; listing and negotiating are answered here.
  */
-export async function handleMcpMessage(message: unknown, call: ComputerUseSocketCall): Promise<unknown> {
+export async function handleMcpMessage(message: unknown, call: ComputerUseSocketCall, thinnyOnly = false): Promise<unknown> {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return rpcError(null, INVALID_REQUEST, "Invalid Request");
   }
@@ -94,15 +100,15 @@ export async function handleMcpMessage(message: unknown, call: ComputerUseSocket
         protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : SUPPORTED_PROTOCOL_VERSIONS.at(-1),
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: INSTRUCTIONS,
+        instructions: thinnyOnly ? "ThinnyTT tools for skills, subagents and reusable commands." : INSTRUCTIONS,
       });
     }
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: mcpTools() });
+      return rpcResult(id, { tools: mcpTools(thinnyOnly) });
     case "tools/call":
-      return hasId ? rpcResult(id, await callTool(params, call)) : null;
+      return hasId ? rpcResult(id, await callTool(params, call, thinnyOnly)) : null;
     case "notifications/initialized":
     case "notifications/cancelled":
     case "notifications/roots/list_changed":
@@ -128,6 +134,7 @@ export function socketArg(args: string[]): string {
  */
 export async function runComputerUseMcpServer(args: string[]): Promise<void> {
   const socketPath = socketArg(args);
+  const thinnyOnly = args.includes("--thinny-only");
   if (!socketPath) {
     console.error("usage: thinny-daemon computer-use-mcp --socket <path>");
     process.exit(2);
@@ -143,7 +150,7 @@ export async function runComputerUseMcpServer(args: string[]): Promise<void> {
     queue = queue.then(async () => {
       let reply: unknown = null;
       try {
-        reply = await handleMcpMessage(JSON.parse(text), call);
+        reply = await handleMcpMessage(JSON.parse(text), call, thinnyOnly);
       } catch (err) {
         reply = err instanceof SyntaxError
           ? rpcError(null, PARSE_ERROR, "Parse error")

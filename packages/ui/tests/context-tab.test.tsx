@@ -460,3 +460,10 @@ describe("the tab Contexte", () => {
     expect(models).toContain("Modèles par étape");
   });
 });
+
+test("the preview labels a delegated subagent block", () => {
+  const html = render("fr", createElement(OrderPreviewView, {
+    preview: { ...preview, blocks: [{ name: "subagent", side: "before", chars: 80 }] },
+  }));
+  expect(html).toContain("Sous-agent");
+});

@@ -1,0 +1,5 @@
+name = "tt-cost"
+description = "Audit the context cost of a ThinnyTT workflow."
+developer_instructions = """
+Work read-only. Separate startup, per-turn and on-demand context. Use bun run agent budget for repository instructions. For daemon prompts, trace buildOrder and repeated blocks using a sanitized fixture. Quantify the largest contributors with units, propose a measurable reduction and name a regression check. Use provider data for billing estimates.
+"""

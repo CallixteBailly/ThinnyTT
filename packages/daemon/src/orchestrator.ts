@@ -1,7 +1,17 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { MarketplaceService } from "./marketplace-service";
+import type { FetchImpl } from "./marketplace";
+import { closeSync, constants, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
+  SUBAGENTS_INLINE_MAX,
+  resolveCommand,
+  type CommandRecord,
+  type HookAction,
+  type SubagentDefinition,
+  type SubagentDraft,
+  type SubagentPatch,
+  type SubagentExportTool,
   ACTION_STATUSES,
   ACTIONS_DONE_SHOWN,
   CONTEXT_FILE_NAMES,
@@ -80,6 +90,8 @@ import { ZCodeAdapter } from "./adapters/zcode";
 import { readBuildStamp, type BuildStamp } from "./build-stamp";
 import { COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
+import { HookRunner, type HookContext } from "./hooks";
+import { commandDraft } from "./automations";
 import { stoppedSubtitle } from "./computer-use-guard";
 import { parseCommand, SESSION_COMMANDS } from "./commands";
 import { getDefaultDbPath, holdsOnlyImportedMessages, ThinnyDatabase, type SessionListFilters, type UpsertDiscoveredSessionInput } from "./db";
@@ -87,10 +99,13 @@ import {
   buildGoalRoundPrompt,
   goalRoundCapMessage,
   isGoalReached,
+  normalizeGoalCap,
   normalizeGoalMaxRounds,
+  normalizeGoalVerifyCommand,
   normalizeGoalObjective,
   summarizeUsage,
 } from "./harness";
+import { runGoalVerifier, type GoalVerifyRunner } from "./goal-verifier";
 import {
   createGitBranch,
   createGitWorktree,
@@ -155,7 +170,18 @@ import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { closesWithReport } from "./task-recap";
 import { buildOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
-import { buildHarnessInventory, maskSecrets, readHarnessFiles, thinnyHarnessItems } from "./harness-inventory";
+import {
+  definitionFromFile,
+  exportedToolsOf,
+  isSubagentExportTool,
+  nextSlug,
+  normalizeSubagentPatch,
+  removeSubagentExport,
+  SUBAGENT_SKILLS_MAX,
+  writeSubagentExport,
+} from "./subagents";
+import { savedSkillName, SAVE_SKILL_BODY_MAX, writeSavedSkill } from "./skill-writer";
+import { buildHarnessInventory, maskSecrets, readFrontMatter, readHarnessFiles, thinnyHarnessItems } from "./harness-inventory";
 import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-report";
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
@@ -228,7 +254,11 @@ export function workspacePathOf(dbPath: string): string {
 /** `standby`: the always-on microphone is armed and waits for its wake phrase. */
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking" | "standby";
 
+type GoalInput = { objective: unknown; maxRounds?: unknown; maxCostUsd?: unknown; maxMinutes?: unknown; verifyCommand?: unknown };
+
 export interface OrchestratorOptions {
+  verifyRunner?: GoalVerifyRunner;
+  fetchImpl?: FetchImpl;
   db: ThinnyDatabase;
   adapters?: Partial<Record<AgentType, AgentAdapter>>;
   autoDiscoverOnInit?: boolean;
@@ -255,6 +285,7 @@ export interface OrchestratorOptions {
 }
 
 export interface CreateSessionInput {
+  subagentSlug?: string;
   projectId?: string;
   cwd?: string;
   agentType?: AgentType;
@@ -342,8 +373,10 @@ function sameFolder(a: string, b: string): boolean {
 
 export class ThinnyOrchestrator {
   public readonly db: ThinnyDatabase;
+  public readonly marketplace: MarketplaceService;
   public readonly computerUse: ComputerUseService;
   /** Creates, changes and runs the scheduled tasks. */
+  public readonly hooks: HookRunner;
   public readonly schedules: ScheduleRunner;
   /** The skills bundled with ThinnyTT, briefed to the agent with the orders they answer. */
   public readonly skillBase: SkillBase;
@@ -417,7 +450,12 @@ export class ThinnyOrchestrator {
   private readonly harnessInventories = new Map<string, { at: number; inventory: HarnessInventory }>();
   private settling = false;
 
+  private readonly verifyRunner?: GoalVerifyRunner;
+  private readonly goalContinuations = new Map<string, AbortController>();
+  private goalWorkStopping = false;
+
   constructor(options: OrchestratorOptions) {
+    this.verifyRunner = options.verifyRunner;
     this.db = options.db;
     this.autoDiscoverOnInit = options.autoDiscoverOnInit ?? true;
     this.schedulerEnabled = options.scheduler ?? false;
@@ -425,6 +463,11 @@ export class ThinnyOrchestrator {
     this.now = options.now ?? (() => Date.now());
     this.turnIdleTimeoutMs = options.turnIdleTimeoutMs ?? null;
     this.skillBase = options.skillBase ?? new SkillBase(options.skillBaseDir ?? "");
+    this.marketplace = new MarketplaceService(this.db.marketplace, harnessHome, () => {
+      this.skillBase.refresh();
+      this.harnessInventories.clear();
+    }, options.fetchImpl);
+    this.skillBase.extraSources = () => this.marketplace.extraSources();
     this.specialists = new SpecialistRegistry(this.db, { now: () => this.now() });
     this.buildStamp = options.buildStamp === undefined ? readBuildStamp() : options.buildStamp;
     this.projectMemory = new ProjectMemory(this.db, { now: () => this.now() });
@@ -487,7 +530,20 @@ export class ThinnyOrchestrator {
       now: () => this.now(),
     });
 
+    this.db.automations.onCommandsChanged = () => this.emit({ type: "commands.updated", payload: null });
+    this.db.automations.onHooksChanged = (hookId) => this.emit({ type: "hooks.updated", payload: { hookId } });
+    this.hooks = new HookRunner({
+      db: this.db, now: () => this.now(),
+      workspace: () => {
+        const path = workspacePathOf(this.db.dbPath);
+        mkdirSync(path, { recursive: true });
+        return path;
+      },
+      order: (action, context, title, active) => this.deliverHookOrder(action, context, title, active),
+    });
+    this.onEvent(event => this.hooks.onDaemonEvent(event));
     this.schedules = new ScheduleRunner({
+      onRun: (schedule, run) => this.hooks.scheduleEvent(schedule, run),
       db: this.db,
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
@@ -518,7 +574,21 @@ export class ThinnyOrchestrator {
     }
   }
 
-  public async init(): Promise<void> {
+  private initialization: Promise<void> | null = null;
+
+  /** Shared by the owner and the HTTP server, including concurrent startup calls. */
+  public init(): Promise<void> {
+    return this.initialization ??= this.initialize().catch((error) => {
+      if (this.awakeTimer) clearInterval(this.awakeTimer);
+      this.awakeTimer = null;
+      throw error;
+    }).finally(() => {
+      this.initialization = null;
+    });
+  }
+
+  private startHeartbeat(): void {
+    if (this.awakeTimer) return;
     // The heartbeat of the Mac starts first: a wake lasts two minutes before a scheduled run trusts it.
     // It also keeps the promises to run a cut order again.
     this.awake.beat();
@@ -532,6 +602,10 @@ export class ThinnyOrchestrator {
       });
     }, AWAKE_BEAT_MS);
     this.awakeTimer.unref?.();
+  }
+
+  private async initialize(): Promise<void> {
+    this.startHeartbeat();
     await this.listAgents(true);
     if (this.autoDiscoverOnInit) {
       // The rows written before the daemon knew the parents are linked once, before the first
@@ -555,7 +629,8 @@ export class ThinnyOrchestrator {
   private closeStrandedSessions(): void {
     const stranded = this.db
       .listSessions()
-      .filter((session) => session.origin === "managed" && (session.status === "running" || session.status === "waiting_approval"));
+      .filter((session) => session.origin === "managed" && !this.activeTurns.has(session.id) &&
+        (session.status === "running" || session.status === "waiting_approval"));
     for (const session of stranded) {
       const updated =
         this.db.updateSession(session.id, {
@@ -974,8 +1049,10 @@ export class ThinnyOrchestrator {
           ...read.items,
           ...thinnyHarnessItems({
             sources: this.skillBase.sources(),
+            installed: this.db.marketplace.listInstalledExtensions("skill"),
             learned: this.db.listLearnedSkills(),
             specialists: this.specialists.list(),
+            definitions: this.db.listSubagents(),
           }),
         ],
         warnings: read.warnings,
@@ -1009,6 +1086,13 @@ export class ThinnyOrchestrator {
    * path), and a file of settings or of installs is never shown.
    */
   public readHarnessFile(path: string): HarnessFile | null {
+    const listed = this.listedHarnessFile(path);
+    if (!listed) return null;
+    const content = this.readListedHarnessFile(listed.path);
+    return content === null ? null : { path: listed.path, content: maskSecrets(content) };
+  }
+
+  private listedHarnessFile(path: string) {
     if (!isAbsolute(path)) return null;
     let asked: string;
     try {
@@ -1018,42 +1102,184 @@ export class ThinnyOrchestrator {
     }
     if (HARNESS_FILE_NAMES_REFUSED.has(basename(asked).toLowerCase())) return null;
     const home = harnessHome();
-    const reads = [
-      readHarnessFiles({ home, projectPath: null }),
-      ...this.db.listProjects().map((project) => readHarnessFiles({ home, projectPath: project.path || null })),
-    ];
-    for (const read of reads) {
-      const listed = read.items.some((item) => {
-        if (item.path === "") return false;
+    const projects = [null, ...this.db.listProjects().filter((project) => project.path)];
+    for (const project of projects) {
+      const inventory = readHarnessFiles({ home, projectPath: project?.path ?? null });
+      const item = inventory.items.find((candidate) => {
+        if (!candidate.path) return false;
         try {
-          return realpathSync(item.path) === asked;
+          return realpathSync(candidate.path) === asked;
         } catch {
           return false;
         }
       });
-      if (!listed) continue;
-      try {
-        if (!statSync(asked).isFile()) return null;
-      } catch {
-        return null;
-      }
-      let fd: number;
-      try {
-        fd = openSync(asked, "r");
-      } catch {
-        return null;
-      }
-      try {
-        const buffer = Buffer.alloc(HARNESS_READ_BYTES);
-        const bytes = readSync(fd, buffer, 0, HARNESS_READ_BYTES, 0);
-        return { path: asked, content: maskSecrets(buffer.toString("utf8", 0, bytes)) };
-      } catch {
-        return null;
-      } finally {
-        closeSync(fd);
-      }
+      if (item) return { path: asked, item, projectId: item.scope === "project" ? project?.id ?? null : null };
     }
     return null;
+  }
+
+  private readListedHarnessFile(path: string): string | null {
+    let fd: number;
+    try {
+      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch {
+      return null;
+    }
+    try {
+      if (!fstatSync(fd).isFile()) return null;
+      const buffer = Buffer.alloc(HARNESS_READ_BYTES);
+      const bytes = readSync(fd, buffer, 0, HARNESS_READ_BYTES, 0);
+      return buffer.toString("utf8", 0, bytes);
+    } catch {
+      return null;
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  public saveSkill(input: Record<string, unknown>, promotedFrom?: string) {
+    const name = typeof input.name === "string" ? savedSkillName(input.name) : null;
+    if (!name) return { ok: false as const, error: "A valid skill name is required" };
+    const body = typeof input.body === "string" ? input.body.trim().slice(0, SAVE_SKILL_BODY_MAX) : "";
+    if (!body) return { ok: false as const, error: "A skill body is required" };
+    const description = typeof input.description === "string" ? input.description : "";
+    const home = harnessHome();
+    if (!home) return { ok: false as const, error: "The skills store is unavailable" };
+    if (this.db.marketplace.listInstalledExtensions("skill").some((skill) => skill.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false as const, error: "A marketplace skill already uses this name" };
+    }
+    try {
+      const saved = writeSavedSkill(home, { name, description, body, promotedFrom });
+      this.skillBase.refresh();
+      this.harnessInventories.clear();
+      return { ok: true as const, saved };
+    } catch {
+      return { ok: false as const, error: "Could not write the skill in the ThinnyTT store" };
+    }
+  }
+
+  public promoteLearnedSkill(idOrName: string) {
+    const name = idOrName.trim().toLowerCase();
+    const skills = this.db.listLearnedSkills();
+    const skill = this.db.getLearnedSkill(idOrName) ?? skills.find((item) => item.name.toLowerCase() === name);
+    if (!skill) {
+      return { ok: false as const, notFound: true, error: `Learned skill not found. Available: ${skills.slice(0, 10).map((item) => item.name).join(", ") || "none"}.` };
+    }
+    const result = this.saveSkill({ name: skill.name, description: skill.description, body: skill.body }, skill.name);
+    return result.ok ? { ...result, skill } : { ...result, notFound: false };
+  }
+
+  public createSubagentByHand(input: unknown) {
+    try {
+      const draft = this.validateSubagentPatch(input);
+      if (!draft.name) throw new Error("A subagent name is required");
+      return { ok: true as const, subagent: this.insertSubagent({ ...draft, name: draft.name }, "by hand") };
+    } catch (error) {
+      return { ok: false as const, error: (error as Error).message };
+    }
+  }
+
+  public subagentFromSpecialist(id: string) {
+    const specialist = this.db.getSpecialist(id);
+    if (!specialist) return { ok: false as const, error: "Specialist not found" };
+    const draft = normalizeSubagentPatch({
+      name: specialist.name,
+      description: specialist.domain,
+      instructions: [specialist.mission, specialist.instructions].filter(Boolean).join("\n\n"),
+      model: specialist.model,
+      skills: specialist.skills,
+    });
+    return { ok: true as const, subagent: this.insertSubagent({ ...draft, name: draft.name! }, `specialist:${id}`) };
+  }
+
+  public updateSubagent(id: string, input: unknown) {
+    const existing = this.db.getSubagent(id);
+    if (!existing) return null;
+    const subagent = this.db.updateSubagent(id, this.validateSubagentPatch(input, existing.skills));
+    if (subagent) this.harnessInventories.clear();
+    return subagent;
+  }
+
+  private validateSubagentPatch(input: unknown, existingSkills: readonly string[] = []): SubagentPatch {
+    const draft = normalizeSubagentPatch(input);
+    for (const name of draft.skills ?? []) {
+      if (!existingSkills.includes(name) && !this.skillBase.find(name)) throw new Error(`Unknown skill: ${name}`);
+    }
+    if (draft.skills) draft.skills = draft.skills.slice(0, SUBAGENT_SKILLS_MAX);
+    return draft;
+  }
+
+  private insertSubagent(draft: SubagentDraft, source: string): SubagentDefinition {
+    const create = () => {
+      const taken = new Set(this.db.listSubagents().map((definition) => definition.slug));
+      const slug = nextSlug(slugOf(draft.name) || "subagent", taken);
+      return this.db.createSubagent({ ...draft, slug, source });
+    };
+    let subagent: SubagentDefinition;
+    try {
+      subagent = create();
+    } catch (error) {
+      if (!(error as Error).message.includes("UNIQUE constraint failed: subagents.slug")) throw error;
+      subagent = create();
+    }
+    this.harnessInventories.clear();
+    return subagent;
+  }
+
+  public importSubagent(path: string) {
+    const listed = this.listedHarnessFile(path);
+    if (!listed) return { ok: false as const, error: "File not in the inventory" };
+    const tool = listed.item.tools.find(isSubagentExportTool);
+    if (listed.item.kind !== "subagent" || !tool) {
+      return { ok: false as const, error: "Expected a Claude Code or ZCode definition" };
+    }
+    const content = this.readListedHarnessFile(listed.path);
+    const draft = content === null ? null : definitionFromFile(basename(listed.path), content);
+    if (!draft) return { ok: false as const, error: "The definition is empty or could not be read" };
+    return { ok: true as const, subagent: this.insertSubagent(draft, `${tool}: ${path}`) };
+  }
+
+  public exportedToolsOf(subagent: SubagentDefinition) {
+    return exportedToolsOf(subagent, harnessHome());
+  }
+
+  public exportSubagent(id: string, tool: SubagentExportTool) {
+    const subagent = this.db.getSubagent(id);
+    if (!subagent) return null;
+    const conflict = writeSubagentExport(subagent, tool, harnessHome()) ? null : tool;
+    if (!conflict) this.harnessInventories.clear();
+    return { subagent, exported: this.exportedToolsOf(subagent), conflict };
+  }
+
+  public removeSubagentExport(id: string, tool: SubagentExportTool) {
+    const subagent = this.db.getSubagent(id);
+    if (!subagent) return null;
+    const kept = removeSubagentExport(subagent, tool, harnessHome());
+    this.harnessInventories.clear();
+    return { subagent, exported: this.exportedToolsOf(subagent), kept };
+  }
+
+  private delegatedDefinition(session: SessionRecord): SubagentDefinition | null {
+    if (!session.subagentType || isSubagent(session)) return null;
+    const definition = this.db.findSubagentBySlug(session.subagentType);
+    return definition?.available ? definition : null;
+  }
+
+  private inlineSubagents(mode: ThinnySettings["subagentContextMode"], delegated: SubagentDefinition | null) {
+    const definitions = mode === "delegated"
+      ? delegated ? [delegated] : []
+      : this.db.listSubagents()
+          .filter((item) => item.available)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, SUBAGENTS_INLINE_MAX);
+    return definitions.map((item) => ({
+      slug: item.slug,
+      name: item.name,
+      description: item.description,
+      prompt: item.instructions,
+      tools: item.tools.length ? item.tools : undefined,
+      model: item.model || undefined,
+    }));
   }
 
   /** Characters of a context file the console reads, at the most. */
@@ -1078,8 +1304,9 @@ export class ThinnyOrchestrator {
     const tagged = parseStageTag(input.order);
     const stage = tagged.stage ?? detectStage(tagged.order);
     // The specialist the session keeps, as the turn reads it.
+    const subagent = session ? this.delegatedDefinition(session) : null;
     const specialist =
-      settings.specialistAgents && session?.specialistId ? this.db.getSpecialist(session.specialistId) ?? null : null;
+      !subagent && settings.specialistAgents && session?.specialistId ? this.db.getSpecialist(session.specialistId) ?? null : null;
     const chosen = this.lexicalSkillsForOrder(session?.pinnedSkills ?? [], tagged.order, true, [], project.skills);
     const attached =
       specialist && settings.skillAutoSelect
@@ -1094,6 +1321,7 @@ export class ThinnyOrchestrator {
     const scheduled = session !== null && this.scheduledSessions.has(session.id);
     const built = buildOrder({
       order: tagged.order,
+      subagent,
       specialist,
       skills: attached,
       missing: this.skillBase.missingTools(attached),
@@ -1941,6 +2169,7 @@ export class ThinnyOrchestrator {
       origin: "managed",
       lastSummary: input.prompt ? "Starting turn..." : "Session ready",
       missionId: input.missionId ?? null,
+      subagentType: input.subagentSlug ?? null,
     });
 
     this.emit({ type: "session.updated", payload: session });
@@ -2077,7 +2306,7 @@ export class ThinnyOrchestrator {
     designed: boolean;
   }> {
     const none = { specialist: null, changed: false, created: false, designed: false };
-    if (!this.db.getSettings().specialistAgents) return none;
+    if (!this.db.getSettings().specialistAgents || this.delegatedDefinition(session)) return none;
     // A specialist designed here is built on what the project of the session works with: a skill it
     // set aside is not offered, as skillsForOrder does. One already known keeps its own skills.
     const scope = this.scopeOf(session);
@@ -2116,10 +2345,12 @@ export class ThinnyOrchestrator {
     sessionId: string,
     prompt: string,
     options: {
+      hookDepth?: number;
       autoSkills?: boolean;
       skipSkills?: readonly string[];
       skills?: readonly BaseSkill[];
       taskRecap?: boolean;
+      goalTurn?: boolean;
       /** The specialist the order is handed to. Left out: the one the session keeps. Null: none. */
       specialist?: SpecialistAgent | null;
       /** Leaves in the transcript that this order hands the session over, to a specialist just written or one known. */
@@ -2138,6 +2369,10 @@ export class ThinnyOrchestrator {
     if (this.activeTurns.has(sessionId)) {
       throw new Error(`Session ${sessionId} already has an active turn running`);
     }
+    // A user turn supersedes a check of the previous turn's work.
+    this.stopGoalContinuation(sessionId);
+    const goalBound = options.goalTurn || this.db.getSessionGoal(sessionId)?.phase === "active";
+
     // An order that is not the daemon running a cut one again starts afresh: a promise made for
     // the order before is dropped, and this one may be run again once.
     if (!options.recovery) {
@@ -2154,7 +2389,8 @@ export class ThinnyOrchestrator {
     // The specialist of the order: the one handed over, else the one the session keeps. It is a
     // record, not a process: invoking it is briefing the order with it and counting one more run.
     const settings = this.db.getSettings();
-    const specialist = !settings.specialistAgents
+    const subagent = this.delegatedDefinition(session);
+    const specialist = subagent || !settings.specialistAgents
       ? null
       : options.specialist !== undefined
         ? options.specialist
@@ -2203,6 +2439,7 @@ export class ThinnyOrchestrator {
     // An order launched without the user ends with a recap for someone who was away.
     const { prompt: effectivePrompt } = buildOrder({
       order,
+      subagent,
       specialist,
       skills: attached,
       missing: this.skillBase.missingTools(attached),
@@ -2245,6 +2482,8 @@ export class ThinnyOrchestrator {
     // The run of the specialist is counted from here; how it ended and what it cost, when the turn ends.
     const invokedSpecialistId = specialist?.id ?? null;
     const costBeforeTurn = session.costUsd ?? 0;
+    const depth = options.hookDepth ?? (options.recovery || options.goalTurn ? session.hookDepth ?? 0 : 0);
+    if ((session.hookDepth ?? 0) !== depth) this.db.automations.setDepth(sessionId, depth);
     if (specialist) this.db.recordSpecialistRun(specialist.id, new Date(this.now()).toISOString());
     session =
       this.db.updateSession(sessionId, {
@@ -2258,6 +2497,7 @@ export class ThinnyOrchestrator {
     const streamedChunks: string[] = [];
     let latestProgressText: string | null = null;
     let turnFinished = false;
+    let meteredCost = false;
     let timedOut = false;
     // The last sign of life of the agent, and the approvals of the turn waiting for its owner.
     let lastActivityAt = Date.now();
@@ -2382,8 +2622,16 @@ export class ThinnyOrchestrator {
         cwd: session.cwd,
         prompt: effectivePrompt,
         model: effectiveModel,
-        mcpServers: computerUseMcp ? [computerUseMcp] : undefined,
+        mcpServers: computerUseMcp
+          ? [computerUseMcp]
+          : this.computerUseMcp && adapter.acceptsMcpServers
+            ? [{ ...this.computerUseMcp, args: [...this.computerUseMcp.args, "--thinny-only"] }]
+            : undefined,
+        subagents: adapter.acceptsInlineSubagents
+          ? this.inlineSubagents(settings.subagentContextMode, session.origin === "managed" ? subagent : null)
+          : undefined,
         deniedTools: scheduled && adapter.acceptsDeniedTools ? SCHEDULE_DENIED_TOOLS : undefined,
+        pluginDirs: adapter.agentType === "claude" ? this.marketplace.pluginDirs() : undefined,
         // The agents that take it compact the context of the session at this share of its window.
         autoCompactPercent: settings.autoCompactPercent,
         callbacks: withTurnActivity({
@@ -2500,7 +2748,8 @@ export class ThinnyOrchestrator {
             this.emit({ type: "session.message", payload: stored });
           },
           onUsage: (usage) => {
-            this.db.addTurnUsage(sessionId, usage);
+            meteredCost ||= typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd >= 0;
+            this.db.addTurnUsage(sessionId, { ...usage, createdAt: usage.createdAt ?? new Date(this.now()).toISOString() });
           },
           onCompacted: (report) => {
             // Said apart from the stream: a compaction also runs after the turn, once its transcript is closed.
@@ -2565,6 +2814,7 @@ export class ThinnyOrchestrator {
           });
           if (errored) {
             this.emit({ type: "session.updated", payload: errored });
+            this.hooks.sessionEvent("session.silent", errored);
           }
           this.emit({ type: "session.stream_delta", payload: { sessionId, delta: "", done: true } });
           this.emit({
@@ -2667,7 +2917,8 @@ export class ThinnyOrchestrator {
         // When the safety timeout already failed this turn, keep that clear, retryable error:
         // the cancelled turn resolves afterwards and must not overwrite it with "idle".
         if (timedOut) {
-          this.offerRecovery(sessionId, result, true, session);
+          if (goalBound) this.stopFailedGoalTurn(sessionId, "turn-timeout", "The objective turn timed out.");
+          else this.offerRecovery(sessionId, result, true, session);
           this.emitSlimeState();
           return result;
         }
@@ -2688,7 +2939,12 @@ export class ThinnyOrchestrator {
           }
           // A turn that ended before its work was done may be run again by the daemon, once, when
           // its cause can pass. One the owner cut is left alone.
-          this.offerRecovery(sessionId, result, false, session);
+          if (goalBound) {
+            this.turnOpenedAt.delete(sessionId);
+            if (!result.ok && !result.cancelled) this.stopFailedGoalTurn(sessionId, "turn-error", result.error ?? "The objective turn failed.");
+          } else {
+            this.offerRecovery(sessionId, result, false, session);
+          }
         }
         if (invokedSpecialistId && !timedOut) {
           const costAfterTurn = this.db.getSession(sessionId)?.costUsd ?? costBeforeTurn;
@@ -2701,7 +2957,7 @@ export class ThinnyOrchestrator {
         }
         // A successful turn lets the objective of the session, if any, decide what happens next.
         if (result.ok && !result.cancelled) {
-          this.settleSessionGoal(sessionId, finalOutput);
+          this.settleSessionGoal(sessionId, finalOutput, meteredCost);
         }
         this.emitSlimeState();
         return result;
@@ -2729,6 +2985,7 @@ export class ThinnyOrchestrator {
         if (updated) {
           this.emit({ type: "session.updated", payload: updated });
         }
+        if (goalBound) this.stopFailedGoalTurn(sessionId, "turn-error", message);
         this.emitSlimeState();
         if (invokedSpecialistId) {
           this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
@@ -2834,7 +3091,7 @@ export class ThinnyOrchestrator {
     now: number,
   ): boolean {
     const existing = this.db.getSession(sessionId);
-    if (!existing || existing.status !== "error") return false;
+    if (!existing || existing.status !== "error" || this.hasOpenGoal(sessionId)) return false;
     const plan = recoveryPlan({
       reading,
       scheduled: context.scheduled,
@@ -2861,6 +3118,11 @@ export class ThinnyOrchestrator {
     return true;
   }
 
+  private hasOpenGoal(sessionId: string): boolean {
+    const goal = this.db.getSessionGoal(sessionId);
+    return goal !== null && goal.phase !== "complete";
+  }
+
   /**
    * When the daemon starts, the sessions already in error get their cause when they have none:
    * read from the words they were left with, since the daemon was not there to see their turn.
@@ -2869,7 +3131,7 @@ export class ThinnyOrchestrator {
    */
   private pickUpFailures(): void {
     for (const session of this.db.listSessions()) {
-      if (session.status !== "error" || session.archivedAt !== null) continue;
+      if (session.status !== "error" || session.archivedAt !== null || session.closedAt !== null || this.hasOpenGoal(session.id)) continue;
       const diagnosis = session.diagnosis ?? readFailure(session.lastSummary);
       if (!diagnosis) continue;
       if (!session.diagnosis) this.db.setSessionDiagnosis(session.id, diagnosis);
@@ -2912,7 +3174,8 @@ export class ThinnyOrchestrator {
       // A promise holds while its session is there, failed, and not at work.
       const waiting = (sessionId: string): boolean => {
         const session = this.db.getSession(sessionId);
-        return session !== null && session.status === "error" && !this.activeTurns.has(sessionId);
+        return session !== null && session.status === "error" && session.closedAt === null
+          && !this.activeTurns.has(sessionId) && !this.hasOpenGoal(sessionId);
       };
       for (const [sessionId, pending] of this.recoveries) {
         // The owner got there first, or the session is at work: the promise is dropped.
@@ -2989,6 +3252,7 @@ export class ThinnyOrchestrator {
   }
 
   public async cancelSession(sessionId: string): Promise<SessionRecord | null> {
+    this.pauseSessionGoal(sessionId);
     this.clearProgressThrottle(sessionId);
     const handle = this.activeTurns.get(sessionId);
     if (handle) {
@@ -3001,18 +3265,15 @@ export class ThinnyOrchestrator {
       lastSummary: "Turn cancelled",
     });
     if (updated) {
+      if (handle) this.hooks.sessionEvent("session.failed", updated);
       this.emit({ type: "session.updated", payload: updated });
       this.emitSlimeState();
-    }
-    // Stopping the turn also stops the objective loop; it is resumed from its card.
-    const goal = this.db.getSessionGoal(sessionId);
-    if (goal && goal.phase === "active") {
-      this.putSessionGoal({ ...goal, phase: "paused", updatedAt: new Date().toISOString() });
     }
     return updated;
   }
 
   public async closeSession(sessionId: string): Promise<SessionRecord | null> {
+    this.pauseSessionGoal(sessionId);
     this.clearProgressThrottle(sessionId);
     const handle = this.activeTurns.get(sessionId);
     if (handle) {
@@ -3037,6 +3298,7 @@ export class ThinnyOrchestrator {
   }
 
   public async archiveSession(sessionId: string): Promise<SessionRecord | null> {
+    this.pauseSessionGoal(sessionId);
     this.clearProgressThrottle(sessionId);
     const handle = this.activeTurns.get(sessionId);
     if (handle) {
@@ -3084,6 +3346,7 @@ export class ThinnyOrchestrator {
     // The family is taken before the deletion: the tasks and the actions of every member are told
     // again once the deletion has unlinked them.
     const family = this.db.listSessionFamily(sessionId);
+    for (const id of family) this.stopGoalContinuation(id);
     const familyIds = new Set(family);
     const schedules = this.db.listSchedules().filter((schedule) => schedule.sessionId !== null && familyIds.has(schedule.sessionId));
     const actions = family.flatMap((memberId) => this.db.listActionsOfSession(memberId));
@@ -3519,162 +3782,213 @@ export class ThinnyOrchestrator {
     return stored;
   }
 
-  /** Defines or replaces the objective of a session, then starts working on it when the session is free. */
-  public setSessionGoal(sessionId: string, input: { objective: unknown; maxRounds?: unknown }): SessionGoal {
-    const session = this.db.getSession(sessionId);
-    if (!session) throw new Error(`Session not found: ${sessionId}`);
+  /** Defines or replaces the objective, then starts it when the session is free. */
+  public setSessionGoal(sessionId: string, input: GoalInput, options: { fresh?: boolean; deferStart?: boolean; scheduled?: boolean } = {}): SessionGoal {
+    if (!this.db.getSession(sessionId)) throw new Error(`Session not found: ${sessionId}`);
     const objective = normalizeGoalObjective(input.objective);
     if (!objective) throw new Error("An objective is required");
     const existing = this.db.getSessionGoal(sessionId);
-    const now = new Date().toISOString();
-    const goal = this.putSessionGoal({
+    const previous = !options.fresh && existing?.objective === objective ? existing : null;
+    const now = new Date(this.now()).toISOString();
+    const settings = this.db.getSettings();
+    const goal: SessionGoal = {
       id: existing?.id ?? crypto.randomUUID(),
       sessionId,
       objective,
       phase: "active",
       blockedReason: null,
-      // The same objective keeps its round count; a new one starts from zero.
-      roundsStarted: existing && existing.objective === objective ? existing.roundsStarted : 0,
-      maxRounds: normalizeGoalMaxRounds(input.maxRounds ?? existing?.maxRounds),
+      roundsStarted: previous?.roundsStarted ?? 0,
+      maxRounds: input.maxRounds == null
+        ? (input.maxRounds === undefined ? previous?.maxRounds : undefined) ?? settings.goalMaxRounds
+        : normalizeGoalMaxRounds(input.maxRounds),
+      maxCostUsd: input.maxCostUsd === undefined ? previous?.maxCostUsd ?? null : normalizeGoalCap(input.maxCostUsd, 100),
+      maxMinutes: input.maxMinutes === undefined ? previous?.maxMinutes ?? null : normalizeGoalCap(input.maxMinutes),
+      verifyCommand: input.verifyCommand === undefined ? previous?.verifyCommand ?? null : normalizeGoalVerifyCommand(input.verifyCommand),
+      startedAt: previous?.startedAt ?? now,
+      requiresCostTelemetry: options.scheduled ?? previous?.requiresCostTelemetry ?? false,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
-    });
-    if (!existing || existing.objective !== objective) {
-      this.addSessionNote(sessionId, `Session objective set: ${objective}`);
-    }
-    this.startGoalRound(sessionId);
-    return goal;
+    };
+    this.stopGoalContinuation(sessionId);
+    const stored = this.putSessionGoal(goal);
+    if (!previous) this.addSessionNote(sessionId, `Session objective set: ${objective}`);
+    if (!options.deferStart) void this.continueGoal(sessionId);
+    return this.db.getSessionGoal(sessionId) ?? stored;
   }
 
-  /** Opens the next continuation round when the objective is active and the session is free. */
-  private startGoalRound(sessionId: string): boolean {
+  private stopGoalContinuation(sessionId: string): void {
+    this.goalContinuations.get(sessionId)?.abort();
+    this.goalContinuations.delete(sessionId);
+  }
+
+  private blockSessionGoal(goal: SessionGoal, code: string, message: string): void {
+    this.putSessionGoal({
+      ...goal,
+      phase: "blocked",
+      blockedReason: { code, message },
+      updatedAt: new Date(this.now()).toISOString(),
+    });
+    const next = code === "round-cap" ? " Raise the round limit to resume." : "";
+    this.addSessionNote(goal.sessionId, `Session objective stopped: ${message}${next}`);
+  }
+
+  private stopFailedGoalTurn(sessionId: string, code: string, reason: string): void {
+    this.turnOpenedAt.delete(sessionId);
+    if (this.goalWorkStopping) return;
     const goal = this.db.getSessionGoal(sessionId);
-    const session = this.db.getSession(sessionId);
-    if (!goal || goal.phase !== "active" || !session) return false;
-    if (session.archivedAt !== null || session.status === "archived") return false;
-    if (this.activeTurns.has(sessionId) || session.status === "running" || session.status === "waiting_approval") {
-      return false;
-    }
-    if (goal.roundsStarted >= goal.maxRounds) {
-      this.blockSessionGoal(goal);
-      return false;
-    }
+    if (goal?.phase === "active" && (goal.verifyCommand || goal.requiresCostTelemetry)) this.blockSessionGoal(goal, code, reason);
+  }
+
+  private finishSessionGoal(goal: SessionGoal, note: string): SessionGoal {
+    const done = this.putSessionGoal({
+      ...goal, phase: "complete", blockedReason: null, updatedAt: new Date(this.now()).toISOString(),
+    });
+    this.addSessionNote(goal.sessionId, note);
+    return done;
+  }
+
+  private goalSessionIsFree(session: SessionRecord | null): session is SessionRecord {
+    return session !== null && session.archivedAt === null && session.closedAt === null
+      && session.status !== "archived" && session.status !== "running" && session.status !== "waiting_approval"
+      && !this.activeTurns.has(session.id);
+  }
+
+  private goalCapsAllow(goal: SessionGoal, session: SessionRecord, startedAt: string): boolean {
     const settings = this.db.getSettings();
+    const costCap = goal.maxCostUsd ?? settings.goalMaxCostUsd;
+    const spent = this.db.costUsdSince(session.id, startedAt);
+    if (spent >= costCap) {
+      this.blockSessionGoal(goal, "cost-cap", `Cost cap reached ($${spent.toFixed(2)} / $${costCap.toFixed(2)}).`);
+      return false;
+    }
+    const minuteCap = goal.maxMinutes ?? settings.goalMaxMinutes;
+    if (this.now() - Date.parse(startedAt) >= minuteCap * 60_000) {
+      this.blockSessionGoal(goal, "time-cap", `Time cap reached (${minuteCap} minutes).`);
+      return false;
+    }
     const monthSpend = this.currentMonthSpendUsd();
     if (isMonthlyBudgetReached(monthSpend, settings.monthlyBudgetUsd)) {
-      const msg = `Monthly spending limit reached ($${monthSpend.toFixed(2)} / $${settings.monthlyBudgetUsd!.toFixed(2)}).`;
-      this.putSessionGoal({
-        ...goal,
-        phase: "blocked",
-        blockedReason: { code: "budget-limit", message: msg },
-        updatedAt: new Date().toISOString(),
-      });
-      this.addSessionNote(goal.sessionId, `Session objective paused: ${msg}`);
+      this.blockSessionGoal(goal, "budget-limit", `Monthly spending limit reached ($${monthSpend.toFixed(2)} / $${settings.monthlyBudgetUsd!.toFixed(2)}).`);
       return false;
     }
-    if (
-      typeof settings.taskCheckInUsd === "number" &&
-      settings.taskCheckInUsd > 0 &&
-      typeof session.costUsd === "number" &&
-      session.costUsd >= settings.taskCheckInUsd &&
-      goal.roundsStarted > 0
-    ) {
-      const msg = `Task check-in reached ($${session.costUsd.toFixed(2)} >= $${settings.taskCheckInUsd.toFixed(2)}).`;
-      this.putSessionGoal({
-        ...goal,
-        phase: "blocked",
-        blockedReason: { code: "budget-check-in", message: msg },
-        updatedAt: new Date().toISOString(),
-      });
-      this.addSessionNote(goal.sessionId, `Session objective paused for check-in: ${msg}`);
-      return false;
-    }
-    const round = goal.roundsStarted + 1;
-    const advanced = this.putSessionGoal({ ...goal, roundsStarted: round, updatedAt: new Date().toISOString() });
-    try {
-      // The turn records its own outcome; nothing else waits on it here.
-      void this.sendMessageToSession(sessionId, buildGoalRoundPrompt(advanced, round), { autoSkills: false }).turnPromise.catch(
-        () => undefined,
-      );
-    } catch {
+    const checkIn = settings.taskCheckInUsd;
+    if (checkIn != null && checkIn > 0 && session.costUsd != null && session.costUsd >= checkIn && goal.roundsStarted > 0) {
+      this.blockSessionGoal(goal, "budget-check-in", `Task check-in reached ($${session.costUsd.toFixed(2)} >= $${checkIn.toFixed(2)}).`);
       return false;
     }
     return true;
   }
 
-  private blockSessionGoal(goal: SessionGoal): void {
-    const reason = goalRoundCapMessage(goal);
-    this.putSessionGoal({
-      ...goal,
-      phase: "blocked",
-      blockedReason: { code: "round-cap", message: reason },
-      updatedAt: new Date().toISOString(),
-    });
-    this.addSessionNote(goal.sessionId, `Session objective stopped: ${reason} Raise the round limit to resume.`);
-  }
+  /** Opens a round after checking caps and, when configured, running the verifier. */
+  private async continueGoal(sessionId: string, costUnknown = false): Promise<void> {
+    if (this.goalWorkStopping) return;
+    const stored = this.db.getSessionGoal(sessionId);
+    const session = this.db.getSession(sessionId);
+    if (!stored || stored.phase !== "active" || !this.goalSessionIsFree(session) || this.goalContinuations.has(sessionId)) return;
+    const startedAt = stored.startedAt ?? new Date(this.now()).toISOString();
+    const goal = stored.startedAt ? stored : this.putSessionGoal({ ...stored, startedAt });
+    if (!this.goalCapsAllow(goal, session, startedAt)) return;
 
-  /** After a successful turn: the objective is reached, exhausted, or gets another round. */
-  private settleSessionGoal(sessionId: string, finalOutput: string): void {
-    const goal = this.db.getSessionGoal(sessionId);
-    if (!goal || goal.phase !== "active") return;
-    if (!isGoalReached(finalOutput)) {
-      this.startGoalRound(sessionId);
+    let verifier: Awaited<ReturnType<typeof runGoalVerifier>> | undefined;
+    if (goal.verifyCommand) {
+      const controller = new AbortController();
+      this.goalContinuations.set(sessionId, controller);
+      try {
+        verifier = await runGoalVerifier(goal.verifyCommand, session.cwd, {
+          run: this.verifyRunner,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || !this.goalSessionIsFree(this.db.getSession(sessionId))) return;
+      } finally {
+        if (this.goalContinuations.get(sessionId) === controller) this.goalContinuations.delete(sessionId);
+      }
+      if (verifier.code === 0 && !verifier.timedOut && !verifier.error) {
+        this.finishSessionGoal(goal, `Session objective met: the verifier exited 0 after ${goal.roundsStarted} rounds.`);
+        return;
+      }
+      if (verifier.timedOut || verifier.error || verifier.code === null) {
+        this.blockSessionGoal(goal, "verifier-error", verifier.timedOut ? "The objective verifier timed out." : verifier.error ?? "The objective verifier did not exit normally.");
+        return;
+      }
+      if (!this.goalCapsAllow(goal, session, startedAt)) return;
+    }
+    if (goal.roundsStarted >= goal.maxRounds) {
+      this.blockSessionGoal(goal, "round-cap", goalRoundCapMessage(goal));
       return;
     }
-    this.putSessionGoal({
-      ...goal,
-      phase: "complete",
-      blockedReason: null,
-      updatedAt: new Date().toISOString(),
-    });
-    this.addSessionNote(
-      sessionId,
-      `Session objective reached after ${goal.roundsStarted} continuation round${goal.roundsStarted === 1 ? "" : "s"}.`,
-    );
+    // A scheduled goal must check in before spending again when its last turn had no price.
+    if (costUnknown && goal.requiresCostTelemetry) {
+      this.blockSessionGoal(goal, "cost-unavailable", "The scheduled objective paused because the last turn did not report its cost.");
+      return;
+    }
+    const round = goal.roundsStarted + 1;
+    const advanced = this.putSessionGoal({ ...goal, roundsStarted: round, updatedAt: new Date(this.now()).toISOString() });
+    try {
+      void this.sendMessageToSession(sessionId, buildGoalRoundPrompt(advanced, round, verifier), { autoSkills: false, goalTurn: true })
+        .turnPromise.catch(() => undefined);
+    } catch (error) {
+      this.blockSessionGoal(advanced, "turn-error", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private settleSessionGoal(sessionId: string, finalOutput: string, meteredCost: boolean): void {
+    if (this.goalWorkStopping) return;
+    const goal = this.db.getSessionGoal(sessionId);
+    if (!goal || goal.phase !== "active") return;
+    if (goal.verifyCommand || !isGoalReached(finalOutput)) {
+      void this.continueGoal(sessionId, !meteredCost);
+      return;
+    }
+    this.finishSessionGoal(goal, `Session objective reached after ${goal.roundsStarted} continuation round${goal.roundsStarted === 1 ? "" : "s"}.`);
   }
 
   public pauseSessionGoal(sessionId: string): SessionGoal | null {
+    this.stopGoalContinuation(sessionId);
     const goal = this.db.getSessionGoal(sessionId);
-    if (!goal || goal.phase !== "active") return goal ?? null;
-    return this.putSessionGoal({ ...goal, phase: "paused", updatedAt: new Date().toISOString() });
+    if (!goal || goal.phase !== "active") return goal;
+    return this.putSessionGoal({ ...goal, phase: "paused", updatedAt: new Date(this.now()).toISOString() });
   }
 
-  /** Resumes a paused or exhausted objective, with a new round limit when one is given. */
-  public resumeSessionGoal(sessionId: string, maxRounds?: unknown): SessionGoal | null {
+  /** Resumes an objective and lets the owner set a new budget window. */
+  public resumeSessionGoal(sessionId: string, maxRounds?: unknown, limits: { maxCostUsd?: unknown; maxMinutes?: unknown } = {}): SessionGoal | null {
     const goal = this.db.getSessionGoal(sessionId);
-    if (!goal || goal.phase === "complete") return goal ?? null;
+    if (!goal || goal.phase === "complete") return goal;
+    if (this.goalContinuations.has(sessionId) && maxRounds === undefined && limits.maxCostUsd === undefined && limits.maxMinutes === undefined) {
+      return goal;
+    }
+    const settings = this.db.getSettings();
+    const roundCap = maxRounds === undefined ? goal.maxRounds : maxRounds === null ? settings.goalMaxRounds : normalizeGoalMaxRounds(maxRounds);
+    if (goal.roundsStarted >= roundCap && !goal.verifyCommand) {
+      throw new Error("Raise the round limit to resume an exhausted objective");
+    }
+    this.stopGoalContinuation(sessionId);
+    const now = new Date(this.now()).toISOString();
+    const newWindow = goal.blockedReason?.code === "cost-cap" || goal.blockedReason?.code === "time-cap";
     const resumed = this.putSessionGoal({
       ...goal,
       phase: "active",
       blockedReason: null,
-      maxRounds: maxRounds === undefined ? goal.maxRounds : normalizeGoalMaxRounds(maxRounds),
-      updatedAt: new Date().toISOString(),
+      maxRounds: roundCap,
+      maxCostUsd: limits.maxCostUsd === undefined ? goal.maxCostUsd : normalizeGoalCap(limits.maxCostUsd, 100),
+      maxMinutes: limits.maxMinutes === undefined ? goal.maxMinutes : normalizeGoalCap(limits.maxMinutes),
+      startedAt: newWindow ? now : goal.startedAt,
+      updatedAt: now,
     });
-    if (resumed.roundsStarted >= resumed.maxRounds) {
-      throw new Error("Raise the round limit to resume an exhausted objective");
-    }
-    this.startGoalRound(sessionId);
-    return resumed;
+    void this.continueGoal(sessionId);
+    return this.db.getSessionGoal(sessionId) ?? resumed;
   }
 
   public completeSessionGoal(sessionId: string): SessionGoal | null {
+    this.stopGoalContinuation(sessionId);
     const goal = this.db.getSessionGoal(sessionId);
-    if (!goal || goal.phase === "complete") return goal ?? null;
-    const done = this.putSessionGoal({
-      ...goal,
-      phase: "complete",
-      blockedReason: null,
-      updatedAt: new Date().toISOString(),
-    });
-    this.addSessionNote(sessionId, "Session objective marked as reached by the user.");
-    return done;
+    if (!goal || goal.phase === "complete") return goal;
+    return this.finishSessionGoal(goal, "Session objective marked as reached by the user.");
   }
 
   public clearSessionGoal(sessionId: string): boolean {
+    this.stopGoalContinuation(sessionId);
     const removed = this.db.deleteSessionGoal(sessionId);
-    if (removed) {
-      this.emit({ type: "session.goal.updated", payload: { sessionId, goal: null } });
-    }
+    if (removed) this.emit({ type: "session.goal.updated", payload: { sessionId, goal: null } });
     return removed;
   }
 
@@ -3692,6 +4006,7 @@ export class ThinnyOrchestrator {
    * A task without project or folder runs in the workspace of ThinnyTT.
    */
   private async deliverSchedule(schedule: ScheduleRecord): Promise<ScheduleDelivery> {
+    if (this.goalWorkStopping) return { skipped: "ThinnyTT is stopping." };
     const settings = this.db.getSettings();
     const policy = evaluateOwnerPolicy({
       toolName: "create_schedule",
@@ -3719,14 +4034,23 @@ export class ThinnyOrchestrator {
         if (existing.archivedAt !== null || existing.status === "archived") {
           return { skipped: "The session of the task is archived." };
         }
-        if (this.activeTurns.has(existing.id)) {
+        if (this.activeTurns.has(existing.id) || this.goalContinuations.has(existing.id)) {
           return { skipped: "The session of the task is still working on its previous order." };
         }
         try {
           // Chosen before the session is marked: the choice may await a model.
           const ready = await this.prepareOrder(existing, schedule.prompt);
+          if (this.goalWorkStopping) return { skipped: "ThinnyTT is stopping." };
+          const current = this.db.getSession(existing.id);
+          if (!current || current.archivedAt !== null || current.closedAt !== existing.closedAt) {
+            return { skipped: "The session of the task was closed or removed." };
+          }
+          if (this.activeTurns.has(existing.id) || this.goalContinuations.has(existing.id)) {
+            return { skipped: "The session of the task started working on another order." };
+          }
           this.startScheduledOrder(existing, schedule);
-          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, ...ready });
+          if (schedule.goal) this.setSessionGoal(existing.id, schedule.goal, { fresh: true, deferStart: true, scheduled: true });
+          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, goalTurn: Boolean(schedule.goal), ...ready });
           return { sessionId: existing.id };
         } catch (error) {
           return { failed: error instanceof Error ? error.message : String(error) };
@@ -3741,8 +4065,10 @@ export class ThinnyOrchestrator {
         title: schedule.title,
       });
       const ready = await this.prepareOrder(session, schedule.prompt);
+      if (this.goalWorkStopping) return { skipped: "ThinnyTT is stopping." };
       this.startScheduledOrder(session, schedule);
-      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, ...ready });
+      if (schedule.goal) this.setSessionGoal(session.id, schedule.goal, { fresh: true, deferStart: true, scheduled: true });
+      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, goalTurn: Boolean(schedule.goal), ...ready });
       return { sessionId: session.id };
     } catch (error) {
       return { failed: error instanceof Error ? error.message : String(error) };
@@ -3798,12 +4124,79 @@ export class ThinnyOrchestrator {
   }
 
   /** Runs a slash command typed in the composer. Null when the text is not one of them. */
+  public saveCommandFromAgent(input: { name: string; description?: string; template: string }):
+    { ok: true; command: CommandRecord } | { ok: false; error: string } {
+    try {
+      const { name, description, template } = input;
+      const command = commandDraft(this.db, { name, description, template }, "agent");
+      return { ok: true, command: this.db.automations.saveCommand(command) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Invalid command" };
+    }
+  }
+
+  public importCommand(path: string) {
+    const listed = this.listedHarnessFile(path);
+    if (!listed || listed.item.kind !== "command") return null;
+    const tool = listed.item.tools.find(tool => tool === "claude" || tool === "zcode");
+    if (!tool) return null;
+    const raw = this.readListedHarnessFile(listed.path);
+    if (raw === null) throw new Error("Cannot read the command file");
+    const { fields, body } = readFrontMatter(raw);
+    const command = commandDraft(this.db, {
+      name: typeof fields.name === "string" ? fields.name : basename(listed.path, ".md"),
+      description: fields.description,
+      projectId: listed.projectId,
+      template: body.replace(/\$ARGUMENTS/g, "{args}"),
+    }, tool + ": " + listed.path);
+    return this.db.automations.saveCommand(command);
+  }
+
+  private async deliverHookOrder(
+    action: Extract<HookAction, { kind: "order" }>, context: HookContext, title: string, active: () => boolean,
+  ) {
+    const projectId = action.projectId ?? context.projectId;
+    const project = projectId ? this.db.getProject(projectId) : null;
+    if (projectId && !project) throw new Error("Project missing");
+    const pinned = action.specialistId ? this.db.getSpecialist(action.specialistId) : null;
+    if (action.specialistId && !pinned) throw new Error("Specialist missing");
+    const session = action.target === "same" ? context.session : (await this.createSession({
+      projectId: project?.id, cwd: project?.path ?? workspacePathOf(this.db.dbPath),
+      agentType: action.agentType ?? this.db.getSettings().defaultAgent, title,
+    })).session;
+    if (!session || session.origin !== "managed" || this.activeTurns.has(session.id)) {
+      throw new Error("No idle managed session");
+    }
+    const ready = await this.prepareOrder(session, action.order);
+    if (!active()) throw new Error("Hook disabled");
+    this.sendMessageToSession(session.id, action.order, {
+      ...ready, ...(pinned && { specialist: pinned }), hookDepth: (context.session?.hookDepth ?? 0) + 1,
+    });
+    return session.id;
+  }
+
   public async runSessionCommand(
     sessionId: string,
     text: string,
+    skipSkills?: readonly string[],
   ): Promise<{ ok: boolean; name: string; text: string } | null> {
     const parsed = parseCommand(text);
-    if (!parsed || !SESSION_COMMANDS.some((command) => command.name === parsed.name)) return null;
+    if (!parsed) return null;
+    if (!SESSION_COMMANDS.some(command => command.name === parsed.name)) {
+      const custom = this.db.automations.namedCommand(parsed.name);
+      if (!custom?.enabled) return null;
+      const session = this.db.getSession(sessionId);
+      if (!session) throw new Error("Session not found");
+      if (custom.projectId && custom.projectId !== session.projectId) throw new Error("Command belongs to another project");
+      const expanded = resolveCommand(custom.template, parsed.rawInput);
+      if (!expanded.trim()) throw new Error("Command needs arguments");
+      const pinned = custom.specialistId ? this.db.getSpecialist(custom.specialistId) : null;
+      if (custom.specialistId && !pinned) throw new Error("Specialist not found");
+      const ready = await this.prepareOrder(session, expanded, { skipSkills });
+      this.sendMessageToSession(session.id, expanded, { ...ready, ...(pinned && { specialist: pinned }) });
+      this.addSessionNote(sessionId, `Command /${custom.name} expanded.`);
+      return { ok: true, name: custom.name, text: `Command /${custom.name} sent.` };
+    }
     if (!this.db.getSession(sessionId)) throw new Error(`Session not found: ${sessionId}`);
     let ok = true;
     let reply = "";
@@ -3817,7 +4210,7 @@ export class ThinnyOrchestrator {
             const current = this.db.getSessionGoal(sessionId);
             reply = current
               ? `Session objective (${current.phase}, ${current.roundsStarted}/${current.maxRounds} rounds): ${current.objective}`
-              : "No objective. Usage: /goal <objective>";
+              : "No objective. Usage: /goal <objective> or /loop <objective>";
           }
           break;
         }
@@ -3949,7 +4342,10 @@ export class ThinnyOrchestrator {
   // Shutdown
 
   public async shutdown(): Promise<void> {
+    this.goalWorkStopping = true;
+    for (const sessionId of this.goalContinuations.keys()) this.stopGoalContinuation(sessionId);
     this.schedules.stop();
+    await this.hooks.stop();
     this.projectMemory.stop();
     this.sessionTitles.stop();
     if (this.awakeTimer) {

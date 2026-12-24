@@ -2,15 +2,21 @@
 
 A lightweight macOS app for running and supervising AI agents from one place, using voice or text in French and English.
 
-ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that support **ACP (Agent Client Protocol)**. A floating **Slime** keeps open sessions visible on your desktop. **Jarvis**, the assistant, answers in text and speech and helps you manage projects, sessions, and scheduled tasks.
+ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that support **ACP (Agent Client Protocol)**. A floating **chibi** (the Slime by default, five others to choose from) keeps open sessions visible on your desktop. **Jarvis**, the assistant, answers in text and speech and helps you manage projects, sessions, and scheduled tasks.
 
 ## Features
 
-- **Desktop companion.** See session states from the floating Slime, menu bar, or console. Use `Option+Space` to start a voice instruction.
+- **Desktop companion.** See session states from the floating chibi, menu bar, or console. Six chibis, each with its animations, chosen in Settings or from the menus of the desktop. Use `Option+Space` to start a voice instruction.
 - **Session management.** Group sessions by project, search transcripts, inspect tool calls and Git diffs, and follow tasks and sub-agents.
 - **Voice and text.** Use Apple speech recognition and synthesis, an optional local Qwen3-TTS engine, or a cloud voice provider. Wake the assistant with “hello <name>”.
 - **Goals and schedules.** Continue a session toward an objective or run tasks once, at intervals, daily, or weekly.
 - **Skills.** Discover project and user skills, pin them to sessions, and select relevant guides from the bundled skill sources.
+- **Inventory.** List, in the Inventory page of the settings, every skill, sub-agent definition, hook, command, plugin, and MCP server that Claude Code, ZCode, Hermes, the shared skills folder, and each project declare, with filters by kind, tool, and scope and a search; "Read" opens the file. The "Skills and agents" tab of a project has a "Folder tools" section, and the inventory is read-only: it never reads an env block and masks anything that looks like a key.
+- **Subagent definitions.** Create a definition in Agents settings, copy one from a specialist, or import it from the inventory. By default, ThinnyTT passes up to 25 active definitions to Claude Code. Choose "Delegated only" in Agents settings to send only the selected definition on a delegated launch and omit inline profiles from ordinary sessions. Export to Claude Code or ZCode to create a marked file under the tool's `agents` folder. Export and removal preserve files without the ThinnyTT mark. Ask the assistant to delegate to a named definition to start a session briefed with its instructions.
+- **Marketplace.** Search skills.sh or add a plugin marketplace in Settings → Marketplace. The preview shows the source, pinned revision, file list, and scan findings before installation. ThinnyTT stores skills under `~/.thinnytt/skills/` and links them to the clients you select. Plugins live under `~/.thinnytt/plugins/`, where their skills join the skill base. Choose whether to activate a plugin in ThinnyTT's Claude Code sessions. Updates retain a working copy if replacement fails, and removal preserves unrelated files. Ask the assistant to find a skill and propose installing it for your approval.
+- **Hooks and commands.** Settings → Automations manages event rules, their history and a global stop switch. Hooks can notify, record a fact, send an order or run a reviewed local command with a two-minute timeout. Per-hook limits allow six actions per hour and twenty per day, with order chains limited to depth two. Custom slash commands expand templates with `{args}` or `{1}` to `{9}`. Preview the resulting order in the composer or import a command from a tool's inventory.
+- **Verified objectives.** Set an optional local verifier and persistent limits on rounds, cost and elapsed time. Defaults are 10 rounds, USD 5 and 120 minutes. Limits gate continuation after a turn. Scheduled objectives receive a fresh window per occurrence and pause continuation when price telemetry is unavailable. `/loop` aliases `/goal`. See [goal behavior](docs/plans/2026-12-23-goal-verification.md).
+- **Reusable outputs.** Ask the assistant to save a skill, promote a learned procedure, create a subagent or set an objective. Claude Code sessions receive the four `thinny_*` MCP authoring tools, including command creation. Installation requests use the marketplace approval flow. These tools remain available when Computer Use is off.
 - **Voice shortcuts.** A short spoken order ("scroll down", "next tab", "open Chrome") runs with no model call, in French and in English. A Computer Use run stops when the owner takes the keyboard or the mouse back, and the assistant is told when an input changed nothing on screen.
 - **Computer Use.** Let Claude Code sessions work with macOS applications through the native helper when enabled in Settings.
 - **Connectors.** Chat through an authorized Telegram bot or let the assistant read your Outlook inbox through Microsoft Graph.
@@ -68,7 +74,7 @@ See [Repository Guidelines](AGENTS.md) for coding, testing, and contribution con
 
 | Path | Contents |
 | --- | --- |
-| `packages/shared/` | Shared types, HTTP/WebSocket contracts, and Slime state transitions. |
+| `packages/shared/` | Shared types, HTTP/WebSocket contracts, the chibi registry with its gestures, and chibi state transitions. |
 | `packages/daemon/` | Bun/TypeScript server, SQLite storage, agent adapters, scheduling, and Jarvis. |
 | `packages/ui/` | React console, components, styles, and static assets. |
 | `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech, and on-demand `WKWebView`. |
@@ -82,11 +88,11 @@ The native shell creates the console's WebView when opened and destroys it when 
 
 ## Configuration and documentation
 
-- [Usage guide](docs/usage.md) covers sessions, scheduling, skills, speech, assistant memory, and connectors.
+- [Usage guide](docs/usage.md) covers sessions, scheduling, the chibi, skills, speech, assistant memory, and connectors.
 - [Environment example](.env.example) lists optional environment variables. API keys are read from the environment or macOS Keychain.
 - [Product overview](PRODUCT.md) describes the intended experience.
 - [Design reference](DESIGN.md) records interface decisions.
-- [Linux deployment notes](scripts/linux/README.md) cover the standalone daemon and browser console. Build an archive with `bash scripts/build-linux.sh` or `bash scripts/build-linux.sh arm64`. The floating Slime and macOS Computer Use are available in the macOS app.
+- [Linux deployment notes](scripts/linux/README.md) cover the standalone daemon and browser console. Build an archive with `bash scripts/build-linux.sh` or `bash scripts/build-linux.sh arm64`. The floating chibi and macOS Computer Use are available in the macOS app.
 
 ## License
 

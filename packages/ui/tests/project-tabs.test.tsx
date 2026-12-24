@@ -63,10 +63,14 @@ describe("the tabs of a project", () => {
 
   test("shows the sections of the team in the tab Compétences et agents, and what a project is in the tab Contexte", () => {
     const team = renderTab("team");
-    // Two sections under two tabs: the skills open first, and the tab never says its name again.
-    expect(team.match(/<button[^>]*class="ptab/g)?.length).toBe(2);
+    // Three sections under three tabs: the skills open first, and the tab never says its name again.
+    expect(team.match(/<button[^>]*class="ptab/g)?.length).toBe(3);
     expect(team).toContain(">Compétences</button>");
     expect(team).toContain(">Agents</button>");
+    expect(team).toContain(">Outils du dossier</button>");
+    // The three tabs stand in order: the skills, the agents, then the tools of the folder.
+    expect(team.indexOf(">Compétences</button>")).toBeLessThan(team.indexOf(">Agents</button>"));
+    expect(team.indexOf(">Agents</button>")).toBeLessThan(team.indexOf(">Outils du dossier</button>"));
     expect(team).toContain("Compétences du dossier");
     expect(team).not.toContain("Compétences et agents");
     expect(team).not.toContain("Agents de code");

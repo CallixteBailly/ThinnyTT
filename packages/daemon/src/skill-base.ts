@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BaseSkill, ProjectSkillScope, SkillMcpServer, SkillRequirement, SkillSourceInfo } from "@thinnytt/shared";
 import {
@@ -56,12 +56,10 @@ export function buildSkillsBrief(
   const lacking = skills.filter((skill) => missing.has(skill.name));
   return [
     "[ThinnyTT skills]",
-    "The order below calls for skills from the ThinnyTT base. They are candidates, best first:",
+    "Candidate skills, best first:",
     ...lines,
-    "Read their descriptions. Apply every candidate that fits the order, the first one at least unless its",
-    "description clearly does not apply; ignore the others. For each skill you apply, read its SKILL.md in full",
-    "with your file reader and follow it, together with the files of its folder it refers to.",
-    "The order has the last word: where it differs from a skill, do what the order asks.",
+    "Apply all matching skills, including the first unless it clearly does not apply.",
+    "Read their full SKILL.md and referenced files in the skill folder. Follow the order if it conflicts.",
     ...(lacking.length > 0
       ? ["Do not install anything for a missing tool: apply what the skill teaches without it, and say what",
          "is missing when the order cannot be carried out without it."]
@@ -189,13 +187,14 @@ function readMcp(sourceDir: string): SkillMcpServer | null {
 }
 
 /** The skills held directly under the folder of a source, by the name they give themselves. */
-function loadSourceSkills(sourceDir: string, source: string): BaseSkill[] {
+export function loadSourceSkills(sourceDir: string, source: string, folders?: readonly string[]): BaseSkill[] {
   const skills: BaseSkill[] = [];
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    if (folders && !folders.includes(entry.name)) continue;
     const skillDir = join(sourceDir, entry.name);
     const file = join(skillDir, "SKILL.md");
-    if (!existsSync(file) || !statSync(file).isFile()) continue;
+    if (!existsSync(file) || !lstatSync(file).isFile()) continue;
     if (statSync(file).size > 512 * 1024) continue;
     const header = readSkillHeader(readFileSync(file, "utf8").slice(0, HEADER_CHARS));
     if (!header) continue;
@@ -221,18 +220,23 @@ export interface SkillBaseSnapshot {
   skills: BaseSkill[];
 }
 
-const EMPTY_SNAPSHOT: SkillBaseSnapshot = { sources: [], skills: [] };
+export interface ExtraSkillSource {
+  dir: string;
+  id: string;
+  name: string;
+  description?: string;
+  folders?: readonly string[];
+}
 
 /**
  * Every source of a skills folder: a subfolder holding a SOURCE.json. A name a previous skill holds
  * already is followed by its source (`open-design/frontend-slides`), so names stay unique.
  */
-export function loadSkillBase(dir: string): SkillBaseSnapshot {
+export function loadSkillBase(dir: string, extra: readonly ExtraSkillSource[] = []): SkillBaseSnapshot {
   const sources: SkillSourceInfo[] = [];
   const skills: BaseSkill[] = [];
   const held = new Set<string>();
-  if (!existsSync(dir)) return EMPTY_SNAPSHOT;
-  const folders = readdirSync(dir, { withFileTypes: true })
+  const folders = (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [])
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
     .map((entry) => entry.name)
     .filter((name) => existsSync(join(dir, name, PROVENANCE_FILE)))
@@ -254,11 +258,27 @@ export function loadSkillBase(dir: string): SkillBaseSnapshot {
     }
     sources.push({ ...provenance, count: sourceSkills.length, mcp: readMcp(sourceDir), ready: true });
   }
+  for (const source of extra) {
+    if (!existsSync(source.dir)) continue;
+    const sourceSkills = loadSourceSkills(source.dir, source.id, source.folders);
+    for (const skill of sourceSkills) {
+      if (held.has(skill.name)) skill.name = `${skill.source}/${skill.name}`;
+      if (held.has(skill.name)) continue;
+      skills.push(skill);
+      held.add(skill.name);
+    }
+    sources.push({
+      id: source.id, name: source.name, repository: "", license: "unknown", count: sourceSkills.length,
+      description: source.description ?? null, version: null, tag: null, commit: null,
+      requirement: null, mcp: null, ready: true,
+    });
+  }
   return { sources, skills };
 }
 
 /** The bundled skills, read once and kept in memory, with the index that answers orders. */
 export class SkillBase {
+  public extraSources: (() => readonly ExtraSkillSource[]) | null = null;
   private snapshot: SkillBaseSnapshot | null = null;
   private index: SkillIndex | null = null;
   private byName = new Map<string, BaseSkill>();
@@ -277,7 +297,7 @@ export class SkillBase {
 
   load(): SkillBaseSnapshot {
     if (!this.snapshot) {
-      this.snapshot = loadSkillBase(this.dir);
+      this.snapshot = loadSkillBase(this.dir, this.extraSources?.());
       this.byName = new Map(this.snapshot.skills.map((skill) => [skill.name, skill]));
       this.index = buildSkillIndex(this.snapshot.skills);
     }
