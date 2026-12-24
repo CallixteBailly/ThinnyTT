@@ -5,6 +5,13 @@ import { useT } from "../../i18n";
 import { AssistantMemorySection } from "../AssistantMemorySection";
 import { AssistantRulesGroup } from "./AssistantRulesGroup";
 import { SettingGroup, SettingRow, SwitchRow, TextField, useDraft, useSettings, useStr } from "./primitives";
+import type { SettingsStringKey } from "../../settingsStrings";
+
+/** The two ways the four short questions are judged, in the order of the control (D15). */
+const DECIDER_MODE_OPTIONS: ReadonlyArray<{ mode: "model" | "local"; labelKey: SettingsStringKey }> = [
+  { mode: "model", labelKey: "deciderModeModel" },
+  { mode: "local", labelKey: "deciderModeLocal" },
+];
 
 const RETRIES_MAX = 5;
 
@@ -18,6 +25,8 @@ export const AssistantPane: React.FC = () => {
   const { settings, change } = useSettings();
   // What the daemon keeps; null until it answered.
   const [memory, setMemory] = useState<AssistantMemoryPayload | null>(null);
+  // The decider answers the four short questions with the model first, or offline only (D15).
+  const deciderMode = settings.deciderMode ?? "model";
 
   useEffect(() => {
     let active = true;
@@ -61,6 +70,21 @@ export const AssistantPane: React.FC = () => {
           checked={settings.jarvisAutonomousEnabled}
           onChange={(enabled) => void change({ jarvisAutonomousEnabled: enabled })}
         />
+        <SettingRow label={s("deciderModeLabel")} description={s("deciderModeDesc")}>
+          <div className="seg" role="group" aria-label={s("deciderModeLabel")}>
+            {DECIDER_MODE_OPTIONS.map((option) => (
+              <button
+                key={option.mode}
+                type="button"
+                className={`seg-btn${deciderMode === option.mode ? " is-on" : ""}`}
+                aria-pressed={deciderMode === option.mode}
+                onClick={() => void change({ deciderMode: option.mode })}
+              >
+                {s(option.labelKey)}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
         <SettingRow label={t("maxRetries")} htmlFor="set-retries" description={s("retriesDesc")}>
           <input
             id="set-retries"

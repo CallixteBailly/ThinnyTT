@@ -107,6 +107,19 @@ describe("The labels of the Jarvis actions", () => {
   test("leaves a tool the supervisor does not know without a mapped label", () => {
     expect(JARVIS_TOOL_KEYS["some_unknown_tool"]).toBeUndefined();
   });
+
+  test("names a guide action by what it shows, in both languages", () => {
+    expect(JARVIS_TOOL_KEYS["computer_guide"]).toBe("jarvisToolComputerGuide");
+    expect(dict.fr.jarvisToolComputerGuide).toBe("Montre : {target}");
+    expect(dict.en.jarvisToolComputerGuide).toBe("Shows: {target}");
+    const html = renderThread([
+      message([{ tool: "computer_guide", ok: true, summary: "Enregistrer" }]),
+    ]);
+    expect(html).toContain("Montre : Enregistrer");
+    // Without a caption, the kind of mark stands in.
+    const bare = renderThread([message([{ tool: "computer_guide", ok: true, summary: "" }])]);
+    expect(bare).toContain("Montre : repère");
+  });
 });
 
 describe("The Jarvis thread", () => {

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import type { ComputerUseStatus } from "@thinnytt/shared";
+import type { ComputerUseMode, ComputerUseStatus } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import {
@@ -11,6 +11,14 @@ import {
   useSettings,
   useStr,
 } from "./primitives";
+import type { SettingsStringKey } from "../../settingsStrings";
+
+/** The three modes of Computer Use, in the order of the control (D10). */
+const COMPUTER_USE_MODE_OPTIONS: ReadonlyArray<{ mode: ComputerUseMode; labelKey: SettingsStringKey }> = [
+  { mode: "live", labelKey: "computerUseModeLive" },
+  { mode: "dry_run", labelKey: "computerUseModeDryRun" },
+  { mode: "guide", labelKey: "computerUseModeGuide" },
+];
 
 /**
  * The page Contrôle du Mac: Computer Use, through which the assistant acts on the screen of this
@@ -23,6 +31,7 @@ export const MacControlPane: React.FC = () => {
   const { settings, change, status, setComputerUse } = useSettings();
   const cua = status.computerUse;
   const enabled = settings.computerUseEnabled ?? true;
+  const mode: ComputerUseMode = settings.computerUseMode ?? "live";
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -80,6 +89,22 @@ export const MacControlPane: React.FC = () => {
           checked={enabled}
           onChange={(value) => void change({ computerUseEnabled: value })}
         />
+        <SettingRow label={s("computerUseModeLabel")} description={s("computerUseModeDesc")}>
+          <div className="seg" role="group" aria-label={s("computerUseModeLabel")}>
+            {COMPUTER_USE_MODE_OPTIONS.map((option) => (
+              <button
+                key={option.mode}
+                type="button"
+                className={`seg-btn${mode === option.mode ? " is-on" : ""}`}
+                aria-pressed={mode === option.mode}
+                onClick={() => void change({ computerUseMode: option.mode })}
+              >
+                {s(option.labelKey)}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingNote>{s("computerUseTargetNote")}</SettingNote>
         <SwitchRow
           id="set-computer-use-approval"
           label={t("computerUseRequireApproval")}

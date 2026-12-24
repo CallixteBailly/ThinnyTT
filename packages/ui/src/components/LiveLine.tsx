@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { plainExcerpt, type ComputerUseStepEvent, type JarvisMission } from "@thinnytt/shared";
+import { plainExcerpt, type ComputerUseMode, type ComputerUseStepEvent, type JarvisMission } from "@thinnytt/shared";
 import { api, type UiSession } from "../api";
 import type { UiLang } from "../i18n";
 import { LIVE_PHRASES, ntr, type NodKey } from "../nodStrings";
@@ -26,6 +26,12 @@ export interface LiveLineProps {
 }
 
 const ROTATE_MS = 3500;
+
+/** The word a step of a mode that does not act wears on the line (D21). */
+const STEP_MODE_WORDS: Partial<Record<ComputerUseMode, NodKey>> = {
+  dry_run: "liveModeDryRun",
+  guide: "liveModeGuide",
+};
 
 /** What a step of Computer Use shows as its detail on the line: why it stopped, its error, or what it did. */
 export function liveStepDetail(step: ComputerUseStepEvent, t: StoppedRunTranslate): string {
@@ -138,13 +144,22 @@ export const LiveLine: React.FC<LiveLineProps> = ({
   const phrases = LIVE_PHRASES[lang];
   const currentPhrase = phrases[phraseIdx % phrases.length] ?? phrases[0]!;
 
-  const items: Array<{ id: string; label: string; detail: string; sessionId?: string }> = [];
+  const items: Array<{
+    id: string;
+    label: string;
+    detail: string;
+    sessionId?: string;
+    modeWord: string | null;
+    risky: boolean;
+  }> = [];
   for (const session of runningSessions.slice(0, 4)) {
     items.push({
       id: `s-${session.id}`,
       label: plainExcerpt(session.title || session.projectName),
       detail: plainExcerpt(session.progressText ?? "") || sessionSummaryLine(session, lang) || (lang === "fr" ? "En cours" : "Working"),
       sessionId: session.id,
+      modeWord: null,
+      risky: false,
     });
   }
   for (const mission of activeMissions.slice(0, 2)) {
@@ -154,13 +169,18 @@ export const LiveLine: React.FC<LiveLineProps> = ({
       label: mission.goal,
       detail: runningStep ? runningStep.title : mission.summary,
       sessionId: runningStep?.sessionId ?? undefined,
+      modeWord: null,
+      risky: false,
     });
   }
   for (const step of computerUseSteps.slice(-3).reverse()) {
+    const modeKey = step.mode && step.mode !== "live" ? STEP_MODE_WORDS[step.mode] : undefined;
     items.push({
       id: `c-${step.id}`,
       label: step.label,
       detail: liveStepDetail(step, t),
+      modeWord: modeKey ? ntr(lang, modeKey) : null,
+      risky: step.risk?.answer === true,
     });
   }
 
@@ -210,6 +230,8 @@ export const LiveLine: React.FC<LiveLineProps> = ({
           {items.map((item) => (
             <li key={item.id} className="nod-live-step">
               <span className="nod-live-step-label">{item.label}</span>
+              {item.modeWord && <span className="nod-live-step-mode">{item.modeWord}</span>}
+              {item.risky && <span className="risk-pill">{ntr(lang, "liveRisky")}</span>}
               <span className="nod-live-step-detail">{item.detail}</span>
               {item.sessionId && onOpenSession && (
                 <button

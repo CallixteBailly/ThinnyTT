@@ -57,6 +57,7 @@ import type {
   SessionUsageSummary,
   SubagentSummary,
   SkillSummary,
+  VoiceLatencyReport,
   BaseSkill,
   SkillSourceInfo,
   StageModels,
@@ -1813,6 +1814,12 @@ export const api = {
   /** The readiness of ThinnyTT on this Mac: what is missing, and where to fix it. A daemon before this round answers 404: the caller keeps its last report. */
   async getReadiness(): Promise<ReadinessReport> {
     return (await requestJson<{ report: ReadinessReport }>("/api/readiness")).report;
+  },
+
+  /** The clocks of the voice over the last days (D5), unwrapped from `{ report }`. A daemon before this round answers 404: the caller keeps its empty state. */
+  async getVoiceLatency(days = 7): Promise<VoiceLatencyReport> {
+    const query = new URLSearchParams({ days: String(days) });
+    return (await requestJson<{ report: VoiceLatencyReport }>(`/api/voice/latency?${query}`)).report;
   },
 
   async getPendingProposal(): Promise<PendingProposal | null> {

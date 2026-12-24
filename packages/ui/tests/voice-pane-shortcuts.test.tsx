@@ -24,6 +24,7 @@ const GROUP_TITLES: Record<string, Record<UiLang, string>> = {
   text: { fr: "Texte", en: "Text" },
   keys: { fr: "Touches", en: "Keys" },
   pointer: { fr: "Pointeur", en: "Pointer" },
+  mac: { fr: "Mac", en: "Mac" },
 };
 
 /** The tab Voix alone, with a settings bag that answers nothing. */

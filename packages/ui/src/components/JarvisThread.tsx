@@ -135,6 +135,8 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   computer_type: "jarvisToolComputerType",
   computer_key: "jarvisToolComputerKey",
   computer_scroll: "jarvisToolComputerScroll",
+  // The guide action: the row reads what it shows, not the raw name (D21).
+  computer_guide: "jarvisToolComputerGuide",
   linear_list_teams: "jarvisToolLinear",
   linear_list_issues: "jarvisToolLinearList",
   linear_create_issue: "jarvisToolLinearCreate",
@@ -214,11 +216,18 @@ const JarvisActionRow: React.FC<{
   const t = useT();
   const { category, name } = describeTool(action.tool);
   const mapped = JARVIS_TOOL_KEYS[action.tool];
-  const label = mapped
-    ? t(mapped)
-    : category === "other"
-      ? name.replace(/[_-]+/g, " ")
-      : `${t(ACTION_CATEGORY_KEYS[category])}${action.agentType ? ` ${AGENT_LABELS[action.agentType]}` : ""}`;
+  // The guide action shows without acting: its label reads the caption it drew, or the kind of
+  // its mark when the summary carries none (D21).
+  const label =
+    action.tool === "computer_guide"
+      ? t("jarvisToolComputerGuide", {
+          target: action.summary.trim() || t("jarvisToolComputerGuideKind"),
+        })
+      : mapped
+        ? t(mapped)
+        : category === "other"
+          ? name.replace(/[_-]+/g, " ")
+          : `${t(ACTION_CATEGORY_KEYS[category])}${action.agentType ? ` ${AGENT_LABELS[action.agentType]}` : ""}`;
   const stateLabel = action.ok ? t("toolStateSuccess") : t("toolStateFailed");
   // The action open_settings opens the page of System Settings of its check of readiness: its
   // summary is the button. The checks without such a page keep their summary as text.

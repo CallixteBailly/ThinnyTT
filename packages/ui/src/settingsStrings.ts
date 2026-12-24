@@ -177,6 +177,22 @@ export const SETTINGS_STRINGS = {
     hotkeyValue: "Option+Espace",
     hotkeyDesc:
       "Déclenche un ordre. Micro toujours actif : il arrête l'écoute, ou revient au mot de réveil.",
+    // Voix : la carte des horloges, en millisecondes depuis la fin de la parole (D5)
+    latencyTitle: "Vitesse de la voix",
+    latencyGroupShortcutLive: "Raccourci pendant la parole",
+    latencyGroupShortcut: "Raccourci en fin de phrase",
+    latencyGroupTurn: "Réponse de l'assistant",
+    latencyColFeedback: "Retour",
+    latencyColAction: "Première action",
+    latencyColAnswer: "Première réponse",
+    latencyColDone: "Fin",
+    latencyRowN: "n = {n}",
+    latencyMeasure:
+      "Depuis la fin de ta dernière parole, en millisecondes, médiane et 95 % des 7 derniers jours.",
+    latencySince: "Mesures depuis le {since}.",
+    latencyEmpty: "Aucune mesure pour l'instant.",
+    latencyTapHold:
+      "Option+Espace : un appui bref puis 1,2 s de silence, ou maintiens la touche et relâche pour envoyer.",
     // Voix : les raccourcis parlés et la liste de leurs phrases
     voiceShortcutsSwitch: "Raccourcis vocaux",
     voiceShortcutsHint: "Phrases reconnues sans passer par l'assistant.",
@@ -188,6 +204,7 @@ export const SETTINGS_STRINGS = {
     voiceShortcutsGroup_text: "Texte",
     voiceShortcutsGroup_keys: "Touches",
     voiceShortcutsGroup_pointer: "Pointeur",
+    voiceShortcutsGroup_mac: "Mac",
     voiceShortcutsSpokenNote: "« Stop » arrête une séquence d'actions en cours ; « encore » répète le dernier défilement.",
     // Voix : Qwen3-TTS, the engine, the voice, the style, the studio and the kept voices
     ttsEngineLabel: "Moteur",
@@ -264,10 +281,25 @@ export const SETTINGS_STRINGS = {
     computerUseStoppedOwner: "Arrêté : tu as repris la main ({what})",
     computerUseStoppedNoChange: "Arrêté : rien n'a changé à l'écran",
     computerUseStoppedCancelled: "Arrêté : sur ta demande",
+    computerUseStoppedStale: "Le plan ne correspond plus à l'écran : j'ai arrêté.",
     computerUseHandoverKeyboard: "clavier",
     computerUseHandoverMouse: "souris",
     computerUseHandoverPointer: "pointeur",
-    requireApprovalDesc: "Chaque action interactive sur l'écran attend ton accord.",
+    // Le mode de Computer Use, la cible qui annonce chaque clic, et ce que le décideur juge
+    computerUseModeLabel: "Mode de contrôle",
+    computerUseModeLive: "Normal",
+    computerUseModeDryRun: "Essai",
+    computerUseModeGuide: "Guide",
+    computerUseModeDesc:
+      "Le mode Essai montre la cible sans agir. Le mode Guide pointe, entoure et flèche sans jamais cliquer.",
+    computerUseTargetNote: "Avant chaque clic, une cible s'affiche 0,9 s à l'endroit visé.",
+    computerUseRisky: "risqué",
+    deciderModeLabel: "Jugements courts (risqué, fini, périmé)",
+    deciderModeModel: "Modèle",
+    deciderModeLocal: "Hors ligne",
+    deciderModeDesc: "Le modèle juge en priorité, avec repli hors ligne.",
+    requireApprovalDesc:
+      "Les actions jugées risquées (envoi, suppression, paiement, identifiant) attendent ton accord.",
     permissionDesc:
       "Accès que macOS accorde à ThinnyTT. À accorder dans Réglages Système tant qu'il est requis.",
     // Projets : what a project works with, and what is kept about it
@@ -517,6 +549,21 @@ export const SETTINGS_STRINGS = {
     hotkeyValue: "Option+Space",
     hotkeyDesc:
       "Starts an order. With the microphone always on, it stops the listening, or comes back to the wake word.",
+    // Voice: the card of the clocks, in milliseconds since the end of speech (D5)
+    latencyTitle: "Voice speed",
+    latencyGroupShortcutLive: "Shortcut while speaking",
+    latencyGroupShortcut: "Shortcut at the end",
+    latencyGroupTurn: "Assistant reply",
+    latencyColFeedback: "Feedback",
+    latencyColAction: "First action",
+    latencyColAnswer: "First reply",
+    latencyColDone: "End",
+    latencyRowN: "n = {n}",
+    latencyMeasure: "From the end of your last word, in milliseconds, median and 95 % of the last 7 days.",
+    latencySince: "Measured since {since}.",
+    latencyEmpty: "No measure yet.",
+    latencyTapHold:
+      "Option+Space: a short tap then 1.2 s of silence, or hold the key and release to send.",
     // Voice: the spoken shortcuts and the list of their phrases
     voiceShortcutsSwitch: "Voice shortcuts",
     voiceShortcutsHint: "Phrases recognized without going through the assistant.",
@@ -528,6 +575,7 @@ export const SETTINGS_STRINGS = {
     voiceShortcutsGroup_text: "Text",
     voiceShortcutsGroup_keys: "Keys",
     voiceShortcutsGroup_pointer: "Pointer",
+    voiceShortcutsGroup_mac: "Mac",
     voiceShortcutsSpokenNote: "\"Stop\" stops a batch of actions in progress; \"encore\" repeats the last scroll.",
     // Voice: Qwen3-TTS, the engine, the voice, the style, the studio and the kept voices
     ttsEngineLabel: "Engine",
@@ -602,10 +650,25 @@ export const SETTINGS_STRINGS = {
     computerUseStoppedOwner: "Stopped: you took over ({what})",
     computerUseStoppedNoChange: "Stopped: nothing changed on screen",
     computerUseStoppedCancelled: "Stopped: at your request",
+    computerUseStoppedStale: "The plan no longer matches the screen: I stopped.",
     computerUseHandoverKeyboard: "keyboard",
     computerUseHandoverMouse: "mouse",
     computerUseHandoverPointer: "pointer",
-    requireApprovalDesc: "Each interactive action on the screen waits for your agreement.",
+    // The mode of Computer Use, the target that announces each click, and what the decider judges
+    computerUseModeLabel: "Control mode",
+    computerUseModeLive: "Live",
+    computerUseModeDryRun: "Dry run",
+    computerUseModeGuide: "Guide",
+    computerUseModeDesc:
+      "Dry run shows the target and posts nothing. Guide points, circles and draws arrows without ever clicking.",
+    computerUseTargetNote: "Before each click, a target shows for 0.9 s where it lands.",
+    computerUseRisky: "risky",
+    deciderModeLabel: "Short judgments (risky, done, stale)",
+    deciderModeModel: "Model",
+    deciderModeLocal: "Offline",
+    deciderModeDesc: "The model judges first, with an offline fallback.",
+    requireApprovalDesc:
+      "Actions judged risky (send, delete, payment, sign-in) wait for your agreement.",
     permissionDesc:
       "An access macOS grants to ThinnyTT. Grant it in System Settings while it is required.",
     // Projects: what a project works with, and what is kept about it

@@ -305,6 +305,9 @@ const dict = {
     jarvisToolComputerClick: "Clic",
     jarvisToolComputerType: "Saisie",
     jarvisToolComputerKey: "Touche",
+    // Le mode guide : ce que l'action montre, sans jamais cliquer (D21)
+    jarvisToolComputerGuide: "Montre : {target}",
+    jarvisToolComputerGuideKind: "repère",
     jarvisToolLinear: "Linear",
     jarvisToolLinearList: "Tickets Linear listés",
     jarvisToolLinearCreate: "Ticket Linear créé",
@@ -1592,6 +1595,9 @@ const dict = {
     jarvisToolComputerClick: "Click",
     jarvisToolComputerType: "Typing",
     jarvisToolComputerKey: "Key press",
+    // The guide mode: what the action shows, without ever clicking (D21)
+    jarvisToolComputerGuide: "Shows: {target}",
+    jarvisToolComputerGuideKind: "mark",
     jarvisToolLinear: "Linear",
     jarvisToolLinearList: "Linear issues listed",
     jarvisToolLinearCreate: "Linear issue created",
