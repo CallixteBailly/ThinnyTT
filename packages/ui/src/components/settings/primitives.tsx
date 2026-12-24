@@ -30,7 +30,7 @@ import { ConsoleSelect, type ConsoleSelectOption } from "../ConsoleSelect";
  * A tab is a list of groups. A group is a faint heading over rows separated by a hairline, with
  * no box around them. A row is a label over a short description, and its control flush right, on
  * the track every control of the tab shares. Each change is saved at once: nothing waits for a
- * button at the foot of the page.
+ * button at the foot of the page. A row may carry one line of its own under its description.
  */
 
 /** What the daemon answered about the key of the assistant and the permissions of the Mac. */
@@ -189,10 +189,12 @@ export const SettingRow: React.FC<{
   note?: ReactNode;
   /** True when the note must be announced each time it changes. It is then always in the page. */
   live?: boolean;
+  /** A line of its own under the description, as wide as the text: what belongs to the row without being its words. */
+  foot?: ReactNode;
   /** The control is a field with its buttons: the track widens. */
   wide?: boolean;
   children?: ReactNode;
-}> = ({ label, labelClassName, labelId: givenLabelId, htmlFor, description, note, live = false, wide = false, children }) => {
+}> = ({ label, labelClassName, labelId: givenLabelId, htmlFor, description, note, live = false, foot, wide = false, children }) => {
   const ownLabelId = useId();
   // The label carries an id only where a control names itself through it.
   const labelId = htmlFor || givenLabelId ? givenLabelId ?? ownLabelId : undefined;
@@ -217,6 +219,7 @@ export const SettingRow: React.FC<{
             {withIdentifiers(note)}
           </p>
         )}
+        {foot && <div className="set-row-foot">{foot}</div>}
       </div>
       <div className="set-row-control">{children}</div>
     </div>

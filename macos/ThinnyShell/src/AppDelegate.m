@@ -6,6 +6,8 @@
 #import "HotkeyManager.h"
 #import "SlimePanelController.h"
 #import "MainWindowController.h"
+#import "ThinnyChibi.h"
+#import "ThinnyChibiArt.h"
 
 @interface AppDelegate () <
     DaemonBridgeDelegate,
@@ -26,6 +28,11 @@
 @property (nonatomic, strong) NSMenuItem *alwaysOnMicMenuItem;
 @property (nonatomic, strong) NSMenuItem *wakeWordMenuItem;
 @property (nonatomic, strong) NSMenuItem *talkMenuItem;
+// The two menus of the chibi, and what they were last built from (the chibi and the language).
+@property (nonatomic, strong) NSMenuItem *chibiMenuItem;
+@property (nonatomic, strong) NSMenuItem *animationMenuItem;
+@property (nonatomic, copy, nullable) NSString *menuAvatar;
+@property (nonatomic, copy, nullable) NSString *menuLanguage;
 
 @property (nonatomic, strong) ThinnySlimeState *latestState;
 @property (nonatomic, strong) ThinnySettingsState *latestSettings;
@@ -238,6 +245,13 @@
     self.languageMenuItem.target = self;
     [menu addItem:self.languageMenuItem];
 
+    // The chibi and its clips: their lines are built by refreshChibiMenus, as they follow the setting.
+    self.chibiMenuItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiWord() action:nil keyEquivalent:@""];
+    [menu addItem:self.chibiMenuItem];
+
+    self.animationMenuItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiAnimationWord() action:nil keyEquivalent:@""];
+    [menu addItem:self.animationMenuItem];
+
     self.alwaysOnMicMenuItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextAlwaysOnMic)
                                                           action:@selector(menuToggleAlwaysOnMic:)
                                                    keyEquivalent:@""];
@@ -289,6 +303,8 @@
     self.languageMenuItem.title = [NSString stringWithFormat:@"%@ (%@)",
                                    [NSString stringWithFormat:@"%@: %@", ThinnyT(ThinnyTextLangLabel), langDisplay],
                                    ThinnyT(ThinnyTextSwitch)];
+
+    [self refreshChibiMenus];
 
     self.alwaysOnMicMenuItem.state = self.alwaysOnMicrophone ? NSControlStateValueOn : NSControlStateValueOff;
     self.wakeWordMenuItem.title = ThinnyT(ThinnyTextWakeWord);
@@ -499,6 +515,53 @@
     [self.slimeController updateVoiceState:effective];
     [self.daemonBridge sendVoiceState:effective subtitle:subtitle];
     [self.mainWindowController notifyWebVoiceState:effective transcript:nil];
+}
+
+// The two menus of the chibi are rebuilt when the chibi or the language changed: each line carries
+// a figure, and their words follow the language.
+- (void)refreshChibiMenus {
+    NSString *avatar = ThinnyChibiIdentifier(self.latestSettings.avatar);
+    NSString *language = self.latestSettings.language ?: @"fr";
+    if ([avatar isEqualToString:self.menuAvatar] && [language isEqualToString:self.menuLanguage]) {
+        return;
+    }
+    self.menuAvatar = avatar;
+    self.menuLanguage = language;
+    self.chibiMenuItem.title = ThinnyChibiWord();
+    self.animationMenuItem.title = ThinnyChibiAnimationWord();
+    self.chibiMenuItem.submenu = ThinnyChibiChooseMenu(avatar, self, @selector(menuChooseChibi:), ThinnyChibiPack.sharedPack);
+    self.animationMenuItem.submenu = ThinnyChibiClipMenu(avatar, self, @selector(menuPlayClip:));
+}
+
+- (void)menuChooseChibi:(id)sender {
+    [self applyAvatarChange:[sender representedObject]];
+}
+
+- (void)menuPlayClip:(id)sender {
+    // A clip plays on the chibi shown: hidden, there is nothing to play it on.
+    if (self.slimeController.isSlimeVisible) {
+        [self.slimeController playClip:[sender representedObject]];
+    }
+}
+
+- (void)applyAvatarChange:(NSString *)avatar {
+    NSString *next = ThinnyChibiIdentifier(avatar);
+    if ([next isEqualToString:ThinnyChibiIdentifier(self.latestSettings.avatar)]) {
+        return;
+    }
+    // The chibi changes at once; the daemon keeps the setting and answers with the settings.
+    self.latestSettings.avatar = next;
+    [self.slimeController updateSettings:self.latestSettings];
+    [self refreshMenuItems];
+
+    __weak typeof(self) weakSelf = self;
+    [self.daemonBridge updateSettings:@{ @"avatar": next } completion:^(ThinnySettingsState * _Nullable settings, NSError * _Nullable error) {
+        if (settings) {
+            weakSelf.latestSettings = settings;
+            [weakSelf.slimeController updateSettings:settings];
+            [weakSelf refreshMenuItems];
+        }
+    }];
 }
 
 - (void)menuSyncSessions:(id)sender {
@@ -806,6 +869,10 @@
 - (void)slimePanelDidRequestHideSlime:(SlimePanelController *)controller {
     [self.slimeController hideSlime];
     [self refreshMenuItems];
+}
+
+- (void)slimePanel:(SlimePanelController *)controller didRequestAvatar:(NSString *)avatar {
+    [self applyAvatarChange:avatar];
 }
 
 #pragma mark - MainWindowControllerDelegate

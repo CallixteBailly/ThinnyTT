@@ -38,7 +38,7 @@ If the daemon stops while a session it launched is running, that session is mark
 
 ThinnyTT links child sessions to their parents using the relationships recorded by each agent. For Claude Code, child transcripts live in a `subagents` directory beside the parent transcript.
 
-Session lists, project boards, the journal, and the Slime show primary sessions by default. Open a parent session to inspect its children below the title bar or through the tool card that launched them. Search also finds child sessions. Enable the sub-agent display option in a project's Actions | Sessions section to include them in lists.
+Session lists, project boards, the journal, and the floating chibi show primary sessions by default. Open a parent session to inspect its children below the title bar or through the tool card that launched them. Search also finds child sessions. Enable the sub-agent display option in a project's Actions | Sessions section to include them in lists.
 
 A child's title comes from its assigned task or agent definition. Its cost and duration remain its own. Deleting a parent deletes its children, while their costs remain included in usage reporting.
 
@@ -71,6 +71,16 @@ The MCP server connects through `~/.thinnytt/computer-use.sock`, accessible only
 For scheduled Claude Code sessions, ThinnyTT removes known browser MCP servers (`chrome-devtools`, `playwright`, `puppeteer`, `browserbase`, and `browser-use`) from the tools offered to the model. Other MCP servers remain available. Each turn instructs the agent to use `computer_*` with your Chrome tabs and sessions, and to avoid launching another browser from the shell.
 
 This filtering stays active when Computer Use is disabled, and the transcript records that state. ZCode, Hermes, and generic ACP agents do not support this tool injection or filtering. The scheduling form explains this limitation.
+
+## The chibi
+
+The chibi floats on your desktop and carries the state of your open sessions: its colour follows what runs, waits or fails, and a click on it opens the quick view. Six are available: Slime (the default), Sprout Slime, Cat, Robot, Ghost and Bunny.
+
+Choose one in Settings > Appearance, in the `Chibi` menu of the ThinnyTT icon in the menu bar, or in the menu that opens with a right click on the chibi. The desktop and the console follow the change at once.
+
+Each chibi has its animations. The five chibis drawn in code share ten gestures: Hop, Cheer, Shake, Startle, Nod, Wiggle, Look around, Stretch, Turn and Bounce. Sprout Slime has five clips read from its sprite sheets: Rest, Hop, Leap, Hurt and Sleep. The chibi of the desktop plays one on its own when a session starts working, when the last running session ends, when a session fails, when a decision waits for you and when the microphone opens. At rest, it blinks and plays an idle gesture from time to time. To watch one, use the `Animation` menu, or the buttons under the preview in Settings > Appearance.
+
+With Reduce Motion turned on in macOS, the chibi changes colour and face only. The sprites of the Sprout Slime are by SpriteCanvas, under the CC0 licence (`packages/ui/public/chibis/sprout/LICENSE.txt`).
 
 ## Skills
 
@@ -125,7 +135,7 @@ The microphone pauses throughout a spoken reply, including pauses between senten
 
 Set an assistant name of up to 24 characters in Settings. It is used in the interface, menus, prompts, and wake phrase. Asking its name is answered directly without a model.
 
-With the always-on microphone enabled, the assistant listens between instructions and pauses while speaking. Without wake mode, each utterance is an instruction. The Slime reacts to sound while waiting or listening and stays still at rest.
+With the always-on microphone enabled, the assistant listens between instructions and pauses while speaking. Without wake mode, each utterance is an instruction. The chibi reacts to sound while waiting or listening and, at rest, blinks and plays an idle gesture from time to time.
 
 With wake mode enabled, say `hello`, `bonjour`, `salut`, `hey`, or `ok` followed by the assistant's name. Approximate spelling and accents are tolerated. The name alone does not wake it. A sound confirms activation, and the instruction is submitted after 1.8 seconds of silence. Calling it without an instruction produces a brief acknowledgment without launching work.
 

@@ -1,3 +1,4 @@
+import type { FetchImpl } from "../../src/marketplace";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,8 +21,10 @@ export class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
   /** What this quiet agent can do: runnable unattended, the rest as overridden by the test. */
   public readonly capabilities: AgentCapabilities;
+  /** True for the one quiet agent that takes the definitions of subagents, as the real one. */
+  public acceptsInlineSubagents: boolean;
   /** Every prompt and every model this agent was started with, in order. */
-  public readonly turns: Array<{ prompt: string; model: string | null }> = [];
+  public readonly turns: Array<{ prompt: string; model: string | null; subagents: StartTurnOptions["subagents"]; pluginDirs?: StartTurnOptions["pluginDirs"] }> = [];
   /** The roots of skills this agent reads beside `.agents/skills`, given at construction. */
   public readonly skillRoots?: (cwd: string, home: string) => AgentSkillRoot[];
   /** The files of credentials this agent names, given at construction. */
@@ -35,6 +38,7 @@ export class QuietAdapter implements AgentAdapter {
   ) {
     this.agentType = agentType;
     this.capabilities = { ...DEFAULT_CAPABILITIES, unattended: true, ...overrides };
+    this.acceptsInlineSubagents = agentType === "claude";
     this.skillRoots = skillRoots;
     this.credentialFiles = credentialFiles;
   }
@@ -48,7 +52,7 @@ export class QuietAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.turns.push({ prompt: opts.prompt, model: opts.model ?? null });
+    this.turns.push({ prompt: opts.prompt, model: opts.model ?? null, subagents: opts.subagents, ...(opts.pluginDirs?.length ? { pluginDirs: opts.pluginDirs } : {}) });
     return {
       handle: { cancel: async () => undefined },
       resultPromise: Promise.resolve({ ok: true, nativeSessionId: null, outputText: "Done.", summary: "Done." }),
@@ -111,6 +115,7 @@ export interface QuietServer {
 export async function startQuietServer(
   options: {
     skillBaseDir?: string;
+    fetchImpl?: FetchImpl;
     /** The daemon builds its own assistant, as in production, and wires what it needs behind it. */
     ownAssistant?: boolean;
     /** The real ThinnyAdapter is left to the orchestrator, wired as the daemon wires it. */
@@ -160,6 +165,7 @@ export async function startQuietServer(
       db,
       autoDiscoverOnInit: false,
       adapters,
+      fetchImpl: options.fetchImpl,
       skillBase: new SkillBase(options.skillBaseDir),
       buildStamp: null,
       ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
@@ -169,6 +175,7 @@ export async function startQuietServer(
       db,
       autoDiscoverOnInit: false,
       adapters,
+      fetchImpl: options.fetchImpl,
       buildStamp: null,
       ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
     });

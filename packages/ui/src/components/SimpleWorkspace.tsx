@@ -30,7 +30,7 @@ import {
 import { AGENT_LABELS, statusLabel, formatRelativeTime, sessionSummaryLine } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
-import { slimeBlobClass } from "../slimeBlob";
+import { Chibi } from "./Chibi";
 import { batchStillRunning } from "../stoppedRun";
 import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
@@ -309,7 +309,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
           <aside className="nod-sidebar" aria-label={assistantName}>
             <div className="nod-sidebar-top">
               <div className="nod-brand">
-                <div className={slimeBlobClass(slimeState.mood, listening)} aria-hidden="true" />
+                <Chibi mood={slimeState.mood} listening={listening} live />
                 <div className="nod-brand-copy">
                   <b>{assistantName}</b>
                   {(() => {
@@ -501,7 +501,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <IconSidebar size={14} />
               </button>
               <div className="nod-brand-inline">
-                <div className={slimeBlobClass(slimeState.mood, listening)} aria-hidden="true" />
+                <Chibi mood={slimeState.mood} listening={listening} live />
                 <b>{assistantName}</b>
               </div>
               <div className="nod-collapsed-spacer" />
@@ -535,7 +535,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <div className="nod-chat-column">
                   {jarvisMessages.length === 0 ? (
                     <section className="nod-welcome">
-                      <div className={`nod-welcome-orb ${slimeBlobClass(slimeState.mood, listening)}`} aria-hidden="true" />
+                      <div className="nod-welcome-orb">
+                        <Chibi mood={slimeState.mood} listening={listening} live size={48} />
+                      </div>
                       <h1>{ntr(lang, "welcomeTitle")}</h1>
                       <p className="nod-welcome-hint">{ntr(lang, "welcomeHint")}</p>
 

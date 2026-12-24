@@ -11,7 +11,7 @@ import {
   type VoiceSessionController,
 } from "../api";
 import { useT, type TKey } from "../i18n";
-import { slimeBlobClass } from "../slimeBlob";
+import { Chibi } from "./Chibi";
 import { IconMic } from "./Icons";
 
 export interface JarvisBandProps {
@@ -140,10 +140,7 @@ export const JarvisBand: React.FC<JarvisBandProps> = ({
 
   return (
     <footer className="jarvis-band" aria-label={assistantName}>
-      <div
-        className={slimeBlobClass(slimeState.mood, listening)}
-        aria-hidden="true"
-      />
+      <Chibi mood={slimeState.mood} listening={listening} live />
 
       <div className="jarvis-id">
         <b>{assistantName}</b>

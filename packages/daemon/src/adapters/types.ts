@@ -259,7 +259,18 @@ export interface McpServerSpec {
   args: string[];
 }
 
+export interface InlineSubagent {
+  slug: string;
+  name: string;
+  description: string;
+  prompt: string;
+  tools?: string[];
+  model?: string;
+}
+
 export interface StartTurnOptions {
+  pluginDirs?: readonly string[];
+  subagents?: readonly InlineSubagent[];
   sessionId: string;
   nativeSessionId: string | null;
   cwd: string;
@@ -316,6 +327,27 @@ export interface AgentAdapter {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;
   };
+  /**
+   * True when `startOrContinueTurn` hands the definitions of subagents to the agent. Doubles no
+   * flag of `capabilities` today: the other session added it for the definitions of subagents
+   * of Claude Code, and it stays a gate on its own.
+   */
+  acceptsInlineSubagents?: boolean;
+  /**
+   * True when `startOrContinueTurn` takes the folders of plugins the marketplace installs
+   * (`--plugin-dir` of Claude Code). The marketplace keeps the folders; the adapter alone says
+   * whether its protocol reads any.
+   */
+  acceptsPluginDirs?(): boolean;
+  /**
+   * True when a session that uses no Computer Use may receive the server of the daemon reduced
+   * to its tools of authoring (`--thinny-only`: skills, definitions of subagents, reusable
+   * commands). Those tools write the stores of ThinnyTT outside the project and decide `run`
+   * without a card, so an adapter that does not say so receives no server at all: its sessions
+   * reach the server only through Computer Use. The built-in agent does not implement it: it
+   * gets the tools of authoring by no way of a merge.
+   */
+  acceptsAuthoringTools?(): boolean;
   archiveNative?(nativeSessionId: string): Promise<boolean>;
   /**
    * The model ids the tool keeps in its own settings, its default first. Read from its settings

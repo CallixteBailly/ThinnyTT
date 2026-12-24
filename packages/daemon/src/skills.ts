@@ -52,6 +52,13 @@ function cleanScalar(raw: string): string {
   if (value === ">" || value === "|" || value === ">-" || value === "|-" || value === ">+" || value === "|+") {
     return "";
   }
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try {
+      return (JSON.parse(value) as string).trim();
+    } catch {
+      // Other YAML-style scalars are accepted by the loose header reader.
+    }
+  }
   const quoted = value.match(/^"(.*)"$/s) ?? value.match(/^'(.*)'$/s);
   if (quoted) return quoted[1]!.trim();
   return value.replace(/^[>|][+-]?/, "").trim();

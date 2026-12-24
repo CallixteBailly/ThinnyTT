@@ -3,6 +3,7 @@ import type { ComputerUseActionName } from "@thinnytt/shared";
 import { isMutatingComputerUseAction } from "../src/computer-use";
 import { computerUseMcpToolMutates } from "../src/computer-use-mcp";
 import { computerUseToolSchemas } from "../src/computer-use-tools";
+import { THINNY_TOOL_SCHEMAS } from "../src/thinny-tools";
 
 // The eight actions of the service that change the screen, and the ones that
 // only read it. The truth of the classification is the set of the service
@@ -83,6 +84,14 @@ describe("computerUseMcpToolMutates", () => {
 
   test("a batch acts, because one of its steps can act", () => {
     expect(computerUseMcpToolMutates("computer_batch")).toBe(true);
+  });
+
+  test("the tools of authoring do not act on the screen", () => {
+    // The server handed over with `--thinny-only` holds these alone: they write skills,
+    // definitions of subagents and commands, never the screen of the user.
+    for (const schema of THINNY_TOOL_SCHEMAS) {
+      expect(computerUseMcpToolMutates(schema.name)).toBe(false);
+    }
   });
 
   test("a name the server does not expose does not act", () => {

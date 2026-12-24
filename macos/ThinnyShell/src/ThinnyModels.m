@@ -669,6 +669,7 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     settings.ttsEnabled = YES;
     settings.autoSpeakReplies = YES;
     settings.slimeVisible = YES;
+    settings.avatar = @"slime";
     settings.alwaysOnMicrophone = NO;
     settings.wakeWordEnabled = YES;
     settings.assistantName = @"Jarvis";
@@ -685,6 +686,7 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     settings.ttsEnabled = ThinnySafeBool(dict[@"ttsEnabled"], YES);
     settings.autoSpeakReplies = ThinnySafeBool(dict[@"autoSpeakReplies"], YES);
     settings.slimeVisible = ThinnySafeBool(dict[@"slimeVisible"], YES);
+    settings.avatar = ThinnySafeString(dict[@"avatar"], @"slime");
     settings.alwaysOnMicrophone = ThinnySafeBool(dict[@"alwaysOnMicrophone"], NO);
     settings.wakeWordEnabled = ThinnySafeBool(dict[@"wakeWordEnabled"], YES);
     settings.assistantName = ThinnySafeString(dict[@"assistantName"], @"Jarvis");
