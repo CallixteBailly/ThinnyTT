@@ -96,6 +96,7 @@ export const AgentsPane: React.FC = () => {
   // What each agent declares it does, read from the daemon while the pane shows. Until it
   // answered, the group holds nothing: the table of the detection above still says what it found.
   const [matrix, setMatrix] = useState<AgentMatrixEntry[]>([]);
+  const [matrixUnavailable, setMatrixUnavailable] = useState(false);
   useEffect(() => {
     let live = true;
     api
@@ -104,7 +105,8 @@ export const AgentsPane: React.FC = () => {
         if (live) setMatrix(entries);
       })
       .catch(() => {
-        // The daemon did not answer: the matrix stays empty, and nothing else on the page moves.
+        // The daemon did not answer: the group says so in one line, and nothing else moves.
+        if (live) setMatrixUnavailable(true);
       });
     return () => {
       live = false;
@@ -265,7 +267,13 @@ export const AgentsPane: React.FC = () => {
                         </td>
                         <td>
                           <div className="clip" title={agent.binaryPath ?? ""}>
-                            {agent.binaryPath || (unconfiguredAcp ? t("notConfigured") : t("notFound"))}
+                            {/* Installed with no path is no defect: the daemon is its own program. */}
+                            {agent.binaryPath ||
+                              (unconfiguredAcp
+                                ? t("notConfigured")
+                                : agent.installed
+                                  ? s("agentBinaryBuiltIn")
+                                  : t("notFound"))}
                             {agent.version ? ` (${agent.version})` : ""}
                           </div>
                         </td>
@@ -285,7 +293,15 @@ export const AgentsPane: React.FC = () => {
       </SettingGroup>
 
       <SettingGroup title={s("agentMatrixSection")} hint={s("agentMatrixDesc")}>
-        {matrix.length > 0 ? <CapabilityMatrix agents={matrix} lang={lang} /> : null}
+        {matrixUnavailable ? (
+          // The daemon did not answer: the line takes the place of the table, so the group is
+          // never a title and a silence. The muted note of the page, announced as an alert.
+          <p className="set-note" role="alert">
+            {s("agentMatrixUnavailable")}
+          </p>
+        ) : matrix.length > 0 ? (
+          <CapabilityMatrix agents={matrix} lang={lang} />
+        ) : null}
       </SettingGroup>
 
       <SettingGroup title={s("builtinSection")}>

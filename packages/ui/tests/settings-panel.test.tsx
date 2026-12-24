@@ -685,3 +685,19 @@ describe("settings page and the channels", () => {
     expect(mac).not.toContain("Coffre-fort");
   });
 });
+
+describe("settings page and the agents detected", () => {
+  test("says built into the daemon for an agent installed without a binary, and keeps the word of absence for the others", () => {
+    // The built-in agent is its own program: installed, no path, and that is no defect.
+    const page = pane(
+      render("agents", { agents: [{ ...agent("thinny"), binaryPath: null }, agent("hermes", false)] }),
+      "agents",
+    );
+    expect(page).toContain("Intégré au démon");
+    // An agent the daemon did not find keeps the word it showed before.
+    expect(page).toContain("Introuvable");
+    expect(page).not.toContain("Introuvable (");
+    // The word exists in the language of the other page too.
+    expect(SETTINGS_STRINGS.en.agentBinaryBuiltIn).toBe("Built into the daemon");
+  });
+});

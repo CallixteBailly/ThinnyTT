@@ -10,13 +10,16 @@ import { ThinnyAdapter } from "../src/adapters/thinny";
 import { ZCodeAdapter } from "../src/adapters/zcode";
 import type { AgentAdapter } from "../src/adapters/types";
 import { startQuietServer } from "./support/quietServer";
+import { findNameDecisions } from "./support/nameDecisionGuard";
 
 // One flag, one line read in the source of its adapter (see the report beside this plan).
 const expected: Record<string, AgentCapabilities> = {
   thinny: {
     ...DEFAULT_CAPABILITIES,
-    // The skeleton only: the agent runs no turn in this build. Task 8 declares the real flags,
-    // which include unattended; until then every flag stands down.
+    // The built-in agent: it continues a session, streams, asks, gauges its context, takes the
+    // MCP servers of a turn, honors the denied tools, runs unattended and needs no other tool.
+    resume: true, streaming: true, approvals: true, contextGauge: true,
+    mcpServers: true, deniedTools: true, unattended: true, selfSufficient: true,
   },
   claude: {
     ...DEFAULT_CAPABILITIES, discovery: true, resume: true, streaming: true, thinking: true,
@@ -51,7 +54,10 @@ const expected: Record<string, AgentCapabilities> = {
 
 function realAdapters(): AgentAdapter[] {
   return [
-    new ThinnyAdapter(),
+    new ThinnyAdapter({
+      resolveRoute: async () => null,
+      getSettings: () => ({ thinnyApprovals: "ask", thinnyModel: "" }),
+    }),
     new ClaudeAdapter({ getBinary: () => "claude" }),
     new ZCodeAdapter({ getNodeBinary: () => "node", getZCodeScript: () => "zcode" }),
     new HermesAdapter({ getBinary: () => "hermes" }),
@@ -60,8 +66,7 @@ function realAdapters(): AgentAdapter[] {
   ];
 }
 
-/** A decision taken on the name of an agent: the left side reads the type of an agent or the source of a hook. */
-const NAME_COMPARISON = /\b(?:[\w]+\.)?agentType\s*[!=]==\s*["'](?:claude|zcode|hermes|acp|codex|thinny)["']|(?<=\b)source\s*[!=]==\s*["']claude["']/g;
+/** A decision taken on the name of an agent: the shapes are read in tests/support/nameDecisionGuard.ts. */
 
 /**
  * The comparisons on the name of an agent that remain outside the adapters, each with its reason.
@@ -98,8 +103,8 @@ describe("the capabilities declared by the adapters", () => {
   test("the agents read without driving them are those whose adapter declares nothing but discovery", () => {
     for (const adapter of realAdapters()) {
       // The read-only shape: discovery on, and nothing else, above all not unattended (a schedule
-      // could then be given to the agent). The skeleton of thinny stands below it today (even its
-      // discovery is off), and leaves it for good the day Task 8 turns its real flags on.
+      // could then be given to the agent). The built-in agent reads nothing alone (no discovery)
+      // and runs unattended, so it never lands in the read-only shape.
       const readsAlone =
         adapter.capabilities.discovery &&
         !adapter.capabilities.unattended &&
@@ -123,8 +128,8 @@ describe("the capabilities declared by the adapters", () => {
         if (!/\.(ts|tsx|js|mjs)$/.test(path)) continue;
         const text = readFileSync(path, "utf8");
         if (/acceptsMcpServers|acceptsDeniedTools/.test(text)) offenders.push(path);
-        for (const match of text.matchAll(NAME_COMPARISON)) {
-          const key = `${basename(path)}: ${match[0].replace(/\s+/g, " ")}`;
+        for (const decision of findNameDecisions(text)) {
+          const key = `${basename(path)}: ${decision}`;
           comparisons.add(key);
           if (!allowed.has(key)) offenders.push(key);
         }
@@ -135,6 +140,36 @@ describe("the capabilities declared by the adapters", () => {
     // An entry nothing uses any more leaves the list with its reason.
     const stale = [...allowed].filter((key) => !comparisons.has(key));
     expect(stale).toEqual([]);
+  });
+});
+
+describe("the guard of the names", () => {
+  test("catches a comparison of agentType in both operand orders, held and refused alike", () => {
+    expect(findNameDecisions(`if (agentType === "codex") walk();`)).toContain(`agentType === "codex"`);
+    // The reversed comparison, that the one-order guard let through.
+    expect(findNameDecisions(`if ("codex" === agentType) walk();`)).toContain(`"codex" === agentType`);
+    expect(findNameDecisions(`return wanted.agentType !== "claude";`)).toContain(`wanted.agentType !== "claude"`);
+    expect(findNameDecisions(`return "claude" !== wanted.agentType;`)).toContain(`"claude" !== wanted.agentType`);
+  });
+
+  test("catches the comparison on the source of a hook in both orders", () => {
+    expect(findNameDecisions(`if (source === "claude") route();`)).toContain(`source === "claude"`);
+    expect(findNameDecisions(`if ("claude" === source) route();`)).toContain(`"claude" === source`);
+  });
+
+  test("catches a case on the name", () => {
+    expect(findNameDecisions(`switch (type) { case "codex": read(); break; }`)).toContain(`case "codex":`);
+  });
+
+  test("catches a membership of the name", () => {
+    expect(findNameDecisions(`const held = names.includes("codex");`)).toContain(`.includes("codex")`);
+  });
+
+  test("a source that decides on no name is clean", () => {
+    // A literal passed to a call, a label, a word that only contains a name: none is a decision.
+    expect(
+      findNameDecisions(`start("claude"); const label = AGENT_LABELS[agent]; const json = text.includes("codex.json");`),
+    ).toEqual([]);
   });
 });
 

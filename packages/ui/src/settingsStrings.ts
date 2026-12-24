@@ -230,6 +230,7 @@ export const SETTINGS_STRINGS = {
       "Ce qui lance chaque agent : un nom cherché dans le PATH de ce Mac, ou le chemin complet d'un fichier. Le tableau dit ce que la détection en a fait.",
     codexReadOnlyNote:
       "Codex est lu depuis son app : ThinnyTT affiche ses conversations et ne lance aucun tour dedans.",
+    agentBinaryBuiltIn: "Intégré au démon",
     // Agents : la matrice de ce que chaque agent fait, une ligne par capacité
     agentMatrixSection: "Ce que fait chaque agent",
     agentMatrixDesc:
@@ -248,6 +249,7 @@ export const SETTINGS_STRINGS = {
     capSelfSufficient: "Ne demande aucun autre outil installé",
     capYes: "oui",
     capNo: "non",
+    agentMatrixUnavailable: "La liste des agents n'a pas pu être lue.",
     // Agents : l'agent intégré de ThinnyTT, ses demandes d'accord et son modèle
     builtinSection: "L'agent intégré",
     builtinApprovalsLabel: "Avant de quitter le projet",
@@ -582,6 +584,7 @@ export const SETTINGS_STRINGS = {
       "What launches each agent: a name looked up in the PATH of this Mac, or the full path of a file. The table says what the detection made of it.",
     codexReadOnlyNote:
       "Codex is read from its app: ThinnyTT shows its conversations and starts no turn in it.",
+    agentBinaryBuiltIn: "Built into the daemon",
     // Agents: the matrix of what each agent does, one line by capability
     agentMatrixSection: "What each agent does",
     agentMatrixDesc: "Read from what each adapter declares. A dash is a gate closed, not a promise.",
@@ -599,6 +602,7 @@ export const SETTINGS_STRINGS = {
     capSelfSufficient: "Needs no other tool installed",
     capYes: "yes",
     capNo: "no",
+    agentMatrixUnavailable: "The list of agents could not be read.",
     // Agents: the built-in agent of ThinnyTT, its approvals and its model
     builtinSection: "The built-in agent",
     builtinApprovalsLabel: "Before it leaves the project",

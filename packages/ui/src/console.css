@@ -6647,6 +6647,12 @@ code.is-code {
   color: var(--console-text);
 }
 
+/* The column of the labels takes a third of the table: a label of the twelve stays on two lines
+   at most, in French as in English, and the columns of the marks share the rest, as before */
+.agent-matrix thead th:first-child {
+  width: 34%;
+}
+
 /* Under the name of an agent the daemon could not find: the word of the page, in the faint ink */
 .agent-matrix-missing {
   display: block;

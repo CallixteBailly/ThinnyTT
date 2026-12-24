@@ -28,7 +28,9 @@ const CAPABILITY_LABELS: Record<CapabilityKey, SettingsStringKey> = {
  * column by agent the daemon found, a mark where the agent holds the capability and a dash where
  * it does not. It reads its words from `lang` alone, without a context, so it renders on the
  * server as in a test. The marks are drawn in CSS, never a pictograph: a filled circle in the mark
- * of the success for a capability held, a plain hyphen in the muted ink for one not held.
+ * of the success for a capability held, a plain hyphen in the muted ink for one not held. Both
+ * marks carry `role="img"`, so their label of the page is the name a screen reader says after the
+ * capability; on a span without a role an `aria-label` is ignored.
  */
 export const CapabilityMatrix: React.FC<{ agents: AgentMatrixEntry[]; lang: UiLang }> = ({
   agents,
@@ -44,8 +46,9 @@ export const CapabilityMatrix: React.FC<{ agents: AgentMatrixEntry[]; lang: UiLa
           {agents.map((agent) => (
             <th scope="col" key={agent.agentType}>
               {AGENT_LABELS[agent.agentType]}
+              {/* The word gets its own space, so a flat reading says "Codex Missing", not "CodexMissing". */}
               {!agent.installed && (
-                <span className="agent-matrix-missing">{tr(lang, "missing")}</span>
+                <span className="agent-matrix-missing">{" "}{tr(lang, "missing")}</span>
               )}
             </th>
           ))}
@@ -58,9 +61,9 @@ export const CapabilityMatrix: React.FC<{ agents: AgentMatrixEntry[]; lang: UiLa
             {agents.map((agent) => (
               <td key={agent.agentType}>
                 {agent.capabilities[capability] ? (
-                  <span className="agent-matrix-yes" aria-label={yes} />
+                  <span className="agent-matrix-yes" role="img" aria-label={yes} />
                 ) : (
-                  <span className="agent-matrix-no" aria-label={no}>
+                  <span className="agent-matrix-no" role="img" aria-label={no}>
                     -
                   </span>
                 )}
