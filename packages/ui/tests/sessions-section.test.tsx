@@ -153,6 +153,24 @@ describe("the sessions of a project, drawn", () => {
     expect(rowOf(html, "Title e1")).toContain(">Reprendre<");
   });
 
+  test("offers nothing to run again for a session of an agent ThinnyTT reads alone", () => {
+    const html = render("fr", [
+      session("c1", "error", { agentType: "codex", title: "Configurer le dossier" }),
+      session("c2", "completed", { agentType: "codex", title: "Guide du contributeur" }),
+      session("e1", "error", { title: "Test Outlook" }),
+    ]);
+    const failed = rowOf(html, "Configurer le dossier");
+    // The row can be opened and deleted: neither runs a turn in Codex.
+    expect(failed).toContain("Codex");
+    expect(failed).toContain(">Ouvrir<");
+    expect(failed).toContain(">Supprimer<");
+    expect(failed).not.toContain("Reprendre");
+    expect(rowOf(html, "Guide du contributeur")).not.toContain("Reprendre");
+    // A session of an agent ThinnyTT drives keeps its button.
+    expect(rowOf(html, "Test Outlook")).toContain(">Reprendre<");
+    expect(html.match(/>Reprendre</g)?.length).toBe(1);
+  });
+
   test("says the same in English", () => {
     const html = render("en");
     expect(legend(html, "error")).toBe("2 To resume");

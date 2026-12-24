@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { isSessionVisibleInSlime, type SessionStatus } from "@thinnytt/shared";
+import { isReadOnlyAgent, isSessionVisibleInSlime, type SessionStatus } from "@thinnytt/shared";
 import {
   AGENT_LABELS,
   NO_PROJECT_KEY,
@@ -208,7 +208,7 @@ export const ProjectTable: React.FC<ProjectTableProps> = ({
                       >
                         {t("open")}
                       </button>
-                      {session.status === "error" && (
+                      {session.status === "error" && !isReadOnlyAgent(session.agentType) && (
                         <button
                           type="button"
                           className="mini-btn"

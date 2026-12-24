@@ -63,7 +63,7 @@ export interface QuietServer {
   stop(): Promise<void>;
 }
 
-/** A daemon on an empty base, with four quiet agents, on a port chosen by the system. */
+/** A daemon on an empty base, with five quiet agents, on a port chosen by the system. */
 export async function startQuietServer(
   options: {
     skillBaseDir?: string;
@@ -84,6 +84,8 @@ export async function startQuietServer(
     zcode: new QuietAdapter("zcode", capabilities),
     hermes: new QuietAdapter("hermes", capabilities),
     acp: new QuietAdapter("acp", capabilities),
+    // Read without driving it, as the real one: no order, no schedule.
+    codex: new QuietAdapter("codex", { ...capabilities, unattended: false }),
   };
   const dirs: string[] = [];
   let orchestrator: ThinnyOrchestrator;

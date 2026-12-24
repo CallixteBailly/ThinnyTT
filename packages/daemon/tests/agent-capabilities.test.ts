@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { CAPABILITY_KEYS, DEFAULT_CAPABILITIES, type AgentCapabilities, type AgentsPayload } from "@thinnytt/shared";
+import { CAPABILITY_KEYS, DEFAULT_CAPABILITIES, READ_ONLY_AGENTS, isReadOnlyAgent, type AgentCapabilities, type AgentsPayload } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "../src/adapters/acp-client";
 import { ClaudeAdapter } from "../src/adapters/claude";
+import { CodexAdapter } from "../src/adapters/codex";
 import { HermesAdapter } from "../src/adapters/hermes";
 import { ZCodeAdapter } from "../src/adapters/zcode";
 import type { AgentAdapter } from "../src/adapters/types";
@@ -36,6 +37,10 @@ const expected: Record<string, AgentCapabilities> = {
     // No discovery (answers an empty list), no token usage, no MCP servers,
     // no denied tools, no skills.
   },
+  codex: {
+    ...DEFAULT_CAPABILITIES, discovery: true,
+    // Read alone: its sessions are listed and read again, and no turn is started in it.
+  },
 };
 
 function realAdapters(): AgentAdapter[] {
@@ -44,6 +49,7 @@ function realAdapters(): AgentAdapter[] {
     new ZCodeAdapter({ getNodeBinary: () => "node", getZCodeScript: () => "zcode" }),
     new HermesAdapter({ getBinary: () => "hermes" }),
     new AcpAgentAdapter({ getCommand: () => ["acp-agent"] }),
+    new CodexAdapter({ codexHome: "/nonexistent", appPaths: [] }),
   ];
 }
 
@@ -82,6 +88,14 @@ describe("the capabilities declared by the adapters", () => {
     });
   }
 
+  test("the agents read without driving them are those whose adapter declares nothing but discovery", () => {
+    for (const adapter of realAdapters()) {
+      const readsAlone = CAPABILITY_KEYS.every((key) => key === "discovery" || !adapter.capabilities[key]);
+      expect(isReadOnlyAgent(adapter.agentType)).toBe(readsAlone);
+    }
+    expect([...READ_ONLY_AGENTS].sort()).toEqual(["codex"]);
+  });
+
   test("no file outside adapters/ reads the old flags nor decides on the name of an agent", () => {
     const offenders: string[] = [];
     const comparisons = new Set<string>();
@@ -118,8 +132,8 @@ describe("the gates read the capabilities", () => {
       const res = await server.call("GET", "/api/agents");
       expect(res.status).toBe(200);
       const body = (await res.json()) as AgentsPayload;
-      // The quiet server holds the four agents, each quiet.
-      expect(body.agents.map((agent) => agent.agentType).sort()).toEqual(["acp", "claude", "hermes", "zcode"]);
+      // The quiet server holds the five agents, each quiet.
+      expect(body.agents.map((agent) => agent.agentType).sort()).toEqual(["acp", "claude", "codex", "hermes", "zcode"]);
       // Every one of them answers installed, with nothing wrong, and a full line of flags.
       expect(body.agents.every((agent) => agent.reason === null && agent.installed)).toBe(true);
       expect(

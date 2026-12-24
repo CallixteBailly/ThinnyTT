@@ -594,8 +594,13 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     const db = new ThinnyDatabase(join(dir, "daemon.sqlite"));
     const claude = new RecordingAdapter("claude", true);
     const zcode = new RecordingAdapter("zcode");
-    // Hermes too: left to the default adapter, the discovery would read the real sessions of this Mac.
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude, zcode, hermes: new RecordingAdapter("hermes") } });
+    // Hermes and Codex too: left to their default adapters, the discovery would read the real
+    // sessions of this Mac.
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: { claude, zcode, hermes: new RecordingAdapter("hermes"), codex: new RecordingAdapter("codex") },
+    });
     await orchestrator.init();
     return { db, claude, zcode, orch: orchestrator };
   };
@@ -654,7 +659,12 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     const own = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude, zcode: new RecordingAdapter("zcode"), hermes: new RecordingAdapter("hermes") },
+      adapters: {
+        claude,
+        zcode: new RecordingAdapter("zcode"),
+        hermes: new RecordingAdapter("hermes"),
+        codex: new RecordingAdapter("codex"),
+      },
     });
     // The engine of the voice of the test, so the daemon never touches the home of the owner.
     const ttsMade = makeTtsEngine();

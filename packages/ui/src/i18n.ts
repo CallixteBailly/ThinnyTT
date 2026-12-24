@@ -2589,6 +2589,7 @@ export const AGENT_LABELS: Record<AgentType, string> = {
   zcode: "ZCode",
   hermes: "Hermes",
   acp: "ACP",
+  codex: "Codex",
 };
 
 /** Resolve the Jarvis language setting (fr / en / auto) into a display language. */

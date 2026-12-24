@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ASSISTANT_NAME,
   EXPERT_MODE_AVAILABLE,
+  isReadOnlyAgent,
   isSessionVisibleInSlime,
   plainExcerpt,
   type ApprovalRequest,
@@ -845,7 +846,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                             >
                               {ntr(lang, "taskStackOpen")}
                             </button>
-                            {session.status === "error" && (
+                            {session.status === "error" && !isReadOnlyAgent(session.agentType) && (
                               <button
                                 type="button"
                                 className="mini-btn"
@@ -854,7 +855,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                                 {lang === "fr" ? "Réessayer" : "Retry"}
                               </button>
                             )}
-                            {session.status === "running" && (
+                            {session.status === "running" && !isReadOnlyAgent(session.agentType) && (
                               <button
                                 type="button"
                                 className="mini-btn"

@@ -228,6 +228,8 @@ export const SETTINGS_STRINGS = {
     agentProgramsSection: "Programmes",
     agentProgramsHint:
       "Ce qui lance chaque agent : un nom cherché dans le PATH de ce Mac, ou le chemin complet d'un fichier. Le tableau dit ce que la détection en a fait.",
+    codexReadOnlyNote:
+      "Codex est lu depuis son app : ThinnyTT affiche ses conversations et ne lance aucun tour dedans.",
     agentProgramLabel: "Programme de {agent}",
     agentNodeProgram: "Programme Node.js",
     agentNodeProgramDesc: "Le programme Node.js qui lance ZCode.",
@@ -551,6 +553,8 @@ export const SETTINGS_STRINGS = {
     agentProgramsSection: "Programs",
     agentProgramsHint:
       "What launches each agent: a name looked up in the PATH of this Mac, or the full path of a file. The table says what the detection made of it.",
+    codexReadOnlyNote:
+      "Codex is read from its app: ThinnyTT shows its conversations and starts no turn in it.",
     agentProgramLabel: "Program of {agent}",
     agentNodeProgram: "Node.js program",
     agentNodeProgramDesc: "The Node.js program that launches ZCode.",

@@ -63,6 +63,7 @@ import {
 } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "./adapters/acp-client";
 import { ClaudeAdapter } from "./adapters/claude";
+import { CodexAdapter } from "./adapters/codex";
 import { HermesAdapter } from "./adapters/hermes";
 import {
   compactionNote,
@@ -462,6 +463,8 @@ export class ThinnyOrchestrator {
           return raw.length > 0 ? raw.split(/\s+/).filter(Boolean) : [];
         },
       }),
+      // Read alone: ThinnyTT lists the sessions of Codex and starts no turn in it.
+      codex: new CodexAdapter(),
     };
 
     this.adapters = {
@@ -469,6 +472,7 @@ export class ThinnyOrchestrator {
       zcode: options.adapters?.zcode ?? defaults.zcode,
       hermes: options.adapters?.hermes ?? defaults.hermes,
       acp: options.adapters?.acp ?? defaults.acp,
+      codex: options.adapters?.codex ?? defaults.codex,
     };
 
     // The title of a session is written from what its agent kept of its first message.

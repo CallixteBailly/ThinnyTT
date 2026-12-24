@@ -9,6 +9,7 @@ import {
   DEFAULT_DAEMON_PORT,
   PROJECTS_BATCH_MAX,
   isByokCustomProviderId,
+  isReadOnlyAgent,
   normalizeByokCustomBaseUrl,
   normalizeByokCustomName,
   normalizeByokModelIds,
@@ -1364,10 +1365,11 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "An order is needed" }, 400);
     }
     // A tool an unknown name would reach no adapter for: refused before anything reads it. The
-    // names are those of the agents the orchestrator holds.
-    const agentTools = Object.fromEntries(orchestrator.agentTypes().map((type) => [type, type])) as {
-      [K in AgentType]?: K;
-    };
+    // names are those of the agents the orchestrator holds, less the agents ThinnyTT reads without
+    // driving them (READ_ONLY_AGENTS): no order is previewed for a session of one of them.
+    const agentTools = Object.fromEntries(
+      orchestrator.agentTypes().filter((type) => !isReadOnlyAgent(type)).map((type) => [type, type]),
+    ) as { [K in AgentType]?: K };
     const agentType = typeof body.agentType === "string" ? body.agentType : undefined;
     if (agentType !== undefined && !(Object.values(agentTools) as string[]).includes(agentType)) {
       return jsonResponse(req, { error: "agentType must be one of the tools" }, 400);
@@ -1916,6 +1918,7 @@ async function handleApiRequest(
         zcode: [...toolModels("zcode")],
         hermes: [...toolModels("hermes")],
         acp: [],
+        codex: [],
       },
       ...(projectId ? { use: orchestrator.db.specialistUseOf(projectId) } : {}),
     } satisfies SpecialistsOverview);

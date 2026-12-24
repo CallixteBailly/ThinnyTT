@@ -76,7 +76,20 @@ export * from "./tts";
 // The spoken shortcuts that run on the Mac without going to a model: phrases and pure matcher.
 export * from "./local-commands";
 
-export type AgentType = "claude" | "zcode" | "hermes" | "acp";
+/** The agents ThinnyTT knows. Codex is read from its app: its sessions are listed, no turn is started in it. */
+export type AgentType = "claude" | "zcode" | "hermes" | "acp" | "codex";
+
+/**
+ * The agents ThinnyTT reads without driving them: their sessions are listed and read again while
+ * they work, and nothing starts in them. The console offers no order, no stop, no new attempt
+ * and no schedule for a session of one of them.
+ */
+export const READ_ONLY_AGENTS: readonly AgentType[] = ["codex"];
+
+/** True for an agent ThinnyTT reads alone (see READ_ONLY_AGENTS). */
+export function isReadOnlyAgent(agentType: AgentType): boolean {
+  return READ_ONLY_AGENTS.includes(agentType);
+}
 
 export type SessionStatus =
   | "idle"
@@ -122,6 +135,8 @@ export interface AgentModelMap {
   zcode: string;
   hermes: string;
   acp: string;
+  /** Empty, always: no turn of Codex is started. */
+  codex: string;
 }
 
 /**
@@ -1883,6 +1898,7 @@ export const AGENT_MODEL_PRESETS: Record<AgentType, string[]> = {
     "gpt-5.4",
   ],
   acp: [],
+  codex: [],
 };
 
 /**
@@ -1903,6 +1919,7 @@ export const TIER_MODELS: Record<AgentType, Record<AgentTier, string>> = {
   zcode: { fast: "glm-4.5-air", balanced: "glm-4.7", powerful: "glm-5.4" },
   hermes: { fast: "glm-5.3", balanced: "glm-5.4", powerful: "glm-5.4" },
   acp: { fast: "", balanced: "", powerful: "" },
+  codex: { fast: "", balanced: "", powerful: "" },
 };
 
 /** A specialist at rest waits; invoked, it works in a session; forgotten, it is no longer called. */
@@ -2358,6 +2375,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
     zcode: "",
     hermes: "",
     acp: "",
+    codex: "",
   },
   acpCommand: "",
   computerUseEnabled: true,

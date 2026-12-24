@@ -12,7 +12,11 @@ import type {
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
-/** An agent whose sessions the test changes between two readings. */
+/**
+ * An agent whose sessions the test changes between two readings. It stands for every agent whose
+ * real adapter reads a store on disk, Codex included: a run without an isolated home would
+ * otherwise mix the sessions of the owner into the ones counted here.
+ */
 class ReadingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
   /** Asked for its sessions: these tests drive the walks of discovery. */
@@ -143,7 +147,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: true,
       discoverIntervalMs: 15,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     const events: ServerEvent[] = [];
     orchestrator.onEvent((event) => events.push(event));
@@ -180,7 +184,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: true,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     const events: ServerEvent[] = [];
     orchestrator.onEvent((event) => events.push(event));
@@ -219,7 +223,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     expect(orchestrator.db.getSessionByNativeId("zcode", NATIVE_ID)?.status).toBe("error");
@@ -246,7 +250,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
 
     await orchestrator.discoverExternalSessions();
@@ -265,7 +269,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     const rowOf = () => orchestrator!.db.getSessionByNativeId("zcode", NATIVE_ID);
 
@@ -292,7 +296,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     await orchestrator.init();
 
@@ -315,7 +319,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     await orchestrator.init();
 
@@ -342,7 +346,7 @@ describe("ThinnyOrchestrator reads the sessions of the other agents again", () =
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes") },
+      adapters: { claude: new ReadingAdapter("claude"), zcode, hermes: new ReadingAdapter("hermes"), codex: new ReadingAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     const external = orchestrator.db.getSessionByNativeId("zcode", NATIVE_ID)!;

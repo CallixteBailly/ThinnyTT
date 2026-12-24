@@ -12,7 +12,11 @@ import type {
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
-/** An agent the test scripts: what its reading answers, and what it says of the parents of its sessions. */
+/**
+ * An agent the test scripts: what its reading answers, and what it says of the parents of its
+ * sessions. It stands for Codex as well: a run without an isolated home would otherwise read the
+ * store of the owner.
+ */
 class ScriptedAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
   /** Asked for its sessions: these tests drive the walks of discovery. */
@@ -126,7 +130,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude, zcode, hermes },
+      adapters: { claude, zcode, hermes, codex: new ScriptedAdapter("codex") },
     });
 
     // First reading: the base holds nothing of the subagents yet.
@@ -169,7 +173,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
 
@@ -190,7 +194,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
 
@@ -214,7 +218,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
 
@@ -233,7 +237,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: true,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.init();
     const mother = orchestrator.db.getSessionByNativeId("zcode", "m1");
@@ -249,7 +253,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: true,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.init();
     const child = orchestrator.db.getSessionByNativeId("zcode", "c1");
@@ -271,7 +275,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: true,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.init();
     const child = orchestrator.db.getSessionByNativeId("zcode", "c1");
@@ -286,7 +290,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     expect(orchestrator.db.getSessionByNativeId("zcode", "c1")?.parentSessionId).toBeNull();
@@ -310,7 +314,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     const events: ServerEvent[] = [];
     orchestrator.onEvent((event) => events.push(event));
@@ -346,7 +350,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     const events: ServerEvent[] = [];
     orchestrator.onEvent((event) => events.push(event));
@@ -411,7 +415,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: true,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes, codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.init();
     const idOf = (agentType: AgentType, nativeSessionId: string) =>
@@ -441,7 +445,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     const mother = orchestrator.db.getSessionByNativeId("zcode", "m1")!;
@@ -473,7 +477,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     const child = orchestrator.db.getSessionByNativeId("zcode", "c1")!;
@@ -493,7 +497,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
 
@@ -520,7 +524,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db: new ThinnyDatabase(":memory:"),
       autoDiscoverOnInit: false,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     await orchestrator.discoverExternalSessions();
     orchestrator.updateSettings({ subagentsInLists: true });
@@ -555,7 +559,7 @@ describe("ThinnyOrchestrator reads the subagents of a group", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: true,
-      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes") },
+      adapters: { claude: new ScriptedAdapter("claude"), zcode, hermes: new ScriptedAdapter("hermes"), codex: new ScriptedAdapter("codex") },
     });
     try {
       await orchestrator.init();

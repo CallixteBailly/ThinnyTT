@@ -1,5 +1,5 @@
 import React from "react";
-import type { SessionStatus } from "@thinnytt/shared";
+import { isReadOnlyAgent, type SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { AGENT_LABELS, getSessionPreviewText, statusLabel } from "../projectUtils";
 import { useT, type UiLang } from "../i18n";
@@ -112,7 +112,7 @@ export const SessionFiche: React.FC<SessionFicheProps> = ({
         <div className="fiche-foot">
           <span className="fiche-meta">{`${projectName} · ${agentName}`}</span>
           <span className="fiche-actions">
-            {session.status === "error" && (
+            {session.status === "error" && !isReadOnlyAgent(session.agentType) && (
               <button
                 type="button"
                 className="mini-btn"

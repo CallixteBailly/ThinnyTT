@@ -38,6 +38,7 @@ export const AGENT_LABELS: Record<AgentType, string> = {
   zcode: "ZCode",
   hermes: "Hermes",
   acp: "ACP",
+  codex: "Codex",
 };
 
 export const STATUS_DOT: Record<SessionStatus, string> = {
