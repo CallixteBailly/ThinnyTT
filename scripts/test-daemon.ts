@@ -34,6 +34,10 @@ function run(group: typeof groups[number], files: string[]) {
     symlinkSync(process.execPath, join(home, "bun"));
     const node = Bun.which("node");
     if (node) symlinkSync(node, join(home, "node"));
+    // The ripgrep of the machine too: the search tools of the built-in agent choose their engine
+    // by the PATH, and without it their cases of ripgrep run the walk in JavaScript instead.
+    const rg = Bun.which("rg");
+    if (rg) symlinkSync(rg, join(home, "rg"));
     console.log(`Daemon ${group} · ${files.length} files`);
     const child = spawnSync(process.execPath, [
       "test", "--no-env-file", "--timeout", "20000", ...(full ? [] : ["--only-failures"]),
@@ -45,6 +49,8 @@ function run(group: typeof groups[number], files: string[]) {
         HOME: home, TMPDIR: temp, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin",
         LANG: "en_US.UTF-8", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
         THINNY_TEST_LANE: group, THINNY_WRITE_DAEMON_JSON: "false",
+        // Names the ripgrep exposed in the false home: a suite that depends on it checks it.
+        ...(rg ? { THINNY_TEST_RG: join(home, "rg") } : {}),
         ...(group === "macos" && {
           THINNY_TEST_TTS_PYTHON: join(homedir(), ".thinnytt", "tts-engine", "venv", "bin", "python"),
           PYTHONDONTWRITEBYTECODE: "1", HF_HUB_OFFLINE: "1",

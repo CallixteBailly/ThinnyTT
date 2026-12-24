@@ -68,14 +68,26 @@ function makeCtx(): AgentToolContext {
 }
 
 // The same cases run with the rg of the machine, with an explicit rgPath,
-// and without rg at all, with the walk in JavaScript.
+// and without rg at all, with the walk in JavaScript. The two modes of ripgrep are pushed only
+// when a ripgrep answers on the PATH: the tools choose their engine by the same lookup, and a
+// machine without ripgrep would else assert the behaviour of ripgrep on the walk.
+const rgBinary = Bun.which("rg");
 const modes: Array<{ label: string; options: { rgPath?: string | null } }> = [
-  { label: "grep and glob with the rg of the machine", options: {} },
   { label: "grep and glob with rgPath null, the walk in JavaScript", options: { rgPath: null } },
 ];
-const rgBinary = Bun.which("rg");
 if (rgBinary !== null) {
+  modes.unshift({ label: "grep and glob with the rg of the machine", options: {} });
   modes.push({ label: "grep and glob with an explicit rgPath", options: { rgPath: rgBinary } });
+}
+
+// The runner of the suite (scripts/test-daemon.ts) names the ripgrep it exposes in its false
+// home. When it declares one, the lookup of the tools must find it: else its modes of ripgrep
+// would silently run the walk in JavaScript under the runner of the project.
+const declaredRg = process.env.THINNY_TEST_RG;
+if (declaredRg !== undefined) {
+  test("the ripgrep the runner of the suite exposes answers on the PATH", () => {
+    expect(Bun.which("rg")).toBe(declaredRg);
+  });
 }
 
 for (const mode of modes) {
