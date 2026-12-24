@@ -354,12 +354,21 @@ export interface AvatarSheet {
   readonly scale: number;
 }
 
+/**
+ * The five sheets of the CC0 pack, under the names of the console. A sheet is drawn at its `scale`,
+ * in points a pixel: the largest round rate at which every frame stands inside the frame the
+ * console draws around a figure (24 to 112 across, 30 to 114 up, of the square of 128, the foot on
+ * AVATAR_SHEET_FOOT), so that the Slime Pousse fills its place in the window as the chibis drawn in
+ * code do, its head whole. Only the splat of the attack passes the frame on the left. The sheets
+ * where the slime jumps are drawn smaller than the others, and reached through a zoom
+ * (avatarSheetScaleAt). The shell holds the same rates (ThinnyChibi.m).
+ */
 export const AVATAR_SHEETS: readonly AvatarSheet[] = [
-  { sheet: "idle", frames: 35, fps: 8, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.72 },
-  { sheet: "walk", frames: 12, fps: 12, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.6 },
-  { sheet: "attack", frames: 21, fps: 16, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.6 },
-  { sheet: "hurt", frames: 8, fps: 16, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.72 },
-  { sheet: "death", frames: 21, fps: 14, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.72 },
+  { sheet: "idle", frames: 35, fps: 8, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.65 },
+  { sheet: "walk", frames: 12, fps: 12, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.52 },
+  { sheet: "attack", frames: 21, fps: 16, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.52 },
+  { sheet: "hurt", frames: 8, fps: 16, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.65 },
+  { sheet: "death", frames: 21, fps: 14, cell: [178, 164], perRow: 8, pivot: [104, 153], scale: 0.65 },
 ];
 
 /** Where the foot of the character stands in the square of 128 points. */

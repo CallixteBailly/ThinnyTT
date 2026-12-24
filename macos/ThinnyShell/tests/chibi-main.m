@@ -357,6 +357,57 @@ static NSString *ThinnyZoomFits(void) {
     return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)checked];
 }
 
+// The frame the console draws around a figure, in the square of 128 points: 24 to 112 across,
+// 30 to 114 up (CHIBI_VIEW of the page, in chibiArt.ts). The window is smaller than the desktop:
+// a chibi must stand inside that frame at rest, so that it never overflows its place there.
+static CGRect ThinnyConsoleFrame(void) {
+    return CGRectMake(24.0, 30.0, 88.0, 84.0);
+}
+
+// Whether every chibi stands inside the frame of the console at rest: the five drawn in code,
+// breathing, and every frame of every sheet of the pack at its scale. The splat of the attack
+// passes the frame on the left, and on that side alone.
+static NSString *ThinnyFrameFits(void) {
+    CGRect frame = ThinnyConsoleFrame();
+    NSMutableArray<NSString *> *faults = [NSMutableArray array];
+    NSInteger checked = 0;
+    for (NSString *chibi in kDrawn) {
+        for (NSNumber *breathe in @[ @-1.6, @0.0, @1.6 ]) {
+            checked += 1;
+            if (!CGRectContainsRect(frame, ThinnyCovered(chibi, ThinnyChibiRest(), breathe.doubleValue))) {
+                [faults addObject:[NSString stringWithFormat:@"%@ rest", chibi]];
+            }
+        }
+    }
+    if (!ThinnyPack) {
+        return [NSString stringWithFormat:@"nopack %ld", (long)checked];
+    }
+    for (NSString *sheet in ThinnyChibiSheets()) {
+        NSInteger frames = [ThinnyPack frameCountOfSheet:sheet];
+        for (NSInteger index = 0; index < frames; index += 1) {
+            CGRect bounds = [ThinnyPack drawnBoundsOfSheet:sheet frame:index];
+            if (CGRectIsNull(bounds)) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %ld empty", sheet, (long)index]];
+                continue;
+            }
+            checked += 1;
+            CGRect inView = ThinnyFrameInView(sheet, bounds, ThinnyChibiSheetInfoFor(sheet).scale);
+            // The left of the attack is let pass: the room is widened there, not the figure.
+            CGRect room = [sheet isEqualToString:@"attack"]
+                ? CGRectMake(CGRectGetMinX(frame) - kSquare, CGRectGetMinY(frame), CGRectGetWidth(frame) + kSquare, CGRectGetHeight(frame))
+                : frame;
+            if (!CGRectContainsRect(room, inView)) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %ld", sheet, (long)index]];
+            }
+        }
+    }
+    if (faults.count > 6) {
+        faults = [[faults subarrayWithRange:NSMakeRange(0, 6)] mutableCopy];
+        [faults addObject:@"..."];
+    }
+    return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)checked];
+}
+
 #pragma mark - Images for eyes
 
 static CGContextRef ThinnyBitmap(NSInteger width, NSInteger height, NSColor *background) {
@@ -616,6 +667,8 @@ int main(void) {
                 [out addObject:ThinnyPackFits()];
             } else if ([command isEqualToString:@"zoomfits"]) {
                 [out addObject:ThinnyZoomFits()];
+            } else if ([command isEqualToString:@"framefits"]) {
+                [out addObject:ThinnyFrameFits()];
             } else if ([command isEqualToString:@"scale"]) {
                 [out addObject:[NSString stringWithFormat:@"%.4f", ThinnyChibiSheetScaleAt(second, third.doubleValue, fourth.doubleValue)]];
             } else if ([command isEqualToString:@"drawnfits"]) {

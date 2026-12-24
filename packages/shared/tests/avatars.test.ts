@@ -21,6 +21,7 @@ import {
   avatarIdleClip,
   avatarName,
   avatarPoseHidesFace,
+  avatarRestScale,
   avatarSheetCellRect,
   avatarSheetFrame,
   avatarSheetScaleAt,
@@ -173,12 +174,13 @@ describe("the chibis", () => {
       expect(entry.scale, entry.sheet).toBeGreaterThan(0.5);
       expect(entry.scale, entry.sheet).toBeLessThanOrEqual(0.72);
     }
-    expect(avatarSheetScaleAt("walk", 0, 1)).toBeCloseTo(0.72, 9);
-    expect(avatarSheetScaleAt("walk", 0.075, 1)).toBeLessThan(0.66);
-    expect(avatarSheetScaleAt("walk", 0.5, 1)).toBeCloseTo(0.6, 9);
-    expect(avatarSheetScaleAt("walk", 1, 1)).toBeCloseTo(0.72, 9);
-    expect(avatarSheetScaleAt("idle", 2, 4.375)).toBeCloseTo(0.72, 9);
-    expect(avatarSheetScaleAt("later", 0, 1)).toBeCloseTo(0.72, 9);
+    expect(avatarRestScale()).toBe(0.65);
+    expect(avatarSheetScaleAt("walk", 0, 1)).toBeCloseTo(0.65, 9);
+    expect(avatarSheetScaleAt("walk", 0.075, 1)).toBeLessThan(0.6);
+    expect(avatarSheetScaleAt("walk", 0.5, 1)).toBeCloseTo(0.52, 9);
+    expect(avatarSheetScaleAt("walk", 1, 1)).toBeCloseTo(0.65, 9);
+    expect(avatarSheetScaleAt("idle", 2, 4.375)).toBeCloseTo(0.65, 9);
+    expect(avatarSheetScaleAt("later", 0, 1)).toBeCloseTo(0.65, 9);
   });
 
   test("the foot of the pack stands where the drawn chibis stand, whatever the scale", () => {
