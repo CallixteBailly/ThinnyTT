@@ -339,6 +339,14 @@ suite("the chibis of the desktop", () => {
     expect(Number(moments)).toBeGreaterThan(400);
   }, 60_000);
 
+  test("at rest every chibi stands inside the frame the console draws around it, the head of the pack whole", () => {
+    // Measured by the probe on the real geometry: the five chibis drawn in code at three breaths,
+    // then every frame of every sheet of the pack at its scale.
+    const [fits, checked] = run(["framefits"])[0]!.split(" ");
+    expect(fits).toBe("ok");
+    expect(Number(checked)).toBe(5 * 3 + AVATAR_SHEETS.reduce((sum, entry) => sum + entry.frames, 0));
+  }, 60_000);
+
   test("each chibi covers its square with its own figure in every mood, and melts rather than vanish in standby", () => {
     const lines = run(["inked"]);
     expect(lines[lines.length - 1]).toBe("inkedverdict\tok");
