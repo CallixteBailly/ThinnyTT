@@ -412,3 +412,37 @@ A gate by kind of action (he left it out; D16 makes one existing switch real and
 helper that lives for more than one action, typing by element through Accessibility, speech models on
 the device other than Apple, a duration of silence or a hotkey of his own, the execution of a plan as it
 streams, the deltas of a reply shown by the shell.
+
+## Deployment
+
+- Branch `feat/guide-voice-speed`, merged into `main` by its pull request. `main` (`e6a0afd`) was
+  merged into the branch first (`f2d9e8c`): ten files in conflict, both sides combined everywhere;
+  the column of the settings counts nineteen pages since (the eighteen of `main` and the page of
+  readiness).
+- The whole suite on the merged tree: types green on the three packages; shared 171, console 892,
+  daemon 1,611 by slices of twenty files through `scripts/test-daemon.ts`, the native probes of the
+  root and the test of the bundle (79 on the last export). Four counts in the tests were one behind
+  the code they read (the tool `computer_guide`, the page of readiness): corrected in `2dd800a` and
+  `c0ae8e1`.
+- Built by `scripts/build-app.sh` from a clean export of `5ec661b`: stamp `5ec661b`, `dirty: false`,
+  built at 19:55:45. In service since 19:57:01 on 2026-12-24, after a copy of the bundle before
+  (`dist/backup/ThinnyTT-before-guide-voice-fix-2026-12-24-1956.app`, stamp `c0ae8e1`, itself in
+  service from 19:48:54 after `dist/backup/ThinnyTT-before-guide-voice-2026-12-24-1949.app`, stamp
+  `c917a52`, the service of 17:10). No session was cut: the four at work were sessions of ZCode,
+  which the daemon reads.
+- A defect found on the daemon in service and corrected in `5ec661b`: the post of the readiness at
+  the start of the shell left one second before the daemon answered, so the page said the link and
+  the way to talk "optional" for the first minute after each launch. The shell posts again as soon
+  as it is connected (`daemonBridgeDidConnect:`); ten seconds after the relaunch the report says
+  both `ok`.
+- Verified on the daemon in service: its stamp; `/health`; `/api/readiness` (`ok: true`); `bun run
+  doctor` ("Rien ne manque."); `/api/voice/latency` (three groups, empty until his first requests);
+  the two settings at their defaults (`live`, `model`); `tests/e2e-bundle.test.ts`, 8 of 8, run from
+  the export.
+- The sheet before and after lives outside the repository, which ignores the captures of review
+  since `7e0ea64`: `.sdd-work/guide-voice-shots/avant-apres.html`, beside its pictures.
+  Its views "after" were taken on a trial daemon of the bundle `c0ae8e1`, with an empty base and a
+  HOME of its own; the numbers of its table are the simulated requests of the bench, written by the
+  real recorder in the folder of that trial daemon.
+- Not verified: a real press of the key (a tap or a hold), a real press by Accessibility on an
+  element, a phrase really said to the microphone, the ink on a real screen (R18).
