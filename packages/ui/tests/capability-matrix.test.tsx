@@ -198,7 +198,18 @@ describe("the page Agents when the built-in agent has no model", () => {
   ];
   const bag: SettingsBag = { ...settingsBag, agents: detected };
 
-  async function renderPane(lang: "en" | "fr", props: { onOpenProviders?: () => void } = {}): Promise<string> {
+  /**
+   * Renders once the answer of the daemon has landed, on the bounded poll the
+   * other tests of the console use for a fetch: the page is read again until
+   * the condition holds, so no assertion depends on the load of the machine.
+   * A test that reads a precise line waits for that line; the default waits
+   * for the answer itself (the table of the matrix, or its line of error).
+   */
+  async function renderPane(
+    lang: "en" | "fr",
+    props: { onOpenProviders?: () => void } = {},
+    until: (html: string) => boolean = (html) => html.includes("agent-matrix") || html.includes('role="alert"'),
+  ): Promise<string> {
     const container = doc.createElement("div");
     doc.body.appendChild(container);
     const root = createRoot(container);
@@ -210,8 +221,12 @@ describe("the page Agents when the built-in agent has no model", () => {
           createElement(SettingsProvider, { value: bag }, createElement(AgentsPane, props)),
         ),
       );
-      await sleep(30);
-      return container.innerHTML;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const html = container.innerHTML;
+        if (until(html)) return html;
+        await sleep(10);
+      }
+      throw new Error("The answer of the daemon never reached the page of the agents");
     } finally {
       root.unmount();
       await sleep(20);
@@ -223,7 +238,11 @@ describe("the page Agents when the built-in agent has no model", () => {
     const originalGetAgents = api.getAgents;
     api.getAgents = async () => [thinnyNoModel, claude, hermes];
     try {
-      const html = await renderPane("en", { onOpenProviders: () => undefined });
+      const html = await renderPane(
+        "en",
+        { onOpenProviders: () => undefined },
+        (html) => html.includes("No model is configured"),
+      );
       expect(html).toContain(
         "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
       );
@@ -240,7 +259,7 @@ describe("the page Agents when the built-in agent has no model", () => {
     const originalGetAgents = api.getAgents;
     api.getAgents = async () => [thinnyNoModel, claude, hermes];
     try {
-      const html = await renderPane("fr");
+      const html = await renderPane("fr", {}, (html) => html.includes("Ouvre Fournisseurs"));
       expect(html).toContain(
         "Aucun mod\u00e8le n'est configur\u00e9 pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil install\u00e9. Ouvre Fournisseurs dans la colonne \u00e0 gauche",
       );
@@ -255,7 +274,10 @@ describe("the page Agents when the built-in agent has no model", () => {
     const originalGetAgents = api.getAgents;
     api.getAgents = async () => [claude, hermes];
     try {
+      // The wait is on the answer itself: the table of the matrix is drawn, and
+      // only then does the test say that no line waits on the page.
       const html = await renderPane("en", { onOpenProviders: () => undefined });
+      expect(html).toContain("agent-matrix");
       expect(html).not.toContain("No model is configured");
       expect(html).not.toContain("mini-btn");
     } finally {
@@ -267,14 +289,14 @@ describe("the page Agents when the built-in agent has no model", () => {
     const originalGetAgents = api.getAgents;
     api.getAgents = async () => [thinnyNoModel, claude, hermes];
     try {
-      const html = await renderPane("en");
+      const html = await renderPane("en", {}, (html) => html.includes('class="t-idle"'));
       // The row of ThinnyTT waits for a model, not for an install: a quiet word, not an error.
       expect(html).toContain('<span class="t-idle">No model</span>');
       // The agent the Mac does not have keeps the word it showed before.
       expect(html).toContain('<span class="t-error">Missing</span>');
       // The agent that is installed keeps its own word too.
       expect(html).toContain('<span class="t-completed">Installed</span>');
-      const fr = await renderPane("fr");
+      const fr = await renderPane("fr", {}, (html) => html.includes('class="t-idle"'));
       expect(fr).toContain('<span class="t-idle">Pas de mod\u00e8le</span>');
       // For the built-in agent there is never a binary to find: the daemon is its program with
       // or without a model, and the version is told the same way in both states.
@@ -305,8 +327,15 @@ describe("the matrix when the daemon did not answer", () => {
           createElement(SettingsProvider, { value: settingsBag }, createElement(AgentsPane)),
         ),
       );
-      await sleep(30);
-      const html = container.innerHTML;
+      // The wait is on the failure itself: the bounded poll of the other tests
+      // of the console, never a fixed sleep.
+      let html = "";
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        html = container.innerHTML;
+        if (html.includes('role="alert"')) break;
+        await sleep(10);
+      }
+      if (!html.includes('role="alert"')) throw new Error("The failure of the fetch never reached the page");
       // The failure is said, once, where the table would be, and announced as an alert.
       expect(html).toContain('role="alert"');
       expect(html).toContain("The list of agents could not be read.");

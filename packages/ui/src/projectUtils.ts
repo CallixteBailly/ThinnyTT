@@ -99,12 +99,17 @@ export function latestStreamLine(streamingText?: string): string {
 
 /**
  * What the daemon writes itself at the head of a text, in English whatever the language, said
- * here in French. The last three are the errors of an agent that could not start.
+ * here in French. The last three of the first block are the bare fallbacks of a turn of the
+ * built-in agent; each one matches to the end of the word, so a longer word that starts with
+ * the same letters ("Turn completely") is never cut.
  */
 const FRENCH_HEADS: [RegExp, string][] = [
   [/^Error:\s*/, "Erreur : "],
   [/^Running:\s*/, "En cours : "],
   [/^Interrupted:\s*/, "Interrompu : "],
+  [/^Turn completed(?=$|[^A-Za-z])/, "Tour terminé"],
+  [/^Turn failed(?=$|[^A-Za-z])/, "Tour en échec"],
+  [/^Turn cancelled(?=$|[^A-Za-z])/, "Tour annulé"],
   [/^ZCode not available \(node=missing, /, "ZCode est introuvable (node absent, "],
   [/^ZCode not available \(/, "ZCode est introuvable ("],
   [/^(Claude Code|Hermes) binary '(.+?)' not found in PATH/, "$1 est introuvable : $2 absent du PATH"],

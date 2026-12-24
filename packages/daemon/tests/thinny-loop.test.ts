@@ -4,7 +4,7 @@
  * callbacks, how it ends, and how it writes the transcript.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -785,6 +785,64 @@ describe("runAgentTurn", () => {
     }
     expect(outcome.result.ok).toBe(true);
     expect(outcome.result.outputText).toBe("Done.");
+  });
+
+  test("the card of a call refused for its arguments carries the text the model sent", async () => {
+    const hammer = makeTool("hammer");
+    const badText = `${"y".repeat(200)} and no JSON at all`;
+    const notJson: OpenAiToolCall = {
+      id: "call_bad",
+      type: "function",
+      function: { name: "hammer", arguments: badText },
+    };
+    const model = new ScriptedModel([{ toolCalls: [notJson] }, { content: "Done." }]);
+    const hooks = turnCallbacks();
+    await runAgentTurn(turnInput({ client: model, tools: [hammer], callbacks: hooks }));
+    expect(hammer.runs).toHaveLength(0);
+    const callCards = hooks.events.filter((event) => event.kind === "tool_call");
+    expect(callCards).toHaveLength(1);
+    // The card shows what the model sent, cut to the same 80 characters the refusal shows,
+    // never the bare `{}`.
+    const cardInput = callCards[0]!.toolInput ?? "";
+    expect(cardInput).toContain("y".repeat(80));
+    expect(cardInput).not.toContain("y".repeat(81));
+    expect(cardInput).not.toBe("{}");
+  });
+
+  test("a call with object arguments keeps them on its card beside the refused one", async () => {
+    const hammer = makeTool("hammer");
+    const good: OpenAiToolCall = {
+      id: "call_good",
+      type: "function",
+      function: { name: "hammer", arguments: JSON.stringify({ nail: "iron" }) },
+    };
+    const model = new ScriptedModel([{ toolCalls: [good] }, { content: "Done." }]);
+    const hooks = turnCallbacks();
+    await runAgentTurn(turnInput({ client: model, tools: [hammer], callbacks: hooks }));
+    const callCards = hooks.events.filter((event) => event.kind === "tool_call");
+    expect(callCards).toHaveLength(1);
+    expect(callCards[0]!.toolInput).toContain('"nail"');
+    expect(callCards[0]!.toolInput).toContain('"iron"');
+  });
+
+  test("a prompt that is not a string ends the turn with a clear error, no request and no file", async () => {
+    const model = new ScriptedModel([{ content: "No." }]);
+    const hooks = turnCallbacks();
+    const dir = sessionsDir();
+    const outcome = await runAgentTurn(
+      turnInput({ client: model, callbacks: hooks, prompt: 42 as unknown as string }),
+    );
+    expect(outcome.result.ok).toBe(false);
+    expect(outcome.result.error).toBe(
+      "The order of the turn is not a text: the turn ends before any request to the model.",
+    );
+    expect(outcome.result.outputText).toBe("");
+    // No step ran and no request left: the model saw nothing.
+    expect(model.requests).toHaveLength(0);
+    expect(hooks.events).toHaveLength(0);
+    expect(hooks.nativeIds).toHaveLength(0);
+    // No transcript was opened for a turn that never started.
+    expect(existsSync(join(dir, `${outcome.nativeSessionId}.jsonl`))).toBe(false);
   });
 
   test("a big transcript compacts by pressure before the first step", async () => {

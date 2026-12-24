@@ -151,6 +151,22 @@ function chooseCut(messages: readonly LlmChatMessage[]): number | null {
  * the opening of the transcript, before the turn starts, can reject.
  */
 export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutcome> {
+  // The order is the one piece the turn cannot repair: a prompt that is not a
+  // string ends the turn here, before any transcript is opened, any step is
+  // counted or any request leaves for the model.
+  if (typeof input.prompt !== "string") {
+    const sessionId = input.nativeSessionId ?? randomUUID();
+    return {
+      result: {
+        ok: false,
+        nativeSessionId: sessionId,
+        outputText: "",
+        summary: "",
+        error: "The order of the turn is not a text: the turn ends before any request to the model.",
+      },
+      nativeSessionId: sessionId,
+    };
+  }
   const sessionId = input.nativeSessionId ?? randomUUID();
   const transcriptFile = join(input.sessionsDir, `${sessionId}.jsonl`);
   const isNewSession = !existsSync(transcriptFile);
@@ -297,8 +313,22 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutc
     const toolName = call.function.name;
     const parsed = parseArguments(call);
     const args = parsed.args;
+    // The text the model sent when it sent no object, cut for the card as the
+    // refusal cuts it for the model.
+    const received =
+      parsed.unreadable === null
+        ? null
+        : parsed.unreadable.length > ARGS_RECEIVED_MAX_CHARS
+          ? `${parsed.unreadable.slice(0, ARGS_RECEIVED_MAX_CHARS)}...`
+          : parsed.unreadable;
 
-    const callEvent: TurnMessageEvent = buildToolCallEvent({ toolName, toolInput: args, toolCallId });
+    // The card of the call carries what the model sent: an object as it is, an
+    // unreadable text named as such, never the bare `{}`.
+    const callEvent: TurnMessageEvent = buildToolCallEvent({
+      toolName,
+      toolInput: received !== null ? { arguments_text: received } : args,
+      toolCallId,
+    });
     input.callbacks.onMessage?.(callEvent);
 
     // Ends a call: the event for the page, and the message the model reads.
@@ -317,12 +347,8 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutc
     };
 
     if (parsed.unreadable !== null) {
-      const shown =
-        parsed.unreadable.length > ARGS_RECEIVED_MAX_CHARS
-          ? `${parsed.unreadable.slice(0, ARGS_RECEIVED_MAX_CHARS)}...`
-          : parsed.unreadable;
       return finish(
-        `Refused: the arguments of the call are not an object (received: ${shown}). ` +
+        `Refused: the arguments of the call are not an object (received: ${received}). ` +
           "Give a JSON object of arguments.",
         true,
       );

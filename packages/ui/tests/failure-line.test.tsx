@@ -151,6 +151,23 @@ describe("why a session is in error, in the words of the console", () => {
     );
   });
 
+  test("the words of a turn of the daemon are said in French, bare or followed by a separator", () => {
+    // The bare fallbacks of a turn of the built-in agent.
+    expect(agentWords("Turn completed", "fr")).toBe("Tour terminé");
+    expect(agentWords("Turn failed", "fr")).toBe("Tour en échec");
+    expect(agentWords("Turn cancelled", "fr")).toBe("Tour annulé");
+    // The same head followed by a separator translates too, and what follows stands.
+    expect(agentWords("Turn failed: the model was unreachable", "fr")).toBe(
+      "Tour en échec: the model was unreachable",
+    );
+    expect(agentWords("Turn cancelled - at your request", "fr")).toBe("Tour annulé - at your request");
+    expect(agentWords("Turn completed", "en")).toBe("Turn completed");
+    // A longer word that starts with the same letters is not cut.
+    expect(agentWords("Turn completely wrong", "fr")).toBe("Turn completely wrong");
+    expect(agentWords("Turn completion queued", "fr")).toBe("Turn completion queued");
+    expect(agentWords("Turn failedly", "fr")).toBe("Turn failedly");
+  });
+
   test("why the ports of a project could not be read is said in French, the tool named", () => {
     const missing = 'The listening ports could not be read: Executable not found in $PATH: "lsof"';
     expect(serverCauseLine(missing, "fr")).toEqual({ words: "Outil introuvable dans le PATH :", raw: false, tool: "lsof" });
