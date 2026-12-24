@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Dirent, Stats } from "node:fs";
-import { isSecretPath } from "../command-policy";
+import { isSecretRealPath } from "../command-policy";
 import { resolveInWorkspace } from "../paths";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "../types";
 
@@ -118,9 +118,9 @@ function resolveToolPath(given: string, ctx: AgentToolContext): ToolPath {
   };
 }
 
-/** The reason a file of secrets is refused, or null when the path is clear. */
+/** The reason a file of secrets is refused, or null when the path is clear. The test is made on the real path too, so a link of the project is judged on the file it points to (Ruling P4-e, rule 5). */
 function secretReason(path: ToolPath, ctx: AgentToolContext, credentialFiles: readonly string[]): string | null {
-  const secret = isSecretPath(path.absolute, ctx.home, credentialFiles);
+  const secret = isSecretRealPath(path.absolute, ctx.home, credentialFiles);
   return secret.secret ? secret.reason : null;
 }
 

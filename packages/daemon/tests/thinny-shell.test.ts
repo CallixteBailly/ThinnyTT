@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createShellTool } from "../src/thinny-agent/tools/shell";
@@ -12,6 +12,16 @@ const root = mkdtempSync(join(tmpdir(), "thinny-shell-"));
 const home = realpathSync(root);
 mkdirSync(join(root, "project"));
 const workspace = realpathSync(join(root, "project"));
+// Ruling P4-e, rule 5: a link of the workspace is judged at run time on the
+// file it points to. The fixture of the daemon holds a token in this test only.
+mkdirSync(join(home, ".thinnytt"), { recursive: true });
+writeFileSync(join(home, ".thinnytt", "daemon.json"), "{\"token\": \"test-key-not-a-secret\"}\n");
+symlinkSync(join(home, ".thinnytt", "daemon.json"), join(workspace, "leak.json"));
+writeFileSync(join(home, "outside.txt"), "out\n");
+symlinkSync(join(home, "outside.txt"), join(workspace, "plain-link.txt"));
+// The bare wildcard fixture: a file of secrets named without a dot, caught by
+// its name alone.
+writeFileSync(join(workspace, "credentials.json"), "token=test-key-not-a-secret\n");
 
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
@@ -246,5 +256,131 @@ describe("bash", () => {
     const result = await askTool.run({}, makeCtx());
     expect(result.ok).toBe(false);
     expect(result.output).toContain("command");
+  });
+
+  test("a command that reads a link to a file of secrets refuses at run time, approved or not", async () => {
+    // Ruling P4-e, rule 5: the run-time gate refuses what the classifier only
+    // asks: the read through the link would give the file without a question.
+    const decision = askTool.decide({ command: "cat leak.json" }, makeCtx());
+    expect(decision.decision).toBe("ask");
+    const refused = await askTool.run({ command: "cat leak.json" }, makeCtx(), true);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain("is a link to a file of secrets");
+    expect(refused.output).toContain("daemon.json");
+    expect(refused.output).not.toContain("test-key-not-a-secret");
+    expect(refused.output).not.toContain("Exit code:");
+    const unapproved = await askTool.run({ command: "cat leak.json" }, makeCtx(), false);
+    expect(unapproved.ok).toBe(false);
+    expect(unapproved.output).not.toContain("test-key-not-a-secret");
+  });
+
+  test("a link to an ordinary file reads at run time", async () => {
+    const result = await askTool.run({ command: "cat plain-link.txt" }, makeCtx(), true);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("out");
+  });
+
+  // -------------------------------------------------------------------------
+  // The bare wildcard at run time (the residual of Ruling P4-e): the pure
+  // classifier is blind to a folder, the tool of shell is not.
+  // -------------------------------------------------------------------------
+
+  test("cat * in a folder that holds a file of secrets refuses, approved or not", async () => {
+    // The pure classifier is blind: the word * names nothing in particular.
+    const decision = askTool.decide({ command: "cat *" }, makeCtx());
+    expect(decision.decision).toBe("run");
+    const refused = await askTool.run({ command: "cat *" }, makeCtx(), true);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain("names a file of secrets");
+    expect(refused.output).toContain("credentials.json");
+    expect(refused.output).not.toContain("test-key-not-a-secret");
+    expect(refused.output).not.toContain("Exit code:");
+    const unapproved = await askTool.run({ command: "cat *" }, makeCtx(), false);
+    expect(unapproved.ok).toBe(false);
+    expect(unapproved.output).not.toContain("test-key-not-a-secret");
+  });
+
+  test("the setting never still refuses the bare wildcard", async () => {
+    const result = await neverTool.run({ command: "cat *" }, makeCtx(), true);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("names a file of secrets");
+  });
+
+  test("cat * in a folder that holds no file of secrets runs", async () => {
+    const clean = join(workspace, "clean");
+    mkdirSync(clean, { recursive: true });
+    writeFileSync(join(clean, "a.txt"), "ordinary\n");
+    const ctx = { ...makeCtx(), cwd: clean };
+    const result = await askTool.run({ command: "cat *" }, ctx, true);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("ordinary");
+  });
+
+  test("cat sub/* with the secret in another folder runs", async () => {
+    const result = await askTool.run({ command: "cat sub/*" }, makeCtx(), true);
+    expect(result.output).not.toContain("names a file of secrets");
+    expect(result.output).toContain("Exit code");
+  });
+
+  test("ls * with the secret beside runs: it lists names alone", async () => {
+    const result = await askTool.run({ command: "ls *" }, makeCtx(), true);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("credentials.json");
+  });
+
+  test("cat ./* is judged like *", async () => {
+    const refused = await askTool.run({ command: "cat ./*" }, makeCtx(), true);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain("names a file of secrets");
+  });
+
+  test("a word with ? is judged by the pure classifier layer, not by the gate", async () => {
+    // .en? names .env by its letters alone: the pure classifier asks. The
+    // run-time gate judges only the words the classifier was blind to.
+    writeFileSync(join(workspace, ".env"), "SECRET=1\n");
+    const decision = askTool.decide({ command: "cat .en?" }, makeCtx());
+    expect(decision.decision).toBe("ask");
+    const approved = await askTool.run({ command: "cat .en?" }, makeCtx(), true);
+    expect(approved.ok).toBe(true);
+    expect(approved.output).toContain("SECRET=1");
+  });
+
+  test("the list of credentials catches a bare star over a folder of a tool", async () => {
+    const fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "thinny-shell-fakehome-")));
+    try {
+      mkdirSync(join(fakeHome, ".zcode", "v2"), { recursive: true });
+      writeFileSync(join(fakeHome, ".zcode", "v2", "config.json"), "{\"apiKey\": \"test-key-not-a-secret\"}");
+      const wired = createShellTool({
+        approvals: () => "ask",
+        credentialFiles: [join(fakeHome, ".zcode", "v2", "config.json")],
+      });
+      const ctx = { ...makeCtx(), cwd: join(fakeHome, ".zcode", "v2"), home: fakeHome };
+      const refused = await wired.run({ command: "cat *" }, ctx, true);
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain("names a file of secrets");
+      expect(refused.output).toContain("config.json");
+      expect(refused.output).not.toContain("test-key-not-a-secret");
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder that cannot be read asks and never refuses", async () => {
+    const locked = join(workspace, "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "credentials.json"), "token=x\n");
+    chmodSync(locked, 0o000);
+    try {
+      const result = await askTool.run({ command: "cat locked/*" }, makeCtx(), false);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("could not be read");
+      expect(result.output).not.toContain("names a file of secrets");
+      // Approved, the question of the gate is lifted like any ask: the shell
+      // then fails on the folder itself, which the exit code says.
+      const approved = await askTool.run({ command: "cat locked/*" }, makeCtx(), true);
+      expect(approved.output).not.toContain("names a file of secrets");
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 });

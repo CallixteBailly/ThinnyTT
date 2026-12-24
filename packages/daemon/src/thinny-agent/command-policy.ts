@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -817,12 +817,36 @@ function rmProtectedTarget(
   return false;
 }
 
+// Ruling P4-e, rule 4: the programs that copy or link. A file of secrets as a
+// source (or as the target a link points at) is refused, never a question:
+// the copy would be read afterwards without a question.
+const COPY_LINK_PROGRAMS = new Set(["cp", "mv", "ln", "install", "rsync", "ditto"]);
+
+function copyLinkVerdict(
+  program: string,
+  args: Word[],
+  folder: string,
+  home: string,
+  credentialFiles: readonly string[]
+): CommandVerdict | null {
+  if (!COPY_LINK_PROGRAMS.has(program)) return null;
+  const verb = program === "ln" ? "links" : program === "mv" ? "moves" : "copies";
+  for (const w of nonOptionArgs(args)) {
+    if (w.text.startsWith("-") || w.text.startsWith("$(") || VARIABLE_ALONE_RE.test(w.text)) continue;
+    if (!wordSecretReason(w.text, folder, home, credentialFiles)) continue;
+    const name = basename(expandHomePrefix(w.text, home) ?? w.text);
+    return { decision: "deny", reason: `Refused: the command ${verb} a file of secrets: ${name}.` };
+  }
+  return null;
+}
+
 function denyVerdict(
   program: string,
   args: Word[],
   folder: string,
   project: string,
-  home: string
+  home: string,
+  credentialFiles: readonly string[]
 ): CommandVerdict | null {
   if (DENY_PROGRAMS.has(program)) {
     return { decision: "deny", reason: `Refused: "${program}" is never run.` };
@@ -841,7 +865,7 @@ function denyVerdict(
       return { decision: "deny", reason: 'Refused: "rm -rf" targets a protected path.' };
     }
   }
-  return null;
+  return copyLinkVerdict(program, args, folder, home, credentialFiles);
 }
 
 // ---------------------------------------------------------------------------
@@ -940,8 +964,14 @@ function gitAskVerdict(args: Word[]): CommandVerdict | null {
   if (sub === "tag" && (isShortFlagWith(rest, "d") || hasLongFlag(rest, "--delete"))) {
     return ask('Asks: "git tag -d" deletes a tag.');
   }
-  if (sub === "config" && (hasLongFlag(rest, "--global") || hasLongFlag(rest, "--system"))) {
-    return ask('Asks: "git config --global" changes global configuration.');
+  // Ruling P4-e, rule 3: the configuration of git may carry a credential, so
+  // every shape of git config asks. The writes that named themselves keep
+  // their reason; the reads ask for the credential they may show.
+  if (sub === "config") {
+    if (hasLongFlag(rest, "--global") || hasLongFlag(rest, "--system")) {
+      return ask('Asks: "git config --global" changes global configuration.');
+    }
+    return ask('Asks: "git config" reads or writes the configuration, which may carry a credential.');
   }
   if (GIT_ALWAYS_ASK_SUBS.has(sub)) {
     return ask(`Asks: "git ${sub}" rewrites or prunes repository data.`);
@@ -1197,19 +1227,257 @@ function expandHomePrefix(word: string, home: string): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Rule 6, the words the shell expands (Ruling P4-e). A wildcard or a brace in
+// a word hides the file it names: the classifier judges the letters, the shell
+// expands the word and the command reads what the expansion names. A word
+// holding a wildcard is therefore judged as a pattern, against what it CAN
+// name of the files of secrets; a brace is expanded into its alternatives and
+// each is judged as a word of its own.
+// ---------------------------------------------------------------------------
+
+const GLOB_CHARS_RE = /[*?[]/;
+
+/** Whether the glob pattern `pattern` matches the name `name`: `*` any run, `?` one character, `[...]` a class (with `!` or `^` negation and `a-z` ranges). An unclosed `[` compares literally, the way the shell passes it. */
+function globMatch(pattern: string, name: string): boolean {
+  let p = 0;
+  let n = 0;
+  let star = -1;
+  let mark = 0;
+  while (n < name.length) {
+    if (p < pattern.length) {
+      const c = pattern[p];
+      if (c === "*") {
+        star = p;
+        mark = n;
+        p += 1;
+        continue;
+      }
+      if (c === "?") {
+        p += 1;
+        n += 1;
+        continue;
+      }
+      if (c === "[") {
+        const close = pattern.indexOf("]", p + 1);
+        if (close > p + 1) {
+          const body = pattern.slice(p + 1, close);
+          const negated = body.startsWith("!") || body.startsWith("^");
+          const set = negated ? body.slice(1) : body;
+          const ch = name[n];
+          let inClass = false;
+          for (let i = 0; i < set.length; i++) {
+            if (set[i + 1] === "-" && i + 2 < set.length) {
+              if (ch >= set[i] && ch <= set[i + 2]) inClass = true;
+              i += 2;
+            } else if (set[i] === ch) {
+              inClass = true;
+            }
+          }
+          if (negated ? !inClass : inClass) {
+            p = close + 1;
+            n += 1;
+            continue;
+          }
+        } else if (c === name[n]) {
+          p += 1;
+          n += 1;
+          continue;
+        }
+      } else if (c === name[n]) {
+        p += 1;
+        n += 1;
+        continue;
+      }
+    }
+    if (star >= 0) {
+      p = star + 1;
+      mark += 1;
+      n = mark;
+      continue;
+    }
+    return false;
+  }
+  while (p < pattern.length && pattern[p] === "*") p += 1;
+  return p === pattern.length;
+}
+
+/** The most alternatives a brace expansion may produce before it asks. */
+const BRACE_BOUND = 32;
+
+interface BraceExpansion {
+  ok: boolean;
+  words: string[];
+}
+
+/** The first brace group of a word that the shell would expand; "unclosed" when a brace is left open; null when the word holds no brace group at all. */
+function firstBraceGroup(word: string): { start: number; end: number; elements: string[] } | "unclosed" | null {
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] !== "{" || (i > 0 && word[i - 1] === "$")) continue;
+    // Scan to the matching brace, nesting aware, skipping `${...}` groups.
+    let depth = 0;
+    const parts: string[] = [];
+    let part = "";
+    for (let j = i; j < word.length; j++) {
+      const c = word[j];
+      if (c === "$" && word[j + 1] === "{") {
+        const close = word.indexOf("}", j + 1);
+        if (close < 0) return "unclosed";
+        part += word.slice(j, close + 1);
+        j = close;
+        continue;
+      }
+      if (c === "{") {
+        depth += 1;
+        if (depth === 1) continue;
+      } else if (c === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          parts.push(part);
+          return { start: i, end: j, elements: parts };
+        }
+      } else if (c === "," && depth === 1) {
+        parts.push(part);
+        part = "";
+        continue;
+      }
+      if (depth >= 1) part += c;
+    }
+    // A brace left open.
+    return "unclosed";
+  }
+  return null;
+}
+
+/**
+ * Expands the brace groups of a word into their alternatives, the product of
+ * the groups, bounded to `BRACE_BOUND` results. A group is `{...}` not
+ * preceded by `$` (a `${variable}` is not a brace expansion); its elements are
+ * its comma-separated parts, one part alone expanding to that part. Not ok
+ * when a brace is left open or when the product goes past the bound.
+ */
+function expandBraces(word: string): BraceExpansion {
+  let current: string[] = [word];
+  for (;;) {
+    let progress = false;
+    const next: string[] = [];
+    for (const candidate of current) {
+      const group = firstBraceGroup(candidate);
+      if (group === "unclosed") return { ok: false, words: [] };
+      if (group === null) {
+        next.push(candidate);
+        continue;
+      }
+      progress = true;
+      for (const element of group.elements) {
+        next.push(candidate.slice(0, group.start) + element + candidate.slice(group.end + 1));
+        if (next.length > BRACE_BOUND) return { ok: false, words: [] };
+      }
+    }
+    if (!progress) return { ok: true, words: next };
+    current = next;
+  }
+}
+
+/**
+ * What a wildcard word can name of the files of secrets. Each segment of the
+ * pattern is judged: a middle segment against the folders of secrets and the
+ * folders of the list of credentials, the last segment against the names of
+ * files of secrets and the files of the list. A segment that is a bare `*`
+ * names whatever the folder holds and is judged by no letter: it keeps the
+ * verdict of the command (an `ls *` stays safe); the concrete files it may
+ * hold are still refused by name at the place they are spelled out.
+ */
+function patternWordSecretReason(word: string, credentialFiles: readonly string[]): string | null {
+  const segments = word.split("/").filter((s) => s.length > 0);
+  if (segments.length === 0) return null;
+  const folderCandidates = new Set<string>([...SECRET_SEGMENTS, ...SECRET_SEGMENT_PAIRS.flat()]);
+  for (const file of credentialFiles) {
+    for (const segment of normalizePosixPath(file).split("/")) {
+      if (segment.startsWith(".")) folderCandidates.add(segment);
+    }
+  }
+  const fileCandidates = new Set<string>([...SECRET_EXACT_BASENAMES, ...SECRET_FILE_GLOBS]);
+  for (const file of credentialFiles) fileCandidates.add(basename(normalizePosixPath(file)));
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    if (segment === "*") continue;
+    const isLast = i === segments.length - 1;
+    const candidates = isLast ? fileCandidates : folderCandidates;
+    if (GLOB_CHARS_RE.test(segment)) {
+      for (const candidate of candidates) {
+        if (globMatch(segment, candidate)) {
+          return isLast
+            ? `Asks: the command touches a file of secrets: ${segment}.`
+            : `Asks: the command touches a folder of secrets: ${segment}.`;
+        }
+      }
+    } else if (!isLast && candidates.has(segment)) {
+      return `Asks: the command touches a folder of secrets: ${segment}.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The reason a word of a command is a file of secrets, or null. The word is
+ * judged by what the shell would make of it: a brace expands into its
+ * alternatives (left open or past the bound, the word cannot be read with
+ * certainty and asks), a wildcard makes it a pattern, a leading $HOME or
+ * ${HOME} names the home, any other variable keeps its literal text, and a
+ * plain word is judged on the place it resolves to.
+ */
+function wordSecretReason(
+  word: string,
+  folder: string,
+  home: string,
+  credentialFiles: readonly string[]
+): string | null {
+  const homeExpanded = expandHomePrefix(word, home);
+  const judged = homeExpanded !== null ? homeExpanded : word;
+  if (judged.includes("{")) {
+    const expanded = expandBraces(judged);
+    if (!expanded.ok) return UNCERTAIN_REASON;
+    for (const alternative of expanded.words) {
+      const reason = wordWithoutBracesReason(alternative, folder, home, credentialFiles);
+      if (reason !== null) return reason;
+    }
+    return null;
+  }
+  return wordWithoutBracesReason(judged, folder, home, credentialFiles);
+}
+
+function wordWithoutBracesReason(
+  word: string,
+  folder: string,
+  home: string,
+  credentialFiles: readonly string[]
+): string | null {
+  if (word.includes("$")) {
+    // A leading $HOME was already expanded; any other variable is judged on
+    // its literal text, which still says which file is meant.
+    if (isSecretPath(word, home, credentialFiles).secret) {
+      return `Asks: the command touches a file of secrets: ${basename(word)}.`;
+    }
+    return null;
+  }
+  if (GLOB_CHARS_RE.test(word)) {
+    return patternWordSecretReason(normalizePosixPath(expandTilde(word, home)), credentialFiles);
+  }
+  const resolved = resolvePathWord(word, folder, home);
+  if (isSecretPath(resolved, home, credentialFiles).secret) {
+    return `Asks: the command touches a file of secrets: ${basename(resolved)}.`;
+  }
+  return null;
+}
+
 // Programs that only print: a bare variable is harmless there, since the
 // environment of the shell is an allowlist without a key. The literal check
 // still applies to them: printing a secret puts it in the output.
 const PRINT_ONLY_PROGRAMS = new Set(["echo", "printf", "true", "false", "test", "["]);
 
-// Rule 6: files of secrets. Every word is resolved against the folder of work
-// and judged on the place it names: a bare relative word (`cat
-// .zcode/v2/config.json` with the workspace at the home) lands on the file of
-// the list as surely as an absolute one, and asks only when that place is one,
-// so an ordinary name (README.md, package.json) keeps the verdict it had. A
-// word holding a variable is judged on its literal text, without resolution:
-// the literal text still says which file is meant, except a leading $HOME or
-// ${HOME}, which is expanded first. A word that is a variable alone has no
+// Rule 6: files of secrets. Every word is judged by what the shell would make
+// of it (see `wordSecretReason`). A word that is a variable alone has no
 // literal path to read, so it cannot be read with certainty and asks, except
 // under a program that only prints. A substitution is judged by its own
 // command, never as a path.
@@ -1230,33 +1498,8 @@ function secretVerdict(
       }
       continue;
     }
-    const expanded = expandHomePrefix(w.text, home);
-    if (expanded !== null) {
-      const resolved = resolvePathWord(expanded, folder, home);
-      if (isSecretPath(resolved, home, credentialFiles).secret) {
-        return {
-          decision: "ask",
-          reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.`,
-        };
-      }
-      continue;
-    }
-    if (w.text.includes("$")) {
-      if (isSecretPath(w.text, home, credentialFiles).secret) {
-        return {
-          decision: "ask",
-          reason: `Asks: the command touches a file of secrets: ${basename(w.text)}.`,
-        };
-      }
-      continue;
-    }
-    const resolved = resolvePathWord(w.text, folder, home);
-    if (isSecretPath(resolved, home, credentialFiles).secret) {
-      return {
-        decision: "ask",
-        reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.`,
-      };
-    }
+    const reason = wordSecretReason(w.text, folder, home, credentialFiles);
+    if (reason !== null) return { decision: "ask", reason };
   }
   return null;
 }
@@ -1353,7 +1596,7 @@ function classifyPiece(
 
   // Rule 3: the table of refusals.
   if (ordered === null && programName !== null) {
-    ordered = denyVerdict(programName, args, folder, project, home);
+    ordered = denyVerdict(programName, args, folder, project, home, credentialFiles);
   }
   // Rule 2: an assignment present may hide a key or change a behaviour.
   if (ordered === null) {
@@ -1563,6 +1806,263 @@ export function isSecretPath(
     }
   }
   return { secret: false, reason: "" };
+}
+
+/**
+ * True when the path OR the file a symbolic link on it points to is a file of
+ * secrets (Ruling P4-e, rule 5): a link of the project is judged on the file
+ * it leads to, so a link made before cannot give a file of secrets to read.
+ */
+export function isSecretRealPath(
+  absolutePath: string,
+  home: string,
+  credentialFiles: readonly string[] = []
+): { secret: boolean; reason: string } {
+  const direct = isSecretPath(absolutePath, home, credentialFiles);
+  if (direct.secret) return direct;
+  const given = normalizePosixPath(absolutePath);
+  const details = resolvePathDetails(absolutePath);
+  if (details.path !== given) return isSecretPath(details.path, home, credentialFiles);
+  return direct;
+}
+
+/**
+ * The run-time gate of the shell (Ruling P4-e, rule 5): the reason a word of
+ * the command names a symbolic link that leads to a file of secrets, or null.
+ * Made on the words the classifier read; a link the same command creates, or
+ * one an approved arbitrary code creates, is not seen here. Reads no secret:
+ * it reads the names and the link targets alone.
+ */
+export function runtimeLinkRefusal(
+  command: string,
+  workspace: string,
+  home: string,
+  credentialFiles: readonly string[] = []
+): string | null {
+  const project = resolvePathDetails(workspace).path;
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return null;
+  const tokens = tokenize(trimmed);
+  if (tokens.unreadable) return null;
+  const parsed = parseTokens(tokens.tokens);
+  if (parsed.malformed || parsed.unbalanced) return null;
+  const scan = (pieces: readonly Piece[], subcommands: readonly string[], folder: string): string | null => {
+    for (const sub of subcommands) {
+      const subTokens = tokenize(sub);
+      if (subTokens.unreadable) continue;
+      const subParsed = parseTokens(subTokens.tokens);
+      if (subParsed.malformed || subParsed.unbalanced) continue;
+      const nested = scan(subParsed.pieces, subParsed.subcommands, folder);
+      if (nested !== null) return nested;
+    }
+    let current = folder;
+    for (const piece of pieces) {
+      for (const w of piece.words) {
+        if (w.text.startsWith("-") || w.text.startsWith("$(")) continue;
+        if (VARIABLE_ALONE_RE.test(w.text)) continue;
+        const homeExpanded = expandHomePrefix(w.text, home);
+        if (homeExpanded === null && w.text.includes("$")) continue;
+        if (GLOB_CHARS_RE.test(homeExpanded ?? w.text) || (homeExpanded ?? w.text).includes("{")) continue;
+        const word = homeExpanded ?? w.text;
+        const expanded = expandTilde(word, current);
+        const combined = expanded.startsWith("/") ? expanded : join(current, expanded);
+        const given = normalizePosixPath(combined);
+        const details = resolvePathDetails(combined);
+        if (details.path === given) continue;
+        const real = isSecretPath(details.path, home, credentialFiles);
+        if (real.secret) {
+          return `Refused: "${w.text}" is a link to a file of secrets: ${basename(details.path)}.`;
+        }
+      }
+      // The folder a later piece resolves against follows a change of directory.
+      let programName: string | null = null;
+      for (const w of piece.words) {
+        if (isAssignmentWord(w)) continue;
+        programName = w.text;
+        break;
+      }
+      if (programName === "cd" || programName === "pushd") {
+        const argsStart = piece.words.findIndex((w) => !isAssignmentWord(w));
+        const rest = argsStart >= 0 ? piece.words.slice(argsStart + 1) : [];
+        current = cdDestination(firstNonOptionArg(rest), current, project, home).to;
+      }
+    }
+    return null;
+  };
+  return scan(parsed.pieces, parsed.subcommands, project);
+}
+
+// ---------------------------------------------------------------------------
+// The bare wildcard at run time (the residual of Ruling P4-e). A segment that
+// is exactly `*` names whatever the folder holds: the pure classifier, blind
+// to the folder, keeps the verdict of the command. The tool of shell reads the
+// folder at run time, and refuses when what the shell would expand the word to
+// holds a file of secrets: the model never named the file, so no approval
+// lifts it.
+// ---------------------------------------------------------------------------
+
+export interface RuntimeGate {
+  decision: "refuse" | "ask";
+  reason: string;
+}
+
+/** The programs that only list names, judged by no expansion: they never read what a wildcard names. */
+const LIST_ONLY_PROGRAMS = new Set(["ls", "echo", "printf", "stat", "file", "du", "test", "["]);
+
+/** The options of find that make it read or act on what it names; without them, find lists names alone. */
+const FIND_ACTING_OPTIONS = new Set(["-exec", "-execdir", "-ok", "-delete"]);
+
+/** The most names one wildcard word may expand to before it asks. */
+const WILDCARD_BOUND = 256;
+
+/**
+ * The run-time gate of the shell for a bare wildcard: what a word whose
+ * wildcard segments are all bare stars expands to is computed from the
+ * listing of its folders (no shell run), and a file of secrets among the names
+ * refuses the command, approval or not. A word whose folder cannot be read
+ * asks, never refuses. The words the pure classifier judged by their letters
+ * (any wildcard segment beyond a bare star) are not judged again here.
+ */
+export function runtimeWildcardGate(
+  command: string,
+  workspace: string,
+  home: string,
+  credentialFiles: readonly string[] = []
+): RuntimeGate | null {
+  const project = resolvePathDetails(workspace).path;
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return null;
+  const tokens = tokenize(trimmed);
+  if (tokens.unreadable) return null;
+  const parsed = parseTokens(tokens.tokens);
+  if (parsed.malformed || parsed.unbalanced) return null;
+  const scan = (pieces: readonly Piece[], subcommands: readonly string[], folder: string): RuntimeGate | null => {
+    for (const sub of subcommands) {
+      const subTokens = tokenize(sub);
+      if (subTokens.unreadable) continue;
+      const subParsed = parseTokens(subTokens.tokens);
+      if (subParsed.malformed || subParsed.unbalanced) continue;
+      const nested = scan(subParsed.pieces, subParsed.subcommands, folder);
+      if (nested !== null) return nested;
+    }
+    let current = folder;
+    for (const piece of pieces) {
+      // The program of the piece decides whether its words are judged at all.
+      let programName: string | null = null;
+      let programIndex = -1;
+      for (let i = 0; i < piece.words.length; i++) {
+        if (isAssignmentWord(piece.words[i])) continue;
+        programName = piece.words[i].text;
+        programIndex = i;
+        break;
+      }
+      const judgeWords =
+        programName === null ||
+        (!LIST_ONLY_PROGRAMS.has(programName) &&
+          !(programName === "find" && !piece.words.slice(programIndex + 1).some((w) => FIND_ACTING_OPTIONS.has(w.text))));
+      if (judgeWords) {
+        for (const w of piece.words) {
+          if (w.text.startsWith("-") || w.text.startsWith("$(")) continue;
+          if (VARIABLE_ALONE_RE.test(w.text)) continue;
+          const homeExpanded = expandHomePrefix(w.text, home);
+          if (homeExpanded === null && w.text.includes("$")) continue;
+          const word = homeExpanded ?? w.text;
+          if (!GLOB_CHARS_RE.test(word)) continue;
+          // Only the words the pure classifier was blind to: every segment
+          // that holds a wildcard is a bare star. The others were judged by
+          // their letters and carry their verdict already.
+          const segments = expandTilde(word, current).split("/").filter((s) => s.length > 0);
+          let bare = false;
+          let exempt = false;
+          for (const segment of segments) {
+            if (GLOB_CHARS_RE.test(segment)) {
+              if (segment !== "*") exempt = true;
+              else bare = true;
+            }
+          }
+          if (!bare || exempt) continue;
+          const gate = wildcardWordGate(word, current, home, credentialFiles);
+          if (gate !== null) return gate;
+        }
+      }
+      // The folder a later piece resolves against follows a change of directory.
+      if (programName === "cd" || programName === "pushd") {
+        const rest = piece.words.slice(programIndex + 1);
+        current = cdDestination(firstNonOptionArg(rest), current, project, home).to;
+      }
+    }
+    return null;
+  };
+  return scan(parsed.pieces, parsed.subcommands, project);
+}
+
+/**
+ * Expands one bare-star word on the listing of its folders and names the first
+ * file of secrets it reaches: a refusal, an ask for a folder that cannot be
+ * read or a word past the bound, or null when nothing it names is one.
+ */
+function wildcardWordGate(
+  word: string,
+  folder: string,
+  home: string,
+  credentialFiles: readonly string[]
+): RuntimeGate | null {
+  const expanded = expandTilde(word, folder);
+  const pattern = expanded.startsWith("/") ? expanded : join(folder, expanded);
+  const segments = pattern.split("/").filter((s) => s.length > 0);
+  let current: string[] = ["/"];
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    const next: string[] = [];
+    if (!GLOB_CHARS_RE.test(segment)) {
+      for (const base of current) {
+        const candidate = base === "/" ? `/${segment}` : join(base, segment);
+        try {
+          statSync(candidate);
+          next.push(candidate);
+        } catch {
+          // A segment that is not there names nothing.
+        }
+      }
+    } else {
+      for (const base of current) {
+        let names: string[];
+        try {
+          names = readdirSync(base);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+          // The folder cannot be read: the word cannot be judged, and asks.
+          return {
+            decision: "ask",
+            reason: `Asks: the folder of "${word}" could not be read, so what the word names is not known.`,
+          };
+        }
+        names.sort();
+        for (const name of names) {
+          // The shell rule of the dots: a wildcard does not match a name that
+          // starts with one, unless the pattern itself starts with one.
+          if (name.startsWith(".") && !segment.startsWith(".")) continue;
+          if (globMatch(segment, name)) {
+            next.push(base === "/" ? `/${name}` : join(base, name));
+            if (next.length > WILDCARD_BOUND) {
+              return { decision: "ask", reason: UNCERTAIN_REASON };
+            }
+          }
+        }
+      }
+    }
+    if (next.length === 0) return null;
+    current = next;
+  }
+  for (const name of current) {
+    if (isSecretRealPath(name, home, credentialFiles).secret) {
+      return {
+        decision: "refuse",
+        reason: `Refused: "${word}" names a file of secrets: ${basename(name)}.`,
+      };
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

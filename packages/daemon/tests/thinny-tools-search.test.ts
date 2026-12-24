@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSearchTools } from "../src/thinny-agent/tools/search";
@@ -32,6 +32,10 @@ const zcodeConfig = join(home, ".zcode", "v2", "config.json");
 const claudeSettings = join(home, ".claude", "settings.json");
 writeFileSync(zcodeConfig, JSON.stringify({ apiKey: "test-key-not-a-secret" }));
 writeFileSync(claudeSettings, JSON.stringify({ env: { ANTHROPIC_API_KEY: "test-key-not-a-secret" } }));
+// Ruling P4-e, rule 5: a link of the project is judged on the file it points to.
+symlinkSync(zcodeConfig, join(workspace, "leak.json"));
+writeFileSync(join(home, "ordinary.txt"), "ordinary outside\n");
+symlinkSync(join(home, "ordinary.txt"), join(workspace, "plain-link.txt"));
 // One of the names of files of secrets the review of plan 2 found open: the search tools skip
 // it like the others, whatever the mode of the run.
 writeFileSync(join(workspace, "service-account.json"), "TOKEN=service-shhh\n");
@@ -198,6 +202,46 @@ for (const mode of modes) {
       expect(decision.decision).toBe("ask");
       expect(decision.reason).toMatch(/outside/i);
     });
+
+    // Ruling P4-e, rule 5: a link of the project is judged on the file it points to.
+    test("grep denies a link of the project that points to a file of credentials", async () => {
+      const grep = wiredToolNamed("grep");
+      const decision = grep.decide({ pattern: "apiKey", path: "leak.json" }, makeCtx());
+      expect(decision.decision).toBe("deny");
+      expect(decision.reason).toMatch(/credentials/i);
+      const result = await grep.run({ pattern: "apiKey", path: "leak.json" }, makeCtx(), true);
+      expect(result.ok).toBe(false);
+      expect(result.output).not.toContain("test-key-not-a-secret");
+    });
+
+    test("a link to an ordinary file is read like the file it points to, approved", async () => {
+      const grep = toolNamed("grep");
+      const decision = grep.decide({ pattern: "ordinary outside", path: "plain-link.txt" }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      const result = await grep.run({ pattern: "ordinary outside", path: "plain-link.txt" }, makeCtx(), true);
+      expect(result.ok).toBe(true);
+      expect(result.output).toContain("ordinary outside");
+    });
+
+    if (mode.options.rgPath === null) {
+      test("the walk of grep reads a link to an ordinary file and not the file of secrets behind one", async () => {
+        const wired = wiredToolNamed("grep");
+        const secret = await wired.run({ pattern: "test-key-not-a-secret", path: "." }, makeCtx());
+        expect(secret.ok).toBe(true);
+        expect(secret.output).not.toContain("leak.json");
+        const ordinary = await wired.run({ pattern: "ordinary outside", path: "." }, makeCtx());
+        expect(ordinary.ok).toBe(true);
+        expect(ordinary.output).toContain("plain-link.txt");
+      });
+
+      test("the walk of glob lists a link to an ordinary file and not one to a file of secrets", async () => {
+        const wired = wiredToolNamed("glob");
+        const result = await wired.run({ pattern: "**/*" }, makeCtx());
+        expect(result.ok).toBe(true);
+        expect(result.output).toContain("plain-link.txt");
+        expect(result.output).not.toContain("leak.json");
+      });
+    }
 
     test("a file of secrets gives no line of grep and is not listed by glob", async () => {
       const grep = toolNamed("grep");

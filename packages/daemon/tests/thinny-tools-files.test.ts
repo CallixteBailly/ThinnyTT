@@ -32,6 +32,11 @@ writeFileSync(join(home, "outside.txt"), "out\n");
 writeFileSync(join(home, "editable.txt"), "alpha beta\n");
 mkdirSync(join(home, ".ssh"));
 writeFileSync(join(home, ".ssh", "id_rsa"), "PRIVATE KEY MATERIAL\n");
+// Ruling P4-e, rule 5: a link of the project is judged on the file it points to.
+mkdirSync(join(home, ".zcode", "v2"), { recursive: true });
+writeFileSync(join(home, ".zcode", "v2", "config.json"), "zcode-token=test-key-not-a-secret\n");
+symlinkSync(join(home, ".zcode", "v2", "config.json"), join(workspace, "leak.json"));
+symlinkSync(join(home, "editable.txt"), join(workspace, "plain-link.txt"));
 mkdirSync(join(home, "outside-dir"));
 writeFileSync(join(home, "outside-dir", "found.txt"), "found\n");
 symlinkSync(join(home, "outside-dir"), join(workspace, "link"));
@@ -62,7 +67,11 @@ writeFileSync(join(home, ".claude.json"), "{}");
 mkdirSync(join(home, ".claude"));
 writeFileSync(join(home, ".claude", "settings.json"), "{}");
 const wiredTools = createFileTools({
-  credentialFiles: [join(home, ".claude.json"), join(home, ".claude", "settings.json")],
+  credentialFiles: [
+    join(home, ".claude.json"),
+    join(home, ".claude", "settings.json"),
+    join(home, ".zcode", "v2", "config.json"),
+  ],
 });
 function wiredToolNamed(name: string) {
   const found = wiredTools.find((t) => t.name === name);
@@ -179,6 +188,27 @@ describe("read_file", () => {
     writeFileSync(join(workspace, ".claude", "settings.json"), "{}");
     const inside = wired.decide({ path: ".claude/settings.json" }, makeCtx());
     expect(inside.decision).toBe("run");
+  });
+
+  test("a link of the project that points to a file of secrets is denied on the file it points to", async () => {
+    // Ruling P4-e, rule 5: the test is made on the real path, so a link made
+    // before cannot give a file of secrets to read.
+    const wired = wiredToolNamed("read_file");
+    const decision = wired.decide({ path: "leak.json" }, makeCtx());
+    expect(decision.decision).toBe("deny");
+    expect(decision.reason).toMatch(/credentials/i);
+    const result = await wired.run({ path: "leak.json" }, makeCtx(), true);
+    expect(result.ok).toBe(false);
+    expect(result.output).not.toContain("test-key-not-a-secret");
+  });
+
+  test("a link of the project that points to an ordinary file asks and reads approved", async () => {
+    const t = toolNamed("read_file");
+    const decision = t.decide({ path: "plain-link.txt" }, makeCtx());
+    expect(decision.decision).toBe("ask");
+    const result = await t.run({ path: "plain-link.txt" }, makeCtx(), true);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("alpha beta");
   });
 
   test("a binary file is refused", async () => {

@@ -62,9 +62,13 @@ const table: Array<[string, CommandClass]> = [
   ["git stash show", "safe"],
   ["git stash pop", "ask"],
   ["git stash drop", "ask"],
-  ["git config --get user.name", "safe"],
-  ["git config --list", "safe"],
-  ["git config -l", "safe"],
+  // Ruling P4-e: the configuration of git may carry a credential, so every
+  // shape of git config asks (the writes kept asking, the joins now ask too).
+  ["git config --get user.name", "ask"],
+  ["git config --list", "ask"],
+  ["git config -l", "ask"],
+  ["git config user.name", "ask"],
+  ["git config --add x y", "ask"],
   ["git config --global user.name x", "ask"],
   ["git tag", "safe"],
   ["git tag -l", "safe"],
@@ -411,5 +415,116 @@ describe("SECRET_FILE_GLOBS", () => {
       expect(isSecretPath(join(project, name), home).secret).toBe(true);
       expect(SECRET_FILE_GLOBS.some((glob) => globCovers(glob, name))).toBe(true);
     }
+  });
+});
+
+describe("P4-e: the shapes a wildcard or a brace hides", () => {
+  const list = [
+    ...new ClaudeAdapter({ home }).credentialFiles!(home),
+    ...new ZCodeAdapter({ home }).credentialFiles!(home),
+  ];
+
+  // Ruling P4-e, rule 1 and rule 2: a word the shell expands is judged by what
+  // it can name. Every shape here was SAFE before the fix and reads a key.
+  for (const command of [
+    "cat .e*",
+    "cat .env*",
+    "cat ./src/../.en*",
+    "cat ~/.claude.j*on",
+    "cat ~/.claude.js*n",
+    "cat ~/.zcod*/v2/config.json",
+    "cat ~/.claud*/settings.json",
+    "cat ~/.thin*nytt/daemon.json",
+    "cat -- ~/.thin*nytt/daemon.json",
+    "cat ~/{.thinnytt}/daemon.json",
+    "cat ~/.thinnytt/{daemon.json,x}",
+  ]) {
+    test(`${JSON.stringify(command)} asks`, () => {
+      const verdict = classifyCommand(command, project, home, list);
+      expect(verdict.decision).toBe("ask");
+      expect(verdict.reason.startsWith("Asks:")).toBe(true);
+    });
+  }
+
+  test("the reasons name what the word can name", () => {
+    expect(classifyCommand("cat .e*", project, home, list).reason).toBe(
+      "Asks: the command touches a file of secrets: .e*."
+    );
+    expect(classifyCommand("cat ~/.thin*nytt/daemon.json", project, home, list).reason).toBe(
+      "Asks: the command touches a folder of secrets: .thin*nytt."
+    );
+  });
+
+  // The shapes that name nothing secret keep their verdict.
+  for (const [command, expected] of [
+    ["cat *.md", "safe"],
+    ["cat src/*.ts", "safe"],
+    ["ls *", "safe"],
+    ["cat src/{a,b}.ts", "safe"],
+    ["cp src/a.ts src/b.ts", "safe"],
+    ["git branch -v", "safe"],
+    ["git stash list", "safe"],
+    ["git show HEAD:daemon.json", "safe"],
+    ["npm test", "safe"],
+    ["make", "safe"],
+  ] as Array<[string, CommandClass]>) {
+    test(`${JSON.stringify(command)} stays ${expected}`, () => {
+      expect(classifyCommand(command, project, home, list).decision).toBe(expected);
+    });
+  }
+
+  test("a star in a folder of secrets keeps asking", () => {
+    expect(classifyCommand("cat ~/.thinnytt/*.json", project, home, list).decision).toBe("ask");
+    expect(classifyCommand("ls -la ~/.thinnytt", project, home, list).decision).toBe("ask");
+  });
+
+  test("a brace left open or beyond the bound cannot be read with certainty", () => {
+    expect(classifyCommand("cat {a", project, home, list).decision).toBe("ask");
+    const many = `cat ~/{${Array.from({ length: 40 }, (_, i) => `f${i}`).join(",")}}`;
+    expect(classifyCommand(many, project, home, list).decision).toBe("ask");
+  });
+
+  // Ruling P4-e, rule 3: the configuration of git may carry a credential.
+  test("every shape of git config asks", () => {
+    for (const command of ["git config", "git config --list", "git config user.name", "git config --get x", "git config --add x y"]) {
+      expect(classifyCommand(command, project, home, list).decision).toBe("ask");
+    }
+    expect(classifyCommand("git config --global user.name x", project, home, list).reason).toBe(
+      'Asks: "git config --global" changes global configuration.'
+    );
+    expect(classifyCommand("git config --list", project, home, list).reason).toBe(
+      'Asks: "git config" reads or writes the configuration, which may carry a credential.'
+    );
+    // The reads of the other sub-commands stay safe.
+    expect(classifyCommand("git branch -v", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("git stash list", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("git tag -l", project, home, list).decision).toBe("safe");
+  });
+
+  // Ruling P4-e, rule 4: a copy or a link of a file of secrets is refused,
+  // never a question: the copy would be read afterwards without a question.
+  for (const [command, verb] of [
+    ["cp ~/.thinnytt/daemon.json x", "copies"],
+    ["mv ~/.thinnytt/daemon.json x", "moves"],
+    ["ln -s ~/.thinnytt/daemon.json x", "links"],
+    ["ln ~/.thinnytt/daemon.json x", "links"],
+    ["ln -s ~/.thinnytt link", "links"],
+    ["cp .env* x", "copies"],
+    ["install ~/.thinnytt/daemon.json x", "copies"],
+    ["rsync ~/.thinnytt/daemon.json x", "copies"],
+    ["ditto ~/.thinnytt/daemon.json x", "copies"],
+  ] as Array<[string, string]>) {
+    test(`${JSON.stringify(command)} is refused, and says ${verb}`, () => {
+      const verdict = classifyCommand(command, project, home, list);
+      expect(verdict.decision).toBe("deny");
+      expect(verdict.reason).toContain(verb);
+      expect(verdict.reason).toContain("file of secrets");
+    });
+  }
+
+  test("a link refuses with its own reason, not the write outside", () => {
+    expect(classifyCommand("ln -s ~/.thinnytt/daemon.json x", project, home, list).reason).toBe(
+      "Refused: the command links a file of secrets: daemon.json."
+    );
   });
 });

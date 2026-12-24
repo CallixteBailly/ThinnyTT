@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import type { Dirent } from "node:fs";
-import { isSecretPath, SECRET_FILE_GLOBS } from "../command-policy";
+import { isSecretRealPath, SECRET_FILE_GLOBS } from "../command-policy";
 import { resolveInWorkspace } from "../paths";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "../types";
 
@@ -100,9 +100,9 @@ function resolveToolPath(given: string, ctx: AgentToolContext): ToolPath {
   };
 }
 
-/** The reason a file of secrets is refused, or null when the path is clear. */
+/** The reason a file of secrets is refused, or null when the path is clear. The test is made on the real path too, so a link of the project is judged on the file it points to (Ruling P4-e, rule 5). */
 function secretReason(path: ToolPath, ctx: AgentToolContext, credentialFiles: readonly string[]): string | null {
-  const secret = isSecretPath(path.absolute, ctx.home, credentialFiles);
+  const secret = isSecretRealPath(path.absolute, ctx.home, credentialFiles);
   return secret.secret ? secret.reason : null;
 }
 
@@ -176,6 +176,18 @@ function walkFolder(folder: string, prefix: string, out: WalkedFile[]): boolean 
       if (walkFolder(join(folder, entry.name), `${prefix}${entry.name}/`, out)) return true;
     } else if (entry.isFile()) {
       out.push({ rel: `${prefix}${entry.name}`, abs: join(folder, entry.name) });
+    } else if (entry.isSymbolicLink()) {
+      // Ruling P4-e, rule 5: a link is judged on the file it points to. A link
+      // to a regular file is walked like that file, and the secret filter then
+      // refuses it on its real path; a link to a folder is not followed, so
+      // the walk stays bounded.
+      try {
+        if (statSync(join(folder, entry.name)).isFile()) {
+          out.push({ rel: `${prefix}${entry.name}`, abs: join(folder, entry.name) });
+        }
+      } catch {
+        // A broken link is skipped.
+      }
     }
   }
   return false;
@@ -593,7 +605,12 @@ function grepTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
         }
         const rg = rgPath;
         if (rg !== null) {
-          return await grepWithRg(rg, pattern.value, given.value, glob.value, maxResults.value, ctx);
+          // Ruling P4-e, rule 5: a single file outside, resolved on its real
+          // path, is given to ripgrep by that path, so a link to an ordinary
+          // file is read like the file it points to (ripgrep skips a link
+          // itself). A folder stays as it was given.
+          const searchPath = stat.isFile() && !resolved.inside ? resolved.absolute : given.value;
+          return await grepWithRg(rg, pattern.value, searchPath, glob.value, maxResults.value, ctx);
         }
         // The walk in JavaScript: a valid pattern first, then the files.
         let regex: RegExp;
@@ -621,7 +638,7 @@ function grepTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
           }
           const rel = `${shown}${file.rel}`;
           if (glob.value !== undefined && !globMatches(rel, glob.value)) continue;
-          if (isSecretPath(file.abs, ctx.home, credentialFiles).secret) continue;
+          if (isSecretRealPath(file.abs, ctx.home, credentialFiles).secret) continue;
           let buffer: Buffer;
           try {
             const info = statSync(file.abs);
@@ -732,7 +749,7 @@ function globTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
         // and the files of secrets stay out, like ripgrep leaves them out.
         const shown = walkPrefix(given.value);
         const lines = files
-          .filter((file) => !isSecretPath(file.abs, ctx.home, credentialFiles).secret)
+          .filter((file) => !isSecretRealPath(file.abs, ctx.home, credentialFiles).secret)
           .map((file) => `${shown}${file.rel}`)
           .filter((rel) => globMatches(rel, pattern.value));
         let output = cutLines(lines, maxResults.value);

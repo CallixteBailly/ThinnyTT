@@ -11,7 +11,7 @@
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import type { ChildProcess } from "node:child_process";
-import { classifyCommand, shellEnvironment } from "../command-policy";
+import { classifyCommand, runtimeLinkRefusal, runtimeWildcardGate, shellEnvironment } from "../command-policy";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "../types";
 
 /** The characters of the output that reach the model. */
@@ -336,6 +336,28 @@ function bashTool(
         const verdict = classifyCommand(command.value, ctx.cwd, ctx.home, credentialFiles);
         if (verdict.decision === "deny") {
           return failWhy("bash", verdict.reason);
+        }
+        // Ruling P4-e, rule 5: a word that names a link of the workspace that
+        // leads to a file of secrets refuses the command here, approval or
+        // not: the read through the link would give the file without a
+        // question. No approval lifts it, like a file of secrets itself.
+        const link = runtimeLinkRefusal(command.value, ctx.cwd, ctx.home, credentialFiles);
+        if (link !== null) {
+          return failWhy("bash", link);
+        }
+        // The bare wildcard at run time: what a word the classifier was blind
+        // to expands to is read from the folder listing, and a file of secrets
+        // among the names refuses the command, approval or not. A folder that
+        // cannot be read asks; the ask lifts like any other.
+        const wildcard = runtimeWildcardGate(command.value, ctx.cwd, ctx.home, credentialFiles);
+        if (wildcard !== null) {
+          if (wildcard.decision === "refuse") {
+            return failWhy("bash", wildcard.reason);
+          }
+          if (!approved) {
+            const reason = wildcard.reason.replace(/^Asks: /, "");
+            return failWhy("bash", `Refused: the owner did not approve this call. ${reason}`);
+          }
         }
         if (verdict.decision === "ask" && !approved) {
           const reason = verdict.reason.replace(/^Asks: /, "");
