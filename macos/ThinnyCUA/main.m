@@ -30,6 +30,17 @@ static BOOL hasFlag(NSArray<NSString *> *args, NSString *flag) {
     return [args indexOfObject:flag] != NSNotFound;
 }
 
+/** The rectangle of an element as the helper answers it: whole points, in the global top-left
+ *  space the Accessibility bounds already use (D18). */
+static NSDictionary *ThinnyElementRect(CGRect frame) {
+    return @{
+        @"x": @((NSInteger)llround(frame.origin.x)),
+        @"y": @((NSInteger)llround(frame.origin.y)),
+        @"width": @((NSInteger)llround(frame.size.width)),
+        @"height": @((NSInteger)llround(frame.size.height)),
+    };
+}
+
 static NSDictionary *screenDimensions(void) {
     CGRect bounds = CGDisplayBounds(CGMainDisplayID());
     return @{
@@ -104,6 +115,32 @@ static id _Nullable axCopyAttribute(AXUIElementRef elem, CFStringRef attr) {
     return CFBridgingRelease(value);
 }
 
+/** The names of the actions an element answers (kAXPressAction among others), or nil. */
+static NSArray<NSString *> * _Nullable ThinnyCopyActionNames(AXUIElementRef elem) {
+    if (!elem) return nil;
+    CFArrayRef names = NULL;
+    if (AXUIElementCopyActionNames(elem, &names) != kAXErrorSuccess || names == NULL) {
+        return nil;
+    }
+    NSMutableArray<NSString *> *out = [NSMutableArray arrayWithCapacity:CFArrayGetCount(names)];
+    for (CFIndex i = 0; i < CFArrayGetCount(names); i++) {
+        id name = (__bridge id)CFArrayGetValueAtIndex(names, i);
+        if ([name isKindOfClass:[NSString class]]) [out addObject:name];
+    }
+    CFRelease(names);
+    return out;
+}
+
+/** "accessibility" when the press flag is auto, the element holds kAXPressAction and the press
+ *  did not fail; "mouse" otherwise (D18). A nil or empty flag behaves as auto. */
+static NSString *ThinnyClickPressedBy(NSArray<NSString *> * _Nullable actionNames,
+                                      BOOL pressFailed,
+                                      NSString * _Nullable pressFlag) {
+    BOOL wantsAccessibility = pressFlag.length == 0 || ![pressFlag isEqualToString:@"mouse"];
+    BOOL holdsPress = [actionNames containsObject:(__bridge NSString *)kAXPressAction];
+    return (wantsAccessibility && holdsPress && !pressFailed) ? @"accessibility" : @"mouse";
+}
+
 /** The characters of a text kept whole: a document, a page or a terminal can hold far more. */
 static const NSUInteger AX_FULL_TEXT_MAX = 32000;
 
@@ -151,12 +188,7 @@ static NSDictionary * _Nullable axBounds(AXUIElementRef elem) {
     CFRelease(posRef);
     CFRelease(sizeRef);
     if (!okPos || !okSize) return nil;
-    return @{
-        @"x": @((NSInteger)llround(pt.x)),
-        @"y": @((NSInteger)llround(pt.y)),
-        @"width": @((NSInteger)llround(sz.width)),
-        @"height": @((NSInteger)llround(sz.height)),
-    };
+    return ThinnyElementRect(CGRectMake(pt.x, pt.y, sz.width, sz.height));
 }
 
 static void walkAxElement(AXUIElementRef elem,
@@ -324,6 +356,18 @@ static AXUIElementRef _Nullable findFirstWebArea(AXUIElementRef rootElem) {
     return NULL;
 }
 
+/** The entry of find-elements: the fields it already holds, plus x, y, width and height of the
+ *  element beside them (D18). */
+static NSDictionary *ThinnyFindElementEntry(NSDictionary<NSString *, id> *fields, CGRect frame) {
+    NSMutableDictionary *entry = [fields mutableCopy];
+    NSDictionary *rect = ThinnyElementRect(frame);
+    entry[@"x"] = rect[@"x"];
+    entry[@"y"] = rect[@"y"];
+    entry[@"width"] = rect[@"width"];
+    entry[@"height"] = rect[@"height"];
+    return entry;
+}
+
 static void searchInteractiveElements(AXUIElementRef elem,
                                       NSInteger depth,
                                       NSInteger maxDepth,
@@ -378,7 +422,7 @@ static void searchInteractiveElements(AXUIElementRef elem,
                     BOOL enabled = [enabledObj isKindOfClass:[NSNumber class]] ? [enabledObj boolValue] : YES;
                     BOOL focused = [focusedObj isKindOfClass:[NSNumber class]] ? [focusedObj boolValue] : NO;
                     if (enabled) {
-                        [outItems addObject:@{
+                        NSDictionary *fields = @{
                             @"role": role,
                             @"title": title ?: [NSNull null],
                             @"value": val ?: [NSNull null],
@@ -388,7 +432,8 @@ static void searchInteractiveElements(AXUIElementRef elem,
                             @"cy": @(cy),
                             @"bounds": bounds,
                             @"interactive": @(interactive),
-                        }];
+                        };
+                        [outItems addObject:ThinnyFindElementEntry(fields, CGRectMake(bx, by, bw, bh))];
                         if (outAxRefs) {
                             [outAxRefs addObject:(__bridge id)elem];
                         }
@@ -516,6 +561,34 @@ static void performClickAtPoint(CGPoint pt, BOOL isRight, NSInteger clicks) {
     }
 }
 
+/** The body click-element answers on success: the fields the daemon reads today (ok, app, x, y,
+ *  matched, totalMatches) plus pressedBy, verified and the rect of the element (D18). */
+static NSDictionary *ThinnyClickResult(NSString * _Nullable app,
+                                       CGPoint pt,
+                                       NSDictionary * _Nullable matched,
+                                       NSInteger totalMatches,
+                                       NSString * _Nullable pressedBy,
+                                       NSNumber * _Nullable verified,
+                                       NSDictionary * _Nullable rect) {
+    return @{
+        @"ok": @YES,
+        @"app": app ?: @"",
+        @"x": @((NSInteger)llround(pt.x)),
+        @"y": @((NSInteger)llround(pt.y)),
+        @"matched": matched ?: [NSNull null],
+        @"totalMatches": @(totalMatches),
+        @"pressedBy": pressedBy ?: [NSNull null],
+        @"verified": verified ?: [NSNull null],
+        @"rect": rect ?: [NSNull null],
+    };
+}
+
+/** @YES when two grids of the same size differ anywhere, @NO when they are identical. */
+static NSNumber *ThinnyGridsChanged(const UInt8 *before, const UInt8 *after, NSUInteger count) {
+    if (!before || !after) return @NO;
+    return memcmp(before, after, count) != 0 ? @YES : @NO;
+}
+
 /** The rectangle that covers every rectangle of the list, or CGRectNull for an empty list. */
 static CGRect ThinnyUnionOfRects(const CGRect *rects, CFIndex count) {
     if (!rects || count <= 0) return CGRectNull;
@@ -548,6 +621,28 @@ static CGRect ThinnyScreensBounds(void) {
         }
     }
     return CGRectIsNull(rect) ? CGDisplayBounds(CGMainDisplayID()) : rect;
+}
+
+/** One 64 by 36 luminance grid of every active display into `cells`, or NO when the capture is
+ *  refused or unavailable: no Screen Recording permission, macOS below 15.2, or a failed capture.
+ *  The same primitives as screen-signature; the image is never released because the helper is
+ *  one shot and exits right after. */
+static BOOL ThinnyCaptureGrid(UInt8 *cells) {
+    if (!cells || !CGPreflightScreenCaptureAccess()) return NO;
+    if (@available(macOS 15.2, *)) {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block CGImageRef captured = NULL;
+        [SCScreenshotManager captureImageInRect:ThinnyScreensBounds()
+                              completionHandler:^(CGImageRef image, NSError *error) {
+            (void)error;
+            captured = image;
+            dispatch_semaphore_signal(sem);
+        }];
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+        if (!captured || CGImageGetWidth(captured) == 0 || CGImageGetHeight(captured) == 0) return NO;
+        return ThinnyGridFromImage(captured, cells);
+    }
+    return NO;
 }
 
 int main(int argc, const char * argv[]) {
@@ -758,6 +853,8 @@ int main(int argc, const char * argv[]) {
             NSInteger maxNodes = [argValue(args, @"--max-nodes") integerValue] ?: 60;
             NSInteger targetIdx = [argValue(args, @"--index") integerValue];
             NSInteger clicks = [argValue(args, @"--clicks") integerValue] ?: 1;
+            NSString *pressFlag = argValue(args, @"--press");
+            BOOL forceMouse = [pressFlag isEqualToString:@"mouse"];
             if (maxDepth > 24) maxDepth = 24;
             if (maxNodes > 200) maxNodes = 200;
             if (clicks < 1) clicks = 1;
@@ -772,7 +869,10 @@ int main(int argc, const char * argv[]) {
             if (!target) {
                 printJsonAndExit(@{@"ok": @NO, @"error": @"Target application not found"}, 1);
             }
-            if (doClick && !target.isActive) {
+            // The press by Accessibility (D18) never activates the application and never moves
+            // the pointer: only the simulated click wakes it, forced by --press mouse or
+            // reached as the fallback of an element without a usable press action.
+            if (doClick && forceMouse && !target.isActive) {
                 activateAppClean(target);
                 usleep(60000);
             }
@@ -834,16 +934,45 @@ int main(int argc, const char * argv[]) {
             NSUInteger realIdx = [orderedIdx[(NSUInteger)chosenPos] unsignedIntegerValue];
             NSDictionary *matched = items[realIdx];
             CGPoint pt = CGPointMake([matched[@"cx"] doubleValue], [matched[@"cy"] doubleValue]);
-            performClickAtPoint(pt, NO, clicks);
 
-            printJsonAndExit(@{
-                @"ok": @YES,
-                @"app": target.localizedName ?: @"",
-                @"x": @((NSInteger)pt.x),
-                @"y": @((NSInteger)pt.y),
-                @"matched": matched,
-                @"totalMatches": @(items.count),
-            }, 0);
+            // D18: press through Accessibility first. No activation, no pointer move, and no
+            // second action when the screen shows nothing: "nothing changed" is a valid answer,
+            // a quiet button would be actioned twice by a fallback on it.
+            NSString *pressedBy = @"mouse";
+            NSNumber *verified = nil;
+            BOOL pressedByAx = NO;
+            if (!forceMouse) {
+                AXUIElementRef chosen = (__bridge AXUIElementRef)[axRefs objectAtIndexedSubscript:realIdx];
+                NSArray<NSString *> *actionNames = ThinnyCopyActionNames(chosen);
+                if ([actionNames containsObject:(__bridge NSString *)kAXPressAction]) {
+                    NSUInteger gridCount = (NSUInteger)THINNY_GRID_COLUMNS * (NSUInteger)THINNY_GRID_ROWS;
+                    UInt8 *before = (UInt8 *)malloc(gridCount);
+                    UInt8 *after = (UInt8 *)malloc(gridCount);
+                    BOOL hadBefore = before && ThinnyCaptureGrid(before);
+                    AXError pressErr = AXUIElementPerformAction(chosen, kAXPressAction);
+                    pressedBy = ThinnyClickPressedBy(actionNames, pressErr != kAXErrorSuccess, pressFlag);
+                    if ([pressedBy isEqualToString:@"accessibility"]) {
+                        pressedByAx = YES;
+                        usleep(250000);
+                        if (hadBefore && after && ThinnyCaptureGrid(after)) {
+                            verified = ThinnyGridsChanged(before, after, gridCount);
+                        }
+                    }
+                    free(before);
+                    free(after);
+                }
+            }
+            if (!pressedByAx) {
+                // The element had no press action, or refused it: the mouse path of today.
+                if (!target.isActive) {
+                    activateAppClean(target);
+                    usleep(60000);
+                }
+                performClickAtPoint(pt, NO, clicks);
+            }
+
+            NSDictionary *rect = [matched[@"bounds"] isKindOfClass:[NSDictionary class]] ? matched[@"bounds"] : nil;
+            printJsonAndExit(ThinnyClickResult(target.localizedName, pt, matched, items.count, pressedBy, verified, rect), 0);
         }
 
         if ([cmd isEqualToString:@"screenshot"]) {
