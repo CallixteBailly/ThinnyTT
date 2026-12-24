@@ -1738,7 +1738,7 @@ async function handleApiRequest(
       if (resource === "hooks") {
         if (!id && method === "GET") return jsonResponse(req, { hooks: store.hooks() });
         if (!id && method === "POST") {
-          const hook = store.saveHook(hookDraft(db, await parseJsonBody(req), "by hand"));
+          const hook = store.saveHook(hookDraft(db, await parseJsonBody(req), "by hand", undefined, orchestrator.unattendedAgents()));
           return jsonResponse(req, { hook }, 201);
         }
         if (id) {
@@ -1746,7 +1746,7 @@ async function handleApiRequest(
           const hook = store.hook(id);
           if (!hook) return missing("Hook not found");
           if (method === "GET") return jsonResponse(req, { hook, fires: store.fires(id) });
-          if (body) return jsonResponse(req, { hook: store.saveHook(hookDraft(db, body, "by hand", hook)) });
+          if (body) return jsonResponse(req, { hook: store.saveHook(hookDraft(db, body, "by hand", hook, orchestrator.unattendedAgents())) });
           if (method === "DELETE") return jsonResponse(req, { hook: store.deleteHook(id) });
         }
       } else {
@@ -1755,7 +1755,7 @@ async function handleApiRequest(
           return jsonResponse(req, { commands: [...SESSION_COMMANDS, ...custom] });
         }
         if (!id && method === "POST") {
-          const command = store.saveCommand(commandDraft(db, await parseJsonBody(req), "by hand"));
+          const command = store.saveCommand(commandDraft(db, await parseJsonBody(req), "by hand", undefined, orchestrator.unattendedAgents()));
           return jsonResponse(req, { command }, 201);
         }
         if (id === "import" && method === "POST") {
@@ -1767,7 +1767,7 @@ async function handleApiRequest(
           const body = method === "PATCH" ? await parseJsonBody(req) : null;
           const command = store.command(id);
           if (!command) return missing("Command not found");
-          if (body) return jsonResponse(req, { command: store.saveCommand(commandDraft(db, body, "by hand", command)) });
+          if (body) return jsonResponse(req, { command: store.saveCommand(commandDraft(db, body, "by hand", command, orchestrator.unattendedAgents())) });
           if (method === "DELETE") return jsonResponse(req, { command: store.deleteCommand(id) });
         }
       }

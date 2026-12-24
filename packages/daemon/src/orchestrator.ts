@@ -572,7 +572,7 @@ export class ThinnyOrchestrator {
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
       // Read late: the agents a task may run are those whose adapter declares itself unattended.
-      unattendedAgents: () => this.agentTypes().filter((type) => this.adapter(type).capabilities.unattended),
+      unattendedAgents: () => this.unattendedAgents(),
       deliver: (schedule) => this.deliverSchedule(schedule),
       mayStart: () => this.awake.mayStart(this.now()),
       onError: (error) => {
@@ -687,6 +687,15 @@ export class ThinnyOrchestrator {
   /** The agents this daemon holds. */
   public agentTypes(): AgentType[] {
     return Object.keys(this.adapters) as AgentType[];
+  }
+
+  /**
+   * The agents a task or an automation may run: those whose adapter can be launched with nobody
+   * watching, the built-in agent among them. Read late, from the capabilities, never from a list
+   * written by hand; the schedules and the automations validate against it.
+   */
+  public unattendedAgents(): AgentType[] {
+    return this.agentTypes().filter((type) => this.adapter(type).capabilities.unattended);
   }
 
   /** The adapter of one agent. */
@@ -4258,7 +4267,7 @@ export class ThinnyOrchestrator {
     { ok: true; command: CommandRecord } | { ok: false; error: string } {
     try {
       const { name, description, template } = input;
-      const command = commandDraft(this.db, { name, description, template }, "agent");
+      const command = commandDraft(this.db, { name, description, template }, "agent", undefined, this.unattendedAgents());
       return { ok: true, command: this.db.automations.saveCommand(command) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "Invalid command" };
@@ -4278,7 +4287,7 @@ export class ThinnyOrchestrator {
       description: fields.description,
       projectId: listed.projectId,
       template: body.replace(/\$ARGUMENTS/g, "{args}"),
-    }, tool + ": " + listed.path);
+    }, tool + ": " + listed.path, undefined, this.unattendedAgents());
     return this.db.automations.saveCommand(command);
   }
 

@@ -22,7 +22,8 @@ function start() {
   const db = new ThinnyDatabase(join(dir, "test.sqlite"));
   const claude = new QuietAdapter("claude");
   const orch = new ThinnyOrchestrator({ db, now: () => clock, autoDiscoverOnInit: false,
-    adapters: { claude, zcode: new QuietAdapter("zcode"), hermes: new QuietAdapter("hermes"), acp: new QuietAdapter("acp") } });
+    adapters: { thinny: new QuietAdapter("thinny"), claude, zcode: new QuietAdapter("zcode"),
+      hermes: new QuietAdapter("hermes"), acp: new QuietAdapter("acp") } });
   owner = orch;
   db.updateSettings({ specialistAgents: false });
   return { db, store: db.automations, orch, claude, hooks: orch.hooks };
@@ -43,20 +44,55 @@ const event = (key: string): HookContext => ({
 });
 
 test("conditions fold accents and invalid filters never broaden a rule", () => {
-  const { db } = start();
-  const hook = hookDraft(db, { ...note, conditions: { agentType: "claude", summaryContains: "resume" } }, "by hand");
+  const { db, orch } = start();
+  const agents = orch.unattendedAgents();
+  const hook = hookDraft(db, { ...note, conditions: { agentType: "claude", summaryContains: "resume" } }, "by hand", undefined, agents);
   expect(matches(hook, event("test"))).toBe(true);
   expect(matches(hook, { ...event("test"), agentType: "hermes" })).toBe(false);
   for (const action of [{ kind: "merge" }, { kind: "order", order: "test" }, { kind: "command", command: "git push" },
     { kind: "command", command: "date\npwd" }, { kind: "note", text: "" }]) {
-    expect(() => hookDraft(db, { ...note, action }, "test")).toThrow();
+    expect(() => hookDraft(db, { ...note, action }, "test", undefined, agents)).toThrow();
   }
-  expect(() => hookDraft(db, { ...note, conditions: { agentType: "unknown" } }, "test")).toThrow();
+  expect(() => hookDraft(db, { ...note, conditions: { agentType: "unknown" } }, "test", undefined, agents)).toThrow();
+});
+
+test("the three shapes of an automation accept the built-in agent, and refuse a name the daemon does not hold", () => {
+  const { db, orch } = start();
+  const agents = orch.unattendedAgents();
+  // A hook condition on the built-in agent.
+  const condition = hookDraft(db, { ...note, conditions: { agentType: "thinny" } }, "test", undefined, agents);
+  expect(condition.conditions.agentType).toBe("thinny");
+  // A hook order that opens a new session in the built-in agent.
+  const order = hookDraft(db, {
+    ...note, action: { kind: "order", target: "new", order: "Check the console", agentType: "thinny" },
+  }, "test", undefined, agents);
+  expect(order.action).toMatchObject({ kind: "order", target: "new", agentType: "thinny" });
+  // A command pinned to the built-in agent.
+  const command = commandDraft(db, { name: "review-thinny", template: "Check {args}", agentType: "thinny" }, "test", undefined, agents);
+  expect(command.agentType).toBe("thinny");
+  // An unknown name is still refused, with the same message.
+  expect(() => commandDraft(db, { name: "pinned", template: "Check", agentType: "unknown" }, "test", undefined, agents))
+    .toThrow("Unknown agent type");
+});
+
+test("the agents an automation may name come from the daemon, never from a list written by hand", () => {
+  const { db, orch } = start();
+  // The walk of the orchestrator: every agent it holds whose adapter can run unattended. The
+  // quiet daemon of the tests holds the built-in agent beside the four tools.
+  const unattended = orch.unattendedAgents();
+  expect(unattended).toContain("thinny");
+  expect(unattended).toContain("claude");
+  expect(unattended).toEqual([...orch.agentTypes()].filter((type) => orch.adapter(type).capabilities.unattended));
+  for (const agentType of unattended) {
+    expect(hookDraft(db, { ...note, conditions: { agentType } }, "test", undefined, unattended).conditions.agentType).toBe(agentType);
+    const command = commandDraft(db, { name: "pin-" + agentType, template: "Check {args}", agentType }, "test", undefined, unattended);
+    expect(command.agentType).toBe(agentType);
+  }
 });
 
 test("an occurrence is reserved once across restarts, including concurrent deliveries and rolling limits", async () => {
   const first = start();
-  const hook = first.store.saveHook(hookDraft(first.db, note, "by hand"));
+  const hook = first.store.saveHook(hookDraft(first.db, note, "by hand", undefined, first.orch.unattendedAgents()));
   for (let i = 0; i < 3; i++) first.hooks.trigger(hook.event, event("duplicate"));
   await first.hooks.settle();
   expect(first.store.fires(hook.id)).toHaveLength(1);
@@ -88,7 +124,7 @@ test("a recursive order ends at depth two on both same and new sessions", async 
   const project = db.upsertProject({ id: "p", name: "Test", path: dir, defaultAgent: "claude", gitBranch: null });
   for (const target of ["new", "same"]) {
     const before = claude.turns.length;
-    const hook = store.saveHook(hookDraft(db, { ...note, action: { kind: "order", target, order: "Review" } }, "by hand"));
+    const hook = store.saveHook(hookDraft(db, { ...note, action: { kind: "order", target, order: "Review" } }, "by hand", undefined, orch.unattendedAgents()));
     const { turnPromise } = await orch.createSession({ projectId: project.id, agentType: "claude", prompt: "Start" });
     await turnPromise;
     for (let i = 0; i < 5; i++) {
@@ -124,12 +160,12 @@ test("goal continuation preserves hook depth until an explicit manual order", as
 test("failed hooks retain a bounded masked reason", async () => {
   const { db, orch, store, hooks } = start();
   const { session } = await orch.createSession({ cwd: dir, agentType: "claude" });
-  const hook = store.saveHook(hookDraft(db, { ...note, action: { kind: "order", target: "same", order: "Continue" } }, "test"));
+  const hook = store.saveHook(hookDraft(db, { ...note, action: { kind: "order", target: "same", order: "Continue" } }, "test", undefined, orch.unattendedAgents()));
   const missing = { ...session, id: "gone", projectId: "missing" };
   hooks.trigger(hook.event, { ...event("failure"), session: missing, projectId: "missing" });
   await hooks.settle();
   expect(store.fires(hook.id)[0]?.outcome).toMatchObject({ ok: false, detail: "Project missing" });
-  const notification = store.saveHook(hookDraft(db, { ...note, action: { kind: "notify", text: "Check" } }, "test"));
+  const notification = store.saveHook(hookDraft(db, { ...note, action: { kind: "notify", text: "Check" } }, "test", undefined, orch.unattendedAgents()));
   hooks.notify = async () => { throw new Error("diagnostic ".repeat(100) + "token=syntheticsecret123456789 failure"); };
   hooks.trigger(notification.event, event("notification-failure"));
   await hooks.settle();
@@ -144,7 +180,7 @@ test("templates are data, preserve raw arguments, and cannot shadow any built-in
   const { db, store, orch, claude } = start();
   expect(resolveCommand("{2}\n{1} {9} {args} {0}", "$1  {2}")).toBe("{2}\n$1  $1  {2} {0}");
   for (const name of ["goal", "loop", "skill", "pause", "resume", "stop", "retry", "close", "archive", "help"]) {
-    expect(() => commandDraft(db, { name, template: "a" }, "test")).toThrow("Reserved");
+    expect(() => commandDraft(db, { name, template: "a" }, "test", undefined, orch.unattendedAgents())).toThrow("Reserved");
   }
   const commands = join(dir, ".claude", "commands");
   mkdirSync(commands, { recursive: true });
@@ -158,7 +194,7 @@ test("templates are data, preserve raw arguments, and cannot shadow any built-in
   const result = await orch.runSessionCommand(session.id, "/RE-check $(date)  input");
   expect(result?.ok).toBe(true);
   expect(claude.turns[0]?.prompt).toContain("Check $(date)  input\nStart with $(date)");
-  store.saveCommand(commandDraft(db, { enabled: false }, "test", item));
+  store.saveCommand(commandDraft(db, { enabled: false }, "test", item, orch.unattendedAgents()));
   expect(await orch.runSessionCommand(session.id, "/re-check abc")).toBeNull();
   for (const path of ["/api/hooks", "/api/commands/import"]) {
     expect(isRemotePathAllowed("GET", path)).toBe(true);
