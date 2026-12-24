@@ -1474,6 +1474,53 @@ describe("P4-ac after its second re-review: what a pipe feeds through a compound
     expect(classifyCommand("while read l; do printf 'y' | node; done", project, home).reason).toBe(STDIN);
   });
 
+  test("a carrier before a compound hides nothing: time while ... do node; done asks", () => {
+    for (const command of [
+      "printf 'x' | time while read l; do node; done",
+      "printf 'x' | time -p while read l; do node; done",
+      "printf 'x' | time if true; then node; fi",
+      "printf 'x' | time until false; do node; done",
+      "printf 'x' | time for f in a; do node; done",
+      "printf 'x' | time (node)",
+      "printf 'x' | time { node; }",
+      "printf 'x' | time (echo a; node)",
+      "printf 'x' | nohup while read l; do node; done",
+      "printf 'x' | ! (node)",
+      "printf 'x' | time node",
+      // The loops and the function without a name of zsh, the shell of the tool.
+      "printf 'x' | repeat 3 { node; }",
+      "printf 'x' | (){ node; }",
+      "printf 'x' | noglob while read l; do node; done",
+      "printf 'x' | coproc { node; }",
+    ]) {
+      const verdict = classifyCommand(command, project, home);
+      expect([command, verdict.decision]).toEqual([command, "ask"]);
+      expect([command, verdict.reason]).toEqual([command, STDIN]);
+    }
+    for (const command of ["printf 'x' | repeat 3 do node; done", "printf 'x' | foreach f (a) do node; done"]) {
+      expect([command, classifyCommand(command, project, home).decision]).toEqual([command, "ask"]);
+    }
+    // A negation is not a program: what follows it is judged as the command it is.
+    expect(classifyCommand("! grep -q x notes/a.txt", project, home).decision).toBe("safe");
+    expect(classifyCommand('! node -e "code"', project, home).decision).toBe("ask");
+    expect(classifyCommand("if ! grep -q x notes/a.txt; then echo a; fi", project, home).decision).toBe("safe");
+    // A carrier alone, before a group or a subshell, runs nothing of its own.
+    for (const command of [
+      "time (sleep 1)",
+      "time { sleep 1; }",
+      "time -p (ls)",
+      "printf 'x' | time while read l; do echo a; done",
+      "printf 'x' | time (echo a)",
+      "repeat 3 { echo a; }",
+      "(){ echo a; }",
+      "printf 'x' | repeat 3 { echo a; }",
+    ]) {
+      expect([command, classifyCommand(command, project, home).decision]).toEqual([command, "safe"]);
+    }
+    // What follows the closed group reads the input of the shell again.
+    expect(classifyCommand("printf 'x' | time (echo a); node", project, home).decision).toBe("safe");
+  });
+
   test("a case statement asks today for a reason of its own: the parenthesis of a pattern is read as unbalanced", () => {
     // Not a hole, since it asks. The day that parenthesis is told apart, the items of a
     // case fed by a pipe must ask like the bodies of the other compounds.

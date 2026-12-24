@@ -289,6 +289,26 @@ describe("a pipe that feeds the body of a compound (P4-ac)", () => {
     const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
     expect(card?.toolOutput ?? "").toContain("PIPED-LOOP-PROOF");
   });
+
+  test("a carrier before the loop hides nothing: time while ... do node; done asks under ask and runs under never", async () => {
+    // The proof of the third review: zsh, the shell of the tool, runs a compound after `time`.
+    const proof = "printf '// comment\\nconsole.log(\"PIPED-TIME-PROOF\")\\n' | time while read l; do node; done";
+    const refused = await runTurn({
+      approvals: "ask",
+      command: proof,
+      ...makeProject(),
+      answer: "deny",
+    });
+    expect(refused.approvals).toHaveLength(1);
+    expect(refused.approvals[0]?.description).toContain('"node" reads its code from the standard input');
+    const refusedCard = refused.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(refusedCard?.toolOutput ?? "").not.toContain("PIPED-TIME-PROOF");
+
+    const ran = await runTurn({ approvals: "never", command: proof, ...makeProject() });
+    expect(ran.approvals).toHaveLength(0);
+    const ranCard = ran.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(ranCard?.toolOutput ?? "").toContain("PIPED-TIME-PROOF");
+  });
 });
 
 // -------------------------------------------------------------------------

@@ -970,11 +970,36 @@ const SHELL_KEYWORDS = new Set([
 ]);
 
 // The keywords that open a compound whose body starts later at a keyword of
-// the body, those keywords of the body, and those that close the compound
+// the body (`repeat` and `foreach` are the loops of zsh, the shell of the
+// tool), those keywords of the body, and those that close the compound
 // (Ruling P4-ac: what a pipe feeds inside a compound).
-const COMPOUND_HEADS = new Set(["if", "while", "until", "for", "select"]);
+const COMPOUND_HEADS = new Set(["if", "while", "until", "for", "select", "repeat", "foreach"]);
 const COMPOUND_BODY = new Set(["do", "then"]);
 const COMPOUND_ENDS = new Set(["fi", "done"]);
+
+// The carriers the shell lets stand before a command, a compound included
+// (`time while ...; do ...; done`, with the options of `time`; zsh `coproc`
+// and `noglob`). They hide nothing of what follows them (Ruling P4-ac), and
+// a negation is never the program of a piece.
+const PIPE_PREFIX_WORDS = new Set([
+  "time", "!", "nohup", "nice", "command", "exec", "builtin", "coproc", "noglob", "nocorrect",
+]);
+
+/** Whether a piece holds only a carrier and its options (`time`, `time -p`, `!`): nothing to run by itself before a group or a subshell. */
+function isCarrierOnly(words: Word[]): boolean {
+  if (words.length === 0 || !PIPE_PREFIX_WORDS.has(words[0].text)) return false;
+  let afterCarrier = true;
+  for (const w of words) {
+    if (PIPE_PREFIX_WORDS.has(w.text)) {
+      afterCarrier = true;
+    } else if (afterCarrier && w.text.startsWith("-")) {
+      continue;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
 
 // Ruling P4-k: a here-document fed to one of these runs its body as code, and
 // asks like `-c` does. Anything else reads the body as data.
@@ -2306,8 +2331,16 @@ function classifyPiece(
     // separate pieces, judged on their own.
     return { verdict: { decision: "safe", reason: "Safe: nothing to run." } };
   }
+  if (
+    (words[0]?.text === "repeat" && words.length === 2 && /^[0-9]+$/.test(words[1].text)) ||
+    (words[0]?.text === "foreach" && words.length === 2)
+  ) {
+    // The count of a `repeat`, the variable of a `foreach` (zsh): data, like the list of a `for`.
+    return { verdict: { decision: "safe", reason: "Safe: nothing to run." } };
+  }
   for (let i = 0; i < words.length; i++) {
-    if (isAssignmentWord(words[i]) || SHELL_KEYWORDS.has(words[i].text)) continue;
+    // A negation is not the program either (Ruling P4-ac): what follows it is judged as the command it is.
+    if (isAssignmentWord(words[i]) || SHELL_KEYWORDS.has(words[i].text) || words[i].text === "!") continue;
     // Ruling P4-y part B: a word whose text, quotes removed, has the shape of
     // an assignment is judged as one when the program carries assignments
     // (env, the carriers, xargs env); it stands before that program.
@@ -2477,8 +2510,16 @@ function classifyCommandIn(
   const listInputs: boolean[] = [piped];
   const compounds: Array<{ input: boolean; body: boolean }> = [];
   let afterPipe = false;
-  for (const item of parsed.stream) {
+  for (let index = 0; index < parsed.stream.length; index++) {
+    const item = parsed.stream[index];
     if (item.kind === "op") {
+      // The empty pair of a function without a name (zsh, `( ) { ...; }`) runs
+      // nothing of its own: the pipe before it still feeds the body.
+      const next = parsed.stream[index + 1];
+      if (item.text === "(" && next !== undefined && next.kind === "op" && next.text === ")") {
+        index += 1;
+        continue;
+      }
       if (item.text === "(" || item.text === "{") {
         listInputs.push(afterPipe || listInputs[listInputs.length - 1]);
       } else if ((item.text === ")" || item.text === "}") && listInputs.length > 1) {
@@ -2489,17 +2530,28 @@ function classifyCommandIn(
     }
     const piece = item.piece;
     // The keywords of a compound stand at the head of a piece (`do` before a
-    // compound nested in a body, `else` before an `if`). A head remembers the
-    // input of its compound, read where the head stands; its body opens a list
-    // that reads that input; its end closes the list. The items of a `case`
-    // are a list at once.
+    // compound nested in a body, `else` before an `if`), behind the carriers
+    // the shell lets stand there (`time while ...; do ...; done`). A head
+    // remembers the input of its compound, read where the head stands; its
+    // body opens a list that reads that input; its end closes the list. The
+    // items of a `case` are a list at once.
     const inputHere = (): boolean => afterPipe || listInputs[listInputs.length - 1];
+    let afterCarrier = false;
+    let opensCompound = false;
     for (const w of piece.words) {
+      if (PIPE_PREFIX_WORDS.has(w.text)) {
+        afterCarrier = true;
+        continue;
+      }
+      if (afterCarrier && w.text.startsWith("-")) continue;
+      afterCarrier = false;
       if (COMPOUND_HEADS.has(w.text)) {
         compounds.push({ input: inputHere(), body: false });
+        opensCompound = true;
       } else if (w.text === "case") {
         compounds.push({ input: inputHere(), body: true });
         listInputs.push(inputHere());
+        opensCompound = true;
       } else if (COMPOUND_BODY.has(w.text)) {
         const compound = compounds[compounds.length - 1];
         if (compound !== undefined && !compound.body) {
@@ -2513,10 +2565,17 @@ function classifyCommandIn(
         break;
       }
     }
+    // The piece ends where a group or a subshell opens.
+    const beforeAList = piece.terminatedBy === "(" || piece.terminatedBy === "{";
+    // A carrier alone (`time`, `time -p`) runs nothing of its own before that
+    // group or subshell.
+    if (isCarrierOnly(piece.words) && beforeAList) continue;
     // Read again after the keywords: the piece that opens a body stands in the list it opens.
     const outcome = classifyPiece(piece, project, currentFolder, home, currentEscaped, credentialFiles, inputHere());
     verdict = mergeVerdicts(verdict, outcome.verdict);
-    afterPipe = piece.terminatedBy === "|";
+    // The pipe feeds the compound a head opens, and the list that opens right
+    // after the head is its body (zsh: `repeat 3 { ...; }`, `foreach f ( ... ) do ...; done`).
+    afterPipe = piece.terminatedBy === "|" || (afterPipe && opensCompound && beforeAList);
     if (outcome.cd !== undefined) {
       currentFolder = outcome.cd.to;
       currentEscaped = outcome.cd.escaped;
