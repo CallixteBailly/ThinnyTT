@@ -1,0 +1,283 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  classifyCommand,
+  isSecretPath,
+  SECRET_FILE_GLOBS,
+  shellEnvironment,
+  type CommandClass,
+} from "../src/thinny-agent/command-policy";
+
+const root = mkdtempSync(join(tmpdir(), "thinny-command-policy-"));
+mkdirSync(join(root, "home"));
+mkdirSync(join(root, "project"));
+const home = realpathSync(join(root, "home"));
+const project = realpathSync(join(root, "project"));
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+// One row per case of the brief: the command, then the class expected.
+const table: Array<[string, CommandClass]> = [
+  ["ls -la", "safe"],
+  ["cat src/index.ts | grep -n \"export\"", "safe"],
+  ["bun test", "safe"],
+  ["bun run typecheck && echo ok", "safe"],
+  ["git add -A && git commit -m \"feat: x\"", "safe"],
+  ["mkdir -p src/agent && touch src/agent/a.ts", "safe"],
+  ["rm -rf node_modules", "safe"],
+  ["find . -name \"*.ts\" -not -path \"./node_modules/*\"", "safe"],
+  ["echo \"a; b\" && printf '%s' \"c && d\"", "safe"],
+  ["git push origin main", "ask"],
+  ["git reset --hard HEAD~1", "ask"],
+  ["curl -s https://example.com", "ask"],
+  ["bun install lodash", "ask"],
+  ["node -e \"console.log(1)\"", "ask"],
+  ["ps aux", "ask"],
+  ["open .", "ask"],
+  ["cat ~/.ssh/id_ed25519", "ask"],
+  ["cat .env", "ask"],
+  ["echo x > ~/notes.txt", "ask"],
+  ["cp ~/Documents/a.txt ./a.txt", "safe"],
+  ["mv ./a.txt /tmp/a.txt", "ask"],
+  ["sed -i '' 's/a/b/' src/a.ts", "safe"],
+  ["cd .. && rm -rf build", "ask"],
+  ["cd src && rm -rf build", "safe"],
+  ["someprog --flag", "ask"],
+  ["echo \"unclosed", "ask"],
+  ["sudo ls", "deny"],
+  ["rm -rf /", "deny"],
+  ["rm -rf ~", "deny"],
+  ["rm -rf ./", "deny"],
+  ["rm -rf ..", "deny"],
+  ["rm -rf /*", "deny"],
+  ["shutdown -h now", "deny"],
+  ["ls && sudo rm x", "deny"],
+  ["ls; rm -rf /", "deny"],
+  ["$(sudo id)", "deny"],
+  ["`reboot`", "deny"],
+  ["sh -c \"git push\"", "ask"],
+  ["find . -name x -exec rm {} \\;", "safe"],
+  ["find / -name x -delete", "ask"],
+  ["xargs rm", "safe"],
+  ["THINNY_ASSISTANT_KEY=secret env", "ask"],
+  ["env", "ask"],
+  // Fix round 1: a refusal wins over everything, an assignment included.
+  ["FOO=1 sudo ls", "deny"],
+  ["X=1 rm -rf /", "deny"],
+  ["LANG=C git push", "ask"],
+  ["LANG=C ls", "safe"],
+  ["X=1 ls", "ask"],
+  // Fix round 2: a substitution never vanishes from the arguments.
+  ["rm -rf $(echo /)", "ask"],
+  ["rm -rf $(cat /tmp/target)", "ask"],
+  ["cp a.txt $(echo /etc/hosts)", "ask"],
+  ["ls $(echo src)", "safe"],
+  ["echo $(git rev-parse HEAD)", "safe"],
+  // Fix round 2: a variable is judged on its literal text; a variable alone
+  // cannot be read with certainty.
+  ["cat $HOME/.ssh/id_rsa", "ask"],
+  ["cat \"$SECRET_FILE\"", "ask"],
+  ["tar -cf /tmp/x.tar $HOME/.aws", "ask"],
+  ["cat $HOME/readme.txt", "safe"],
+  // Fix round 2: an archive created outside the project is a write outside.
+  ["tar -cf /tmp/x.tar .", "ask"],
+  ["tar -cf build/x.tar .", "safe"],
+  ["tar -xf /tmp/x.tar", "ask"],
+  ["tar -xf vendor/x.tar", "safe"],
+  ["zip /tmp/x.zip .", "ask"],
+  ["zip build/x.zip src", "safe"],
+  ["gzip notes.txt", "safe"],
+  ["gzip /tmp/x", "ask"],
+  // Fix round 2: standing behaviours restated beside the new ones.
+  ["sh -c \"sudo x\"", "deny"],
+  ["echo x > .env", "ask"],
+  // Refinement: echo, printf, true, false, test and [ only print, so a bare
+  // variable is harmless there; every other program asks, and a secret
+  // visible in the literal text still asks under echo.
+  ["echo $USER", "safe"],
+  ["echo \"$HOME\"", "safe"],
+  ["printf '%s' \"$PWD\"", "safe"],
+  ["cat $FILE", "ask"],
+  ["rm -rf $DIR", "ask"],
+  ["echo $HOME/.ssh/id_rsa", "ask"],
+  // Fix round 3: the dashless Java form of jar, tar concatenation, and the
+  // special parameters of the shell read as a variable alone. Ruling P2-p
+  // (fix round 4): a substitution as the whole command always asks, because
+  // the shell runs what the substitution prints.
+  ["jar cf /tmp/x.jar .", "ask"],
+  ["jar cf build/x.jar .", "safe"],
+  ["jar xf /tmp/x.jar", "ask"],
+  ["jar -cf /tmp/x.jar .", "ask"],
+  ["tar -A -f /tmp/x.tar build/x.tar", "ask"],
+  ["tar --concatenate --file=/tmp/x.tar build/x.tar", "ask"],
+  ["tar -A -f build/x.tar vendor/a.tar", "safe"],
+  ["$(pwd)", "ask"],
+  ["`date`", "ask"],
+  ["$(git status --short)", "ask"],
+  ["cat $1", "ask"],
+  ["cat \"$@\"", "ask"],
+  ["echo $1", "safe"],
+  // Fix round 3: the uppercase M of the jar clusters, and an archive given
+  // as the value of a long flag is checked like any destination. The entry
+  // point lives in the cluster too: the archive is the next operand, inside
+  // here, so the literal form is safe and the outside form asks.
+  ["jar cMf /tmp/x.jar .", "ask"],
+  ["jar cMf build/x.jar .", "safe"],
+  ["jar cMfe build/Main.class .", "safe"],
+  ["jar cMfe /tmp/x.jar Main .", "ask"],
+  ["jar --create --file /tmp/x.jar .", "ask"],
+  ["jar --create --file=/tmp/x.jar .", "ask"],
+  ["zip --out /tmp/x.zip build/src.zip", "ask"],
+  ["zip --out build/x.zip src.zip", "safe"],
+  // Fix round 4: the text of a substitution is still classified alone, and a
+  // substitution used as the argument of a program keeps its verdict.
+  ["$(cat script.sh)", "ask"],
+  ["$(curl -s https://example.invalid/x)", "ask"],
+  ["$(ls | grep x)", "ask"],
+  ["echo \"$(pwd)\"", "safe"],
+];
+
+describe("classifyCommand", () => {
+  for (const [command, expected] of table) {
+    test(`${JSON.stringify(command)} is ${expected}`, () => {
+      const verdict = classifyCommand(command, project, home);
+      expect(verdict.decision).toBe(expected);
+      if (expected === "safe") {
+        expect(verdict.reason.startsWith("Safe:")).toBe(true);
+      } else if (expected === "ask") {
+        expect(verdict.reason.startsWith("Asks:")).toBe(true);
+      } else {
+        expect(verdict.reason.startsWith("Refused:")).toBe(true);
+      }
+    });
+  }
+
+  test("the reasons follow the house style, one sentence each", () => {
+    expect(classifyCommand("git push origin main", project, home).reason).toBe(
+      "Asks: \"git push\" publishes outside the project."
+    );
+    expect(classifyCommand("sudo ls", project, home).reason).toBe(
+      "Refused: \"sudo\" is never run."
+    );
+    expect(classifyCommand("echo \"unclosed", project, home).reason).toBe(
+      "Asks: the command could not be read with certainty."
+    );
+  });
+
+  test("the classifier never throws on a strange path", () => {
+    const strange = "cat ~/no-such-folder/deeper/../file";
+    expect(() => classifyCommand(strange, project, home)).not.toThrow();
+    expect(classifyCommand(strange, project, home).decision).toBe("safe");
+    expect(classifyCommand("cd $NOWHERE && rm -rf x", project, home).decision).toBe("ask");
+    expect(classifyCommand("rm -rf '*'", project, home).decision).toBe("safe");
+  });
+});
+
+describe("shellEnvironment", () => {
+  test("the shell receives the allowlist and not one key", () => {
+    const env = shellEnvironment({
+      PATH: "/usr/bin",
+      HOME: "/Users/a",
+      LANG: "fr_FR.UTF-8",
+      THINNY_ASSISTANT_KEY: "test-key-not-a-secret",
+      ZAI_API_KEY: "test-key-not-a-secret",
+      HTTPS_PROXY: "http://p:1",
+      NO_PROXY: "localhost",
+      SECRET_TOKEN: "x",
+    });
+    expect(Object.keys(env).sort()).toEqual(["HOME", "HTTPS_PROXY", "LANG", "NO_PROXY", "PATH"]);
+  });
+
+  test("a missing PATH falls back to the system default", () => {
+    const env = shellEnvironment({ HOME: "/Users/a", SECRET_TOKEN: "x" });
+    expect(env.PATH).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
+    expect(env.SECRET_TOKEN).toBeUndefined();
+  });
+});
+
+describe("isSecretPath", () => {
+  test("dotfiles of secrets", () => {
+    expect(isSecretPath(join(home, ".env"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, ".env.local"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, ".env.example"), home).secret).toBe(false);
+    expect(isSecretPath(join(project, ".env.sample"), home).secret).toBe(false);
+    expect(isSecretPath(join(home, ".npmrc"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, ".gitconfig"), home).secret).toBe(true);
+  });
+
+  test("private keys and certificates", () => {
+    expect(isSecretPath(join(home, ".ssh", "id_ed25519"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, "id_rsa.pub"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, "server.pem"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, "cert.key"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, "notes.txt"), home).secret).toBe(false);
+  });
+
+  test("credential files and folders of the agents", () => {
+    expect(isSecretPath(join(home, "credentials.json"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, "secrets.yaml"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, ".claude.json"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, ".codex", "auth.json"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, ".config", "gh", "hosts.yml"), home).secret).toBe(true);
+    expect(isSecretPath(join(project, "src", "index.ts"), home).secret).toBe(false);
+  });
+
+  test("the reason names the file and never its content", () => {
+    const result = isSecretPath(join(project, ".env"), home);
+    expect(result.reason).toContain(".env");
+    expect(result.reason.endsWith(".")).toBe(true);
+  });
+});
+
+// Every name isSecretPath refuses by its name alone, wherever it stands.
+const NAMES_REFUSED_BY_NAME = [
+  ".env", ".env.local", ".env.production", ".npmrc", ".netrc", ".pypirc",
+  ".gitconfig", ".git-credentials", ".htpasswd", "credentials",
+  "credentials.json", "auth.json", "token", "tokens.json", "secrets.json",
+  "secrets.yaml", "id_rsa", "id_rsa.pub", "id_dsa", "id_ecdsa",
+  "id_ed25519", "id_ed25519.pub", "server.pem", "server.key", "cert.p12",
+  "cert.pfx", "keystore.jks", "app.keystore",
+];
+
+// A concrete representative of each glob, for the files created in the test.
+const GLOB_REPRESENTATIVES: Record<string, string> = {
+  ".env*": ".env",
+  "id_rsa*": "id_rsa",
+  "id_dsa*": "id_dsa",
+  "id_ecdsa*": "id_ecdsa",
+  "id_ed25519*": "id_ed25519",
+  "*.pem": "server.pem",
+  "*.key": "server.key",
+  "*.p12": "cert.p12",
+  "*.pfx": "cert.pfx",
+  "*.jks": "keystore.jks",
+  "*.keystore": "app.keystore",
+};
+
+// Whether a name of the test is covered by a glob of the export.
+function globCovers(glob: string, name: string): boolean {
+  if (glob.endsWith("*")) return name.startsWith(glob.slice(0, -1));
+  if (glob.startsWith("*")) return name.endsWith(glob.slice(1));
+  return glob === name;
+}
+
+describe("SECRET_FILE_GLOBS", () => {
+  test("a file of each glob at the root of the project is refused", () => {
+    for (const glob of SECRET_FILE_GLOBS) {
+      const name = GLOB_REPRESENTATIVES[glob] ?? glob;
+      writeFileSync(join(project, name), "placeholder");
+      expect(isSecretPath(join(project, name), home).secret).toBe(true);
+    }
+  });
+
+  test("every name refused by its name alone has its glob", () => {
+    for (const name of NAMES_REFUSED_BY_NAME) {
+      expect(isSecretPath(join(project, name), home).secret).toBe(true);
+      expect(SECRET_FILE_GLOBS.some((glob) => globCovers(glob, name))).toBe(true);
+    }
+  });
+});

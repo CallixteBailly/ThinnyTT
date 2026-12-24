@@ -2585,6 +2585,7 @@ export const STATUS_LABELS: Record<SessionStatus, TKey> = {
 };
 
 export const AGENT_LABELS: Record<AgentType, string> = {
+  thinny: "ThinnyTT",
   claude: "Claude",
   zcode: "ZCode",
   hermes: "Hermes",

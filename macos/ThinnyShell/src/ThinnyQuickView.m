@@ -301,6 +301,7 @@ static ThinnyQuickState ThinnyQuickStateOfOutcome(ThinnyQuickOutcome outcome) {
 
 NSString *ThinnyQuickAgentName(NSString *agentType) {
     NSString *lower = agentType.lowercaseString ?: @"";
+    if ([lower isEqualToString:@"thinny"]) return @"ThinnyTT";
     if ([lower isEqualToString:@"claude"]) return @"Claude";
     if ([lower isEqualToString:@"zcode"]) return @"ZCode";
     if ([lower isEqualToString:@"hermes"]) return @"Hermes";

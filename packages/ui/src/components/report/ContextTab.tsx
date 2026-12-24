@@ -208,7 +208,7 @@ export const ContextTabView: React.FC<ContextTabViewProps> = ({
   );
 };
 
-const NO_MODELS: Record<AgentType, string[]> = { claude: [], zcode: [], hermes: [], acp: [], codex: [] };
+const NO_MODELS: Record<AgentType, string[]> = { claude: [], zcode: [], hermes: [], acp: [], codex: [], thinny: [] };
 
 /** The five tags that fix the stage of an order, in the order the hint names them. */
 const ORDER_TAGS = ["#plan", "#impl", "#tests", "#revue", "#docs"] as const;

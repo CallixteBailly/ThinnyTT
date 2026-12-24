@@ -8,6 +8,7 @@ import {
   truncateSummary,
   type AgentAdapter,
   type DiscoveredSession,
+  type McpServerSpec,
   type StartTurnOptions,
   type TurnCallbacks,
   type TurnHandle,
@@ -608,6 +609,19 @@ export function extractAcpUpdateText(params: Record<string, unknown>): {
   return { delta: null, toolName: null, toolInput: null };
 }
 
+/**
+ * The servers of a turn in the shape the ACP protocol writes them
+ * (StdioMcpServer), with a copy of the args: the request the adapter sends
+ * must not share the arrays of its caller.
+ */
+function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): unknown[] {
+  return (servers ?? []).map((server) => ({
+    name: server.name,
+    command: server.command,
+    args: [...server.args],
+  }));
+}
+
 export class AcpAgentAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
   /** One flag, one line read in this source. */
@@ -619,7 +633,7 @@ export class AcpAgentAdapter implements AgentAdapter {
     approvals: true, // session/request_permission asked to the owner (onRequestPermission).
     contextGauge: true, // usage_update says how much of the window is used (parseAcpUpdate, applyAcpUpdate).
     usage: false, // the updates of this protocol carry no token usage.
-    mcpServers: false, // no server is handed over with the session (plan 3 turns this true).
+    mcpServers: true, // the servers of the turn are written in session/new and session/load (startOrContinueTurn).
     deniedTools: false, // the tools denied are never applied.
     skills: false, // no folder of skills of the agent is read.
     unattended: true, // drives a whole session alone, headless (startOrContinueTurn).
@@ -694,6 +708,8 @@ export class AcpAgentAdapter implements AgentAdapter {
 
       const chunks: string[] = [];
       const toolNames = new Map<string, string>();
+      // The servers of MCP the turn carries (the daemon's Computer Use today), in the shape of the protocol.
+      const mcpServers = mcpServersForProtocol(opts.mcpServers);
       try {
         client = new AcpClient({
           command: cmd,
@@ -720,14 +736,14 @@ export class AcpAgentAdapter implements AgentAdapter {
         await client.initialize();
         if (opts.nativeSessionId) {
           try {
-            await client.loadSession(opts.nativeSessionId, opts.cwd);
+            await client.loadSession(opts.nativeSessionId, opts.cwd, mcpServers);
             activeAcpSessionId = opts.nativeSessionId;
           } catch {
-            const created = await client.newSession(opts.cwd);
+            const created = await client.newSession(opts.cwd, mcpServers);
             activeAcpSessionId = created.sessionId;
           }
         } else {
-          const created = await client.newSession(opts.cwd);
+          const created = await client.newSession(opts.cwd, mcpServers);
           activeAcpSessionId = created.sessionId;
         }
 

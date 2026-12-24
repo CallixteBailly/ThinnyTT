@@ -77,7 +77,7 @@ export const ProjectTabBody: React.FC<ProjectTabBodyProps> = (props) => {
         refreshKey={props.refreshKey}
         onProject={props.onProject ?? (() => undefined)}
         agents={props.agents ?? []}
-        agentModels={props.agentModels ?? { claude: "", zcode: "", hermes: "", acp: "", codex: "" }}
+        agentModels={props.agentModels ?? { claude: "", zcode: "", hermes: "", acp: "", codex: "", thinny: "" }}
         onOpenSettings={props.onOpenSettings ?? (() => undefined)}
       />
     );

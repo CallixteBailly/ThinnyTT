@@ -6,12 +6,18 @@ import { AcpAgentAdapter } from "../src/adapters/acp-client";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import { CodexAdapter } from "../src/adapters/codex";
 import { HermesAdapter } from "../src/adapters/hermes";
+import { ThinnyAdapter } from "../src/adapters/thinny";
 import { ZCodeAdapter } from "../src/adapters/zcode";
 import type { AgentAdapter } from "../src/adapters/types";
 import { startQuietServer } from "./support/quietServer";
 
 // One flag, one line read in the source of its adapter (see the report beside this plan).
 const expected: Record<string, AgentCapabilities> = {
+  thinny: {
+    ...DEFAULT_CAPABILITIES,
+    // The skeleton only: the agent runs no turn in this build. Task 8 declares the real flags,
+    // which include unattended; until then every flag stands down.
+  },
   claude: {
     ...DEFAULT_CAPABILITIES, discovery: true, resume: true, streaming: true, thinking: true,
     approvals: true, usage: true, mcpServers: true, deniedTools: true,
@@ -33,9 +39,9 @@ const expected: Record<string, AgentCapabilities> = {
   },
   acp: {
     ...DEFAULT_CAPABILITIES, resume: true, streaming: true, thinking: true,
-    approvals: true, contextGauge: true, unattended: true,
-    // No discovery (answers an empty list), no token usage, no MCP servers,
-    // no denied tools, no skills.
+    approvals: true, contextGauge: true, mcpServers: true, unattended: true,
+    // No discovery (answers an empty list), no token usage, no denied tools,
+    // no skills.
   },
   codex: {
     ...DEFAULT_CAPABILITIES, discovery: true,
@@ -45,6 +51,7 @@ const expected: Record<string, AgentCapabilities> = {
 
 function realAdapters(): AgentAdapter[] {
   return [
+    new ThinnyAdapter(),
     new ClaudeAdapter({ getBinary: () => "claude" }),
     new ZCodeAdapter({ getNodeBinary: () => "node", getZCodeScript: () => "zcode" }),
     new HermesAdapter({ getBinary: () => "hermes" }),
@@ -90,7 +97,13 @@ describe("the capabilities declared by the adapters", () => {
 
   test("the agents read without driving them are those whose adapter declares nothing but discovery", () => {
     for (const adapter of realAdapters()) {
-      const readsAlone = CAPABILITY_KEYS.every((key) => key === "discovery" || !adapter.capabilities[key]);
+      // The read-only shape: discovery on, and nothing else, above all not unattended (a schedule
+      // could then be given to the agent). The skeleton of thinny stands below it today (even its
+      // discovery is off), and leaves it for good the day Task 8 turns its real flags on.
+      const readsAlone =
+        adapter.capabilities.discovery &&
+        !adapter.capabilities.unattended &&
+        CAPABILITY_KEYS.every((key) => key === "discovery" || key === "unattended" || !adapter.capabilities[key]);
       expect(isReadOnlyAgent(adapter.agentType)).toBe(readsAlone);
     }
     expect([...READ_ONLY_AGENTS].sort()).toEqual(["codex"]);
@@ -132,8 +145,10 @@ describe("the gates read the capabilities", () => {
       const res = await server.call("GET", "/api/agents");
       expect(res.status).toBe(200);
       const body = (await res.json()) as AgentsPayload;
-      // The quiet server holds the five agents, each quiet.
-      expect(body.agents.map((agent) => agent.agentType).sort()).toEqual(["acp", "claude", "codex", "hermes", "zcode"]);
+      // The quiet server holds the six agents, each quiet.
+      expect(body.agents.map((agent) => agent.agentType).sort()).toEqual([
+        "acp", "claude", "codex", "hermes", "thinny", "zcode",
+      ]);
       // Every one of them answers installed, with nothing wrong, and a full line of flags.
       expect(body.agents.every((agent) => agent.reason === null && agent.installed)).toBe(true);
       expect(

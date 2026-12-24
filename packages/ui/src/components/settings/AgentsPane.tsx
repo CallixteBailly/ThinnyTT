@@ -1,14 +1,17 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   AGENT_MODEL_PRESETS,
   DEFAULT_SETTINGS,
   TURN_IDLE_LINES,
+  type AgentMatrixEntry,
   type AgentModelMap,
   type AgentType,
   type ThinnySettings,
 } from "@thinnytt/shared";
+import { api } from "../../api";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { str } from "../../settingsStrings";
+import { CapabilityMatrix } from "./CapabilityMatrix";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
   AGENT_TYPES,
@@ -43,6 +46,7 @@ function withModel(
     hermes: models?.hermes ?? "",
     acp: models?.acp ?? "",
     codex: models?.codex ?? "",
+    thinny: models?.thinny ?? "",
     [agent]: value,
   };
 }
@@ -87,6 +91,24 @@ export const AgentsPane: React.FC = () => {
     !(wanted.agentType === "acp" && !acpCommand.trim());
   // Codex is read from its app: the table of the detection says so under its heading, once found.
   const codexInstalled = agents.some((agent) => agent.agentType === "codex" && agent.installed);
+
+  // What each agent declares it does, read from the daemon while the pane shows. Until it
+  // answered, the group holds nothing: the table of the detection above still says what it found.
+  const [matrix, setMatrix] = useState<AgentMatrixEntry[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .getAgents()
+      .then((entries) => {
+        if (live) setMatrix(entries);
+      })
+      .catch(() => {
+        // The daemon did not answer: the matrix stays empty, and nothing else on the page moves.
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   return (
     <div className="settings-column">
@@ -259,6 +281,10 @@ export const AgentsPane: React.FC = () => {
             </table>
           </div>
         </SettingBlock>
+      </SettingGroup>
+
+      <SettingGroup title={s("agentMatrixSection")} hint={s("agentMatrixDesc")}>
+        {matrix.length > 0 ? <CapabilityMatrix agents={matrix} lang={lang} /> : null}
       </SettingGroup>
 
       <SpecialistsGroup />

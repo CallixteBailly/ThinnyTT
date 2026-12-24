@@ -34,6 +34,7 @@ export function projectGroupDisplayName(group: ProjectGroup, lang: UiLang): stri
 }
 
 export const AGENT_LABELS: Record<AgentType, string> = {
+  thinny: "ThinnyTT",
   claude: "Claude",
   zcode: "ZCode",
   hermes: "Hermes",

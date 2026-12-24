@@ -63,6 +63,7 @@ import { getGitDiff } from "./git";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "./llm-keys";
 import { LLM_PROVIDERS } from "./llm-providers";
 import { buildByokPlan, MemoryByokKeyStore, type ByokKeyStore, type ByokPlan, type ByokRouteCandidate } from "./byok";
+import type { AgentModelRoute } from "./thinny-agent/types";
 import { createLlmClient, type LlmChatMessage, type LlmToolSpec } from "./llm-client";
 import { resolveModels, resolveReplyPath, type LlmClassifyFallback, type RouteDecision } from "./model-router";
 import {
@@ -193,7 +194,8 @@ interface ReplyDraft {
   quiet?: boolean;
 }
 
-const SCHEDULE_AGENTS: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+// The agents a scheduled task may run: those that run unattended. Codex is read alone, no order starts in it.
+const SCHEDULE_AGENTS: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
 const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** The answer of a tool that did nothing, with the reason for the model. */
@@ -497,7 +499,7 @@ async function fetchLiveWeather(
 export class JarvisSupervisor {
   private readonly orchestrator: ThinnyOrchestrator;
   /** The keys of the BYOK providers, read for each turn: a key saved in the settings is picked up at once. */
-  private readonly byokKeys: ByokKeyStore;
+  private byokKeys: ByokKeyStore;
   private readonly missionPromises = new Map<string, Promise<JarvisMission>>();
   private readonly missionPlans = new Map<string, PlannedStep[]>();
   private readonly stoppedMissions = new Set<string>();
@@ -555,6 +557,11 @@ export class JarvisSupervisor {
     this.now = options.now ?? (() => Date.now());
     this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
     this.byokKeys = options.byokKeys ?? new MemoryByokKeyStore();
+  }
+
+  /** Puts a store of keys in place of the one built at start. A test seam, and nothing else uses it. */
+  public setByokKeysForTest(store: ByokKeyStore): void {
+    this.byokKeys = store;
   }
 
   /** True when the memory is wired and switched on in the settings. */
@@ -3558,6 +3565,33 @@ export class JarvisSupervisor {
   }
 
   /**
+   * The provider, the key and the model the chat of the assistant goes to: what the built-in
+   * agent runs on when its settings name no model. Null when none is configured.
+   */
+  public async chatModelRoute(): Promise<AgentModelRoute | null> {
+    const settings = this.orchestrator.db.getSettings();
+    const route = this.chatRoute(settings);
+    const plan = await this.byokPlan(settings, route?.providerId ?? null);
+    const candidate = plan?.deep[0];
+    if (candidate) {
+      return {
+        providerId: candidate.providerId,
+        apiKey: candidate.key,
+        ...(candidate.baseUrl ? { baseUrl: candidate.baseUrl } : {}),
+        model: candidate.model,
+        label: `${candidate.providerId} / ${candidate.model}`,
+      };
+    }
+    if (!route) return null;
+    return {
+      providerId: route.providerId,
+      apiKey: route.key,
+      model: route.model,
+      label: `${route.providerId} / ${route.model}`,
+    };
+  }
+
+  /**
    * The model the assistant talks to, given the provider of the settings and the keys of the
    * environment. The first route that applies is the one.
    *
@@ -3743,7 +3777,7 @@ export class JarvisSupervisor {
         input_schema: {
           type: "object",
           properties: {
-            agentType: { type: "string", enum: ["claude", "zcode", "hermes", "acp"] },
+            agentType: { type: "string", enum: ["thinny", "claude", "zcode", "hermes", "acp"] },
             project: { type: "string" },
             prompt: { type: "string" },
           },
@@ -3871,7 +3905,7 @@ export class JarvisSupervisor {
               type: "object",
               description: "When the task runs, in one of the four kinds above.",
             },
-            agentType: { type: "string", enum: ["claude", "zcode", "hermes", "acp"] },
+            agentType: { type: "string", enum: ["thinny", "claude", "zcode", "hermes", "acp"] },
             project: { type: "string", description: "Name of a known project." },
             target: {
               type: "string",

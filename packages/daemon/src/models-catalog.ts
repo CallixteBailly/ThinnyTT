@@ -113,12 +113,14 @@ function readHermesLocalModels(): string[] {
   return models;
 }
 
-export function buildModelsCatalog(assistantKeySaved: boolean): ModelsCatalogPayload {
+export function buildModelsCatalog(assistantKeySaved: boolean, builtinModels: readonly string[] = []): ModelsCatalogPayload {
   const claudeLocal = readClaudeLocalModels();
   const zcodeLocal = readZCodeLocalModels();
   const hermesLocal = readHermesLocalModels();
 
   const agents: Record<AgentType, string[]> = {
+    // The models of the built-in agent come from the route the daemon computed, not from presets.
+    thinny: dedupeStrings([...builtinModels]),
     claude: dedupeStrings([...claudeLocal, ...AGENT_MODEL_PRESETS.claude]),
     zcode: dedupeStrings([...zcodeLocal, ...AGENT_MODEL_PRESETS.zcode]),
     hermes: dedupeStrings([...hermesLocal, ...AGENT_MODEL_PRESETS.hermes]),

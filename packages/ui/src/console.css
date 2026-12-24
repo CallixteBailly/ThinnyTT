@@ -6617,6 +6617,57 @@ code.is-code {
   max-width: 100%;
 }
 
+/* The matrix of the capabilities of each agent (page Agents): one line by capability, one column
+   by agent. Flat: the hairline parts the lines, no transition runs on it, and a state is told by
+   a mark alone, a filled circle or a hyphen, never a pictograph. */
+.agent-matrix {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  transition: none;
+}
+
+.agent-matrix th,
+.agent-matrix td {
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--console-line);
+  text-align: left;
+  vertical-align: top;
+  transition: none;
+}
+
+.agent-matrix thead th {
+  font-weight: 600;
+  color: var(--console-text-muted);
+}
+
+.agent-matrix tbody th {
+  font-weight: 400;
+  color: var(--console-text);
+}
+
+/* Under the name of an agent the daemon could not find: the word of the page, in the faint ink */
+.agent-matrix-missing {
+  display: block;
+  font-weight: 400;
+  color: var(--console-text-faint);
+}
+
+/* A capability the agent holds: the round dot of the states, in the mark of the success */
+.agent-matrix-yes {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark-green);
+}
+
+/* A capability the agent does not hold: a plain hyphen in the muted ink */
+.agent-matrix-no {
+  color: var(--console-text-muted);
+}
+
 /* Content that takes the whole width of a row: a table, the buttons of a permission */
 .set-block {
   padding: var(--sp-4);

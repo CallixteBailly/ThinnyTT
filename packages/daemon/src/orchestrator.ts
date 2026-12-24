@@ -64,6 +64,7 @@ import {
 import { AcpAgentAdapter } from "./adapters/acp-client";
 import { ClaudeAdapter } from "./adapters/claude";
 import { CodexAdapter } from "./adapters/codex";
+import { ThinnyAdapter } from "./adapters/thinny";
 import { HermesAdapter } from "./adapters/hermes";
 import {
   compactionNote,
@@ -465,9 +466,12 @@ export class ThinnyOrchestrator {
       }),
       // Read alone: ThinnyTT lists the sessions of Codex and starts no turn in it.
       codex: new CodexAdapter(),
+      // The agent the daemon runs itself. The shape only, until its loop lands (Task 8).
+      thinny: new ThinnyAdapter(),
     };
 
     this.adapters = {
+      thinny: options.adapters?.thinny ?? defaults.thinny,
       claude: options.adapters?.claude ?? defaults.claude,
       zcode: options.adapters?.zcode ?? defaults.zcode,
       hermes: options.adapters?.hermes ?? defaults.hermes,

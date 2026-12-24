@@ -63,7 +63,7 @@ export interface QuietServer {
   stop(): Promise<void>;
 }
 
-/** A daemon on an empty base, with five quiet agents, on a port chosen by the system. */
+/** A daemon on an empty base, with six quiet agents, on a port chosen by the system. */
 export async function startQuietServer(
   options: {
     skillBaseDir?: string;
@@ -80,6 +80,8 @@ export async function startQuietServer(
   // the tests, never the stores of the tools of this Mac.
   const capabilities = { discovery: true, ...options.capabilities };
   const adapters = {
+    // Runnable unattended, as the real one will be once its loop lands (Task 8).
+    thinny: new QuietAdapter("thinny", capabilities),
     claude: new QuietAdapter("claude", capabilities),
     zcode: new QuietAdapter("zcode", capabilities),
     hermes: new QuietAdapter("hermes", capabilities),

@@ -76,8 +76,8 @@ export * from "./tts";
 // The spoken shortcuts that run on the Mac without going to a model: phrases and pure matcher.
 export * from "./local-commands";
 
-/** The agents ThinnyTT knows. Codex is read from its app: its sessions are listed, no turn is started in it. */
-export type AgentType = "claude" | "zcode" | "hermes" | "acp" | "codex";
+/** The agents ThinnyTT knows. Thinny is the agent the daemon runs itself. Codex is read from its app: its sessions are listed, no turn is started in it. */
+export type AgentType = "thinny" | "claude" | "zcode" | "hermes" | "acp" | "codex";
 
 /**
  * The agents ThinnyTT reads without driving them: their sessions are listed and read again while
@@ -137,6 +137,8 @@ export interface AgentModelMap {
   acp: string;
   /** Empty, always: no turn of Codex is started. */
   codex: string;
+  /** Empty: the model of the built-in agent is read from `thinnyModel` instead. */
+  thinny: string;
 }
 
 /**
@@ -1213,6 +1215,13 @@ export interface ThinnySettings {
    */
   autoCompactPercent: number;
   /**
+   * Asks the owner before the built-in agent leaves the folder of the project. `never`: only a
+   * refusal stops it.
+   */
+  thinnyApprovals: "ask" | "never";
+  /** The model of the built-in agent. Empty: the model of the chat of the assistant. */
+  thinnyModel: string;
+  /**
    * Minutes an agent may write nothing during a turn before ThinnyTT cancels it: a hung tool, a
    * stalled network, an unexpected prompt. A turn that keeps writing runs as long as its order
    * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
@@ -1880,6 +1889,8 @@ export const PROVIDER_MODEL_PRESETS: Record<JarvisProvider, string[]> = {
 };
 
 export const AGENT_MODEL_PRESETS: Record<AgentType, string[]> = {
+  // The models of the built-in agent are not presets: they come from the catalogue of the daemon.
+  thinny: [],
   claude: [
     "claude-sonnet-4-6",
     "claude-opus-4-6",
@@ -1915,6 +1926,9 @@ export const AGENT_TIERS: readonly AgentTier[] = ["fast", "balanced", "powerful"
  * the models of its own configuration, so they stand whatever runs behind it.
  */
 export const TIER_MODELS: Record<AgentType, Record<AgentTier, string>> = {
+  // The model of the built-in agent is one route, not a tier: its setting names it, or the strong
+  // model of the provider the route names.
+  thinny: { fast: "", balanced: "", powerful: "" },
   claude: { fast: "haiku", balanced: "sonnet", powerful: "opus" },
   zcode: { fast: "glm-4.5-air", balanced: "glm-4.7", powerful: "glm-5.4" },
   hermes: { fast: "glm-5.3", balanced: "glm-5.4", powerful: "glm-5.4" },
@@ -2340,6 +2354,11 @@ export function normalizeAutoCompactPercent(value: unknown): number {
   return Number.isFinite(percent) && percent >= 1 && percent <= 90 ? Math.round(percent) : DEFAULT_SETTINGS.autoCompactPercent;
 }
 
+/** How far the built-in agent may go: only the two words are kept, anything else asks. */
+export function normalizeThinnyApprovals(value: unknown): "ask" | "never" {
+  return value === "never" ? "never" : "ask";
+}
+
 /** The silences offered for the line that ends a turn, in minutes. */
 export const TURN_IDLE_LINES: readonly number[] = [5, 10, 15, 20, 30, 60];
 
@@ -2376,6 +2395,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
     hermes: "",
     acp: "",
     codex: "",
+    thinny: "",
   },
   acpCommand: "",
   computerUseEnabled: true,
@@ -2395,6 +2415,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   assistantMemory: true,
   projectMemory: true,
   autoCompactPercent: 50,
+  thinnyApprovals: "ask",
+  thinnyModel: "",
   turnIdleTimeoutMinutes: 15,
   autoRetryFailedTurns: true,
   dashboardTheme: "simple",

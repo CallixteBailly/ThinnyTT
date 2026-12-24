@@ -16,6 +16,7 @@ export { ClaudeAdapter } from "./adapters/claude";
 export { ZCodeAdapter } from "./adapters/zcode";
 export { HermesAdapter } from "./adapters/hermes";
 export { CodexAdapter } from "./adapters/codex";
+export { ThinnyAdapter } from "./adapters/thinny";
 
 if (import.meta.main) {
   if (process.argv[2] === "computer-use-mcp") {

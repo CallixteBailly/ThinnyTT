@@ -66,6 +66,7 @@ import { ThinnyDatabase } from "./db";
 import { JarvisSupervisor } from "./jarvis";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
 import { buildModelsCatalog } from "./models-catalog";
+import { builtinModel } from "./thinny-agent/model-route";
 import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
 import { SessionBusyError, SessionDeletedError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
@@ -1919,6 +1920,8 @@ async function handleApiRequest(
         hermes: [...toolModels("hermes")],
         acp: [],
         codex: [],
+        // No preset: the models of the built-in agent come from its route (see GET /api/models).
+        thinny: [],
       },
       ...(projectId ? { use: orchestrator.db.specialistUseOf(projectId) } : {}),
     } satisfies SpecialistsOverview);
@@ -2270,7 +2273,12 @@ async function handleApiRequest(
 
   // Models catalog (presets + locally detected model names, never secrets)
   if (method === "GET" && pathname === "/api/models") {
-    return jsonResponse(req, buildModelsCatalog(await secrets.saved()));
+    // The models of the built-in agent: the one its route runs on, and that alone. None when no
+    // route is configured. The key stays behind: the route is read for the model name only.
+    const settings = orchestrator.db.getSettings();
+    const route = await jarvis.chatModelRoute();
+    const builtin = route ? [builtinModel(route, settings.thinnyModel)].filter(Boolean) : [];
+    return jsonResponse(req, buildModelsCatalog(await secrets.saved(), builtin));
   }
 
   // Computer Use (macOS Accessibility & Screen Recording)
