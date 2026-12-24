@@ -62,8 +62,15 @@ class FakeRunner implements CommandRunner {
   }
 }
 
+function seedFakeUv(home: string) {
+  const bin = join(home, ".local", "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "uv"), "");
+}
+
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), "thinny-tts-install-"));
+  seedFakeUv(home);
   const hub = join(home, "cache", "hub");
   mkdirSync(hub, { recursive: true });
   const engineHome = join(home, ".thinnytt", "tts-engine");
@@ -209,6 +216,7 @@ describe("the installer of the engine", () => {
     // ones the presence checks of the engine read.
     fake = new FakeRunner(made.engine.home, join(made.dir, "hub"));
     try {
+      seedFakeUv(made.dir);
       await made.engine.install();
       const status = made.engine.status();
       expect(status.state).toBe("ready");

@@ -89,6 +89,11 @@ const ALLOWED_NAME_COMPARISONS: readonly { file: string; comparison: string; why
     comparison: 'agentType === "claude"',
     why: "the aliases of the models of Claude Code: the models of each tool belong behind its adapter",
   },
+  {
+    file: "marketplace-service.ts",
+    comparison: '.includes("claude")',
+    why: "the marketplace is the store of the plugins of Claude Code: a record keeps the tool it was installed for, and the service reads its own rows, as the inventory reads its folders",
+  },
 ];
 
 describe("the capabilities declared by the adapters", () => {
@@ -174,6 +179,33 @@ describe("the guard of the names", () => {
 });
 
 describe("the gates read the capabilities", () => {
+  test("a gate method that doubles a flag says what its flag says, on every adapter", () => {
+    for (const adapter of realAdapters()) {
+      // The flags the turn options carry have no method beside them any more: the gates read
+      // `capabilities` alone. If one comes back as a method, it must agree with its flag.
+      if ("acceptsMcpServers" in adapter && adapter.acceptsMcpServers !== undefined) {
+        expect(adapter.acceptsMcpServers).toBe(adapter.capabilities.mcpServers);
+      }
+      if ("acceptsDeniedTools" in adapter && adapter.acceptsDeniedTools !== undefined) {
+        expect(adapter.acceptsDeniedTools).toBe(adapter.capabilities.deniedTools);
+      }
+    }
+  });
+
+  test("the gates on subagents and on the folders of plugins stay what the sources read", () => {
+    for (const adapter of realAdapters()) {
+      // The definitions of subagents travel by `--agents` of Claude Code alone (the lead of a
+      // thirteenth capability the day the feature is reviewed).
+      expect(adapter.acceptsInlineSubagents === true).toBe(adapter.agentType === "claude");
+      // The folders of plugins the marketplace installs travel by `--plugin-dir` of Claude Code.
+      expect(adapter.acceptsPluginDirs?.() === true).toBe(adapter.agentType === "claude");
+      // The reduced server of authoring too: only Claude Code took the servers of a turn on
+      // main before the merge, and the built-in agent takes the tools of authoring by no way
+      // of a merge (Ruling R22-h).
+      expect(adapter.acceptsAuthoringTools?.() === true).toBe(adapter.agentType === "claude");
+    }
+  });
+
   test("GET /api/agents gives each agent its capabilities", async () => {
     const server = await startQuietServer();
     try {

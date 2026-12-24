@@ -47,13 +47,18 @@ export function isRemotePathAllowed(method: string, pathname: string): boolean {
   if (pathname.startsWith("/api/usage/") || pathname === "/api/usage/export" || pathname === "/api/usage/limit") return false;
   if (pathname === "/api/assistant/memory/export") return false;
   if (pathname === "/api/assistant/memory/import") return false;
+  if (method === "POST" && /^\/api\/assistant\/skills\/[^/]+\/promote$/.test(pathname)) return false;
   if (pathname === "/api/computer-use/permissions") return false;
+  if (method !== "GET" && (pathname === "/api/subagents" || pathname.startsWith("/api/subagents/"))) return false;
+
   // A specialist is written from the Mac alone.
   if (method !== "GET" && (pathname === "/api/specialists" || pathname.startsWith("/api/specialists/"))) {
     return false;
   }
   // The inventory is read from a phone; asking it again is done from the Mac.
+  if (method !== "GET" && /^\/api\/(hooks|commands)(\/|$)/.test(pathname)) return false;
   if (method !== "GET" && pathname.startsWith("/api/harness")) return false;
+  if (method !== "GET" && pathname.startsWith("/api/marketplace")) return false;
   // The branches and the settings of a project are changed from the Mac alone.
   const projectWrite = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
   if (method !== "GET" && projectWrite && (projectWrite[2] === undefined || projectWrite[2]?.startsWith("/skills") || projectWrite[2]?.startsWith("/branches"))) {

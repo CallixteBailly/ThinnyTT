@@ -12,6 +12,7 @@ const STAGE_KEYS = {
 } as const;
 const BLOCK_KEYS = {
   specialist: "contextBlockSpecialist",
+  subagent: "contextBlockSubagent",
   skills: "contextBlockSkills",
   instructions: "contextBlockInstructions",
   "business-logic": "contextBlockBusinessLogic",

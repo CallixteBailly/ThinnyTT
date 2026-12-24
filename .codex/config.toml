@@ -1,0 +1,2 @@
+# Limit the context used by each tool result in this repository.
+tool_output_token_limit = 4096

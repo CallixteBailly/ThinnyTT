@@ -3,7 +3,7 @@ import type { BaseSkill, WorkStage } from "@thinnytt/shared";
 import type { SessionCommandDescriptor } from "../../api";
 import { IconSend, IconStop } from "../Icons";
 import { useT, type TKey } from "../../i18n";
-import { commandMatches, looksLikeCommand } from "./commands";
+import { commandMatches, looksLikeCommand, previewCommand } from "./commands";
 import { SkillBar } from "./SkillBar";
 
 /** The field grows with its text up to this many rows, then scrolls. */
@@ -61,6 +61,8 @@ export function describeCommand(
   command: SessionCommandDescriptor,
   t: (key: TKey) => string
 ): { usage: string; description: string } {
+  if ("custom" in command) return { usage: command.usage, description: command.description };
+  if (command.name === "loop") return { usage: t("cmdGoalUsage").replace("/goal", "/loop"), description: t("cmdGoalDesc") };
   const usageKey = USAGE_KEYS[command.name];
   const descriptionKey = DESCRIPTION_KEYS[command.name];
   return {
@@ -103,7 +105,9 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   // Skills set aside for the order being typed, passed on when it is sent.
   const skippedSkills = useRef<string[]>([]);
   // The stage the order being typed names, and the model it will run with. Null while nothing is typed.
-  const stageHint = useMemo(() => (stageOf ? stageOf(value.trim()) : null), [stageOf, value]);
+  const preview = previewCommand(value, commands);
+  const draft = preview ?? value;
+  const stageHint = useMemo(() => (stageOf ? stageOf(draft.trim()) : null), [stageOf, draft]);
 
   useLayoutEffect(() => {
     const field = fieldRef.current;
@@ -116,7 +120,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   const suggestions = useMemo(() => commandMatches(value, commands), [value, commands]);
   const menuOpen = suggestions.length > 0;
   // A command goes to the daemon, not to the agent: it can run while a turn is in progress.
-  const command = looksLikeCommand(value.trim());
+  const command = preview === null && looksLikeCommand(value.trim());
   const canSend = value.trim().length > 0 && !sending && (!running || command);
   const stopMode = running && !command;
 
@@ -173,7 +177,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
 
       {skills && skills.base.length > 0 && (
         <SkillBar
-          draft={value}
+          draft={draft}
           pinned={skills.pinned}
           fromProject={skills.fromProject}
           base={skills.base}
@@ -189,6 +193,11 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
         />
       )}
 
+      {preview !== null && (
+        <div className="cmd-preview" aria-live="polite">
+          {t("commandPreview")}<pre className="is-code">{preview}</pre>
+        </div>
+      )}
       {stageHint ? (
         <p className="composer-stage">
           {t("composerStage", { stage: t(STAGE_KEYS[stageHint.stage]) })}

@@ -216,6 +216,9 @@ describe("The tab Agents", () => {
     expect(html.indexOf("Spécialistes")).toBeGreaterThan(html.indexOf('class="table set-table"'));
     expect(html).toContain('id="set-specialist-agents"');
     expect(html).toContain('id="set-specialist-model"');
+    expect(html).toContain("Définitions intégrées à Claude Code");
+    expect(html).toContain("Toutes les sessions");
+    expect(html).toContain("Les sessions ordinaires ne reçoivent aucune définition intégrée.");
     // Nothing is read at the first paint: the list says so.
     expect(html).toContain("Lecture en cours…");
   });

@@ -12,6 +12,7 @@ import { api } from "../../api";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { str } from "../../settingsStrings";
 import { CapabilityMatrix } from "./CapabilityMatrix";
+import { SubagentsGroup } from "./SubagentsGroup";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
   AGENT_TYPES,
@@ -69,6 +70,7 @@ export function withProgram(
 export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenProviders }) => {
   const t = useT();
   const lang = useLang();
+  const [subagentRevision, setSubagentRevision] = useState(0);
   const s = useStr();
   const { settings, agents, change, status } = useSettings();
   const acpCommand = settings.acpCommand ?? "";
@@ -361,7 +363,22 @@ export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenP
         />
       </SettingGroup>
 
-      <SpecialistsGroup />
+      <SpecialistsGroup onSubagentCreated={() => setSubagentRevision((value) => value + 1)} />
+      <SubagentsGroup revision={subagentRevision} showInlineCap={settings.subagentContextMode === "all"}>
+        <SelectRow
+          id="set-subagent-context-mode"
+          label={s("subagentContextMode")}
+          description={s("subagentContextModeDesc")}
+          value={settings.subagentContextMode}
+          options={[
+            { value: "all", label: s("subagentContextAll") },
+            { value: "delegated", label: s("subagentContextDelegated") },
+          ]}
+          onChange={(value) => {
+            if (value === "all" || value === "delegated") void change({ subagentContextMode: value });
+          }}
+        />
+      </SubagentsGroup>
     </div>
   );
 };

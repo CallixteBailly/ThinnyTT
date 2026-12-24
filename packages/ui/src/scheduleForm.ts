@@ -1,4 +1,5 @@
-import type { ScheduleTiming } from "@thinnytt/shared";
+import { goalFromFields, type GoalFormFields } from "./goalForm";
+import type { ScheduleTiming, SessionGoalInput } from "@thinnytt/shared";
 
 /** The rhythm form of a scheduled task, turned into what the daemon stores. Pure functions. */
 
@@ -32,4 +33,9 @@ export function timingFromForm(kind: ScheduleTiming["kind"], fields: TimingFormF
         ? null
         : { kind: "weekly", weekdays: [...fields.weekdays].sort((a, b) => a - b), time: fields.time };
   }
+}
+
+
+export function goalFromForm(input: GoalFormFields & { enabled: boolean; objective: string }): SessionGoalInput | null {
+  return input.enabled && input.objective.trim() ? goalFromFields(input.objective, input) : null;
 }

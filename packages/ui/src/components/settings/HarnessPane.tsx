@@ -1,18 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { HarnessInventory, HarnessItem, HarnessKind, HarnessTool, HarnessFile, ProjectRecord } from "@thinnytt/shared";
+import type { HarnessInventory, HarnessFile, ProjectRecord } from "@thinnytt/shared";
 import { api } from "../../api";
-import { useT, useLang, type TKey } from "../../i18n";
+import { useT, useLang } from "../../i18n";
 import { formatRelativeTime } from "../../projectUtils";
 import {
+  HARNESS_KIND_KEYS,
   HARNESS_KINDS,
   HARNESS_ROWS_MAX,
   HARNESS_SCOPE_PLUGINS,
   HARNESS_TOOLS,
+  HARNESS_TOOL_LABELS,
   filterHarnessItems,
   laneFilter,
   type HarnessFilter,
 } from "../../harness";
 import { HarnessReader } from "../HarnessReader";
+import { HarnessRows } from "../HarnessRows";
 import { useStr } from "./primitives";
 
 /**
@@ -40,34 +43,8 @@ export interface HarnessViewProps {
   /** Changes the lane: the account, a project by its id, or the plugins. */
   onScope: (choice: string) => void;
   onRefresh: () => void;
-  onRead: (item: HarnessItem) => void;
+  onRead: (path: string) => void;
   onFileClose: () => void;
-}
-
-const KIND_KEYS: Record<HarnessKind, TKey> = {
-  skill: "inventoryKindSkill",
-  subagent: "inventoryKindSubagent",
-  hook: "inventoryKindHook",
-  command: "inventoryKindCommand",
-  plugin: "inventoryKindPlugin",
-  mcp: "inventoryKindMcp",
-};
-
-const TOOL_LABELS: Record<HarnessTool, string> = {
-  claude: "Claude Code",
-  zcode: "ZCode",
-  hermes: "Hermes",
-  thinnytt: "ThinnyTT",
-};
-
-/**
- * What a row opens: a file the daemon serves. The settings of a server or of a plugin are never
- * read, and a marketplace is a folder, not a file.
- */
-function harnessCanRead(item: HarnessItem): boolean {
-  if (!item.path) return false;
-  if (item.kind === "plugin" || item.kind === "mcp") return false;
-  return item.detail?.marketplace !== true;
 }
 
 /** The drawing of the page, without any call of its own. */
@@ -88,8 +65,6 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
   const t = useT();
   const lang = useLang();
   const rows = filterHarnessItems(inventory.items, filter);
-  const shown = rows.slice(0, HARNESS_ROWS_MAX);
-  const more = rows.length - shown.length;
   const choice =
     filter.scope === "plugin" ? HARNESS_SCOPE_PLUGINS : project ? project.id : "account";
 
@@ -106,7 +81,7 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
             className={`filter${filter.kind === kind ? " is-on" : ""}`}
             onClick={() => onFilter({ kind: filter.kind === kind ? "all" : kind })}
           >
-            {`${t(KIND_KEYS[kind])} ${inventory.counts[kind] ?? 0}`}
+            {`${t(HARNESS_KIND_KEYS[kind])} ${inventory.counts[kind] ?? 0}`}
           </button>
         ))}
         <select
@@ -118,7 +93,7 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
           <option value="all">{t("inventoryToolAll")}</option>
           {HARNESS_TOOLS.map((tool) => (
             <option key={tool} value={tool}>
-              {TOOL_LABELS[tool]}
+              {HARNESS_TOOL_LABELS[tool]}
             </option>
           ))}
         </select>
@@ -154,27 +129,7 @@ export const HarnessView: React.FC<HarnessViewProps> = ({
       {rows.length === 0 ? (
         <p className="harness-empty">{t("inventoryEmpty")}</p>
       ) : (
-        <ul className="harness-list">
-          {shown.map((item) => (
-            <li key={`${item.kind}:${item.path || item.name}`} className="harness-row">
-              <span className="harness-kind">{t(KIND_KEYS[item.kind])}</span>
-              {/* The name of a hook is an event or a command: it reads as what is typed. */}
-              <span className={`harness-name${item.kind === "hook" ? " is-code" : ""}`}>{item.name}</span>
-              <span className="harness-tools">
-                {item.tools.map((tool) => TOOL_LABELS[tool]).join(" · ")}
-              </span>
-              <span className={`harness-desc${item.kind === "hook" ? " is-code" : ""}`} title={item.description}>
-                {item.description}
-              </span>
-              {harnessCanRead(item) && (
-                <button type="button" className="mini-btn" onClick={() => onRead(item)}>
-                  {t("inventoryRead")}
-                </button>
-              )}
-            </li>
-          ))}
-          {more > 0 && <li className="harness-more">{t("inventoryMore", { count: more })}</li>}
-        </ul>
+        <HarnessRows items={rows} max={HARNESS_ROWS_MAX} onRead={onRead} />
       )}
       {inventory.warnings.length > 0 && (
         <div className="harness-warnings">
@@ -258,10 +213,10 @@ export const HarnessPane: React.FC<{ projects: readonly ProjectRecord[] }> = ({ 
   };
 
   /** Opens the file of a row; one the inventory no longer holds is said by its own word. */
-  const read = (target: HarnessItem) => {
+  const read = (path: string) => {
     const mine = ++ticket.current;
     setFailure(null);
-    api.readHarnessFile(target.path).then(
+    api.readHarnessFile(path).then(
       (res) => {
         if (ticket.current !== mine) return;
         setFile(res.file);

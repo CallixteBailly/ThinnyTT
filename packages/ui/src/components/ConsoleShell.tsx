@@ -34,6 +34,7 @@ import { FicheBoard } from "./FicheBoard";
 import { ComputerUseFeed } from "./ComputerUseFeed";
 import { SessionPage, type GoalAction } from "./SessionPage";
 import { SimpleBoard } from "./SimpleBoard";
+import { Chibi } from "./Chibi";
 import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
 import { JarvisBand } from "./JarvisBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
@@ -131,7 +132,7 @@ export interface ConsoleShellProps {
   commandReply?: string | null;
   goalBusy?: boolean;
   onLoadSpill?: (sessionId: string, spillId: string) => Promise<string>;
-  onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
+  onGoalAction?: (sessionId: string, action: GoalAction) => boolean | void | Promise<boolean | void>;
   /** Opens the scheduled tasks in the centre. */
   onSelectSchedules?: () => void;
   /** True while the scheduled tasks are the active centre view. */
@@ -683,7 +684,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
             centreContent
           ) : stripSessions.length === 0 ? (
             <div className="strips-empty">
-              <div className="slime-blob is-idle" aria-hidden="true" />
+              <Chibi mood="idle" />
               <p>{t("noOpenSessions")}</p>
             </div>
           ) : dashboardTheme === "simple" ? (

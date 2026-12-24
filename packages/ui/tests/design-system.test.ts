@@ -586,8 +586,6 @@ describe("The rules of the interface", () => {
     const onScale = /^var\(--radius(-sm|-lg|-xl|-pill)?(,\s*[^),]+)?\)$|^50%$/;
     for (const [name, sheet] of sheets) {
       for (const rule of rulesOf(sheet)) {
-        // The Slime is drawn, not built: the blob and its eyes take the radii of a drawing.
-        if (rule.selector.includes(".slime-blob")) continue;
         for (const [property, value] of rule.declarations) {
           if (!/^(border-radius|border-(top|bottom)-(left|right)-radius)$/.test(property)) continue;
           expect(

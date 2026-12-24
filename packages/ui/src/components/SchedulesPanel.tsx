@@ -22,7 +22,9 @@ import {
   runStatusClass,
   shortWeekday,
 } from "../scheduleLabels";
-import { timingFromForm } from "../scheduleForm";
+import { goalFromForm, timingFromForm } from "../scheduleForm";
+import { goalFields, type GoalDefaults } from "../goalForm";
+import { GoalFields } from "./GoalFields";
 import { formatUsd } from "./UsagePanel";
 import { ConsoleSelect, type ConsoleSelectOption } from "./ConsoleSelect";
 
@@ -37,6 +39,7 @@ export interface SchedulePrefill {
 }
 
 export interface SchedulesPanelProps {
+  goalDefaults?: GoalDefaults;
   schedules: ScheduleRecord[];
   projects: ProjectRecord[];
   defaultAgent: AgentType;
@@ -285,6 +288,7 @@ function isoToDatetimeLocal(iso: string): string {
 
 /** Scheduled tasks: the orders sent on their own at a set time, and the form to create one. */
 export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
+  goalDefaults,
   schedules,
   projects,
   defaultAgent,
@@ -313,6 +317,14 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [target, setTarget] = useState<ScheduleTarget>("reuse");
   const [onlyWhenChanged, setOnlyWhenChanged] = useState(false);
+  const [goalEnabled, setGoalEnabled] = useState(false);
+  const [goalObjective, setGoalObjective] = useState("");
+  const [goalDraft, setGoalDraft] = useState(() => goalFields());
+  const loadGoal = (goal?: ScheduleRecord["goal"]) => {
+    setGoalEnabled(Boolean(goal));
+    setGoalObjective(goal?.objective ?? "");
+    setGoalDraft(goalFields(goal));
+  };
   const [saving, setSaving] = useState(false);
   const [activatingIdeaId, setActivatingIdeaId] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -346,6 +358,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
     setWeekdays([1, 2, 3, 4, 5]);
     setTarget("reuse");
     setOnlyWhenChanged(false);
+    loadGoal();
     setInvalid(false);
   };
 
@@ -367,6 +380,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
     loadTimingIntoForm(schedule.timing);
     setTarget(schedule.target);
     setOnlyWhenChanged(Boolean(schedule.onlyWhenChanged));
+    loadGoal(schedule.goal);
     setInvalid(false);
     setFormOpen(true);
   };
@@ -393,6 +407,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
       setTime("09:00");
     }
     setTarget(draft.target ?? "reuse");
+    loadGoal();
     setInvalid(false);
     setFormOpen(true);
   };
@@ -447,7 +462,8 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const timing = timingFromForm(rhythm, { everyMinutes, time, onceAt, weekdays });
-    if (!timing || !prompt.trim() || (projectChoice === CUSTOM_FOLDER && !cwd.trim())) {
+    const goal = goalFromForm({ ...goalDraft, enabled: goalEnabled, objective: goalObjective });
+    if (!timing || !prompt.trim() || (goalEnabled && !goal) || (projectChoice === CUSTOM_FOLDER && !cwd.trim())) {
       setInvalid(true);
       return;
     }
@@ -463,6 +479,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
         timing,
         target,
         onlyWhenChanged,
+        goal,
       };
       if (editingId) {
         await api.updateSchedule(editingId, input);
@@ -473,6 +490,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
         setPrompt("");
         setName("");
         setOnlyWhenChanged(false);
+        loadGoal();
       }
       await onChanged();
     } catch (error) {
@@ -774,6 +792,22 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
               <span>{ntr(lang, "scheduleOnlyWhenChanged")}</span>
             </label>
             <p className="field-hint">{ntr(lang, "scheduleOnlyWhenChangedHint")}</p>
+          </div>
+
+          <div className="form-row">
+            <label className="sched-check-row">
+              <input type="checkbox" checked={goalEnabled} onChange={(event) => setGoalEnabled(event.currentTarget.checked)} />
+              <span>{t("schedGoalToggle")}</span>
+            </label>
+            {goalEnabled && (
+              <>
+                <label className="form-row">
+                  <span>{t("schedGoalObjective")}</span>
+                  <textarea className="field" rows={3} value={goalObjective} required onChange={(event) => setGoalObjective(event.currentTarget.value)} />
+                </label>
+                <GoalFields fields={goalDraft} defaults={goalDefaults} onChange={setGoalDraft} />
+              </>
+            )}
           </div>
 
           {invalid && (

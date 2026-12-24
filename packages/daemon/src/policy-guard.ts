@@ -16,6 +16,12 @@ import {
 /** Tool names that cause external, mutating, or desktop-automation side effects. */
 const MUTATING_TOOLS = new Set<string>([
   "create_session",
+  "delegate",
+  "save_skill",
+  "promote_learned_skill",
+  "create_subagent",
+  "thinny_save_command",
+  "set_goal",
   "continue_session",
   "send_order",
   "close_session",
@@ -608,7 +614,11 @@ function ruleMatchesAction(
   targetArgs: string = foldedArgs,
 ): boolean {
   // 1. Direct tool name mention (e.g. "Never run computer_type" or "Ask before archive_session")
-  if (foldedRule.includes(toolName.toLowerCase())) return true;
+  const actionTool = toolName === "delegate" ? "create_session"
+    : toolName === "set_goal" ? "send_order"
+    : toolName === "thinny_save_command" ? "create_command"
+    : toolName;
+  if (foldedRule.includes(toolName.toLowerCase()) || foldedRule.includes(actionTool.toLowerCase())) return true;
 
   // 2. Semantic domain matchers (checked against tool + optional argument pattern)
   for (const domain of DOMAIN_MATCHERS) {
@@ -617,7 +627,7 @@ function ruleMatchesAction(
     // nothing. What stops a read names it: its service, its connector, a target of its input.
     if (readsCatalogAction && (domain.argPattern || domain.sameWords)) continue;
     if (!domain.rulePattern.test(foldedRule)) continue;
-    if (!domain.tools.includes(toolName)) continue;
+    if (!domain.tools.includes(actionTool)) continue;
     if (domain.sameWords) {
       if (domain.sameWords.some((word) => word.test(foldedRule) && word.test(foldedArgs))) return true;
       continue;

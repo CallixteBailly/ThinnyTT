@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
@@ -100,6 +100,7 @@ async function start(): Promise<{ db: ThinnyDatabase; alpha: string }> {
     },
     skillBase: new SkillBase(twoSourceBase(), () => "/usr/bin:/bin"),
   });
+  orchestrator.projectMemory.ask = async () => JSON.stringify({ add: [], seen: [], forget: [] });
   await orchestrator.init();
   return { db, alpha };
 }
@@ -222,4 +223,76 @@ describe("a skill set aside for a project", () => {
     expect(orchestrator.matchSkills("Redis session", alpha).map((skill) => skill.name)).toEqual([]);
     expect(orchestrator.matchSkills("redis-caching Redis session", alpha).map((skill) => skill.name)).toEqual(["redis-caching"]);
   });
+});
+
+test("preview and adapter agree for bare and explicitly dressed project orders", async () => {
+  const { db, alpha } = await start();
+  db.updateSettings({ skillAutoSelect: false, computerUseEnabled: false });
+  const { session } = await orchestrator!.createSession({ projectId: alpha, agentType: "claude" });
+  const order = "Check the queue.";
+  async function measure(scenario: string) {
+    const preview = orchestrator!.previewOrder(alpha, { order, sessionId: session.id })!;
+    const turn = orchestrator!.sendMessageToSession(session.id, order);
+    await turn.turnPromise;
+    await orchestrator!.projectMemory.idle();
+    expect(echo!.prompts.at(-1)).toBe(preview.prompt);
+    expect(preview.blocks.reduce((total, block) => total + block.chars, 0)).toBe(preview.prompt.length);
+    if (process.env.THINNY_CONTEXT_BENCHMARK === "1") {
+      console.log(JSON.stringify({ scenario, chars: preview.prompt.length, blocks: preview.blocks, model: preview.model }));
+    }
+    return preview;
+  }
+
+  expect((await measure("bare")).prompt).toBe(order);
+
+  // The same explicit skill appears once even when both the folder and the session pin it.
+  db.setProjectSkills(alpha, { sources: [], skills: ["redis-caching"], notes: { "redis-caching": "Use the queue fixture." } });
+  orchestrator!.pinSessionSkills(session.id, { pin: ["redis-caching"] });
+  db.addAssistantFactItem({ text: "The test queue holds three records.", projectId: alpha });
+  const dressed = await measure("pinned-with-memory");
+  expect(dressed.blocks.map((block) => block.name)).toEqual(["memory", "skills", "order"]);
+  expect(dressed.skills).toEqual([{ name: "redis-caching", reason: "session" }]);
+  expect(dressed.prompt.match(/redis-caching:/g)).toHaveLength(1);
+  expect(dressed.prompt).toContain("Use the queue fixture.");
+  expect(dressed.prompt).toContain("The test queue holds three records.");
+});
+
+test("folder inventory agrees with global user items and opens a bounded, masked file", async () => {
+  const { alpha } = await start();
+  const home = mkdtempSync(join(tmpdir(), "thinny-inventory-home-"));
+  dirs.push(home);
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const shared = join(home, ".agents", "skills", "queue-fixture");
+    const path = join(shared, "SKILL.md");
+    const secret = ["sk-", "synthetic", "000000000"].join("");
+    const content = `---\nname: queue-fixture\ndescription: Inspect the fixture.\n---\n${secret}\n`
+      + "x".repeat(66_000) + "beyond-file-limit";
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(path, content);
+    for (const client of [".claude", ".zcode"]) {
+      mkdirSync(join(home, client, "skills"), { recursive: true });
+      symlinkSync(shared, join(home, client, "skills", "queue-fixture"), "dir");
+    }
+    const global = orchestrator!.harnessInventory();
+    const folder = orchestrator!.harnessInventory(alpha);
+    expect(folder.items.filter((item) => item.scope === "user"))
+      .toEqual(global.items.filter((item) => item.scope === "user"));
+
+    const skills = folder.items.filter((item) => item.name === "queue-fixture");
+    expect(skills).toEqual([expect.objectContaining({ tools: ["claude", "zcode"] })]);
+    const shown = orchestrator!.readHarnessFile(skills[0]!.path)?.content;
+    expect(shown).toContain("********");
+    expect(shown).not.toContain(secret);
+    expect(shown).not.toContain("beyond-file-limit");
+    expect(readFileSync(path, "utf8")).toBe(content);
+
+    rmSync(path);
+    expect(orchestrator!.readHarnessFile(skills[0]!.path)).toBeNull();
+    expect(orchestrator!.refreshHarnessInventory(alpha).items.some((item) => item.name === "queue-fixture")).toBe(false);
+  } finally {
+    if (oldHome === undefined) delete process.env.HOME;
+    else process.env.HOME = oldHome;
+  }
 });
