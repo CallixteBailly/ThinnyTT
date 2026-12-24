@@ -7,7 +7,13 @@
  * the caller keeps the exchange, so an order that depends on a context that is absent (a stop with
  * no run in progress, an encore with no recent scroll) can go on to the model unchanged.
  */
-import type { ComputerUseActionRequest, ComputerUseActionResult, JarvisActionResult } from "@thinnytt/shared";
+import type {
+  ComputerUseActionRequest,
+  ComputerUseActionResult,
+  ComputerUseInkEvent,
+  ComputerUseMode,
+  JarvisActionResult,
+} from "@thinnytt/shared";
 import type { LocalCommandKind, LocalCommandMatch, LocalScrollAmount } from "@thinnytt/shared";
 import type { ComputerUseService } from "./computer-use";
 import type { PolicyDecision } from "./policy-guard";
@@ -17,6 +23,12 @@ export interface LocalCommandDeps {
   /** The owner rules, read on the server. */
   policy: (toolName: string, args: Record<string, unknown>) => PolicyDecision;
   now?: () => number;
+  /** D12: what clear_ink and a mode change ask the shell to erase. */
+  onInk?: (event: ComputerUseInkEvent) => void;
+  /** D10, D20: the mode of Computer Use, read at each order. */
+  mode?: () => ComputerUseMode;
+  /** D20: the shortcuts mode_guide, mode_dry_run and mode_live patch the settings. */
+  setComputerUseMode?: (mode: ComputerUseMode) => void;
 }
 
 export interface LocalCommandOutcome {
@@ -87,12 +99,39 @@ const KEY_PLANS: Partial<Record<LocalCommandKind, { combo: string; fr: string; e
   escape: { combo: "escape", fr: "Échappé.", en: "Escape." },
   page_down: { combo: "pagedown", fr: "Page suivante.", en: "Page down." },
   page_up: { combo: "pageup", fr: "Page précédente.", en: "Page up." },
+  // D20: the shortcuts of macOS. The combos follow the format the helper reads for `key`: the
+  // modifiers joined by "+", the main key last ("ctrl+cmd+f", "cmd+`").
+  fullscreen: { combo: "ctrl+cmd+f", fr: "Plein écran.", en: "Full screen." },
+  next_space: { combo: "ctrl+right", fr: "Bureau suivant.", en: "Next space." },
+  previous_space: { combo: "ctrl+left", fr: "Bureau précédent.", en: "Previous space." },
+  mission_control: { combo: "ctrl+up", fr: "Mission control.", en: "Mission control." },
+  show_desktop: { combo: "f11", fr: "Bureau affiché.", en: "Desktop shown." },
+  next_window: { combo: "cmd+`", fr: "Fenêtre suivante.", en: "Next window." },
+  minimize: { combo: "cmd+m", fr: "Réduite.", en: "Minimized." },
+  cut: { combo: "cmd+x", fr: "Coupé.", en: "Cut." },
+  new_window: { combo: "cmd+n", fr: "Nouvelle fenêtre.", en: "New window." },
 };
+
+/** What a mode shortcut sets (D20), and the sentence it says. */
+const MODE_PLANS: Partial<Record<LocalCommandKind, { mode: ComputerUseMode; fr: string; en: string }>> = {
+  mode_guide: { mode: "guide", fr: "Mode guide : je montre sans agir.", en: "Guide mode: I show without acting." },
+  mode_dry_run: { mode: "dry_run", fr: "Mode essai : je montre la cible sans agir.", en: "Dry run: I show the target without acting." },
+  mode_live: { mode: "live", fr: "Mode normal : j'agis.", en: "Live mode: I act." },
+};
+
+/**
+ * The shortcuts that run in every mode (D10): the stop, the erase of the marks and the three
+ * that change the mode, which are the way out of guide.
+ */
+const MODE_PROOF_KINDS = new Set<LocalCommandKind>(["stop", "clear_ink", "mode_guide", "mode_dry_run", "mode_live"]);
 
 export class LocalCommandRunner {
   private readonly computerUse: LocalCommandDeps["computerUse"];
   private readonly policy: LocalCommandDeps["policy"];
   private readonly now: () => number;
+  private readonly onInk: ((event: ComputerUseInkEvent) => void) | null;
+  private readonly mode: (() => ComputerUseMode) | null;
+  private readonly setComputerUseMode: ((mode: ComputerUseMode) => void) | null;
   /** The last scroll the owner asked for, so "encore" repeats it (D6). */
   private lastScroll: { dy: number; at: number } | null = null;
 
@@ -100,6 +139,14 @@ export class LocalCommandRunner {
     this.computerUse = deps.computerUse;
     this.policy = deps.policy;
     this.now = deps.now ?? Date.now;
+    this.onInk = deps.onInk ?? null;
+    this.mode = deps.mode ?? null;
+    this.setComputerUseMode = deps.setComputerUseMode ?? null;
+  }
+
+  /** D12: the event that erases every mark on the screen. */
+  private clearInk(): void {
+    this.onInk?.({ shapes: [], ttlMs: 0, clearAll: true });
   }
 
   /**
@@ -114,6 +161,35 @@ export class LocalCommandRunner {
       if (!this.computerUse.isRunning()) return null;
       this.computerUse.cancelRun();
       return this.done(fr ? "C'est arrêté." : "It's stopped.");
+    }
+    // D10: in guide, a shortcut that acts is refused with one spoken sentence. The stop, the
+    // erase of the marks and the three mode shortcuts (below) run in every mode: they are the
+    // way out of guide.
+    if (this.mode?.() === "guide" && !MODE_PROOF_KINDS.has(match.kind)) {
+      const text = fr
+        ? "Mode guide : je montre sans agir. Dis mode normal pour agir."
+        : "Guide mode: I only show. Say live mode to let me act.";
+      return {
+        ok: false,
+        replyText: text,
+        speechText: text,
+        action: { tool: "local_command", ok: false, summary: "guide_mode" },
+      };
+    }
+    if (match.kind === "clear_ink") {
+      // D12: the marks are erased on the screen, and the helper is never called for it.
+      this.clearInk();
+      const text = fr ? "L'écran est effacé." : "The screen is cleared.";
+      return { ok: true, replyText: text, speechText: text, action: { tool: "local_command", ok: true, summary: text } };
+    }
+    const modePlan = MODE_PLANS[match.kind];
+    if (modePlan) {
+      // D20: a mode is the word of the owner: the settings are patched, the marks are erased and
+      // the mode is said.
+      this.setComputerUseMode?.(modePlan.mode);
+      this.clearInk();
+      const text = fr ? modePlan.fr : modePlan.en;
+      return { ok: true, replyText: text, speechText: text, action: { tool: "local_command", ok: true, summary: text } };
     }
     if (match.kind === "scroll_more") {
       const last = this.lastScroll;
@@ -206,7 +282,8 @@ export class LocalCommandRunner {
         };
       }
       default:
-        // stop, scroll_more and the clicks were settled before the plan; nothing else is left.
+        // stop, scroll_more, the clicks, clear_ink and the mode shortcuts were settled before the
+        // plan; nothing else is left.
         return null;
     }
   }

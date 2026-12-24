@@ -1,4 +1,9 @@
-import type { ComputerUseActionName, ComputerUseActionRequest } from "@thinnytt/shared";
+import type {
+  ComputerUseActionName,
+  ComputerUseActionRequest,
+  ComputerUseGuideInk,
+  ComputerUseRect,
+} from "@thinnytt/shared";
 
 export interface ComputerUseToolSchema {
   name: string;
@@ -83,7 +88,9 @@ export function computerUseToolSchemas(options: { vision?: boolean; command?: bo
     },
     {
       name: "computer_click_element",
-      description: "Find and click an interactive UI element by label/text/role in one fast native call (~50ms).",
+      description:
+        "Find and click an interactive UI element by label/text/role in one fast native call (~50ms). " +
+        "The press goes through Accessibility first; pass press \"mouse\" for a real click when a press did nothing.",
       input_schema: {
         type: "object",
         properties: {
@@ -91,8 +98,38 @@ export function computerUseToolSchemas(options: { vision?: boolean; command?: bo
           query: { type: "string" },
           role: { type: "string" },
           index: { type: "number" },
+          press: { type: "string", enum: ["auto", "mouse"], description: "auto presses through Accessibility first (the default); mouse clicks with the pointer." },
         },
         required: ["query"],
+      },
+    },
+    {
+      name: "computer_guide",
+      description:
+        "Shows where a thing is on the screen with a mark, without acting: a point, a circle, a highlight, " +
+        "an arrow or a label. Use it to guide the owner instead of clicking. ink \"clear\" erases every mark.",
+      input_schema: {
+        type: "object",
+        properties: {
+          ink: { type: "string", enum: ["point", "circle", "highlight", "arrow", "label", "clear"] },
+          rect: {
+            type: "object",
+            description: "The rect the mark frames, in points of the screen (top-left origin).",
+            properties: {
+              x: { type: "number" },
+              y: { type: "number" },
+              width: { type: "number" },
+              height: { type: "number" },
+            },
+            required: ["x", "y", "width", "height"],
+          },
+          x: { type: "number", description: "The point of a mark ink point, or the tip of an arrow." },
+          y: { type: "number" },
+          fromX: { type: "number", description: "Where the tail of an arrow starts." },
+          fromY: { type: "number" },
+          caption: { type: "string", description: "The words of a label, 60 characters at most." },
+        },
+        required: ["ink"],
       },
     },
     {
@@ -115,7 +152,18 @@ export function computerUseToolSchemas(options: { vision?: boolean; command?: bo
               properties: {
                 action: {
                   type: "string",
-                  enum: ["open_app", "open_url", "wait", "click_element", "click", "move", "type", "key", "scroll"],
+                  enum: [
+                    "open_app",
+                    "open_url",
+                    "wait",
+                    "click_element",
+                    "click",
+                    "move",
+                    "type",
+                    "key",
+                    "scroll",
+                    "guide",
+                  ],
                 },
                 app: { type: "string" },
                 url: { type: "string" },
@@ -133,6 +181,21 @@ export function computerUseToolSchemas(options: { vision?: boolean; command?: bo
                 dx: { type: "number" },
                 dy: { type: "number" },
                 delayMs: { type: "number" },
+                ink: { type: "string", enum: ["point", "circle", "highlight", "arrow", "label", "clear"] },
+                rect: {
+                  type: "object",
+                  properties: {
+                    x: { type: "number" },
+                    y: { type: "number" },
+                    width: { type: "number" },
+                    height: { type: "number" },
+                  },
+                  required: ["x", "y", "width", "height"],
+                },
+                fromX: { type: "number" },
+                fromY: { type: "number" },
+                caption: { type: "string" },
+                press: { type: "string", enum: ["auto", "mouse"] },
               },
               required: ["action"],
             },
@@ -239,6 +302,7 @@ const TOOL_ACTIONS: Record<string, ComputerUseActionName> = {
   computer_read_ui: "ax_tree",
   computer_find_elements: "find_elements",
   computer_click_element: "click_element",
+  computer_guide: "guide",
   computer_screenshot: "screenshot",
   computer_open_app: "open_app",
   computer_open_url: "open_url",
@@ -257,6 +321,7 @@ const CALLABLE_ACTIONS = new Set<ComputerUseActionName>([
   "ax_tree",
   "find_elements",
   "click_element",
+  "guide",
   "screenshot",
   "open_app",
   "open_url",
@@ -288,6 +353,30 @@ function comboOf(value: unknown): string | undefined {
     return tokens.length > 0 ? tokens.join("+") : undefined;
   }
   return undefined;
+}
+
+const GUIDE_INKS = new Set(["point", "circle", "highlight", "arrow", "label", "clear"]);
+
+/** The mark a guide action asks for: anything else is dropped. */
+function guideInkOf(value: unknown): ComputerUseGuideInk | undefined {
+  return typeof value === "string" && GUIDE_INKS.has(value) ? (value as ComputerUseGuideInk) : undefined;
+}
+
+/** The rect of a guide mark: four finite numbers, or nothing. */
+function rectOf(value: unknown): ComputerUseRect | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const num = (key: string) => {
+    const raw = record[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+  };
+  const x = num("x");
+  const y = num("y");
+  const width = num("width");
+  const height = num("height");
+  return x !== undefined && y !== undefined && width !== undefined && height !== undefined
+    ? { x, y, width, height }
+    : undefined;
 }
 
 /**
@@ -326,6 +415,13 @@ export function computerUseActionRequest(input: unknown): ComputerUseActionReque
     delayMs: optionalNumber(record.delayMs),
     maxDepth: optionalNumber(record.maxDepth),
     maxNodes: optionalNumber(record.maxNodes),
+    // The fields of a guide action (D12), and the press of a click by element (D18).
+    ink: guideInkOf(record.ink),
+    rect: rectOf(record.rect),
+    fromX: optionalNumber(record.fromX),
+    fromY: optionalNumber(record.fromY),
+    caption: optionalText(record.caption),
+    press: record.press === "mouse" ? "mouse" : record.press === "auto" ? "auto" : undefined,
   };
 }
 

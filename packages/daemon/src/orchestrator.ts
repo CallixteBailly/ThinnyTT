@@ -464,10 +464,17 @@ export class ThinnyOrchestrator {
           return {
             enabled: s.computerUseEnabled,
             requireApproval: s.computerUseRequireApproval,
+            mode: s.computerUseMode ?? "live",
           };
         },
         // D7: before an acting run, the readiness asks the helper again (bounded below).
         onActingRunStart: () => this.refreshReadinessSoon(),
+        // D12: the marks are drawn by the shell, through the event `computer_use.ink`.
+        onInk: (event) => this.emit({ type: "computer_use.ink", payload: event }),
+        // D4, D11: the clocks `pointer` and `action` of the voice request that is acting.
+        onClock: (clock, at) => {
+          if (this.activeVoiceRequestId) this.stampVoiceClock(this.activeVoiceRequestId, clock, at);
+        },
       });
     this.computerUse.onStep((step) => this.recordComputerUseStep(step));
     this.voiceClocks = new VoiceClockRecorder({
@@ -836,6 +843,17 @@ export class ThinnyOrchestrator {
    * daemon stamps the others, and Task 6 stamps `pointer` and `action` for Computer Use. */
   public stampVoiceClock(requestId: string, clock: VoiceClockName, at?: number): void {
     this.voiceClocks.stamp(requestId, clock, at);
+  }
+
+  /**
+   * The id of the voice request that committed and may still be acting (D4, D11): Jarvis sets it
+   * at the commit and clears it when the request ends, so the clocks of Computer Use land in the
+   * file of that request.
+   */
+  private activeVoiceRequestId: string | null = null;
+
+  public setActiveVoiceRequestId(requestId: string | null): void {
+    this.activeVoiceRequestId = requestId;
   }
 
   // Projects

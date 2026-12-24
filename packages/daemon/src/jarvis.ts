@@ -769,6 +769,9 @@ export class JarvisSupervisor {
         ok: false,
         model: null,
       };
+      // D4, D11: the request committed and may now be acting through Computer Use; its id stays
+      // until the run ends, so the clocks `pointer` and `action` land in its file.
+      this.orchestrator.setActiveVoiceRequestId(voiceRequestId);
     }
 
     try {
@@ -999,6 +1002,12 @@ export class JarvisSupervisor {
           const settings = this.orchestrator.db.getSettings();
           return evaluateOwnerPolicy({ toolName, args, rules, standingInstruction: settings.standingInstruction });
         },
+        // D12: clear_ink and the mode shortcuts erase the marks through the same event.
+        onInk: (event) => this.orchestrator.emit({ type: "computer_use.ink", payload: event }),
+        // D10, D20: a mode is the word of the owner, read at each order and patched by the
+        // shortcuts mode_guide, mode_dry_run and mode_live.
+        mode: () => this.orchestrator.db.getSettings().computerUseMode ?? "live",
+        setComputerUseMode: (mode) => this.orchestrator.db.updateSettings({ computerUseMode: mode }),
       });
     }
     return this.voiceShortcutsRunner;
@@ -1196,6 +1205,8 @@ export class JarvisSupervisor {
     const run = this.voiceRun;
     if (!run) return;
     this.voiceRun = null;
+    // The request is over: Computer Use no longer stamps its clocks (D4, D11).
+    this.orchestrator.setActiveVoiceRequestId(null);
     this.orchestrator.voiceClocks.end(run.requestId, {
       speechEndedAt: run.speechEndedAt,
       committedAt: run.committedAt,
@@ -2099,6 +2110,7 @@ export class JarvisSupervisor {
         case "computer_read_ui":
         case "computer_find_elements":
         case "computer_click_element":
+        case "computer_guide":
         case "computer_screenshot":
         case "computer_open_app":
         case "computer_open_url":

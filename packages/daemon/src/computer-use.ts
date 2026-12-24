@@ -16,7 +16,13 @@ import type {
   ComputerUseActionResult,
   ComputerUseBatchRequest,
   ComputerUseBatchResult,
+  ComputerUseGuideInk,
   ComputerUseHandoverKind,
+  ComputerUseInkEvent,
+  ComputerUseInkShape,
+  ComputerUseMode,
+  ComputerUsePoint,
+  ComputerUseRect,
   ComputerUseStatus,
   ComputerUseStepEvent,
   ComputerUseStopReason,
@@ -96,6 +102,176 @@ const ALLOWED_SUBCOMMANDS = new Set<string>([
   "screen-signature",
 ]);
 
+/** One display frame, in points of the screen with a top-left origin (D12). */
+export interface ComputerUseDisplay {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The life of a guide mark (D12), of a label and of a highlight. */
+const GUIDE_TTL_MS = 8000;
+const GUIDE_LONG_TTL_MS = 10000;
+/** The target marker sent before a click in live (D11). */
+const TARGET_MARKER_TTL_MS = 900;
+/** The ring of a simulated click in dry_run, with its label (D11). */
+const DRY_RUN_RING_TTL_MS = 2500;
+/** The words of a guide label (D12). */
+const LABEL_MAX_CHARS = 60;
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+const containsPoint = (display: ComputerUseDisplay, x: number, y: number): boolean =>
+  x >= display.x && x < display.x + display.width && y >= display.y && y < display.y + display.height;
+
+const holdsRect = (display: ComputerUseDisplay, rect: ComputerUseRect): boolean =>
+  rect.x + rect.width > display.x &&
+  rect.x < display.x + display.width &&
+  rect.y + rect.height > display.y &&
+  rect.y < display.y + display.height;
+
+const pointOutsideDisplays = (x: number, y: number, displays: ComputerUseDisplay[]): boolean =>
+  !displays.some((display) => containsPoint(display, x, y));
+
+const rectOutsideDisplays = (rect: ComputerUseRect, displays: ComputerUseDisplay[]): boolean =>
+  !displays.some((display) => holdsRect(display, rect));
+
+/** D12: a mark is clipped to the display it falls on. */
+function clipRect(rect: ComputerUseRect, display: ComputerUseDisplay): ComputerUseRect {
+  const x = Math.max(display.x, rect.x);
+  const y = Math.max(display.y, rect.y);
+  const right = Math.min(display.x + display.width, rect.x + rect.width);
+  const bottom = Math.min(display.y + display.height, rect.y + rect.height);
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+}
+
+/** Why a guide action is refused: an error for the model, and a stable reason for the caller. */
+export interface GuideInkError {
+  error: string;
+  reason: string;
+}
+
+/**
+ * D12: the ink event of a guide action, a pure function of the request and of the frames of the
+ * displays. The rect of a circle or of a highlight is given to the shell as it is: the margin of
+ * the ellipse around it is part of the geometry the shell draws. The tail of an arrow defaults to
+ * the tip moved 140 points down and 120 to the left, when that point still sits on a display.
+ */
+export function guideInkEvent(
+  req: ComputerUseActionRequest,
+  displays: ComputerUseDisplay[],
+): ComputerUseInkEvent | GuideInkError {
+  const ink = req.ink;
+  if (!ink) {
+    return { error: "ink is required for a guide action (point, circle, highlight, arrow, label or clear)", reason: "ink_required" };
+  }
+  if (ink === "clear") {
+    return { shapes: [], ttlMs: 0, clearAll: true };
+  }
+  const shape = guideShape(req, ink, displays);
+  if ("error" in shape) return shape;
+  return {
+    shapes: [shape],
+    ttlMs: ink === "label" || ink === "highlight" ? GUIDE_LONG_TTL_MS : GUIDE_TTL_MS,
+    clearAll: false,
+  };
+}
+
+/** The shape of one guide mark, or the refusal that says why the mark cannot be drawn. */
+function guideShape(
+  req: ComputerUseActionRequest,
+  ink: Exclude<ComputerUseGuideInk, "clear">,
+  displays: ComputerUseDisplay[],
+): ComputerUseInkShape | GuideInkError {
+  const outside = { error: "The mark is outside the displays.", reason: "outside_displays" };
+  if (ink === "point") {
+    if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) {
+      return { error: "x and y are required for a point", reason: "point_coordinates_required" };
+    }
+    if (pointOutsideDisplays(req.x, req.y, displays)) return outside;
+    return { id: crypto.randomUUID(), kind: "point", tip: { x: Math.round(req.x), y: Math.round(req.y) } };
+  }
+  if (ink === "arrow") {
+    if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) {
+      return { error: "x and y are required for an arrow", reason: "arrow_tip_required" };
+    }
+    if (pointOutsideDisplays(req.x, req.y, displays)) return outside;
+    const tip: ComputerUsePoint = { x: Math.round(req.x), y: Math.round(req.y) };
+    const tail =
+      isFiniteNumber(req.fromX) && isFiniteNumber(req.fromY)
+        ? { x: Math.round(req.fromX), y: Math.round(req.fromY) }
+        : defaultArrowTail(tip, displays);
+    return { id: crypto.randomUUID(), kind: "arrow", tip, tail };
+  }
+  if (ink === "label") {
+    const clean = (req.caption ?? "").replace(/\0/g, "");
+    if (clean.trim().length === 0) {
+      return { error: "caption is required for a label", reason: "caption_required" };
+    }
+    if (clean.length > LABEL_MAX_CHARS) {
+      return { error: "The text of a label is 60 characters at most.", reason: "caption_too_long" };
+    }
+    const text = clean.slice(0, LABEL_MAX_CHARS);
+    const rect = isFiniteRect(req.rect)
+      ? req.rect
+      : isFiniteNumber(req.x) && isFiniteNumber(req.y)
+        ? { x: req.x, y: req.y, width: 0, height: 0 }
+        : null;
+    if (!rect) {
+      return { error: "rect or x and y are required for a label", reason: "label_position_required" };
+    }
+    if (rectOutsideDisplays(rect, displays)) return outside;
+    const clipped = clipToDisplays(rect, displays);
+    return { id: crypto.randomUUID(), kind: "label", rect: clipped, text };
+  }
+  // circle and highlight frame a rect.
+  if (!isFiniteRect(req.rect)) {
+    return { error: `rect is required for a ${ink}`, reason: "rect_required" };
+  }
+  if (rectOutsideDisplays(req.rect, displays)) return outside;
+  return { id: crypto.randomUUID(), kind: ink, rect: clipToDisplays(req.rect, displays) };
+}
+
+const isFiniteRect = (rect: ComputerUseRect | undefined): rect is ComputerUseRect =>
+  !!rect && isFiniteNumber(rect.x) && isFiniteNumber(rect.y) && isFiniteNumber(rect.width) && isFiniteNumber(rect.height);
+
+/** The mark is clipped to the display that holds the biggest part of it. */
+function clipToDisplays(rect: ComputerUseRect, displays: ComputerUseDisplay[]): ComputerUseRect {
+  const holder =
+    displays.find((display) => holdsRect(display, rect)) ??
+    displays.find((display) => containsPoint(display, rect.x, rect.y));
+  return holder ? clipRect(rect, holder) : rect;
+}
+
+/** The tail of an arrow that carries none: 140 points down and 120 to the left, clamped into
+ * the display that holds the tip when the natural point falls outside every display. */
+function defaultArrowTail(tip: ComputerUsePoint, displays: ComputerUseDisplay[]): ComputerUsePoint {
+  const wanted = { x: tip.x - 120, y: tip.y + 140 };
+  if (displays.some((display) => containsPoint(display, wanted.x, wanted.y))) return wanted;
+  const holder = displays.find((display) => containsPoint(display, tip.x, tip.y));
+  if (!holder) return wanted;
+  return {
+    x: Math.max(holder.x, Math.min(holder.x + holder.width - 1, wanted.x)),
+    y: Math.max(holder.y, Math.min(holder.y + holder.height - 1, wanted.y)),
+  };
+}
+
+/**
+ * D11: the target marker sent right before a click in live, drawn by the shell from the kind
+ * `target`: a ring of 28 points and a cross at the point, kept 900 ms. The event erases the
+ * guide marks, since this acting action is the next one after them. Null for a click that
+ * carries no point yet (a click by element): the clock is stamped all the same.
+ */
+function targetMarker(req: ComputerUseActionRequest): ComputerUseInkEvent | null {
+  if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return null;
+  return {
+    shapes: [{ id: crypto.randomUUID(), kind: "target", tip: { x: Math.round(req.x), y: Math.round(req.y) } }],
+    ttlMs: TARGET_MARKER_TTL_MS,
+    clearAll: true,
+  };
+}
+
 export function resolveCuaHelperPath(): string | null {
   const candidates = [
     join(dirname(process.execPath), "thinny-cua"),
@@ -174,6 +350,10 @@ function describeAction(req: ComputerUseActionRequest): { label: string; detail?
       return { label: `Touche ${req.combo ?? ""}` };
     case "scroll":
       return { label: `Defilement (${req.dx ?? 0}, ${req.dy ?? -3})` };
+    case "guide":
+      if (req.ink === "clear") return { label: "Marques effacees" };
+      if (req.ink === "label" && req.caption) return { label: `Montre : ${sanitizeShortArg(req.caption, 48)}` };
+      return { label: `Montre (${req.ink ?? "mark"})` };
     case "wait":
       return { label: `Pause ${Math.max(0, Math.min(10_000, Math.round(req.delayMs ?? 300)))} ms` };
     case "screenshot":
@@ -254,12 +434,18 @@ function execHelperFile(
 
 export class ComputerUseService {
   private readonly getHelperPath: () => string | null;
-  private readonly getConfig: () => { enabled: boolean; requireApproval: boolean };
+  private readonly getConfig: () => { enabled: boolean; requireApproval: boolean; mode?: ComputerUseMode };
   private readonly customRunner?: ComputerUseRunner;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly nowFn: () => number;
   /** D7: the readiness refresh asked before an acting run; bounded and swallowed by the caller. */
   private readonly onActingRunStart: (() => Promise<void>) | null;
+  /** D12: what the service asks the shell to draw; the orchestrator turns it into the event. */
+  private readonly onInk?: (event: ComputerUseInkEvent) => void;
+  /** D4, D11: the clocks `pointer` and `action` of the voice request that is acting. */
+  private readonly onClock?: (clock: "pointer" | "action", at: number) => void;
+  /** The frame of the main display, from the last answer of the helper that carried it (D12). */
+  private lastDisplay: ComputerUseDisplay | null = null;
   /**
    * The batches in progress, each with its own cancel token, keyed by the id `executeBatch` gave
    * it (D12). One flag for the whole instance lost a stop: batch B starting before A read the
@@ -270,7 +456,7 @@ export class ComputerUseService {
   private stepListeners = new Set<(event: ComputerUseStepEvent) => void>();
 
   constructor(options: {
-    getConfig: () => { enabled: boolean; requireApproval: boolean };
+    getConfig: () => { enabled: boolean; requireApproval: boolean; mode?: ComputerUseMode };
     getHelperPath?: () => string | null;
     runner?: ComputerUseRunner;
     onStep?: (event: ComputerUseStepEvent) => void;
@@ -281,6 +467,10 @@ export class ComputerUseService {
      * readiness asks the helper again. The caller bounds it and swallows its failures.
      */
     onActingRunStart?: () => Promise<void>;
+    /** D12: called when the service asks the shell to draw or erase a mark. */
+    onInk?: (event: ComputerUseInkEvent) => void;
+    /** D4, D11: called when the pointer acts (the marker) or when an acting action ran. */
+    onClock?: (clock: "pointer" | "action", at: number) => void;
   }) {
     this.getConfig = options.getConfig;
     this.getHelperPath = options.getHelperPath ?? resolveCuaHelperPath;
@@ -288,6 +478,8 @@ export class ComputerUseService {
     this.sleepFn = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.nowFn = options.now ?? Date.now;
     this.onActingRunStart = options.onActingRunStart ?? null;
+    this.onInk = options.onInk;
+    this.onClock = options.onClock;
     if (options.onStep) {
       this.stepListeners.add(options.onStep);
     }
@@ -312,6 +504,28 @@ export class ComputerUseService {
 
   public isMutatingAction(action: ComputerUseActionName): boolean {
     return MUTATING_ACTIONS.has(action);
+  }
+
+  /** The mode of Computer Use (D10): live while the settings say nothing. */
+  private mode(): ComputerUseMode {
+    return this.getConfig().mode ?? "live";
+  }
+
+  /**
+   * The frames of the displays the marks are drawn in (D12): from the last answer of the helper
+   * that carried the size of its screen, or one display of 1440 x 900 at the origin.
+   */
+  private displays(): ComputerUseDisplay[] {
+    return [this.lastDisplay ?? { x: 0, y: 0, width: 1440, height: 900 }];
+  }
+
+  /** Keeps the frame of the main display when an answer of the helper carries it. */
+  private noteDisplay(raw: Record<string, unknown>): void {
+    const width = Number(raw.screenWidth);
+    const height = Number(raw.screenHeight);
+    if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+      this.lastDisplay = { x: 0, y: 0, width, height };
+    }
   }
 
   /** The path of the helper as this service resolves it, or null when none: the readiness check
@@ -359,7 +573,10 @@ export class ComputerUseService {
     if (this.customRunner) {
       const res = await this.customRunner(argv);
       const parsed = this.parseJson(res.stdout);
-      if (parsed) return parsed;
+      if (parsed) {
+        this.noteDisplay(parsed);
+        return parsed;
+      }
       return { ok: false, error: res.stderr.trim() || `Helper exited with code ${res.exitCode}` };
     }
 
@@ -370,7 +587,10 @@ export class ComputerUseService {
 
     const res = await execHelperFile(helper, argv, 15_000);
     const parsed = this.parseJson(res.stdout);
-    if (parsed) return parsed;
+    if (parsed) {
+      this.noteDisplay(parsed);
+      return parsed;
+    }
     return {
       ok: false,
       error: res.stderr.trim() || `thinny-cua exited with code ${res.exitCode}`,
@@ -486,6 +706,50 @@ export class ComputerUseService {
 
     emitUpdate({ status: "running" });
 
+    // D10, D11, D12: the mode decides before anything is posted. The guide action builds its
+    // event and never reaches the helper; in guide an acting action is refused; in dry_run it is
+    // simulated, with its read-only parts (the search of an element) still answered by the
+    // helper; in live a click sends its target marker first, and the action does not wait for it.
+    const mode = this.mode();
+    if (req.action === "guide") {
+      const event = guideInkEvent(req, this.displays());
+      if ("error" in event) {
+        const durationMs = this.nowFn() - startedAtMs;
+        emitUpdate({ status: "error", error: event.error, durationMs });
+        return { ok: false, action: "guide", refused: true, error: event.error, reason: event.reason, durationMs, stepId, mode };
+      }
+      this.onInk?.(event);
+      const durationMs = this.nowFn() - startedAtMs;
+      emitUpdate({
+        status: "ok",
+        durationMs,
+        detail: req.ink === "clear" ? "Marques effacees" : `Montre : ${req.ink ?? ""}`.trim(),
+      });
+      return { ok: true, action: "guide", data: event, durationMs, stepId, mode };
+    }
+    if (mode !== "live" && MUTATING_ACTIONS.has(req.action)) {
+      if (mode === "guide") {
+        const durationMs = this.nowFn() - startedAtMs;
+        emitUpdate({ status: "error", error: "guide_mode", durationMs });
+        return {
+          ok: false,
+          action: req.action,
+          refused: true,
+          error: "guide_mode",
+          reason: "guide_mode",
+          durationMs,
+          stepId,
+          mode,
+        };
+      }
+      return this.simulate(req, mode, { startedAtMs, stepId, emitUpdate });
+    }
+    if (mode === "live" && (req.action === "click" || req.action === "click_element")) {
+      const marker = targetMarker(req);
+      if (marker) this.onInk?.(marker);
+      this.onClock?.("pointer", Date.now());
+    }
+
     const cfg = this.getConfig();
     if (this.isMutatingAction(req.action) && !cfg.enabled) {
       return fail("Computer Use is disabled in Settings");
@@ -581,6 +845,8 @@ export class ComputerUseService {
         if (typeof req.clicks === "number" && Number.isFinite(req.clicks) && req.clicks >= 2) {
           extraArgs.push("--clicks", String(Math.min(3, Math.floor(req.clicks))));
         }
+        // D18: auto presses the element through Accessibility first, mouse clicks as before.
+        extraArgs.push("--press", req.press === "mouse" ? "mouse" : "auto");
         break;
       }
       case "screenshot": {
@@ -719,11 +985,27 @@ export class ComputerUseService {
     if (raw.ok === true) {
       const summary = summarizeResult(req.action, raw);
       const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId };
+      // D18: what the press did travels with the result. The fields of the helper stay in the
+      // data the model reads; an uncertain press is said plainly there, so the model looks at
+      // the screen instead of pressing the same element again.
+      if (raw.pressedBy === "accessibility" || raw.pressedBy === "mouse") result.pressedBy = raw.pressedBy;
+      if (raw.verified === true || raw.verified === false || raw.verified === null) result.verified = raw.verified;
+      if (raw.uncertain === true) {
+        raw.note =
+          "The press may have run even though it could not be verified: look at the screen before trying again.";
+      }
+      // D4: an acting action the helper acknowledged stamps the clock `action` of the voice
+      // request that is acting.
+      if (mode === "live" && this.isMutatingAction(req.action)) {
+        this.onClock?.("action", Date.now());
+      }
       if (screenBefore) {
         const visibleChange = await this.visibleChangeAfter(screenBefore);
         if (visibleChange !== undefined) {
           raw.visibleChange = visibleChange;
-          if (!visibleChange) {
+          // D18: an uncertain press keeps its own warning; the note about a screen that did not
+          // change would deny the very thing the model must check.
+          if (!visibleChange && raw.uncertain !== true) {
             raw.note = "The screen did not change after this action.";
           }
           result.visibleChange = visibleChange;
@@ -741,6 +1023,170 @@ export class ComputerUseService {
       durationMs,
       stepId,
     };
+  }
+
+  /**
+   * D10: an acting action in dry_run posts nothing. A click answers the rect it would have
+   * touched (the ring of 28 around the point, or the rect of the element found through the
+   * read-only search), a text says how many characters and whether Return would be pressed, the
+   * rest says its combination or its amounts. The ring of a click carries the label "Essai" and
+   * its emission is the clock `pointer` (D11).
+   */
+  private async simulate(
+    req: ComputerUseActionRequest,
+    mode: ComputerUseMode,
+    ctx: {
+      startedAtMs: number;
+      stepId: string;
+      emitUpdate: (patch: Partial<ComputerUseStepEvent>) => void;
+    },
+  ): Promise<ComputerUseActionResult> {
+    const done = (summary: string, target: ComputerUseRect | ComputerUsePoint | null): ComputerUseActionResult => {
+      const durationMs = this.nowFn() - ctx.startedAtMs;
+      ctx.emitUpdate({ status: "ok", durationMs, detail: summary });
+      return {
+        ok: true,
+        action: req.action,
+        simulated: true,
+        target,
+        summary,
+        data: { ok: true, simulated: true, target, summary },
+        durationMs,
+        stepId: ctx.stepId,
+        mode,
+      };
+    };
+    const failed = (error: string): ComputerUseActionResult => {
+      const durationMs = this.nowFn() - ctx.startedAtMs;
+      ctx.emitUpdate({ status: "error", error, durationMs });
+      return { ok: false, action: req.action, error, durationMs, stepId: ctx.stepId, mode };
+    };
+
+    if (req.action === "click") {
+      if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return failed("x and y coordinates are required");
+      const point = { x: Math.round(req.x), y: Math.round(req.y) };
+      return this.simulatedClick(
+        req,
+        { x: point.x - 14, y: point.y - 14, width: 28, height: 28 },
+        `Would click (${point.x}, ${point.y}) (dry run)`,
+        ctx,
+        mode,
+      );
+    }
+    if (req.action === "click_element") {
+      const rect = await this.findElementRect(req);
+      if (!rect) return failed("No element matches");
+      return this.simulatedClick(req, rect, `Would click "${(req.query ?? req.role ?? "element").slice(0, 48)}" (dry run)`, ctx, mode);
+    }
+
+    switch (req.action) {
+      case "type": {
+        const text = typeof req.text === "string" ? req.text : "";
+        if (text.trim().length === 0) return failed("text is required");
+        const chars = text.length;
+        const summary = `Would type ${chars} characters${req.pressEnter === true ? " and press Return" : ""} (dry run)`;
+        return done(summary, null);
+      }
+      case "key": {
+        const combo = req.combo ?? "";
+        return done(`Would press ${combo} (dry run)`, null);
+      }
+      case "scroll": {
+        const dy = isFiniteNumber(req.dy) ? req.dy : -3;
+        const dx = isFiniteNumber(req.dx) ? req.dx : 0;
+        return done(`Would scroll ${dy} lines down and ${dx} to the right (dry run)`, null);
+      }
+      case "open_app": {
+        return done(`Would open ${req.app ?? "application"} (dry run)`, null);
+      }
+      case "open_url": {
+        return done(`Would open ${req.url ?? ""} in the browser (dry run)`, null);
+      }
+      case "move": {
+        if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return failed("x and y coordinates are required");
+        return done(`Would move the pointer to (${Math.round(req.x)}, ${Math.round(req.y)}) (dry run)`, {
+          x: Math.round(req.x),
+          y: Math.round(req.y),
+        });
+      }
+      default:
+        // A mutating action the simulation does not know is refused rather than run.
+        return failed("This action is not simulated in dry run");
+    }
+  }
+
+  /**
+   * D11: the dry-run answer of a click: the ring of the target with the label "Essai", kept
+   * 2.5 s, and the clock `pointer`.
+   */
+  private simulatedClick(
+    req: ComputerUseActionRequest,
+    target: ComputerUseRect,
+    summary: string,
+    ctx: {
+      startedAtMs: number;
+      stepId: string;
+      emitUpdate: (patch: Partial<ComputerUseStepEvent>) => void;
+    },
+    mode: ComputerUseMode,
+  ): ComputerUseActionResult {
+    this.onInk?.({
+      shapes: [
+        { id: crypto.randomUUID(), kind: "ring", rect: target },
+        {
+          id: crypto.randomUUID(),
+          kind: "label",
+          rect: { x: target.x, y: Math.max(0, target.y - 28), width: 60, height: 24 },
+          text: "Essai",
+        },
+      ],
+      ttlMs: DRY_RUN_RING_TTL_MS,
+      clearAll: false,
+    });
+    this.onClock?.("pointer", Date.now());
+    const durationMs = this.nowFn() - ctx.startedAtMs;
+    ctx.emitUpdate({ status: "ok", durationMs, detail: summary });
+    return {
+      ok: true,
+      action: req.action,
+      simulated: true,
+      target,
+      summary,
+      data: { ok: true, simulated: true, target, summary },
+      durationMs,
+      stepId: ctx.stepId,
+      mode,
+    };
+  }
+
+  /**
+   * D10: in dry_run a click by element is not posted, but the element is looked up through the
+   * read-only search, so the answer carries the rect the click would have touched.
+   */
+  private async findElementRect(req: ComputerUseActionRequest): Promise<ComputerUseRect | null> {
+    const extraArgs: string[] = [];
+    if (req.app) extraArgs.push("--app", sanitizeShortArg(req.app, 120));
+    if (typeof req.pid === "number" && Number.isFinite(req.pid) && req.pid > 0) {
+      extraArgs.push("--pid", String(Math.floor(req.pid)));
+    }
+    const cleanQuery = req.query ? sanitizeShortArg(req.query, 120) : "";
+    const cleanRole = req.role ? sanitizeShortArg(req.role, 60) : "";
+    if (cleanQuery) extraArgs.push("--query", cleanQuery);
+    if (cleanRole) extraArgs.push("--role", cleanRole);
+    extraArgs.push("--max-depth", "12", "--max-nodes", "100");
+    const raw = await this.runHelper("find-elements", extraArgs);
+    if (raw.ok !== true || !Array.isArray(raw.elements)) return null;
+    const elements = raw.elements as Array<Record<string, unknown>>;
+    const asked = isFiniteNumber(req.index) && req.index >= 0 ? Math.floor(req.index) : 0;
+    const picked = elements[asked] ?? elements[0];
+    if (!picked) return null;
+    const rect = {
+      x: Number(picked.x),
+      y: Number(picked.y),
+      width: Number(picked.width),
+      height: Number(picked.height),
+    };
+    return isFiniteRect(rect) ? rect : null;
   }
 
   /**
@@ -764,10 +1210,12 @@ export class ComputerUseService {
     const startedAt = this.nowFn();
     const steps = Array.isArray(req.steps) ? req.steps.slice(0, 40) : [];
     const stopOnError = req.stopOnError !== false;
+    // D19: the default wait between two steps went from 120 ms to 60 ms; the clamp stays.
     const defaultDelayMs =
       typeof req.defaultDelayMs === "number" && Number.isFinite(req.defaultDelayMs)
         ? Math.max(0, Math.min(3000, Math.round(req.defaultDelayMs)))
-        : 120;
+        : 60;
+    const mode = this.mode();
 
     if (steps.length === 0) {
       return {
@@ -852,9 +1300,13 @@ export class ComputerUseService {
         results.push(res);
         if (res.ok) {
           completed++;
-          const kind = inputKindOf(step);
-          if (kind) watch.agentInput(kind, this.nowFn());
-          this.watchPointerAfter(step, res, watch);
+          // A simulated step (dry_run) touched nothing: it left no input and no pointer behind,
+          // so it feeds the watch nothing (D10).
+          if (!res.simulated) {
+            const kind = inputKindOf(step);
+            if (kind) watch.agentInput(kind, this.nowFn());
+            this.watchPointerAfter(step, res, watch);
+          }
           // D10, R17: in a batch, an action that should change the screen and changed nothing
           // stops the run. The text names the step that changed nothing; the extra result stays
           // attached to the step that did not run.
@@ -900,6 +1352,7 @@ export class ComputerUseService {
       durationMs: this.nowFn() - startedAt,
       results,
       error: firstError,
+      mode,
       ...(stopped ? { stopped } : {}),
     };
   }
