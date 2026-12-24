@@ -242,29 +242,37 @@ interface LocalCommandRow {
   build: (match: RegExpMatchArray) => LocalCommandMatch;
 }
 
-const SCROLL_AMOUNT_TAIL = "(?: (un peu|un peu plus|beaucoup|beaucoup plus|a bit|a bit more|a little|a little more|a lot|a lot more))?";
-const TAB_ARTICLE = "(?:l |le |la |les |the )?";
-const TAB_NOUN = "(?:onglet|tab)";
+// The fragments of the patterns and of the phrase lists are the same arrays, so the list of
+// phrases cannot drift from what the matcher accepts.
+const SCROLL_AMOUNT_WORDS: readonly string[] = [
+  "un peu", "un peu plus", "beaucoup", "beaucoup plus",
+  "a bit", "a bit more", "a little", "a little more", "a lot", "a lot more",
+];
+const SCROLL_AMOUNT_TAIL = "(?: (" + SCROLL_AMOUNT_WORDS.join("|") + "))?";
+const TAB_NOUNS: readonly string[] = ["onglet", "tab"];
+const TAB_NOUN = "(?:" + TAB_NOUNS.join("|") + ")";
+const TAB_ARTICLES: readonly string[] = ["", "l ", "le ", "la ", "les ", "the "];
+const TAB_ARTICLE = "(?:" + TAB_ARTICLES.slice(1).join("|") + ")?";
 /** The orders that switch back to the app of the last switch, without naming one. */
 const SWITCH_APP_BARE = "switch apps|switch app|change d application|change d app|changer d application|changer d app";
 
 /** The phrase lists of the rows, built from the same fragments as the patterns so they stay in sync. */
-const SCROLL_TAILS: readonly string[] = ["", "un peu", "beaucoup", "a bit", "a little", "a lot"];
-// The "plus" and "more" tails nest under their short form ("descends un peu plus" begins like
-// "descends un peu"), so they are left out: a short phrase must not be reported as the beginning
-// of a longer one by localCommandIsPrefixOfLonger.
+const SCROLL_TAILS: readonly string[] = [""].concat(SCROLL_AMOUNT_WORDS);
 const SCROLL_DOWN_VERBS: readonly string[] = ["descend", "descends", "descendre", "redescend", "redescends", "redescendre", "scroll down"];
 const SCROLL_UP_VERBS: readonly string[] = ["monte", "monter", "remonte", "remonter", "scroll up"];
 const SCROLL_VERB_PHRASES = (verbs: readonly string[]): string[] =>
   verbs.flatMap((verb) => SCROLL_TAILS.map((tail) => (tail === "" ? verb : `${verb} ${tail}`)));
 
-const TAB_ARTICLES: readonly string[] = ["", "l ", "le ", "la ", "les ", "the "];
 const TAB_QUALIFIER_PHRASES = (qualifiers: readonly string[]): string[] =>
-  TAB_ARTICLES.flatMap((article) => qualifiers.flatMap((qualifier) => [`${article}onglet ${qualifier}`, `${article}${qualifier} onglet`]));
-const NUMBER_PHRASES = TAB_ARTICLES.flatMap((article) => Object.keys(NUMBER_WORDS).map((word) => `${article}onglet ${word}`));
+  TAB_ARTICLES.flatMap((article) => TAB_NOUNS.flatMap((noun) =>
+    qualifiers.flatMap((qualifier) => [`${article}${noun} ${qualifier}`, `${article}${qualifier} ${noun}`])));
+const NUMBER_PHRASES = TAB_ARTICLES.flatMap((article) => TAB_NOUNS.flatMap((noun) =>
+  Object.keys(NUMBER_WORDS).map((word) => `${article}${noun} ${word}`)));
 // The ordinal branch of the row takes no article: "troisieme onglet" alone, never "le troisieme onglet".
-const ORDINAL_PHRASES = Object.keys(ORDINAL_WORDS).map((word) => `${word} onglet`);
-const REOPEN_OBJECTS = TAB_ARTICLES.flatMap((article) => [`${article}onglet`, `${article}onglet ferme`, `${article}closed onglet`]);
+const ORDINAL_PHRASES = TAB_NOUNS.flatMap((noun) => Object.keys(ORDINAL_WORDS).map((word) => `${word} ${noun}`));
+const REOPEN_OBJECTS = TAB_ARTICLES.flatMap((article) => TAB_NOUNS.flatMap((noun) =>
+  [`${article}${noun}`, `${article}${noun} ferme`, `${article}closed ${noun}`]));
+const LAST_TAB_PHRASES = ["dernier", "last"].flatMap((word) => TAB_NOUNS.map((noun) => `${word} ${noun}`));
 const OPEN_VERBS: readonly string[] = ["ouvre", "ouvrir", "lance", "lancer", "launch", "open"];
 const SWITCH_VERBS: readonly string[] = ["passe a", "passe sur", "va sur", "bascule sur", "switch to"];
 const APP_PHRASES = (verbs: readonly string[]): string[] =>
@@ -331,7 +339,7 @@ const COMMAND_ROWS: LocalCommandRow[] = [
   },
   {
     pattern: new RegExp("^(?:dernier |last )" + TAB_NOUN + "$"),
-    phrases: ["dernier onglet", "last onglet", "dernier tab", "last tab"],
+    phrases: LAST_TAB_PHRASES,
     build: () => ({ kind: "last_tab" }),
   },
   {
@@ -466,8 +474,7 @@ const COMMAND_ROWS: LocalCommandRow[] = [
     build: () => ({ kind: "stop" }),
   },
   {
-    // The shortcuts of the Mac itself (D20). No older row holds coupe, efface, clear, cut or any
-    // phrase below: appended last, they cannot shadow an order of the rows above.
+    // The shortcuts of the Mac itself (D20): the rows come last so that no new phrase steals an older one.
     pattern: /^(?:plein ecran|full screen)$/,
     phrases: ["plein ecran", "full screen"],
     build: () => ({ kind: "fullscreen" }),
@@ -513,8 +520,6 @@ const COMMAND_ROWS: LocalCommandRow[] = [
     build: () => ({ kind: "new_window" }),
   },
   {
-    // The long form first in the row ("efface l ecran" before "efface"): an anchored pattern with
-    // alternatives picks the alternative it matches, so both orders answer clear_ink.
     pattern: /^(?:efface l ecran|efface|clear the screen|clear)$/,
     phrases: ["efface l ecran", "efface", "clear the screen", "clear"],
     build: () => ({ kind: "clear_ink" }),
@@ -561,11 +566,30 @@ export const LOCAL_COMMAND_PHRASE_TEXTS: readonly string[] = Object.freeze(
     .sort((a, b) => b.length - a.length || a.localeCompare(b)),
 );
 
-/** True when the order is a phrase of the table that begins a longer phrase ("descends" begins "descends un peu"). */
+/** True when two matches carry the same kind and the same arguments, with an absent field read as null. */
+function sameLocalCommandMatch(a: LocalCommandMatch, b: LocalCommandMatch): boolean {
+  return a.kind === b.kind
+    && (a.app ?? null) === (b.app ?? null)
+    && (a.number ?? null) === (b.number ?? null)
+    && (a.direction ?? null) === (b.direction ?? null)
+    && (a.amount ?? null) === (b.amount ?? null);
+}
+
+/**
+ * True when the order is a phrase of the table that begins a longer listed phrase whose match
+ * differs from the match of the order itself (deep equality of the two LocalCommandMatch): the
+ * owner may not have finished. "descends" begins "descends un peu", another amount, so it waits;
+ * "stop" begins "stop it", but both build the same match, so the order runs at once.
+ */
 export function localCommandIsPrefixOfLonger(text: string): boolean {
   const normalized = normalizeSpokenOrder(text);
-  if (matchLocalCommand(normalized) === null) return false;
-  return LOCAL_COMMAND_PHRASE_TEXTS.some((phrase) => phrase.startsWith(normalized + " "));
+  const match = matchLocalCommand(normalized);
+  if (match === null) return false;
+  return LOCAL_COMMAND_PHRASE_TEXTS.some((phrase) => {
+    if (!phrase.startsWith(normalized + " ")) return false;
+    const longer = matchLocalCommand(phrase);
+    return longer !== null && !sameLocalCommandMatch(longer, match);
+  });
 }
 
 /** The words by which an order asks to be shown where a thing is: that turn runs in guide (D13). */

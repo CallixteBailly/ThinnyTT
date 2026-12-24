@@ -442,10 +442,25 @@ describe("the thirteen shortcuts of the Mac (D20)", () => {
     expect(localCommandIsPrefixOfLonger("descends un peu")).toBe(false);
     expect(localCommandIsPrefixOfLonger("recharge")).toBe(false);
     expect(localCommandIsPrefixOfLonger("bonjour")).toBe(false);
-    // "efface" begins "efface l ecran" (both are clear_ink), so the grace holds too.
-    expect(localCommandIsPrefixOfLonger("efface")).toBe(true);
-    // An order that is not a shortcut at all never begins one.
-    expect(localCommandIsPrefixOfLonger("montre moi le bouton")).toBe(false);
+  });
+
+  test("the grace holds only when a longer listed phrase builds another match", () => {
+    // "descends" begins "descends un peu", another amount: the owner may not have finished.
+    expect(localCommandIsPrefixOfLonger("descends")).toBe(true);
+    expect(localCommandIsPrefixOfLonger("monte")).toBe(true);
+    // "precedent" (back) begins "precedent onglet" and "precedent tab" (previous_tab): another kind.
+    expect(localCommandIsPrefixOfLonger("precedent")).toBe(true);
+    // A longer phrase that builds the same match does not hold the order.
+    expect(localCommandIsPrefixOfLonger("stop")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("arrete")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("encore")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("clear")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("efface")).toBe(false);
+    // "descends un peu" begins "descends un peu plus": the same amount, so the same match.
+    expect(localCommandIsPrefixOfLonger("descends un peu")).toBe(false);
+    // No match at all, or an empty order: false.
+    expect(localCommandIsPrefixOfLonger("bonjour")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("")).toBe(false);
   });
 
   test("an order that asks to be shown runs in guide", () => {
@@ -483,9 +498,106 @@ describe("LOCAL_COMMAND_PHRASE_TEXTS", () => {
     expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("plein ecran");
     expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("mode essai");
     expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("ouvre le terminal");
-    // The plus and more tails nest under their short form and are left out, so a short
-    // phrase is never reported as the beginning of a longer one.
-    expect(LOCAL_COMMAND_PHRASE_TEXTS).not.toContain("descends un peu plus");
-    expect(LOCAL_COMMAND_PHRASE_TEXTS).not.toContain("scroll down a bit more");
+    // The tails with plus and more are accepted by the pattern, so the list holds them too.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends un peu plus");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("scroll down a bit more");
+  });
+
+  test("every article and noun alternative of the tab rows is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    const qualifiers = ["suivant", "next", "precedent", "previous"];
+    for (const article of articles) {
+      for (const noun of nouns) {
+        for (const qualifier of qualifiers) {
+          const phrases = [
+            normalizeSpokenOrder(`${article}${noun} ${qualifier}`),
+            normalizeSpokenOrder(`${article}${qualifier} ${noun}`),
+          ];
+          for (const phrase of phrases) {
+            expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+            expect(matchLocalCommand(phrase)).not.toBeNull();
+          }
+        }
+      }
+    }
+    // Two shapes the review names, with the noun the English voice says.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("next tab");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("the previous tab");
+    expect(matchLocalCommand("next tab")?.kind).toBe("next_tab");
+    expect(matchLocalCommand("the previous tab")?.kind).toBe("previous_tab");
+  });
+
+  test("every number and ordinal alternative of the tab row is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    const numbers: Readonly<Record<string, number>> = { un: 1, deux: 2, trois: 3, one: 1, three: 3, "7": 7, "9": 9 };
+    const ordinals: Readonly<Record<string, number>> = { premier: 1, troisieme: 3, third: 3, ninth: 9 };
+    for (const article of articles) {
+      for (const noun of nouns) {
+        for (const [word, expected] of Object.entries(numbers)) {
+          const phrase = normalizeSpokenOrder(`${article}${noun} ${word}`);
+          expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+          expect(matchLocalCommand(phrase)).toEqual({ kind: "tab_number", number: expected });
+        }
+      }
+    }
+    for (const noun of nouns) {
+      for (const [word, expected] of Object.entries(ordinals)) {
+        const phrase = normalizeSpokenOrder(`${word} ${noun}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)).toEqual({ kind: "tab_number", number: expected });
+      }
+    }
+    // Shapes the review names.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("third tab");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("tab trois");
+  });
+
+  test("every article and noun alternative of the reopen and last rows is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    for (const verb of ["rouvre", "rouvrir", "reopen"]) {
+      for (const article of articles) {
+        for (const noun of nouns) {
+          const phrases = [
+            normalizeSpokenOrder(`${verb} ${article}${noun}`),
+            normalizeSpokenOrder(`${verb} ${article}${noun} ferme`),
+            normalizeSpokenOrder(`${verb} ${article}closed ${noun}`),
+          ];
+          for (const phrase of phrases) {
+            expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+            expect(matchLocalCommand(phrase)?.kind).toBe("reopen_tab");
+          }
+        }
+      }
+    }
+    for (const noun of nouns) {
+      for (const word of ["dernier", "last"]) {
+        const phrase = normalizeSpokenOrder(`${word} ${noun}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)?.kind).toBe("last_tab");
+      }
+    }
+    // The shape the review names.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("reopen the tab");
+  });
+
+  test("every amount tail of the scroll rows is listed and matched", () => {
+    const tails = [
+      "", "un peu", "un peu plus", "beaucoup", "beaucoup plus",
+      "a bit", "a bit more", "a little", "a little more", "a lot", "a lot more",
+    ];
+    for (const verb of ["descend", "descends", "redescends", "monte", "scroll down", "scroll up"]) {
+      for (const tail of tails) {
+        const phrase = tail === "" ? normalizeSpokenOrder(verb) : normalizeSpokenOrder(`${verb} ${tail}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)).not.toBeNull();
+      }
+    }
+    // The tails keep their amount, with plus and more alike.
+    expect(matchLocalCommand("descends un peu plus")).toEqual({ kind: "scroll_down", amount: "little" });
+    expect(matchLocalCommand("scroll down a bit more")).toEqual({ kind: "scroll_down", amount: "little" });
+    expect(matchLocalCommand("monte beaucoup plus")).toEqual({ kind: "scroll_up", amount: "lot" });
   });
 });
