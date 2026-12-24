@@ -19,6 +19,7 @@ import { failureLine } from "../failureLine";
 import { STATUS_LABELS, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
 import { IconArrowDown, IconChevronLeft } from "./Icons";
+import { Chibi } from "./Chibi";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatActionsContext, type ChatActions } from "./chat/ChatActions";
 import { ContextView } from "./chat/ContextView";
@@ -362,7 +363,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
       <section className="session-page" aria-label={t("sessionInspector")}>
         <header className="session-top">{backButton}</header>
         <div className="strips-empty">
-          <div className="slime-blob is-idle" aria-hidden="true" />
+          <Chibi mood="idle" />
           <p>{t("loadingDiff")}</p>
         </div>
       </section>

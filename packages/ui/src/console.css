@@ -66,9 +66,11 @@
   /* On-signal text */
   --on-yellow: #1b1d21;
 
-  /* The eyes of the Slime of the header: the ink of the floating Slime of the desktop
-     (ThinnySlimeToneInk), the same tone on every theme and every state of the blob. */
+  /* The chibis of the window, as the floating Slime of the desktop (ThinnySlimeToneInk,
+     ThinnySlimeToneIvory): the ink of their eyes and of their outline, the ivory of their
+     highlight, the same tones on every theme and every state. */
   --slime-ink: #1b1d21;
+  --slime-ivory: #f3f1ea;
 
   /* Spacing scale */
   --sp-1: 4px;
@@ -1137,50 +1139,35 @@ select.field {
   background: var(--signal-yellow-hover);
 }
 
-/* The Slime, drawn in CSS: a blob with two eyes. It wears the palette of the floating Slime of the
-   desktop: grey at rest or in standby, yellow at work or waiting for the owner, pale while it
-   thinks, red on failure. Green is the state of a finished session, never a Slime at rest.
-   The eyes are ovals of ink, as on the floating Slime: a hole cut in the ground of the page
-   turned them white on a light theme. */
-.slime-blob {
-  width: 44px;
-  height: 36px;
+/* The chibi, drawn in SVG by the component Chibi: the figures of the shell (ThinnyChibiArt.m), in
+   the square the desktop draws them in. It wears the palette of the floating Slime: grey at rest or
+   in standby, yellow at work or waiting for the owner, pale while it thinks, red on failure. Green
+   is the state of a finished session, never a chibi at rest. A clip may rise past the frame of the
+   figure (a hop, the ears of the bunny): nothing of it is cut. */
+.chibi {
+  display: block;
   flex: none;
-  background: var(--signal-grey);
-  border-radius: 46% 54% 42% 42% / 64% 64% 36% 36%;
-  position: relative;
+  overflow: visible;
 }
 
-.slime-blob::before,
-.slime-blob::after {
-  content: "";
-  position: absolute;
-  top: 11px;
-  width: 6px;
-  height: 8px;
-  background: var(--slime-ink);
-  border-radius: 50%;
+/* The card of a chibi in the gallery of Apparence: the frame and the name are those of a theme
+   (.theme-card), and the picture is the figure at rest on the surface of the console. */
+.chibi-card-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 128 / 80;
+  background: var(--console-surface);
 }
 
-.slime-blob::before {
-  left: 11px;
-}
-.slime-blob::after {
-  right: 11px;
-}
-
-.slime-blob.is-running,
-.slime-blob.is-waiting {
-  background: var(--signal-yellow);
-}
-.slime-blob.is-thinking {
-  background: var(--signal-yellow-pale);
-}
-.slime-blob.is-error {
-  background: var(--signal-red);
-}
-.slime-blob.is-idle {
-  background: var(--signal-grey);
+/* The buttons of the clips of the chibi chosen: a line of its own under the description of its
+   row (Apparence), as wide as the text. The figure of the preview stands alone on the track. */
+.chibi-clips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 /* ============ Generic panel (project overview, settings, new session) ============ */
@@ -6501,6 +6488,12 @@ label.set-row-label {
 
 .set-row-note:empty {
   display: none;
+}
+
+/* A line of its own under the description of a row, as wide as its text: what belongs to the row
+   without being its words, as the buttons of the clips of a chibi */
+.set-row-foot {
+  min-width: 0;
 }
 
 /* A notice that opens a page sits where its first row would, without the margin of a paragraph */

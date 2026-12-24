@@ -34,6 +34,7 @@ import { FicheBoard } from "./FicheBoard";
 import { ComputerUseFeed } from "./ComputerUseFeed";
 import { SessionPage, type GoalAction } from "./SessionPage";
 import { SimpleBoard } from "./SimpleBoard";
+import { Chibi } from "./Chibi";
 import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
 import { JarvisBand } from "./JarvisBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
@@ -682,7 +683,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
             centreContent
           ) : stripSessions.length === 0 ? (
             <div className="strips-empty">
-              <div className="slime-blob is-idle" aria-hidden="true" />
+              <Chibi mood="idle" />
               <p>{t("noOpenSessions")}</p>
             </div>
           ) : dashboardTheme === "simple" ? (

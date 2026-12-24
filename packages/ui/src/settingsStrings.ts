@@ -164,6 +164,13 @@ export const SETTINGS_STRINGS = {
     themeDarkLabel: "Thème en sombre",
     themeDarkDesc: "Le thème de la console quand elle est en sombre.",
     themeInUse: "En usage",
+    // Général : le chibi
+    chibiLabel: "Chibi",
+    chibiDesc: "Le personnage qui flotte sur le bureau et signe la fenêtre. Il se change aussi par un clic droit sur lui.",
+    chibiChosen: "Choisi",
+    chibiAnimationsLabel: "Animations",
+    chibiAnimationsDesc: "Un clic joue l'animation ici. Sur le bureau, elles se jouent depuis le menu de l'icône, et le chibi y répond seul à ce qui se passe.",
+    chibiCredit: "Les sprites du Slime Pousse sont de SpriteCanvas (spritecanvas.com), sous licence CC0.",
     // Assistant
     groupIdentity: "Identité",
     groupModel: "Assistant",
@@ -604,6 +611,13 @@ export const SETTINGS_STRINGS = {
     themeDarkLabel: "Dark theme",
     themeDarkDesc: "The theme of the console when it is dark.",
     themeInUse: "In use",
+    // General: the chibi
+    chibiLabel: "Chibi",
+    chibiDesc: "The character that floats on the desktop and signs the window. It can also be changed by a right click on it.",
+    chibiChosen: "Chosen",
+    chibiAnimationsLabel: "Animations",
+    chibiAnimationsDesc: "A click plays the animation here. On the desktop they play from the menu of its icon, and the chibi answers what happens on its own.",
+    chibiCredit: "The sprites of the Sprout Slime are by SpriteCanvas (spritecanvas.com), under the CC0 licence.",
     groupIdentity: "Identity",
     groupModel: "Assistant",
     groupModelHint: "The model that answers the assistant, and the key that opens it.",

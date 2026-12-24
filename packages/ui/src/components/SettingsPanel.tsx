@@ -219,7 +219,9 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ open, query, attention
       {found
         ? found.map((hit) => entry(hit.tab))
         : SETTINGS_GROUPS.map((group) => [
-            <p key={group.id} className="settings-nav-heading" id={`settings-group-${group.id}`}>
+            // The key tells a heading from a page of the same name, as the group and the page of the agents.
+            // The key tells a heading from a page of the same name, as the group and the page of the agents.
+            <p key={`group-${group.id}`} className="settings-nav-heading" id={`settings-group-${group.id}`}>
               {str(lang, group.label)}
             </p>,
             ...group.pages.map(entry),

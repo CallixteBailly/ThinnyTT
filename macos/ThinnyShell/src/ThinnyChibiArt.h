@@ -1,0 +1,151 @@
+#import <Cocoa/Cocoa.h>
+#import "ThinnyChibi.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+// The drawing of the chibis: five drawn in code (ThinnyChibiShape) and the pack of sheets published
+// under CC0 (ThinnyChibiPack). SlimeCanvasView decides what is shown and when; this file only draws.
+
+/// The geometry of the Slime in the square of 128 points.
+FOUNDATION_EXPORT const CGFloat ThinnyChibiSquare;
+/// The centre of the body in that square.
+FOUNDATION_EXPORT const CGPoint ThinnyChibiCentre;
+
+/// A colour of the console, as the chibis and what surrounds them are drawn.
+FOUNDATION_EXPORT NSColor *ThinnyChibiArtColor(ThinnySlimeTone tone, CGFloat alpha);
+
+@class ThinnyChibiPack;
+
+/// A path carried by an object. ARC does not carry the objects of Core Graphics (a path a function
+/// created is released by hand), and it carries this: the path is released with it.
+@interface ThinnyChibiPath : NSObject
+@property (nonatomic, readonly) CGPathRef ref;
+/// Takes a path a function of Core Graphics created, and the duty to release it.
++ (instancetype)taking:(CGPathRef)path;
+@end
+
+/// The paths of a chibi drawn in code, for one frame.
+@interface ThinnyChibiShape : NSObject
+@property (nonatomic, readonly) NSString *chibi;
+/// The outline of the body.
+@property (nonatomic, readonly) ThinnyChibiPath *body;
+/// What stands on the body: the ears, the antenna with its ball. Nil for the Slime and the Ghost.
+@property (nonatomic, readonly, nullable) ThinnyChibiPath *crown;
+/// What the ring of the microphone echoes: the body and its crown.
+@property (nonatomic, readonly) NSArray<ThinnyChibiPath *> *ring;
+/// What is drawn behind the body: the tail of the cat, the cups of the robot. Nil elsewhere.
+@property (nonatomic, readonly, nullable) ThinnyChibiPath *behind;
+/// Lines in ink: the whiskers of the cat, the stem of the antenna of the robot. Nil elsewhere.
+@property (nonatomic, readonly, nullable) ThinnyChibiPath *lines;
+/// What is painted inside the crown, in the shade tone: the inner ears.
+@property (nonatomic, readonly) NSArray<ThinnyChibiPath *> *insets;
+/// What is drawn over the body: the feet, the screen of the robot.
+@property (nonatomic, readonly) NSArray<ThinnyChibiPath *> *over;
+/// The line the body stands on, and its centre.
+@property (nonatomic, readonly) CGFloat baseY;
+@property (nonatomic, readonly) CGPoint centre;
+/// The body is this much wider at this frame (it breathes, it hears).
+@property (nonatomic, readonly) CGFloat breathe;
+/// -1 to 1: the parts that follow the body lean with it.
+@property (nonatomic, readonly) CGFloat sway;
+
+- (instancetype)initWithChibi:(NSString *)chibi centre:(CGPoint)centre breathe:(CGFloat)breathe sway:(CGFloat)sway;
+@end
+
+/// The transform that stands a body in its pose: moved, then turned and scaled about the line it
+/// stands on.
+FOUNDATION_EXPORT CGAffineTransform ThinnyChibiArtTransform(ThinnyChibiShape *shape, ThinnyChibiPose pose);
+
+/// The tail, behind the body: a line of the tone closed by ink.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawBack(CGContextRef ctx, ThinnyChibiShape *shape, ThinnySlimeTone tone);
+/// The ears, the antenna: the tone closed by ink, with what is painted inside them.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawCrown(CGContextRef ctx, ThinnyChibiShape *shape, ThinnySlimeTone tone);
+/// The body: its fill, the shade of its weight, one highlight, its outline, then what is drawn over it.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawBody(CGContextRef ctx, ThinnyChibiShape *shape, ThinnySlimeTone tone);
+
+/// The face of a mood, or the face a gesture asks for, over the body.
+/// `lid` closes the eyes over the blink (0 open, 1 shut); `blink` is how far the blink closes them;
+/// `look` turns them left or right beyond the gaze that follows the pointer; `phase` moves the
+/// mouth that speaks or thinks.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawFace(CGContextRef ctx,
+                                              ThinnyChibiShape *shape,
+                                              NSString *mood,
+                                              ThinnyChibiFace face,
+                                              CGFloat lid,
+                                              CGFloat blink,
+                                              CGFloat look,
+                                              CGPoint gaze,
+                                              CGFloat phase,
+                                              float audioLevel,
+                                              BOOL hears);
+
+/// The same drawing stood in a pose, for one frame: what is behind the body, on it, its face,
+/// moved, turned and scaled as the pose says. A body seen edge-on hides its face. It is what the
+/// view draws between the ring of the microphone and its dots.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawStood(CGContextRef ctx,
+                                              ThinnyChibiShape *shape,
+                                              ThinnyChibiPose pose,
+                                              NSString *mood,
+                                              ThinnySlimeTone tone,
+                                              CGFloat blink,
+                                              CGPoint gaze,
+                                              CGFloat phase,
+                                              float audioLevel,
+                                              BOOL hears);
+
+/// A chibi at rest in the square of 128 points, wearing the tone of a mood and its face: what the
+/// menus show beside a name. A chibi of the pack shows the first frame of its rest; without a pack
+/// it is drawn as the Slime.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawFigure(CGContextRef ctx,
+                                                NSString *chibi,
+                                                NSString *mood,
+                                                ThinnySlimeTone tone,
+                                                ThinnyChibiPack * _Nullable pack);
+
+/// The same as an image of `points` on each side, sharp on a Retina screen.
+FOUNDATION_EXPORT NSImage *ThinnyChibiArtImage(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack * _Nullable pack);
+
+/// The same, framed for a small image (a line of a menu): the figure fills the image, its centre at
+/// the centre of the image.
+FOUNDATION_EXPORT NSImage *ThinnyChibiArtThumbnail(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack * _Nullable pack);
+
+/// The menu that chooses the chibi: a line a chibi, with its figure, or its mark when it is the
+/// chosen one, and its name in the language of the interface. A line sends `action` to `target`
+/// with the identifier of the chibi as its represented object.
+FOUNDATION_EXPORT NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id _Nullable target, SEL _Nullable action, ThinnyChibiPack * _Nullable pack);
+
+/// The menu that plays the clips of a chibi: a line a clip, in the order of the registry, named in
+/// the language of the interface. A line sends `action` to `target` with the clip as its
+/// represented object.
+FOUNDATION_EXPORT NSMenu *ThinnyChibiClipMenu(NSString *chibi, id _Nullable target, SEL _Nullable action);
+
+#pragma mark - The pack
+
+/// The outline the ring of the microphone echoes around the pack: the slime of the sheets is about
+/// as wide and as tall as the one drawn in code, a little lower. The caller releases the path.
+FOUNDATION_EXPORT CGPathRef ThinnyChibiArtCreatePackRing(void);
+
+/// The five sheets of the pack, loaded once. A frame is recoloured as it is drawn.
+@interface ThinnyChibiPack : NSObject
+/// The folder of the pack inside the bundle: its images live with the interface of the console.
+/// Nil outside a bundle (a probe gives its own folder to initWithFolder:).
++ (nullable NSString *)bundledFolder;
+/// The pack of the bundle, read once and shared by all who draw it: the view, the menus. Nil
+/// outside a bundle that carries it.
++ (nullable instancetype)sharedPack;
+/// Nil when the folder holds no sheet.
+- (nullable instancetype)initWithFolder:(NSString *)folder;
+@property (nonatomic, readonly) NSString *folder;
+/// The frames a sheet holds in the folder; 0 when the sheet is missing or not of the pack's size.
+- (NSInteger)frameCountOfSheet:(NSString *)sheet;
+/// The bounds of the drawn pixels of a frame, in the pixels of its cell from its top left corner.
+/// CGRectNull when the sheet or the frame is missing, or the frame is empty.
+- (CGRect)drawnBoundsOfSheet:(NSString *)sheet frame:(NSInteger)index;
+/// Draws a frame recoloured in a tone, where the view of 128 points puts it
+/// (ThinnyChibiSheetCellRectInView). The context is left as it was.
+- (void)drawSheet:(NSString *)sheet frame:(NSInteger)index inContext:(CGContextRef)ctx tone:(ThinnySlimeTone)tone;
+/// The same at another scale (ThinnyChibiSheetScaleAt): the foot of the character stays where it is.
+- (void)drawSheet:(NSString *)sheet frame:(NSInteger)index scale:(CGFloat)scale inContext:(CGContextRef)ctx tone:(ThinnySlimeTone)tone;
+@end
+
+NS_ASSUME_NONNULL_END

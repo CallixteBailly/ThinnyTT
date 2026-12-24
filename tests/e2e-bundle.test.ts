@@ -66,7 +66,8 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       await Bun.sleep(150);
     }
     expect(healthy).toBe(true);
-  });
+    // The wait above lasts a minute: the hook is given more than that, whatever the timeout of the file.
+  }, 120_000);
 
   afterAll(async () => {
     if (proc) {

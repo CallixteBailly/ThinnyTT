@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SETTINGS,
   EXPERT_MODE_AVAILABLE,
@@ -72,6 +72,7 @@ import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPane
 import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { SessionPage, type GoalAction } from "./components/SessionPage";
 import { SimpleWorkspace, type SimpleSection } from "./components/SimpleWorkspace";
+import { AvatarProvider } from "./components/Chibi";
 import { UsagePanel } from "./components/UsagePanel";
 import { looksLikeCommand, sessionCommands } from "./components/chat/commands";
 import { describeCommand } from "./components/chat/FollowUpComposer";
@@ -1498,7 +1499,10 @@ export const App: React.FC = () => {
     />
   ) : null;
 
-  return (
+  // Both shells draw the chibi the owner chose where they drew the Slime: one provider tells them which.
+  return createElement(
+    AvatarProvider,
+    { avatar: settings.avatar },
     <LangProvider lang={uiLang}>
       {experienceMode === "simple" ? (
         <SimpleWorkspace
@@ -1648,6 +1652,6 @@ export const App: React.FC = () => {
           onCreate={handleCreateSession}
         />
       )}
-    </LangProvider>
+    </LangProvider>,
   );
 };

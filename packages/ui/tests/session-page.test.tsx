@@ -404,7 +404,9 @@ describe("The session page", () => {
   test("a session still being fetched says so, and already offers the way back", () => {
     const waiting = render("fr", createElement(SessionPage, props({ session: null, onBack: noop })));
     expect(waiting).toContain("Chargement");
-    expect(waiting).toContain("slime-blob");
+    // A chibi at rest fills the wait, drawn by the console.
+    expect(waiting).toContain(`class="chibi is-idle"`);
+    expect(waiting).toContain(`data-chibi="slime"`);
     expect(waiting).toContain(">Retour</button>");
     // Without a way back (a session named in the address at launch) the bar stays empty.
     expect(render("fr", createElement(SessionPage, props({ session: null })))).not.toContain(">Retour</button>");

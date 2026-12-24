@@ -2,11 +2,11 @@
 
 A lightweight macOS app for running and supervising AI agents from one place, using voice or text in French and English.
 
-ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that support **ACP (Agent Client Protocol)**. A floating **Slime** keeps open sessions visible on your desktop. **Jarvis**, the assistant, answers in text and speech and helps you manage projects, sessions, and scheduled tasks.
+ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that support **ACP (Agent Client Protocol)**. A floating **chibi** (the Slime by default, five others to choose from) keeps open sessions visible on your desktop. **Jarvis**, the assistant, answers in text and speech and helps you manage projects, sessions, and scheduled tasks.
 
 ## Features
 
-- **Desktop companion.** See session states from the floating Slime, menu bar, or console. Use `Option+Space` to start a voice instruction.
+- **Desktop companion.** See session states from the floating chibi, menu bar, or console. Six chibis, each with its animations, chosen in Settings or from the menus of the desktop. Use `Option+Space` to start a voice instruction.
 - **Session management.** Group sessions by project, search transcripts, inspect tool calls and Git diffs, and follow tasks and sub-agents.
 - **Voice and text.** Use Apple speech recognition and synthesis, an optional local Qwen3-TTS engine, or a cloud voice provider. Wake the assistant with “hello <name>”.
 - **Goals and schedules.** Continue a session toward an objective or run tasks once, at intervals, daily, or weekly.
@@ -74,7 +74,7 @@ See [Repository Guidelines](AGENTS.md) for coding, testing, and contribution con
 
 | Path | Contents |
 | --- | --- |
-| `packages/shared/` | Shared types, HTTP/WebSocket contracts, and Slime state transitions. |
+| `packages/shared/` | Shared types, HTTP/WebSocket contracts, the chibi registry with its gestures, and chibi state transitions. |
 | `packages/daemon/` | Bun/TypeScript server, SQLite storage, agent adapters, scheduling, and Jarvis. |
 | `packages/ui/` | React console, components, styles, and static assets. |
 | `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech, and on-demand `WKWebView`. |
@@ -88,11 +88,11 @@ The native shell creates the console's WebView when opened and destroys it when 
 
 ## Configuration and documentation
 
-- [Usage guide](docs/usage.md) covers sessions, scheduling, skills, speech, assistant memory, and connectors.
+- [Usage guide](docs/usage.md) covers sessions, scheduling, the chibi, skills, speech, assistant memory, and connectors.
 - [Environment example](.env.example) lists optional environment variables. API keys are read from the environment or macOS Keychain.
 - [Product overview](PRODUCT.md) describes the intended experience.
 - [Design reference](DESIGN.md) records interface decisions.
-- [Linux deployment notes](scripts/linux/README.md) cover the standalone daemon and browser console. Build an archive with `bash scripts/build-linux.sh` or `bash scripts/build-linux.sh arm64`. The floating Slime and macOS Computer Use are available in the macOS app.
+- [Linux deployment notes](scripts/linux/README.md) cover the standalone daemon and browser console. Build an archive with `bash scripts/build-linux.sh` or `bash scripts/build-linux.sh arm64`. The floating chibi and macOS Computer Use are available in the macOS app.
 
 ## License
 

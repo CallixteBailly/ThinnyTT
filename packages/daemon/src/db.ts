@@ -35,6 +35,7 @@ import {
   type RemoteDevice,
   type SessionDiagnosis,
   normalizeAssistantName,
+  normalizeAvatarId,
   normalizeByokCustomProviders,
   normalizeClockTime,
   normalizeColorScheme,
@@ -3804,6 +3805,8 @@ export class ThinnyDatabase {
     // An unknown theme falls back to the default one.
     merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
     merged.experienceMode = normalizeExperienceMode(merged.experienceMode);
+    // An unknown chibi falls back to the Slime.
+    merged.avatar = normalizeAvatarId(merged.avatar);
     // An unknown theme of the console falls back to the one of its scheme.
     merged.colorScheme = normalizeColorScheme(merged.colorScheme);
     merged.themeDark = normalizeConsoleTheme(merged.themeDark, DEFAULT_SETTINGS.themeDark);

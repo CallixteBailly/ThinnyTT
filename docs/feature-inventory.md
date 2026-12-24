@@ -6,6 +6,8 @@ Snapshot of the working tree on 2026-12-23, branch `feat/dsh-harness-features`, 
 
 The [follow-up improvements](plans/2026-12-23-follow-up-improvements.md) add optional reduced subagent context, persistent hook occurrence keys and live hook history with complete output.
 
+On 2026-12-24, the branch `feat/chibis` adds the chibis: six avatars in place of the Slime alone, each with its animations (see the rows of section 1 and [the chibi](usage.md#the-chibi)).
+
 **Implemented** means there is an implementation in the checkout. **Setup** means it also depends on an agent, provider, service, permission, platform or explicit opt-in. **Closed** marks a disabled feature. **Planned** describes a design with no corresponding end-to-end implementation identified. These are source findings. They do not establish which accounts are connected, how many tools are installed on a user's machine or whether every workflow passed a live trial.
 
 ## 1. Console and desktop
@@ -16,8 +18,9 @@ The [follow-up improvements](plans/2026-12-23-follow-up-improvements.md) add opt
 | Languages and themes | Implemented | English and French, automatic or manual appearance, five dark and four light themes. | [Shared settings](../packages/shared/src/index.ts) · [Theme rules](../DESIGN.md) |
 | Expert console | Closed | The feature flag is false. Even a saved Expert preference resolves to Simple. Project sessions remain accessible through Actions. | [Flag tests](../packages/ui/tests/expert-mode-closed.test.tsx) · [Project tabs](../packages/ui/src/projectTabs.ts) |
 | macOS window and menu | Setup | The Objective-C shell opens the console on demand and releases its WebView on close. | [Window](../macos/ThinnyShell/src/MainWindowController.m) · [Menu](../macos/ThinnyShell/src/AppDelegate.m) |
-| Floating Slime | Setup | Session and approval state, speech activity, quick view and scheduled routines on macOS. | [Slime](../macos/ThinnyShell/src/ThinnySlime.m) · [Quick view](../macos/ThinnyShell/src/ThinnyQuickView.m) |
-| Browser and Linux | Setup | Local daemon and browser console. Linux packaging leaves the native Slime and Mac controls on macOS. | [Linux guide](../scripts/linux/README.md) |
+| Floating chibi | Setup | Six chibis (Slime by default) with ten gestures or five sprite clips, session and approval state, speech activity, quick view and scheduled routines on macOS. Chosen in Settings or from the menus of the desktop. | [Chibi](../macos/ThinnyShell/src/ThinnyChibi.m) · [Quick view](../macos/ThinnyShell/src/ThinnyQuickView.m) |
+| Chibis in the console | Implemented | The brand, the thread and the empty states draw the chosen chibi in SVG with the numbers of the shell. The gallery of Settings > Appearance chooses it and plays its clips. Reduce Motion stops the blinks and the idle gestures. | [Component](../packages/ui/src/components/Chibi.tsx) · [Gallery](../packages/ui/src/components/settings/AppearanceGroup.tsx) · [Tests](../packages/ui/tests/chibi.test.tsx) |
+| Browser and Linux | Setup | Local daemon and browser console. Linux packaging leaves the native chibi and Mac controls on macOS. | [Linux guide](../scripts/linux/README.md) |
 
 ## 2. Sessions and execution
 

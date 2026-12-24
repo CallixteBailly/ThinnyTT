@@ -215,13 +215,14 @@ describe("what each page holds", () => {
     expect(general).not.toContain("Depuis le téléphone");
   });
 
-  test("Apparence holds the colours of the console and its two themes", () => {
+  test("Apparence holds the colours of the console, its two themes and its chibi", () => {
     const appearance = pane(render("appearance"), "appearance");
     expect(appearance).toContain("Apparence");
     expect(appearance).toContain("Thème en clair");
     expect(appearance).toContain("Thème en sombre");
     expect(appearance).not.toContain("Langue");
-    expect(appearance.match(/role="radio"/g)).toHaveLength(9);
+    // Nine themes and six chibis, each chosen by a radio.
+    expect(appearance.match(/role="radio"/g)).toHaveLength(15);
   });
 
   test("Notifications holds Telegram and WhatsApp, and leaves Outlook to Plugins", () => {
