@@ -62,6 +62,7 @@ import {
 } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "./adapters/acp-client";
 import { ClaudeAdapter } from "./adapters/claude";
+import { CodexAdapter } from "./adapters/codex";
 import { HermesAdapter } from "./adapters/hermes";
 import {
   compactionNote,
@@ -461,6 +462,8 @@ export class ThinnyOrchestrator {
           return raw.length > 0 ? raw.split(/\s+/).filter(Boolean) : [];
         },
       }),
+      // Read alone: ThinnyTT lists the sessions of Codex and starts no turn in it.
+      codex: new CodexAdapter(),
     };
 
     this.adapters = {
@@ -468,6 +471,7 @@ export class ThinnyOrchestrator {
       zcode: options.adapters?.zcode ?? defaults.zcode,
       hermes: options.adapters?.hermes ?? defaults.hermes,
       acp: options.adapters?.acp ?? defaults.acp,
+      codex: options.adapters?.codex ?? defaults.codex,
     };
 
     // The title of a session is written from what its agent kept of its first message.
@@ -583,7 +587,7 @@ export class ThinnyOrchestrator {
     if (!refresh && this.agentsCache.length > 0) {
       return this.agentsCache;
     }
-    const types: AgentType[] = ["claude", "zcode", "hermes", "acp"];
+    const types: AgentType[] = ["claude", "zcode", "hermes", "acp", "codex"];
     const detected = await Promise.all(
       types.map(async (t) => {
         try {
@@ -1630,6 +1634,7 @@ export class ThinnyOrchestrator {
       this.adapters.claude,
       this.adapters.zcode,
       this.adapters.hermes,
+      this.adapters.codex,
     ];
 
     // The sessions shown open or failed are asked about by id: an agent that reads only the recent
@@ -1828,7 +1833,7 @@ export class ThinnyOrchestrator {
   public async backfillSubagentLinks(): Promise<void> {
     if (this.db.hasSchemaFlag("subagent_backfill_done")) return;
     let completed = true;
-    for (const adapter of [this.adapters.claude, this.adapters.zcode, this.adapters.hermes]) {
+    for (const adapter of [this.adapters.claude, this.adapters.zcode, this.adapters.hermes, this.adapters.codex]) {
       if (!adapter.readSessionParents) continue;
       try {
         const ids = this.db.listDiscoveredNativeIds(adapter.agentType);

@@ -331,6 +331,8 @@ const NOD_DICT = {
     scheduleEdit: "Modifier",
     scheduleEditSave: "Mettre à jour",
     scheduleThisTask: "Planifier cette tâche",
+    codexReadOnlyNote:
+      "Codex se pilote dans son app. ThinnyTT affiche cette conversation et la relit tant qu'elle travaille.",
     scheduleOnlyWhenChanged: "Notifier seulement si le résultat change",
     scheduleOnlyWhenChangedHint: "Si le résultat est identique au tour précédent, la notification reste silencieuse.",
     scheduleOnlyWhenChangedBadge: "Si changement",
@@ -580,6 +582,8 @@ const NOD_DICT = {
     scheduleEdit: "Edit",
     scheduleEditSave: "Update",
     scheduleThisTask: "Schedule this task",
+    codexReadOnlyNote:
+      "Codex is driven from its app. ThinnyTT shows this conversation and reads it again while it works.",
     scheduleOnlyWhenChanged: "Only notify when something changes",
     scheduleOnlyWhenChangedHint: "If the result matches the previous run, notifications stay quiet.",
     scheduleOnlyWhenChangedBadge: "On change only",
