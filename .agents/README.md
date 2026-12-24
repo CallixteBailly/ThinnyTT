@@ -19,7 +19,7 @@ Run `bun install` at the repository root and start a new session. In Codex, revi
 
 Automatic selection checks all three workspaces after changes to `shared`, dependencies or unknown areas. Documentation-only changes trigger no suites. Checks stop at the first failed process and preserve its exit code. Add `--full` for complete logs. Verify the app bundle separately with `bun run build:app && bun run test:e2e`.
 
-Daemon checks use a temporary home and a filtered environment. Run `bun run test:daemon offline` for file-only checks, `bun run test:daemon loopback` for local sockets, or `bun run test:daemon macos` for Chrome and the installed voice worker. Add a test file name to narrow a lane. A preload rejects external fetch requests. No provider credentials are needed.
+Daemon checks use a temporary home and a filtered environment, with `bun`, `node` and the ripgrep of the machine on its PATH. Run `bun run test:daemon offline` for file-only checks, `bun run test:daemon loopback` for local sockets, or `bun run test:daemon macos` for Chrome and the installed voice worker. Add a test file name to narrow a lane. A preload rejects external fetch requests. No provider credentials are needed.
 
 ## Skills, agents and commands
 
