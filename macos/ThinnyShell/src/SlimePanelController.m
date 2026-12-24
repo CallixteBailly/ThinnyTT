@@ -1421,7 +1421,7 @@ static void QVAnimate(void) {
 
     // The chibi and its clips: a line a chibi (its figure, or its mark), a line a clip of the chibi shown.
     NSMenuItem *chibiItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiWord() action:nil keyEquivalent:@""];
-    chibiItem.submenu = ThinnyChibiChooseMenu(self.slimeView.chibi, self, @selector(onContextChooseChibi:), ThinnyChibiPack.sharedPack);
+    chibiItem.submenu = ThinnyChibiChooseMenu(self.slimeView.chibi, self, @selector(onContextChooseChibi:));
     [menu addItem:chibiItem];
 
     NSMenuItem *animationItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiAnimationWord() action:nil keyEquivalent:@""];

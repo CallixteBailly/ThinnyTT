@@ -39,7 +39,7 @@ A floating companion (a chibi, the Slime by default among six) that carries the 
 
 ## Brand Commitments
 
-- Name: ThinnyTT. The assistant persona is Jarvis. The desktop avatar is a chibi: the Slime by default, with five others to choose from (Slime Pousse, Cat, Robot, Ghost, Bunny), each with its gestures.
+- Name: ThinnyTT. The assistant persona is Jarvis. The desktop avatar is a chibi: the Slime by default, with nine others to choose from (Slime Pousse, Champignon, Slime Roi, Mécha, Golem, Cat, Robot, Ghost, Bunny). The five first are sprite packs of one painted style with an animation for each of the eight states; the others are drawn in code, each with its gestures.
 - The user's global UI rules are binding: no Lucide icons, no gradient text, no emojis in headings or buttons, no glassmorphism (opaque surfaces only), neutral borders only, transitions of 200 ms or less, no badges above titles, plain factual vocabulary, strict spacing scale (4, 8, 16, 24, 32, 48, 64 px), no scroll fade-in, no Space Grotesk and no serif accents, no grain overlays, no em dashes, no hover-only ghost buttons, no lift or scale on hover.
 - Interface language: French and English. The user asked for the interface in both languages.
 - Standing preference on the look (2026-12-06): the interface sits alongside Claude desktop and Codex desktop, and their craft level is the bar: a dark warm charcoal ground, ivory ink, rounded opaque surfaces, calm depth and short smooth transitions. Asked in words: « le design est trop plat et pas smooth je veux que ça soit comme claude desktop, dodex desktop etc ». The flat studio console look came before it and is retired.

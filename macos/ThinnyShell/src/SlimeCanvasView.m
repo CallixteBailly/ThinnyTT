@@ -113,6 +113,34 @@ static NSString *SlimeShortTitle(NSString *title) {
     return [[head stringByTrimmingCharactersInSet:[NSCharacterSet punctuationCharacterSet]] stringByAppendingString:@"…"];
 }
 
+// The drawn pixels of a frame of a sheet of a pack, in the square of 128 points, at a scale.
+static CGRect SlimeFrameInView(NSString *chibi, NSString *sheet, CGRect bounds, CGFloat scale) {
+    CGRect cell = ThinnyChibiSheetCellRectInViewAt(chibi, sheet, scale);
+    // The rows of a cell are counted from its top; the view from its bottom.
+    return CGRectMake(CGRectGetMinX(cell) + CGRectGetMinX(bounds) * scale,
+                      CGRectGetMaxY(cell) - CGRectGetMaxY(bounds) * scale,
+                      CGRectGetWidth(bounds) * scale,
+                      CGRectGetHeight(bounds) * scale);
+}
+
+// What a chibi of the packs shows at a moment: a sheet, the frame of that sheet, its scale, and the
+// mark drawn over it.
+typedef struct {
+    NSString *sheet;
+    NSInteger frame;
+    CGFloat scale;
+    ThinnyChibiMark mark;
+} SlimePackFrame;
+
+// What tells two such pictures apart: the sheet, the frame, the scale, and the mark to the hundredth.
+static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign) {
+    NSMutableString *key = [NSMutableString stringWithFormat:@"%@|%ld|%.3f|%d|%.2f", shown.sheet, (long)shown.frame, shown.scale, sign.shown, sign.lift];
+    for (NSInteger index = 0; index < 3; index += 1) {
+        [key appendFormat:@"|%.2f|%.2f|%.2f", sign.dots[index], sign.bars[index], sign.letters[index].alpha];
+    }
+    return key;
+}
+
 @interface SlimeCanvasView () <NSViewToolTipOwner>
 {
     SlimeToneMove _tone;
@@ -123,6 +151,18 @@ static NSString *SlimeShortTitle(NSString *title) {
     SlimeMove _press;
     // The area of tool tip of the dots, once the view has a window.
     NSToolTipTag _toolTipTag;
+    // When the sheet of the mood began to play: a clip of that sheet is its first run, and the mood
+    // goes on playing it when the clip ends.
+    NSTimeInterval _stateSince;
+    // The size shown just before the sheet that plays began: a sheet joins its own size from there.
+    CGFloat _scaleFrom;
+    // The scale drawn last.
+    CGFloat _scaleShown;
+    // What was drawn last of a chibi that moves by steps: the view is not drawn again while it holds.
+    NSString *_drawnKey;
+    // The outline the ring of the microphone echoes around a pack, read once for a chibi.
+    ThinnyChibiPath *_packRing;
+    NSString *_packRingChibi;
 }
 @property (nonatomic, strong, nullable) NSTimer *animTimer;
 @property (nonatomic, strong, nullable) NSTimer *blinkTimer;
@@ -165,6 +205,7 @@ static NSString *SlimeShortTitle(NSString *title) {
         _chibi = @"slime";
         _nextBlinkTime = [NSDate timeIntervalSinceReferenceDate] + 3.2;
         _shownMood = @"idle";
+        _stateSince = [NSDate timeIntervalSinceReferenceDate];
         _tone = (SlimeToneMove){ThinnySlimeToneGrey, ThinnySlimeToneGrey, 0.0, NO};
         _orbitNodeCenters = @[];
         _orbitNodeSessions = @[];
@@ -249,6 +290,11 @@ static NSString *SlimeShortTitle(NSString *title) {
         return;
     }
     _chibi = next;
+    // The new chibi starts at its own size: nothing of the one before is carried over.
+    _scaleShown = ThinnyChibiRestScale(next);
+    _scaleFrom = _scaleShown;
+    _stateSince = [NSDate timeIntervalSinceReferenceDate];
+    _drawnKey = nil;
     self.clip = nil;
     self.lastIdleClip = nil;
     // The new chibi shows itself: a turn for one drawn in code, a rest for the pack.
@@ -298,6 +344,8 @@ static NSString *SlimeShortTitle(NSString *title) {
     SlimeMoveSettle(&_press);
     self.isBlinking = NO;
     self.clip = nil;
+    // Shown again, the sheet of the mood joins its size from the one that was on the screen.
+    _scaleFrom = [self scaleShown];
     // Shown again under the pointer, the tracking area says so: until then the chibi rests alone.
     self.pointerInside = NO;
 }
@@ -308,14 +356,32 @@ static NSString *SlimeShortTitle(NSString *title) {
     return [mood isEqualToString:@"idle"] || [mood isEqualToString:@"error"] || [mood isEqualToString:@"standby"];
 }
 
+// A chibi of the packs: one drawn from images, whose sheets are there.
+- (BOOL)hasPack {
+    return self.chibiInfo.sheets && [ThinnyChibiPack packForIdentifier:self.chibi] != nil;
+}
+
+// The mark the chibi wears in its mood: the letters of sleep alone for one drawn in code.
+- (ThinnyChibiMark)markOfMood {
+    return ThinnyChibiMarkFor(self.chibi, [self effectiveMood]);
+}
+
+// The scale drawn last; that of rest before anything was drawn.
+- (CGFloat)scaleShown {
+    return _scaleShown > 0.0 ? _scaleShown : ThinnyChibiRestScale(self.chibi);
+}
+
 - (BOOL)isSettling {
     return _tone.moving || _gazeX.moving || _gazeY.moving || _press.moving;
 }
 
-// Idle costs nothing: at rest the chibi is a static drawing, so no timer runs between two blinks and
-// between two gestures of rest. A single one-shot timer wakes the view for each; a blink runs at
-// 30 fps for ~0.13s. A mood that breathes or talks, a clip, a blink, or a short move (a tone, the
-// gaze, the press) runs the frame loop, and only until nothing moves any more.
+// Idle costs nothing for a chibi drawn in code: at rest it is a static drawing, so no timer runs
+// between two blinks and between two gestures of rest. A single one-shot timer wakes the view for
+// each; a blink runs at 30 fps for ~0.13s. A mood that breathes or talks, a clip, a blink, or a
+// short move (a tone, the gaze, the press) runs the frame loop, and only until nothing moves any
+// more. A chibi drawn from images always moves unless motion is reduced (its sheet loops, plays
+// again, or its mark moves), and so does a mark of sleep: their loop never stops, but the view is
+// drawn again only when the picture changes (onAnimTick).
 - (void)updateTimerCadence {
     if (!self.animating) {
         if (self.animTimer) {
@@ -327,7 +393,8 @@ static NSString *SlimeShortTitle(NSString *title) {
         return;
     }
 
-    if ([self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip) {
+    BOOL always = !self.reduceMotion && ([self hasPack] || [self markOfMood] != ThinnyChibiMarkNone);
+    if (!always && [self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip) {
         if (self.animTimer) {
             [self.animTimer invalidate];
             self.animTimer = nil;
@@ -349,6 +416,10 @@ static NSString *SlimeShortTitle(NSString *title) {
                                                 repeats:YES];
     self.animTimer.tolerance = 0.01;
     [[NSRunLoop mainRunLoop] addTimer:self.animTimer forMode:NSRunLoopCommonModes];
+    // A loop that never stops waits for the gestures of rest from here.
+    if ([self restsAlone]) {
+        [self scheduleNextIdle];
+    }
 }
 
 - (void)scheduleNextBlink {
@@ -450,9 +521,9 @@ static NSString *SlimeShortTitle(NSString *title) {
     if (now - _press.start >= kSlimeMotion) {
         SlimeMoveSettle(&_press);
     }
-    // A clip ends at rest.
+    // A clip ends where the sheet of the mood takes over.
     if (self.clip && now - self.clipStart >= ThinnyChibiClipDuration(self.chibi, self.clip)) {
-        self.clip = nil;
+        [self clipEndedAt:now];
     }
 
     if (!self.isBlinking && now >= self.nextBlinkTime) {
@@ -463,15 +534,103 @@ static NSString *SlimeShortTitle(NSString *title) {
         self.nextBlinkTime = now + 3.5 + ((double)(arc4random_uniform(25)) / 10.0);
     }
 
-    [self setNeedsDisplay:YES];
+    // A sheet shows a new image at its own rate and a mark moves in steps: the view is not drawn
+    // again while the picture holds.
+    BOOL steps = [self hasPack] || [self markOfMood] != ThinnyChibiMarkNone;
+    NSString *key = (steps && !self.isBlinking && ![self isSettling]) ? [self pictureKeyAt:now] : nil;
+    if (!key || ![key isEqualToString:_drawnKey]) {
+        [self setNeedsDisplay:YES];
+    }
 
     // Nothing left to show: the loop stops here, and the next blink and the next gesture are scheduled.
-    if ([self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip) {
+    if (![self hasPack] && [self markOfMood] == ThinnyChibiMarkNone && [self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip) {
         [self updateTimerCadence];
     }
 }
 
-// The body takes the tone of its new mood over the motion of the console.
+// What tells the picture of a moment apart from the one drawn, or nil when something else than the
+// sheet and its mark is moving (a blink, a move of the body, a clip of a chibi drawn in code).
+- (nullable NSString *)pictureKeyAt:(NSTimeInterval)now {
+    NSString *mood = [self effectiveMood];
+    ThinnyChibiMark mark = [self markOfMood];
+    ThinnyChibiMarkFrame sign = ThinnyChibiMarkFrameAt(mark, self.reduceMotion ? -1.0 : MAX(0.0, now - _stateSince));
+    if ([self hasPack]) {
+        return SlimePictureKey([self packFrameAt:now mood:mood], sign);
+    }
+    // A chibi drawn in code wears one mark that moves, the letters of sleep; the pose of a clip has no key.
+    if (self.clip) {
+        return nil;
+    }
+    SlimePackFrame still = { @"", 0, 0, mark };
+    return SlimePictureKey(still, sign);
+}
+
+// A clip ended: the sheet of the mood takes over from its first frame, joining its size from the one
+// the clip left, unless the clip was of that very sheet: the mood goes on playing it.
+- (void)clipEndedAt:(NSTimeInterval)now {
+    NSString *ended = ThinnyChibiSheetForClip(self.chibi, self.clip) ?: @"";
+    self.clip = nil;
+    _scaleFrom = [self scaleShown];
+    ThinnyChibiSheetRole role = ThinnyChibiStateFor([self effectiveMood]).role;
+    if (![ended isEqualToString:ThinnyChibiSheetOfRole(self.chibi, role)]) {
+        _stateSince = now;
+    }
+}
+
+// What a chibi of the packs shows: the frame of its clip, or the sheet of its mood from the moment it
+// began (or the clip that led to it), looping, playing again or holding its last frame. Under Reduce
+// Motion it rests on a frame: the last of its end in standby, the first of its rest otherwise.
+- (SlimePackFrame)packFrameAt:(NSTimeInterval)now mood:(NSString *)mood {
+    NSString *identifier = self.chibi;
+    SlimePackFrame shown = { ThinnyChibiSheetOfRole(identifier, ThinnyChibiSheetRoleRest), 0, ThinnyChibiRestScale(identifier), ThinnyChibiMarkFor(identifier, mood) };
+    NSString *clipSheet = self.clip ? ThinnyChibiSheetForClip(identifier, self.clip) : nil;
+    if (clipSheet) {
+        NSTimeInterval elapsed = now - self.clipStart;
+        shown.sheet = clipSheet;
+        shown.scale = ThinnyChibiSheetScaleAt(identifier, clipSheet, elapsed, _scaleFrom);
+        shown.frame = ThinnyChibiSheetFrame(identifier, clipSheet, elapsed, NO);
+        shown.mark = ThinnyChibiMarkNone;
+        return shown;
+    }
+    ThinnyChibiSheetRole role = ThinnyChibiStateFor(mood).role;
+    shown.sheet = ThinnyChibiSheetOfRole(identifier, role);
+    if (self.reduceMotion) {
+        shown.frame = role == ThinnyChibiSheetRoleEnd ? MAX(0, [[ThinnyChibiPack packForIdentifier:identifier] frameCountOfSheet:shown.sheet] - 1) : 0;
+        return shown;
+    }
+    ThinnyChibiStateFrame state = ThinnyChibiStateFrameAt(identifier, mood, _stateSince, now, _scaleFrom);
+    shown.sheet = ThinnyChibiSheetOfRole(identifier, state.role);
+    shown.frame = state.frame;
+    shown.scale = state.scale;
+    return shown;
+}
+
+// The outline the ring of the microphone echoes around a pack: an oval on the drawn pixels of its
+// rest (88 per cent of their width, 78 of their height: the body without what stands on it), standing
+// on the foot of the character. For the Slime Pousse it is the oval drawn before the other packs
+// came. Read once for a chibi.
+- (ThinnyChibiPath *)packRing {
+    if (_packRing && [_packRingChibi isEqualToString:self.chibi]) {
+        return _packRing;
+    }
+    ThinnyChibiPack *pack = [ThinnyChibiPack packForIdentifier:self.chibi];
+    NSString *rest = ThinnyChibiSheetOfRole(self.chibi, ThinnyChibiSheetRoleRest);
+    CGRect drawn = [pack drawnBoundsOfSheet:rest frame:0];
+    CGRect body = CGRectNull;
+    if (!CGRectIsNull(drawn)) {
+        CGFloat scale = ThinnyChibiRestScale(self.chibi);
+        CGRect frame = SlimeFrameInView(self.chibi, rest, drawn, scale);
+        CGFloat width = CGRectGetWidth(frame) * 0.88;
+        CGFloat height = CGRectGetHeight(frame) * 0.78;
+        body = CGRectMake(ThinnyChibiSheetFoot.x - width / 2.0, ThinnyChibiSheetFoot.y, width, height);
+    }
+    _packRing = [ThinnyChibiPath taking:(CGRectIsNull(body) ? ThinnyChibiArtCreatePackRing() : CGPathCreateWithEllipseInRect(body, NULL))];
+    _packRingChibi = self.chibi;
+    return _packRing;
+}
+
+// The body takes the tone of its new mood over the motion of the console, and the sheet of the mood
+// starts from its first frame at the size shown until then.
 - (void)moodChanged {
     NSString *mood = [self effectiveMood];
     if ([mood isEqualToString:self.shownMood]) {
@@ -479,7 +638,10 @@ static NSString *SlimeShortTitle(NSString *title) {
     }
     BOOL wasStandby = [self.shownMood isEqualToString:@"standby"];
     self.shownMood = mood;
-    SlimeToneMoveTo(&_tone, ThinnySlimeLookForMood(mood).body, [NSDate timeIntervalSinceReferenceDate]);
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    _stateSince = now;
+    _scaleFrom = [self scaleShown];
+    SlimeToneMoveTo(&_tone, ThinnySlimeLookForMood(mood).body, now);
     // The pack tells standby in its own way: it melts into a puddle, and rises when it wakes.
     if (self.chibiInfo.sheets && self.primed && !self.reduceMotion) {
         if ([mood isEqualToString:@"standby"]) {
@@ -492,13 +654,14 @@ static NSString *SlimeShortTitle(NSString *title) {
 }
 
 // Plays a clip of the chibi. A clip it does not have plays nothing, and a hidden chibi plays none:
-// it has no frame to play it on.
+// it has no frame to play it on. The sheet of the clip joins its size from the one shown.
 - (void)playClip:(NSString *)clip {
     if (!self.animating || ThinnyChibiClipDuration(self.chibi, clip) <= 0) {
         return;
     }
     self.clip = clip;
     self.clipStart = [NSDate timeIntervalSinceReferenceDate];
+    _scaleFrom = [self scaleShown];
     [self updateTimerCadence];
 }
 
@@ -573,7 +736,7 @@ static NSString *SlimeShortTitle(NSString *title) {
 
     CGContextSaveGState(ctx);
     CGContextTranslateCTM(ctx, origin.x, origin.y);
-    if (self.chibiInfo.sheets && ThinnyChibiPack.sharedPack) {
+    if ([self hasPack]) {
         [self drawPackInContext:ctx mood:mood tone:tone hears:hears now:now];
     } else {
         [self drawFigureInContext:ctx mood:mood tone:tone hears:hears now:now];
@@ -582,36 +745,30 @@ static NSString *SlimeShortTitle(NSString *title) {
 
     [self drawNodesInContext:ctx];
     [self drawBadgeInContext:ctx origin:origin];
+
+    // What is on the screen now: the next frame is asked for only if the picture changes, unless a
+    // blink or a move of the body has its say.
+    _drawnKey = (!self.isBlinking && ![self isSettling] && ([self hasPack] || [self markOfMood] != ThinnyChibiMarkNone)) ? [self pictureKeyAt:now] : nil;
 }
 
-// A chibi of the pack: the frame of its clip, or of the sheet its mood asks for. At rest it stands
-// still on the first frame; at work its idle sheet turns; in standby it has melted into a puddle.
-// The sheets where it jumps are drawn smaller than the rest, and reached through a zoom.
+// A chibi of the pack: the frame of its clip, or of the sheet its mood asks for, and over it the
+// mark that says its state. At rest its sheet turns; at work it walks; in standby it has melted
+// into a puddle and the letters of sleep come one after the other. A sheet joins its size from the
+// one shown just before: a chibi never passes from one size to another at once.
 - (void)drawPackInContext:(CGContextRef)ctx mood:(NSString *)mood tone:(ThinnySlimeTone)tone hears:(BOOL)hears now:(NSTimeInterval)now {
-    ThinnyChibiPack *pack = ThinnyChibiPack.sharedPack;
-    NSString *sheet = @"idle";
-    NSInteger frame = 0;
-    CGFloat scale = ThinnyChibiSheetInfoFor(sheet).scale;
-    if (self.clip) {
-        sheet = ThinnyChibiSheetForClip(self.clip) ?: @"idle";
-        NSTimeInterval elapsed = now - self.clipStart;
-        scale = ThinnyChibiSheetScaleAt(sheet, elapsed, ThinnyChibiClipDuration(self.chibi, self.clip));
-        frame = ThinnyChibiSheetFrame(sheet, elapsed, NO);
-    } else if ([mood isEqualToString:@"standby"]) {
-        sheet = @"death";
-        frame = MAX(0, [pack frameCountOfSheet:sheet] - 1);
-    } else if (![self isIdleMood] && !self.reduceMotion) {
-        frame = ThinnyChibiSheetFrame(sheet, now, YES);
-    }
+    ThinnyChibiPack *pack = [ThinnyChibiPack packForIdentifier:self.chibi];
+    SlimePackFrame shown = [self packFrameAt:now mood:mood];
     if (hears) {
-        CGPathRef ring = ThinnyChibiArtCreatePackRing();
-        CGRect around = CGPathGetPathBoundingBox(ring);
+        ThinnyChibiPath *ring = [self packRing];
+        CGRect around = CGPathGetPathBoundingBox(ring.ref);
         [self drawHearingRingInContext:ctx
-                                  body:ring
+                                  body:ring.ref
                                 center:CGPointMake(CGRectGetMidX(around), CGRectGetMidY(around))];
-        CGPathRelease(ring);
     }
-    [pack drawSheet:sheet frame:frame scale:scale inContext:ctx tone:tone];
+    [pack drawSheet:shown.sheet frame:shown.frame scale:shown.scale inContext:ctx tone:tone];
+    _scaleShown = shown.scale;
+    // Over the figure, what says its state when its face cannot.
+    ThinnyChibiArtDrawMark(ctx, shown.mark, ThinnyChibiMarkFrameAt(shown.mark, self.reduceMotion ? -1.0 : MAX(0.0, now - _stateSince)), ThinnyChibiMarkSeat(self.chibi, shown.mark));
 }
 
 // A chibi drawn in code: stood in the pose of its clip, the ring of the microphone first, then what
@@ -647,6 +804,11 @@ static NSString *SlimeShortTitle(NSString *title) {
         blink = (CGFloat)sin(MIN(1.0, MAX(0.0, elapsed / kSlimeBlink)) * M_PI);
     }
     ThinnyChibiArtDrawStood(ctx, shape, pose, mood, tone, blink, [self gazeNow], self.phase, self.audioLevel, hears);
+    // The letters of sleep over a chibi that rests in standby: the rest of its states, its face says.
+    ThinnyChibiMark mark = ThinnyChibiMarkFor(self.chibi, mood);
+    if (mark != ThinnyChibiMarkNone && !self.clip) {
+        ThinnyChibiArtDrawMark(ctx, mark, ThinnyChibiMarkFrameAt(mark, self.reduceMotion ? -1.0 : MAX(0.0, now - _stateSince)), ThinnyChibiMarkSeat(self.chibi, mark));
+    }
 }
 
 // While the microphone hears something: the contour of the body echoed further out as the sound is
