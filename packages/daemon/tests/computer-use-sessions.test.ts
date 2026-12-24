@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentType, ComputerUseActionRequest, ComputerUseBatchRequest } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentCapabilities, type AgentType, type ComputerUseActionRequest, type ComputerUseBatchRequest } from "@thinnytt/shared";
 import { buildClaudeArgs, ClaudeAdapter } from "../src/adapters/claude";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { COMPUTER_USE_NOTE, buildComputerUseBrief } from "../src/computer-use-brief";
@@ -461,7 +461,7 @@ describe("Claude Code gets the Computer Use tools", () => {
     // Both options take several values: they close the line.
     expect(args.slice(configIndex)).toEqual(["--mcp-config", args[configIndex + 1]!, "--allowedTools", "mcp__thinnytt"]);
 
-    expect(new ClaudeAdapter().acceptsMcpServers).toBe(true);
+    expect(new ClaudeAdapter().capabilities.mcpServers).toBe(true);
   });
 
   test("briefs the agent before the order", () => {
@@ -499,7 +499,7 @@ describe("Claude Code gets the Computer Use tools", () => {
     const alone = buildClaudeArgs({ ...base, deniedTools: ["mcp__chrome-devtools"] });
     expect(alone.slice(-2)).toEqual(["--disallowedTools", "mcp__chrome-devtools"]);
 
-    expect(new ClaudeAdapter().acceptsDeniedTools).toBe(true);
+    expect(new ClaudeAdapter().capabilities.deniedTools).toBe(true);
   });
 
   test("the real adapter puts the refusal on the command line it launches", async () => {
@@ -541,16 +541,25 @@ describe("Claude Code gets the Computer Use tools", () => {
 
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities;
   public readonly opts: StartTurnOptions[] = [];
   public discovered: DiscoveredSession[] = [];
 
   constructor(
     agentType: AgentType,
-    public readonly acceptsMcpServers?: boolean,
+    mcpServers = false,
     /** Claude, the only agent that can, keeps tools away and starts MCP servers alike. */
-    public readonly acceptsDeniedTools = acceptsMcpServers,
+    deniedTools = mcpServers,
+    /** Claude alone says it takes the tools of authoring; the built-in agent says nothing (R22-h). */
+    private readonly authoringTools = false,
   ) {
     this.agentType = agentType;
+    // Asked for its sessions and runnable unattended, as the walks and the tasks expect.
+    this.capabilities = { ...DEFAULT_CAPABILITIES, discovery: true, mcpServers, deniedTools, unattended: true };
+  }
+
+  public acceptsAuthoringTools(): boolean {
+    return this.authoringTools;
   }
 
   public async detect() {
@@ -589,21 +598,25 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
   const build = async () => {
     dir = mkdtempSync(join(tmpdir(), "thinny-cu-orch-"));
     const db = new ThinnyDatabase(join(dir, "daemon.sqlite"));
-    const claude = new RecordingAdapter("claude", true);
+    const claude = new RecordingAdapter("claude", true, true, true);
     const zcode = new RecordingAdapter("zcode");
+    // The built-in agent as the real one declares itself: it takes the servers of a turn, and
+    // it does not say it takes the tools of authoring. A recording stands in for it: the real
+    // adapter would read the route of the model of this Mac.
+    const thinny = new RecordingAdapter("thinny", true);
     // Hermes and Codex too: left to their default adapters, the discovery would read the real
     // sessions of this Mac.
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude, zcode, hermes: new RecordingAdapter("hermes"), codex: new RecordingAdapter("codex") },
+      adapters: { claude, zcode, thinny, hermes: new RecordingAdapter("hermes"), codex: new RecordingAdapter("codex") },
     });
     await orchestrator.init();
-    return { db, claude, zcode, orch: orchestrator };
+    return { db, claude, zcode, thinny, orch: orchestrator };
   };
 
   test("passes the Computer Use brief when enabled and limits the server to authoring tools when disabled", async () => {
-    const { db, claude, zcode, orch } = await build();
+    const { db, claude, zcode, thinny, orch } = await build();
     const project = join(dir, "project");
     mkdirSync(project);
 
@@ -646,6 +659,26 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     expect(zcode.opts[0]?.mcpServers).toBeUndefined();
     expect(zcode.opts[0]?.prompt).toBe("sixth");
     expect(db.listMessages(other.session.id).some((message) => message.content === COMPUTER_USE_NOTE)).toBe(false);
+  });
+
+  test("the built-in agent takes the server only through Computer Use, never the authoring tools alone", async () => {
+    const { thinny, orch } = await build();
+    orch.attachComputerUseMcp(MCP_SERVER);
+    const project = join(dir, "project");
+    mkdirSync(project);
+
+    // Computer Use on: the session receives the server whole.
+    const enabled = await orch.createSession({ cwd: project, prompt: "with the screen", agentType: "thinny" });
+    await enabled.turnPromise;
+    expect(thinny.opts[0]?.mcpServers).toEqual([MCP_SERVER]);
+
+    // Computer Use off: the adapter takes MCP servers but says nothing about the tools of
+    // authoring, so it receives no server at all.
+    orch.updateSettings({ computerUseEnabled: false });
+    const disabled = await orch.createSession({ cwd: project, prompt: "without the screen", agentType: "thinny" });
+    await disabled.turnPromise;
+    expect(thinny.opts[1]?.mcpServers).toBeUndefined();
+    expect(thinny.opts[1]?.prompt).toBe("without the screen");
   });
 
   test("serves the socket from the daemon, and gives the agents the server that answers on it", async () => {

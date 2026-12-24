@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -10,6 +10,8 @@ import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
 class QuietMockAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public calls = 0;
   public nextReply: ((prompt: string, callIndex: number) => string) | null = null;
   public nextCostUsd: number | null = null;

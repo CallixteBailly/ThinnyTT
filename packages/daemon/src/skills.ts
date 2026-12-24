@@ -10,29 +10,40 @@ const NAME_MAX_CHARS = 100;
 const DESCRIPTION_MAX_CHARS = 600;
 const MAX_SKILLS = 400;
 
-interface SkillRoot {
+/** One folder of skills a tool reads beside the shared `.agents/skills`, in order of precedence. */
+export interface AgentSkillRoot {
   origin: SkillSummary["origin"];
   scope: SkillSummary["scope"];
   dir: string;
 }
 
 /**
- * Where the skills are read, in order of precedence: those of the project hide the user's
- * when they share a name. Only skill folders are looked at, never any other configuration file.
- * A null home reads the skills of the project alone.
+ * Where the skills are read, in order of precedence: every root of the project precedes every
+ * root of the home, so a skill of the project hides one of the user when they share a name,
+ * whatever folders hold them. The shared folder `.agents/skills` is named here, every tool
+ * reads it; the folders of each tool come from its adapter (`AgentAdapter.skillRoots`). Inside
+ * one origin the shared folder keeps the lead: on a same-name tie of the same origin, the
+ * skill of `.agents/skills` wins over the one of a folder of a tool (the plan orders the roots
+ * so, and the difference from the older file is only the scope of the winner, never its
+ * origin). Only skill folders are looked at, never any other configuration file. A null home
+ * reads the skills of the project alone, the roots of the user among the given ones included.
  */
-function skillRoots(cwd: string | null, home: string | null): SkillRoot[] {
-  const roots: SkillRoot[] = [];
+function skillRoots(cwd: string | null, home: string | null, agentRoots: readonly AgentSkillRoot[] = []): AgentSkillRoot[] {
+  const roots: AgentSkillRoot[] = [];
   if (cwd) {
-    roots.push({ origin: "project", scope: "claude", dir: join(cwd, ".claude", "skills") });
     roots.push({ origin: "project", scope: "agents", dir: join(cwd, ".agents", "skills") });
   }
   if (home) {
-    roots.push({ origin: "user", scope: "claude", dir: join(home, ".claude", "skills") });
     roots.push({ origin: "user", scope: "agents", dir: join(home, ".agents", "skills") });
-    roots.push({ origin: "user", scope: "zcode", dir: join(home, ".zcode", "skills") });
   }
-  return roots;
+  for (const root of agentRoots) {
+    if (root.origin === "project" && !cwd) continue;
+    if (root.origin === "user" && !home) continue;
+    roots.push(root);
+  }
+  // The whole merged list is sorted by origin, and the sort is stable: the shared folder of an
+  // origin stays first, the roots of the tools follow in the order the adapters give them.
+  return [...roots].sort((a, b) => (a.origin === b.origin ? 0 : a.origin === "project" ? -1 : 1));
 }
 
 /** Drops the quotes and the block marker (> or |) that surround a value. */
@@ -102,10 +113,18 @@ export function resolveSkillsFolder(cwd: string | null | undefined): string | nu
   return cwd;
 }
 
-/** The skills available in a project: its own, then those of the user. Sorted by name. A null home reads its own alone. */
-export function listSkills(cwd: string | null, home: string | null = homedir()): SkillSummary[] {
+/**
+ * The skills available in a project: its own, then those of the user. Sorted by name. A null
+ * home reads its own alone. The roots of the tools are given by the caller, taken from the
+ * adapters (`AgentAdapter.skillRoots`): this file names no folder of a tool.
+ */
+export function listSkills(
+  cwd: string | null,
+  home: string | null = homedir(),
+  agentRoots: readonly AgentSkillRoot[] = [],
+): SkillSummary[] {
   const skills = new Map<string, SkillSummary>();
-  for (const root of skillRoots(cwd, home)) {
+  for (const root of skillRoots(cwd, home, agentRoots)) {
     let entries: string[];
     try {
       entries = readdirSync(root.dir);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REPORT_VOCABULARY, type AgentType } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, REPORT_VOCABULARY, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import { summarizeTurnOutput } from "../src/adapters/types";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
@@ -52,10 +52,13 @@ describe("The report signal of a finished answer", () => {
 /** Writes down the order of each turn and answers at once. */
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities;
   public readonly opts: StartTurnOptions[] = [];
 
-  constructor(agentType: AgentType, public readonly acceptsMcpServers?: boolean) {
+  constructor(agentType: AgentType, mcpServers = false) {
     this.agentType = agentType;
+    // Runnable unattended, so the tasks of this file may run it.
+    this.capabilities = { ...DEFAULT_CAPABILITIES, mcpServers, deniedTools: mcpServers, unattended: true };
   }
 
   public async detect() {

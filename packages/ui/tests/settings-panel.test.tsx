@@ -365,6 +365,21 @@ describe("the words of the settings page", () => {
     expect(SETTINGS_STRINGS.fr.keyKeptDesc).toContain("Laisse le champ vide");
   });
 
+  test("say what the switch of confirmation waits for, in both languages", () => {
+    // The switch of Computer Use commands two rules: what the decider judges risky (the
+    // assistant and the sessions of the other tools), and each action of the built-in agent
+    // on the screen. A refusal is never run.
+    expect(SETTINGS_STRINGS.fr.requireApprovalDesc).toBe(
+      "Les actions jug\u00e9es risqu\u00e9es (envoi, suppression, paiement, identifiant) attendent ton accord, et chaque action de l'agent int\u00e9gr\u00e9 sur l'\u00e9cran aussi (ouvrir, cliquer, d\u00e9placer, d\u00e9filer, taper, appuyer sur une touche). Un refus n'est jamais ex\u00e9cut\u00e9.",
+    );
+    expect(SETTINGS_STRINGS.en.requireApprovalDesc).toBe(
+      "Actions judged risky (send, delete, payment, sign-in) wait for your agreement, and so does each action on the screen of the built-in agent (open, click, move, scroll, type, press a key). A refusal is never run.",
+    );
+    // The name of the switch does not move.
+    expect(tr("fr", "computerUseRequireApproval")).toBe("Demander confirmation avant les actions interactives");
+    expect(tr("en", "computerUseRequireApproval")).toBe("Require confirmation before interactive actions");
+  });
+
   test("say how the page saves, under the title of the view", () => {
     expect(tr("fr", "settingsApplyAtOnce")).toBe("Chaque réglage s'applique dès que tu le changes.");
     expect(tr("en", "settingsApplyAtOnce")).toBe("Each setting applies as soon as you change it.");
@@ -690,5 +705,21 @@ describe("settings page and the channels", () => {
     expect(mac).toContain("Computer Use (macOS)");
     expect(mac).not.toContain("Navigateur isolé");
     expect(mac).not.toContain("Coffre-fort");
+  });
+});
+
+describe("settings page and the agents detected", () => {
+  test("says built into the daemon for an agent installed without a binary, and keeps the word of absence for the others", () => {
+    // The built-in agent is its own program: installed, no path, and that is no defect.
+    const page = pane(
+      render("agents", { agents: [{ ...agent("thinny"), binaryPath: null }, agent("hermes", false)] }),
+      "agents",
+    );
+    expect(page).toContain("Intégré au démon");
+    // An agent the daemon did not find keeps the word it showed before.
+    expect(page).toContain("Introuvable");
+    expect(page).not.toContain("Introuvable (");
+    // The word exists in the language of the other page too.
+    expect(SETTINGS_STRINGS.en.agentBinaryBuiltIn).toBe("Built into the daemon");
   });
 });

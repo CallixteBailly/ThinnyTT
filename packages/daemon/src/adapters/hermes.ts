@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -27,6 +27,8 @@ export interface HermesAdapterOptions {
   getBinary?: () => string;
   dbPath?: string;
   useAcp?: boolean;
+  /** The home Hermes keeps its settings under. Defaults to the home of the daemon; a test gives a false one. */
+  home?: string;
 }
 
 interface HermesSessionRow {
@@ -54,15 +56,32 @@ export function hermesTitleSource(raw: string | null | undefined): SessionTitleS
 
 export class HermesAdapter implements AgentAdapter {
   public readonly agentType = "hermes" as const;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: true, // reads the base of Hermes (discoverSessions, this.dbPath).
+    resume: true, // continues a session by `--resume <id>` and by session/load (runViaCli, runViaAcp).
+    streaming: true, // gives the text as it is written (handleCliLine on the stream, applyAcpUpdate on the bridge).
+    thinking: true, // gives the reasoning read in the lines of stream-json (handleCliLine, classifyAgentLine).
+    approvals: false, // asks nothing by default; only the variant under THINNY_HERMES_ACP=1 wires request_permission (runViaAcp).
+    contextGauge: false, // reports no gauge by default; only the variant under THINNY_HERMES_ACP=1 does (runViaAcp).
+    usage: true, // says the tokens read in the lines of the stream (handleCliLine, classifyAgentLine).
+    mcpServers: false, // the MCP servers of a turn are never handed over.
+    deniedTools: false, // the tools denied are never applied.
+    skills: false, // no folder of skills of Hermes is read (skills.ts, skillRoots).
+    unattended: true, // runs a whole turn alone, non-interactive (runViaCli).
+    selfSufficient: false, // needs the Hermes binary installed (startOrContinueTurn).
+  };
   private readonly getBinary: () => string;
   private readonly dbPath: string;
   private readonly useAcp: boolean;
+  private readonly home: string;
   /** Whether the base keeps the parent of a session, asked once and kept for the life of the adapter. */
   private parentColumn: boolean | null = null;
 
   constructor(options: HermesAdapterOptions = {}) {
     this.getBinary = options.getBinary ?? (() => "hermes");
-    this.dbPath = options.dbPath ?? join(homedir(), ".hermes", "state.db");
+    this.home = options.home ?? homedir();
+    this.dbPath = options.dbPath ?? join(this.home, ".hermes", "state.db");
     this.useAcp = options.useAcp ?? process.env.THINNY_HERMES_ACP === "1";
   }
 
@@ -76,6 +95,54 @@ export class HermesAdapter implements AgentAdapter {
       acpAvailable: binaryPath !== null,
       version,
     };
+  }
+
+  /**
+   * The model ids Hermes keeps in its own settings, its default first. Read from
+   * `.hermes/config.yaml` of the home alone: model identifiers, never a token nor a key.
+   * Empty when the file is missing or unreadable.
+   */
+  public localModels(): string[] {
+    const models: string[] = [];
+    try {
+      const path = join(this.home, ".hermes", "config.yaml");
+      if (!existsSync(path)) return models;
+      const lines = readFileSync(path, "utf8").split(/\r?\n/);
+      let inTopLevelModel = false;
+      for (const line of lines) {
+        if (/^model\s*:\s*$/.test(line)) {
+          inTopLevelModel = true;
+          continue;
+        }
+        const inlineMatch = line.match(/^model\s*:\s*["']?([A-Za-z0-9._:/-]+)["']?\s*$/);
+        if (inlineMatch && inlineMatch[1] && !inlineMatch[1].endsWith(":")) {
+          models.push(inlineMatch[1]);
+          inTopLevelModel = false;
+          continue;
+        }
+        if (inTopLevelModel) {
+          if (/^\S/.test(line) && line.trim().length > 0 && !line.trim().startsWith("#")) {
+            inTopLevelModel = false;
+            continue;
+          }
+          const defMatch = line.match(/^\s+default\s*:\s*["']?([A-Za-z0-9._:/-]+)["']?\s*$/);
+          if (defMatch && defMatch[1] && !defMatch[1].endsWith(":")) {
+            models.push(defMatch[1]);
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable local config
+    }
+    return models;
+  }
+
+  /**
+   * The files where Hermes keeps a key or a token, under the home given. Named here alone: no
+   * file outside the adapters decides on them.
+   */
+  public credentialFiles(home: string): string[] {
+    return [join(home, ".hermes", "config.yaml"), join(home, ".hermes", ".env")];
   }
 
   public async discoverSessions(): Promise<DiscoveredSession[]> {

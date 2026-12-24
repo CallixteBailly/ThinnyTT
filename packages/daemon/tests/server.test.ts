@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -10,6 +10,7 @@ import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
 class InstantMockAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;
@@ -359,6 +360,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     let shouldFail = true;
     class FlakyMockAdapter implements AgentAdapter {
       public readonly agentType: AgentType = "claude";
+      public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
       public async detect(): Promise<AgentAvailability> {
         return {

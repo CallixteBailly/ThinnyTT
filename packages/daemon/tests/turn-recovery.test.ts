@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, SessionFailureKind } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type SessionFailureKind } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnCallbacks, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -21,6 +21,8 @@ const T0 = Date.parse("2026-12-17T05:00:00.000Z");
 
 class ScriptedAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly prompts: string[] = [];
   public callbacks: TurnCallbacks | undefined;
   private readonly handler: (opts: StartTurnOptions, callIndex: number) => Promise<TurnResult>;

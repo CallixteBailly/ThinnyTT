@@ -9,7 +9,7 @@ import type {
   ScheduleTiming,
 } from "@thinnytt/shared";
 import { api, type CreateScheduleInput, type UiSession } from "../api";
-import { AGENT_LABELS, labelColon, useLang, useT } from "../i18n";
+import { AGENT_LABELS, labelColon, useLang, useT, type Translate } from "../i18n";
 import { ntr } from "../nodStrings";
 import { formatRelativeTime, sessionSummaryLine } from "../projectUtils";
 import { failureLine } from "../failureLine";
@@ -63,7 +63,16 @@ type RhythmKind = ScheduleTiming["kind"];
 const CUSTOM_FOLDER = "__custom__";
 /** A task about an application rather than a folder: it runs in the workspace of ThinnyTT. */
 export const NO_PROJECT = "__none__";
-const AGENT_TYPES: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+const AGENT_TYPES: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
+
+/** The agents a scheduled task may run, the built-in agent first. Pure, so it stays easy to test. */
+export function scheduleAgentOptions(t: Translate): ConsoleSelectOption[] {
+  return AGENT_TYPES.map((type) => ({
+    value: type,
+    label: type === "acp" ? t("acpCustomLabel") : AGENT_LABELS[type],
+  }));
+}
+
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
 const RUNS_SHOWN = 8;
 
@@ -415,14 +424,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
     if (formOpen) formRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [formOpen]);
 
-  const agentOptions = useMemo<ConsoleSelectOption[]>(
-    () =>
-      AGENT_TYPES.map((type) => ({
-        value: type,
-        label: type === "acp" ? t("acpCustomLabel") : AGENT_LABELS[type],
-      })),
-    [t]
-  );
+  const agentOptions = useMemo<ConsoleSelectOption[]>(() => scheduleAgentOptions(t), [t]);
   const projectOptions = useMemo<ConsoleSelectOption[]>(
     () => [
       ...projects.map((project) => ({ value: project.id, label: project.name })),

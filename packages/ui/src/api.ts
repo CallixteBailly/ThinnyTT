@@ -6,8 +6,10 @@ import type { SubagentDefinition, SubagentDraft, SubagentPatch, SubagentExportTo
 import type {
   ActionStatus,
   AgentAvailability,
+  AgentMatrixEntry,
   AgentTier,
   AgentType,
+  AgentsPayload,
   ApprovalRequest,
   AssistantFact,
   AssistantMemoryPayload,
@@ -1449,6 +1451,15 @@ export const api = {
 
   async getModelsCatalog(): Promise<ModelsCatalogPayload> {
     return requestJson<ModelsCatalogPayload>("/api/models");
+  },
+
+  /**
+   * The matrix of the capabilities, one entry by agent: what the daemon found of it, and what its
+   * adapter declares it does in ThinnyTT.
+   */
+  async getAgents(): Promise<AgentMatrixEntry[]> {
+    const payload = (await requestJson<AgentsPayload>("/api/agents")) as AgentsPayload;
+    return payload.agents;
   },
 
   /** The specialists the daemon wrote for the lines of work met so far, and what each tool starts with. With a project, also who its sessions invited, and how much each worked. */

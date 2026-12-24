@@ -45,6 +45,7 @@ import {
   normalizeDashboardTheme,
   normalizeDigitsSetting,
   normalizeAutoCompactPercent,
+  normalizeThinnyApprovals,
   normalizeTurnIdleTimeoutMinutes,
   normalizeExperienceMode,
   normalizeMemoryArea,
@@ -3769,6 +3770,9 @@ export class ThinnyDatabase {
         openConnectorAdded: normalizeOpenConnectorAddedSetting(parsed.openConnectorAdded),
         byokFlash: normalizeRouteSlotBinding(parsed.byokFlash, DEFAULT_SETTINGS.byokFlash),
         byokDeep: normalizeRouteSlotBinding(parsed.byokDeep, DEFAULT_SETTINGS.byokDeep),
+        // Read again on each read: a row written by hand cannot give the built-in agent a setting of another type.
+        thinnyApprovals: normalizeThinnyApprovals(parsed.thinnyApprovals),
+        thinnyModel: typeof parsed.thinnyModel === "string" ? parsed.thinnyModel : "",
         // Read again on each read: a row written by hand keeps no provider the page would refuse, and
         // the endpoint kept before the list existed still has its provider.
         byokCustomProviders: normalizeByokCustomProviders(parsed.byokCustomProviders, parsed.byokCustomBaseUrl),
@@ -3845,6 +3849,8 @@ export class ThinnyDatabase {
     // On unless the owner switched it off.
     merged.projectMemory = merged.projectMemory !== false;
     merged.autoCompactPercent = normalizeAutoCompactPercent(merged.autoCompactPercent);
+    merged.thinnyApprovals = normalizeThinnyApprovals(merged.thinnyApprovals);
+    merged.thinnyModel = typeof merged.thinnyModel === "string" ? merged.thinnyModel : "";
     merged.hooksEnabled = merged.hooksEnabled !== false;
     merged.turnIdleTimeoutMinutes = normalizeTurnIdleTimeoutMinutes(merged.turnIdleTimeoutMinutes);
     // On unless the owner switched it off.

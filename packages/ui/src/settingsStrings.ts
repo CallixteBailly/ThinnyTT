@@ -377,6 +377,42 @@ export const SETTINGS_STRINGS = {
       "Ce qui lance chaque agent : un nom cherché dans le PATH de ce Mac, ou le chemin complet d'un fichier. Le tableau dit ce que la détection en a fait.",
     codexReadOnlyNote:
       "Codex est lu depuis son app : ThinnyTT affiche ses conversations et ne lance aucun tour dedans.",
+    agentBinaryBuiltIn: "Intégré au démon",
+    // Agents : la matrice de ce que chaque agent fait, une ligne par capacité
+    agentMatrixSection: "Ce que fait chaque agent",
+    agentMatrixDesc:
+      "Lu depuis ce que chaque adaptateur déclare. Un tiret est une porte fermée, pas une promesse.",
+    capDiscovery: "Trouve les sessions de son propre outil",
+    capResume: "Reprend une session déjà commencée",
+    capStreaming: "Donne le texte de sa réponse au fil de l'eau",
+    capThinking: "Montre son raisonnement",
+    capApprovals: "Demande avant une action sensible",
+    capContextGauge: "Dit l'usage de son contexte",
+    capUsage: "Dit les jetons utilisés",
+    capMcpServers: "Prend les outils de ThinnyTT",
+    capDeniedTools: "Respecte les outils refusés",
+    capSkills: "Charge ses propres compétences",
+    capUnattended: "Lance seule une tâche planifiée",
+    capSelfSufficient: "Ne demande aucun autre outil installé",
+    capYes: "oui",
+    capNo: "non",
+    agentMatrixUnavailable: "La liste des agents n'a pas pu être lue.",
+    // Le mot court d'un agent présent sur ce Mac mais privé du modèle de l'assistant, et la ligne
+    // qui l'explique sous la matrice, avec la sortie de secours quand la page ne peut pas ouvrir
+    // Fournisseurs elle-même.
+    noModelStatus: "Pas de modèle",
+    noModelMatrixNote:
+      "Aucun modèle n'est configuré pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil installé.",
+    noModelMatrixGo: "Ouvre Fournisseurs dans la colonne à gauche",
+    // Agents : l'agent intégré de ThinnyTT, ses demandes d'accord et son modèle
+    builtinSection: "L'agent intégré",
+    builtinApprovalsLabel: "Avant de quitter le projet",
+    builtinApprovalsAsk: "Me demander",
+    builtinApprovalsNever: "Ne jamais demander (les refus restent)",
+    builtinApprovalsDesc:
+      "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé. Un script du projet (make, npm test) tourne tel quel.",
+    builtinModelLabel: "Modèle de l'agent intégré",
+    builtinModelDesc: "Le modèle de l'assistant",
     agentProgramLabel: "Programme de {agent}",
     agentNodeProgram: "Programme Node.js",
     agentNodeProgramDesc: "Le programme Node.js qui lance ZCode.",
@@ -414,8 +450,10 @@ export const SETTINGS_STRINGS = {
     deciderModeModel: "Modèle",
     deciderModeLocal: "Hors ligne",
     deciderModeDesc: "Le modèle juge en priorité, avec repli hors ligne.",
+    // Deux règles tiennent à ce réglage : ce que le décideur juge risqué (l'assistant et les
+    // sessions des autres outils), et chaque action sur l'écran de l'agent intégré.
     requireApprovalDesc:
-      "Les actions jugées risquées (envoi, suppression, paiement, identifiant) attendent ton accord.",
+      "Les actions jugées risquées (envoi, suppression, paiement, identifiant) attendent ton accord, et chaque action de l'agent intégré sur l'écran aussi (ouvrir, cliquer, déplacer, défiler, taper, appuyer sur une touche). Un refus n'est jamais exécuté.",
     permissionDesc:
       "Accès que macOS accorde à ThinnyTT. À accorder dans Réglages Système tant qu'il est requis.",
     // Projets : what a project works with, and what is kept about it
@@ -863,6 +901,41 @@ export const SETTINGS_STRINGS = {
       "What launches each agent: a name looked up in the PATH of this Mac, or the full path of a file. The table says what the detection made of it.",
     codexReadOnlyNote:
       "Codex is read from its app: ThinnyTT shows its conversations and starts no turn in it.",
+    agentBinaryBuiltIn: "Built into the daemon",
+    // Agents: the matrix of what each agent does, one line by capability
+    agentMatrixSection: "What each agent does",
+    agentMatrixDesc: "Read from what each adapter declares. A dash is a gate closed, not a promise.",
+    capDiscovery: "Finds the sessions of its own tool",
+    capResume: "Continues an earlier session",
+    capStreaming: "Streams its answer",
+    capThinking: "Shows its reasoning",
+    capApprovals: "Asks before a sensitive action",
+    capContextGauge: "Reports its context use",
+    capUsage: "Reports its tokens",
+    capMcpServers: "Takes the tools of ThinnyTT",
+    capDeniedTools: "Honors the tools denied",
+    capSkills: "Loads its own skills",
+    capUnattended: "Runs a scheduled task alone",
+    capSelfSufficient: "Needs no other tool installed",
+    capYes: "yes",
+    capNo: "no",
+    agentMatrixUnavailable: "The list of agents could not be read.",
+    // The short word for an agent this Mac has but that waits for the model of the assistant, and
+    // the line under the matrix that says it, with the way out when the page cannot open
+    // Providers itself.
+    noModelStatus: "No model",
+    noModelMatrixNote:
+      "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
+    noModelMatrixGo: "Open Providers in the column at the left",
+    // Agents: the built-in agent of ThinnyTT, its approvals and its model
+    builtinSection: "The built-in agent",
+    builtinApprovalsLabel: "Before it leaves the project",
+    builtinApprovalsAsk: "Ask me",
+    builtinApprovalsNever: "Never ask (refusals stay)",
+    builtinApprovalsDesc:
+      "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run. A script of the project (make, npm test) runs as it is.",
+    builtinModelLabel: "Model of the built-in agent",
+    builtinModelDesc: "The model of the assistant",
     agentProgramLabel: "Program of {agent}",
     agentNodeProgram: "Node.js program",
     agentNodeProgramDesc: "The Node.js program that launches ZCode.",
@@ -899,8 +972,10 @@ export const SETTINGS_STRINGS = {
     deciderModeModel: "Model",
     deciderModeLocal: "Offline",
     deciderModeDesc: "The model judges first, with an offline fallback.",
+    // Two rules hang on this setting: what the decider judges risky (the assistant and the
+    // sessions of the other tools), and each action on the screen of the built-in agent.
     requireApprovalDesc:
-      "Actions judged risky (send, delete, payment, sign-in) wait for your agreement.",
+      "Actions judged risky (send, delete, payment, sign-in) wait for your agreement, and so does each action on the screen of the built-in agent (open, click, move, scroll, type, press a key). A refusal is never run.",
     permissionDesc:
       "An access macOS grants to ThinnyTT. Grant it in System Settings while it is required.",
     // Projects: what a project works with, and what is kept about it

@@ -796,6 +796,9 @@ const dict = {
     acpCommandLabel: "Commande ACP personnalis\u00e9e",
     acpCommandPlaceholder: "ex. opencode acp ou codex --acp",
     acpCustomLabel: "ACP personnalis\u00e9",
+    thinnyNoModelReason:
+      "Aucun mod\u00e8le configur\u00e9 pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant.",
+    thinnyUnavailable: "Indisponible",
     notConfigured: "Non configur\u00e9",
     computerUseSection: "Computer Use (macOS)",
     enableComputerUse: "Activer Computer Use (clics, clavier, apps, captures)",
@@ -2156,6 +2159,8 @@ const dict = {
     acpCommandLabel: "Custom ACP command",
     acpCommandPlaceholder: "e.g. opencode acp or codex --acp",
     acpCustomLabel: "Custom ACP",
+    thinnyNoModelReason: "No model configured for the agent of ThinnyTT. Choose a provider for the assistant.",
+    thinnyUnavailable: "Unavailable",
     notConfigured: "Not configured",
     computerUseSection: "Computer Use (macOS)",
     enableComputerUse: "Enable Computer Use (clicks, keyboard, apps, screenshots)",
@@ -2751,6 +2756,7 @@ export const STATUS_LABELS: Record<SessionStatus, TKey> = {
 };
 
 export const AGENT_LABELS: Record<AgentType, string> = {
+  thinny: "ThinnyTT",
   claude: "Claude",
   zcode: "ZCode",
   hermes: "Hermes",

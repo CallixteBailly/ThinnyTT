@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ServerEvent } from "@thinnytt/shared";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import {
   bridgeCompactionReport,
@@ -423,6 +423,7 @@ describe("the adapter of Claude Code", () => {
 /** An agent that ends its turn at once, then says it compacted the context: nothing real is launched. */
 class NotingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
   /** The line each turn was given. */
   public readonly percents: Array<number | null | undefined> = [];
 

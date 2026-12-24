@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ScheduleRecord, ScheduleRun, ScheduleTiming, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ScheduleRecord, type ScheduleRun, type ScheduleTiming, type ServerEvent } from "@thinnytt/shared";
 import { buildToolResultEvent, type AgentAdapter, type StartTurnOptions, type TurnHandle, type TurnMessageEvent, type TurnResult } from "../src/adapters/types";
 import { isSessionCommand, parseCommand, SESSION_COMMANDS } from "../src/commands";
 import { ThinnyDatabase } from "../src/db";
@@ -11,10 +11,13 @@ import { nextRunAt, normalizeScheduleTiming, ScheduleRunner, type ScheduleDelive
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import { withClosingNote } from "../src/task-recap";
 import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
+import { QuietAdapter } from "./support/quietServer";
 
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly prompts: string[] = [];
   private callbacks: StartTurnOptions["callbacks"] | null = null;
   private settle: ((result: TurnResult) => void) | null = null;
@@ -82,6 +85,23 @@ class HeldAdapter implements AgentAdapter {
 
 /** Ends a turn and waits until the daemon has written its outcome. */
 const settleTurn = () => Bun.sleep(30);
+
+/**
+ * The five agents these tests do not drive, handed in quiet beside the one they hold. Without
+ * them the constructor builds the real adapters of the other agents, and `init()` probes the
+ * disk for each, up to four seconds a probe: under the load of three agents, one late probe put
+ * a case past its timeout. A quiet adapter answers its detection at once and spawns nothing.
+ */
+function quietOthers(): Partial<Record<AgentType, QuietAdapter>> {
+  return {
+    zcode: new QuietAdapter("zcode"),
+    hermes: new QuietAdapter("hermes"),
+    acp: new QuietAdapter("acp"),
+    // Read without driving it, as the real one: no schedule may be given to it.
+    codex: new QuietAdapter("codex", { discovery: true, unattended: false }),
+    thinny: new QuietAdapter("thinny"),
+  };
+}
 
 let orchestrator: ThinnyOrchestrator | null = null;
 let handle: DaemonServerHandle | null = null;
@@ -152,7 +172,7 @@ describe("Slash commands of the composer", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude: adapter },
+      adapters: { claude: adapter, ...quietOthers() },
     });
     await orchestrator.init();
     const { session } = await orchestrator.createSession({
@@ -222,7 +242,7 @@ describe("Slash commands of the composer", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude: adapter },
+      adapters: { claude: adapter, ...quietOthers() },
     });
     await orchestrator.init();
     const { session, turnPromise } = await orchestrator.createSession({
@@ -250,7 +270,7 @@ describe("Session objective, full output, commands and search over HTTP", () => 
     tempDirs.push(uiDir);
     const adapter = new HeldAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter } });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter, ...quietOthers() } });
     handle = await createDaemonServer({ port: 0, writeDaemonJson: false, uiDir, orchestrator });
 
     const created = await help(handle, "/api/sessions", {
@@ -396,6 +416,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: (event) => events.push(event),
       deliver: async () => outcome,
     });
@@ -494,6 +516,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -546,7 +570,7 @@ describe("Scheduled tasks", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude: adapter },
+      adapters: { claude: adapter, ...quietOthers() },
       now: () => clock,
     });
     await orchestrator.init();
@@ -611,7 +635,7 @@ describe("Scheduled tasks", () => {
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
-      adapters: { claude: adapter },
+      adapters: { claude: adapter, ...quietOthers() },
       now: () => clock,
     });
     await orchestrator.init();
@@ -669,7 +693,7 @@ describe("Scheduled tasks", () => {
     const adapter = new HeldAdapter("claude");
     const db = new ThinnyDatabase(":memory:");
     let clock = Date.parse("2026-12-03T10:00:00Z");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter }, now: () => clock });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters: { claude: adapter, ...quietOthers() }, now: () => clock });
     handle = await createDaemonServer({ port: 0, writeDaemonJson: false, uiDir, orchestrator });
 
     const wsEvents: ServerEvent[] = [];
@@ -758,6 +782,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -794,6 +820,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -821,6 +849,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async () => ({ sessionId: "session-1" }),
     });
@@ -849,6 +879,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -875,6 +907,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async () => ({ sessionId: "session-1" }),
     });

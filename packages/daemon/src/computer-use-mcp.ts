@@ -1,4 +1,5 @@
 import { computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
+import { isMutatingComputerUseAction } from "./computer-use";
 import { THINNY_TOOL_SCHEMAS } from "./thinny-tools";
 import { COMPUTER_USE_MCP_NAME, requestComputerUse, type ComputerUseIpcReply, type ComputerUseIpcRequest } from "./computer-use-ipc";
 
@@ -6,6 +7,22 @@ import { COMPUTER_USE_MCP_NAME, requestComputerUse, type ComputerUseIpcReply, ty
 const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
 const SERVER_NAME = COMPUTER_USE_MCP_NAME;
 const SERVER_VERSION = "0.1.0";
+
+/**
+ * Whether one tool of this server acts on the screen of the user, known from
+ * the name of the tool alone. A tool of one action acts when its action
+ * mutates the screen (`isMutatingComputerUseAction` of `computer-use.ts`);
+ * `computer_batch` acts whenever one of its steps can, and a step of a batch
+ * can act. The tools that only read (status, screenshot, the lists of apps
+ * and windows, the reading of the interface, the search of elements) do not.
+ * The tools of the server are exactly those `computerUseToolSchemas()` holds;
+ * a name outside them does not act.
+ */
+export function computerUseMcpToolMutates(toolName: string): boolean {
+  if (toolName === "computer_batch") return true;
+  const request = computerRequestFromTool(toolName, {});
+  return request !== null && isMutatingComputerUseAction(request.action);
+}
 
 /** What the agent reads about this server when it connects. */
 const INSTRUCTIONS = [

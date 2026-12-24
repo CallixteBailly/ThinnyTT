@@ -137,16 +137,16 @@ describe("the mode of Computer Use on the page Contrôle du Mac", () => {
     ).toBe(true);
   });
 
-  test("the switch of confirmation says what a risky action waits for", () => {
+  test("the switch of confirmation says what a risky action waits for, and each action of the built-in agent", () => {
     const html = renderPane();
     expect(
       html.includes(
-        "Les actions jugées risquées (envoi, suppression, paiement, identifiant) attendent ton accord.",
+        "Les actions jugées risquées (envoi, suppression, paiement, identifiant) attendent ton accord, et chaque action de l'agent intégré sur l'écran aussi (ouvrir, cliquer, déplacer, défiler, taper, appuyer sur une touche). Un refus n'est jamais exécuté.",
       ),
     ).toBe(true);
     expect(
       renderPane({ lang: "en" }).includes(
-        "Actions judged risky (send, delete, payment, sign-in) wait for your agreement.",
+        "Actions judged risky (send, delete, payment, sign-in) wait for your agreement, and so does each action on the screen of the built-in agent (open, click, move, scroll, type, press a key). A refusal is never run.",
       ),
     ).toBe(true);
   });

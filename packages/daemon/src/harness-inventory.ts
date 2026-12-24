@@ -1,3 +1,6 @@
+// Guard exception (tests/agent-knowledge): this file names the private folders of the tools on
+// purpose. The inventory lists the items of every tool, so it walks the folder of each one;
+// that listing is its function, not a decision on a feature.
 import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import type {

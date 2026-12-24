@@ -10,6 +10,7 @@ import {
   DEFAULT_DAEMON_PORT,
   PROJECTS_BATCH_MAX,
   isByokCustomProviderId,
+  isReadOnlyAgent,
   normalizeByokCustomBaseUrl,
   normalizeByokCustomName,
   normalizeByokModelIds,
@@ -17,6 +18,7 @@ import {
   normalizeMemoryStage,
   normalizeRuleCategory,
   type AgentType,
+  type AgentsPayload,
   type AssistantMemoryPayload,
   type ByokCustomProvider,
   type ComputerUseActionRequest,
@@ -67,6 +69,7 @@ import { ThinnyDatabase } from "./db";
 import { JarvisSupervisor } from "./jarvis";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
 import { buildModelsCatalog } from "./models-catalog";
+import { builtinModel } from "./thinny-agent/model-route";
 import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
 import { commandDraft, hookDraft } from "./automations";
@@ -550,6 +553,8 @@ export async function createDaemonServer(
     orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
     // The same model writes the profile of a specialist the first time an order needs one.
     orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+    // The built-in agent runs on the route of the chat of the same assistant.
+    orchestrator.assistantRoute = () => jarvis.chatModelRoute();
     // D15: the decider asks its questions on the lane of the assistant too, without tools.
     orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
   }
@@ -575,6 +580,7 @@ export async function createDaemonServer(
       });
   if (followUps) {
     jarvis.followUps = followUps;
+    followUps.start();
   }
   // The model requests read their keys in the environment of the daemon: the key saved in the
   // settings is put there at start. A server created without a store (a test, an isolated
@@ -1451,15 +1457,11 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "An order is needed" }, 400);
     }
     // A tool an unknown name would reach no adapter for: refused before anything reads it. The
-    // mapped record binds the names to the union: a tool added to `AgentType` without a line here
-    // is a compile error, never a 400 to a tool the daemon has. Codex starts no turn: no order is
-    // previewed for it.
-    const agentTools: { [K in Exclude<AgentType, "codex">]: K } = {
-      claude: "claude",
-      zcode: "zcode",
-      hermes: "hermes",
-      acp: "acp",
-    };
+    // names are those of the agents the orchestrator holds, less the agents ThinnyTT reads without
+    // driving them (READ_ONLY_AGENTS): no order is previewed for a session of one of them.
+    const agentTools = Object.fromEntries(
+      orchestrator.agentTypes().filter((type) => !isReadOnlyAgent(type)).map((type) => [type, type]),
+    ) as { [K in AgentType]?: K };
     const agentType = typeof body.agentType === "string" ? body.agentType : undefined;
     if (agentType !== undefined && !(Object.values(agentTools) as string[]).includes(agentType)) {
       return jsonResponse(req, { error: "agentType must be one of the tools" }, 400);
@@ -1787,7 +1789,7 @@ async function handleApiRequest(
       if (resource === "hooks") {
         if (!id && method === "GET") return jsonResponse(req, { hooks: store.hooks() });
         if (!id && method === "POST") {
-          const hook = store.saveHook(hookDraft(db, await parseJsonBody(req), "by hand"));
+          const hook = store.saveHook(hookDraft(db, await parseJsonBody(req), "by hand", undefined, orchestrator.unattendedAgents()));
           return jsonResponse(req, { hook }, 201);
         }
         if (id) {
@@ -1795,7 +1797,7 @@ async function handleApiRequest(
           const hook = store.hook(id);
           if (!hook) return missing("Hook not found");
           if (method === "GET") return jsonResponse(req, { hook, fires: store.fires(id) });
-          if (body) return jsonResponse(req, { hook: store.saveHook(hookDraft(db, body, "by hand", hook)) });
+          if (body) return jsonResponse(req, { hook: store.saveHook(hookDraft(db, body, "by hand", hook, orchestrator.unattendedAgents())) });
           if (method === "DELETE") return jsonResponse(req, { hook: store.deleteHook(id) });
         }
       } else {
@@ -1804,7 +1806,7 @@ async function handleApiRequest(
           return jsonResponse(req, { commands: [...SESSION_COMMANDS, ...custom] });
         }
         if (!id && method === "POST") {
-          const command = store.saveCommand(commandDraft(db, await parseJsonBody(req), "by hand"));
+          const command = store.saveCommand(commandDraft(db, await parseJsonBody(req), "by hand", undefined, orchestrator.unattendedAgents()));
           return jsonResponse(req, { command }, 201);
         }
         if (id === "import" && method === "POST") {
@@ -1816,7 +1818,7 @@ async function handleApiRequest(
           const body = method === "PATCH" ? await parseJsonBody(req) : null;
           const command = store.command(id);
           if (!command) return missing("Command not found");
-          if (body) return jsonResponse(req, { command: store.saveCommand(commandDraft(db, body, "by hand", command)) });
+          if (body) return jsonResponse(req, { command: store.saveCommand(commandDraft(db, body, "by hand", command, orchestrator.unattendedAgents())) });
           if (method === "DELETE") return jsonResponse(req, { command: store.deleteCommand(id) });
         }
       }
@@ -1840,6 +1842,11 @@ async function handleApiRequest(
       const msg = err instanceof Error ? err.message : "Failed to run the command";
       return jsonResponse(req, { error: msg }, msg.includes("not found") ? 404 : 400);
     }
+  }
+
+  // The matrix of the agents: what the daemon found of each, and what its adapter declares.
+  if (method === "GET" && pathname === "/api/agents") {
+    return jsonResponse(req, { agents: await orchestrator.agentMatrix() } satisfies AgentsPayload);
   }
 
   // Scheduled tasks
@@ -1995,7 +2002,8 @@ async function handleApiRequest(
   if (method === "GET" && pathname === "/api/skills") {
     try {
       const folder = resolveSkillsFolder(url.searchParams.get("cwd"));
-      return jsonResponse(req, { cwd: folder, skills: listSkills(folder) });
+      // The roots of the tools come from the adapters, through the orchestrator.
+      return jsonResponse(req, { cwd: folder, skills: listSkills(folder, undefined, orchestrator.agentSkillRoots(folder)) });
     } catch (err) {
       return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid folder" }, 400);
     }
@@ -2068,6 +2076,8 @@ async function handleApiRequest(
         hermes: [...toolModels("hermes")],
         acp: [],
         codex: [],
+        // No preset: the models of the built-in agent come from its route (see GET /api/models).
+        thinny: [],
       },
       ...(projectId ? { use: orchestrator.db.specialistUseOf(projectId) } : {}),
     } satisfies SpecialistsOverview);
@@ -2485,7 +2495,21 @@ async function handleApiRequest(
 
   // Models catalog (presets + locally detected model names, never secrets)
   if (method === "GET" && pathname === "/api/models") {
-    return jsonResponse(req, buildModelsCatalog(await secrets.saved()));
+    // The models of the built-in agent: the one its route runs on, and that alone. None when no
+    // route is configured. The key stays behind: the route is read for the model name only.
+    const settings = orchestrator.db.getSettings();
+    const route = await jarvis.chatModelRoute();
+    const builtin = route ? [builtinModel(route, settings.thinnyModel)].filter(Boolean) : [];
+    // The models each tool keeps in its own settings come from the adapters, through the
+    // orchestrator. The server itself reads no file of a tool.
+    return jsonResponse(
+      req,
+      buildModelsCatalog({
+        assistantKeySaved: await secrets.saved(),
+        builtinModels: builtin,
+        agents: orchestrator.adaptersForCatalog(),
+      }),
+    );
   }
 
   // Computer Use (macOS Accessibility & Screen Recording)
@@ -2617,7 +2641,12 @@ async function handleApiRequest(
     let agents = orchestrator.getSnapshot().agents;
     if (
       (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||
-      body.agentBinaries !== undefined
+      body.agentBinaries !== undefined ||
+      // A change of the route of the assistant turns the built-in agent on or off: read it again.
+      body.jarvisProvider !== undefined ||
+      body.jarvisModel !== undefined ||
+      body.jarvisBaseUrl !== undefined ||
+      body.byokEnabled !== undefined
     ) {
       agents = await orchestrator.listAgents(true);
     }

@@ -1,4 +1,4 @@
-import type { AgentAvailability, AgentType } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, AgentType } from "@thinnytt/shared";
 import {
   buildToolCallEvent,
   buildToolResultEvent,
@@ -8,6 +8,7 @@ import {
   truncateSummary,
   type AgentAdapter,
   type DiscoveredSession,
+  type McpServerSpec,
   type StartTurnOptions,
   type TurnCallbacks,
   type TurnHandle,
@@ -195,7 +196,7 @@ export class AcpClient {
 
   public async newSession(
     cwd: string,
-    mcpServers: unknown[] = [],
+    mcpServers: StdioMcpServer[] = [],
   ): Promise<{ sessionId: string; [key: string]: unknown }> {
     return this.request<{ sessionId: string; [key: string]: unknown }>("session/new", {
       cwd,
@@ -206,7 +207,7 @@ export class AcpClient {
   public async loadSession(
     sessionId: string,
     cwd: string,
-    mcpServers: unknown[] = [],
+    mcpServers: StdioMcpServer[] = [],
   ): Promise<Record<string, unknown>> {
     return this.request<Record<string, unknown>>("session/load", {
       sessionId,
@@ -608,8 +609,46 @@ export function extractAcpUpdateText(params: Record<string, unknown>): {
   return { delta: null, toolName: null, toolInput: null };
 }
 
+/**
+ * One server of MCP of a turn, in the shape the ACP protocol writes it
+ * (`StdioMcpServer`): a name, the program to run, its arguments.
+ */
+export interface StdioMcpServer {
+  name: string;
+  command: string;
+  args: string[];
+}
+
+/**
+ * The servers of a turn in the shape the ACP protocol writes them
+ * (`StdioMcpServer`), with a copy of the args: the request the adapter sends
+ * must not share the arrays of its caller.
+ */
+function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): StdioMcpServer[] {
+  return (servers ?? []).map((server) => ({
+    name: server.name,
+    command: server.command,
+    args: [...server.args],
+  }));
+}
+
 export class AcpAgentAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: false, // answers an empty list (discoverSessions).
+    resume: true, // continues a session by session/load (startOrContinueTurn).
+    streaming: true, // gives the text as it is written (agent_message_chunk through applyAcpUpdate).
+    thinking: true, // gives the reasoning apart from the answer (agent_thought_chunk through applyAcpUpdate).
+    approvals: true, // session/request_permission asked to the owner (onRequestPermission).
+    contextGauge: true, // usage_update says how much of the window is used (parseAcpUpdate, applyAcpUpdate).
+    usage: false, // the updates of this protocol carry no token usage.
+    mcpServers: true, // the servers of the turn are written in session/new and session/load (startOrContinueTurn).
+    deniedTools: false, // the tools denied are never applied.
+    skills: false, // no folder of skills of the agent is read.
+    unattended: true, // drives a whole session alone, headless (startOrContinueTurn).
+    selfSufficient: false, // needs the command of the agent configured (startOrContinueTurn).
+  };
   private readonly getCommand: () => string[];
 
   constructor(options?: { agentType?: AgentType; getCommand?: () => string[] }) {
@@ -679,6 +718,8 @@ export class AcpAgentAdapter implements AgentAdapter {
 
       const chunks: string[] = [];
       const toolNames = new Map<string, string>();
+      // The servers of MCP the turn carries (the daemon's Computer Use today), in the shape of the protocol.
+      const mcpServers = mcpServersForProtocol(opts.mcpServers);
       try {
         client = new AcpClient({
           command: cmd,
@@ -705,14 +746,14 @@ export class AcpAgentAdapter implements AgentAdapter {
         await client.initialize();
         if (opts.nativeSessionId) {
           try {
-            await client.loadSession(opts.nativeSessionId, opts.cwd);
+            await client.loadSession(opts.nativeSessionId, opts.cwd, mcpServers);
             activeAcpSessionId = opts.nativeSessionId;
           } catch {
-            const created = await client.newSession(opts.cwd);
+            const created = await client.newSession(opts.cwd, mcpServers);
             activeAcpSessionId = created.sessionId;
           }
         } else {
-          const created = await client.newSession(opts.cwd);
+          const created = await client.newSession(opts.cwd, mcpServers);
           activeAcpSessionId = created.sessionId;
         }
 

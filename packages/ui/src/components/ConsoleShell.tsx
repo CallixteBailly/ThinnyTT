@@ -446,6 +446,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               <ConsoleSelect
                 value={projectAgent}
                 options={[
+                  { value: "thinny", label: AGENT_LABELS.thinny },
                   { value: "claude", label: "Claude" },
                   { value: "zcode", label: "ZCode" },
                   { value: "hermes", label: "Hermes" },

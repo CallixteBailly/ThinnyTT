@@ -38,7 +38,7 @@ type SpecialistPatch = Parameters<typeof api.updateSpecialist>[1];
 const MODEL_TOOLS: readonly AgentType[] = ["claude", "zcode", "hermes"];
 
 /** What is offered before the daemon answered: the choice by tier alone. */
-const NO_MODELS: SpecialistsOverview["models"] = { claude: [], zcode: [], hermes: [], acp: [], codex: [] };
+const NO_MODELS: SpecialistsOverview["models"] = { claude: [], zcode: [], hermes: [], acp: [], codex: [], thinny: [] };
 
 /** Forgotten specialists shown at the end of the list: the others are counted. */
 const FORGOTTEN_SHOWN = 5;

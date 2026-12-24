@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 import { closeSync, existsSync, openSync, readdirSync, readSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import type { AgentAvailability, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
 import {
   normalizeTimestamp,
   stringifyToolInput,
@@ -537,6 +538,8 @@ export interface CodexAdapterOptions {
 
 export class CodexAdapter implements AgentAdapter {
   public readonly agentType = "codex" as const;
+  /** Read alone, so one flag stands: the rest would need a turn, and none is started in Codex. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, discovery: true };
   private readonly codexHome: string;
   private readonly appPaths: readonly string[];
   private readonly recentLimit: number;

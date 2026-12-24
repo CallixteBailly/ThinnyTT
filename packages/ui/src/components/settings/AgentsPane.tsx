@@ -1,14 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AGENT_MODEL_PRESETS,
   DEFAULT_SETTINGS,
   TURN_IDLE_LINES,
+  type AgentMatrixEntry,
   type AgentModelMap,
   type AgentType,
   type ThinnySettings,
 } from "@thinnytt/shared";
+import { api } from "../../api";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { str } from "../../settingsStrings";
+import { CapabilityMatrix } from "./CapabilityMatrix";
 import { SubagentsGroup } from "./SubagentsGroup";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
@@ -44,6 +47,7 @@ function withModel(
     hermes: models?.hermes ?? "",
     acp: models?.acp ?? "",
     codex: models?.codex ?? "",
+    thinny: models?.thinny ?? "",
     [agent]: value,
   };
 }
@@ -60,9 +64,10 @@ export function withProgram(
 /**
  * The page Agents: the agent a new session starts with, the model each agent starts with, the
  * command of the ACP agent, the programs that launch them, what the daemon found, how the
- * sessions run, and the specialists.
+ * sessions run, what each agent declares (with one line when an agent waits for the model of the
+ * assistant), the built-in agent (its approvals and its model), and the specialists.
  */
-export const AgentsPane: React.FC = () => {
+export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenProviders }) => {
   const t = useT();
   const lang = useLang();
   const [subagentRevision, setSubagentRevision] = useState(0);
@@ -89,6 +94,34 @@ export const AgentsPane: React.FC = () => {
     !(wanted.agentType === "acp" && !acpCommand.trim());
   // Codex is read from its app: the table of the detection says so under its heading, once found.
   const codexInstalled = agents.some((agent) => agent.agentType === "codex" && agent.installed);
+
+  // What each agent declares it does, read from the daemon while the pane shows. Until it
+  // answered, the group holds nothing: the table of the detection above still says what it found.
+  const [matrix, setMatrix] = useState<AgentMatrixEntry[]>([]);
+  const [matrixUnavailable, setMatrixUnavailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api
+      .getAgents()
+      .then((entries) => {
+        if (live) setMatrix(entries);
+      })
+      .catch(() => {
+        // The daemon did not answer: the group says so in one line, and nothing else moves.
+        if (live) setMatrixUnavailable(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The reason the daemon gave an agent of the matrix, or null while it has not answered. The
+  // list of the detection carries no reason: the table joins on the type of the agent to read it.
+  const matrixReasonOf = (type: AgentType): string | null =>
+    matrix.find((entry) => entry.agentType === type)?.reason ?? null;
+  // An agent of the matrix waits for the model of the assistant: the page says it in one line,
+  // with the way out.
+  const matrixWaitsForModel = matrix.some((entry) => entry.reason === "no-model");
 
   return (
     <div className="settings-column">
@@ -230,21 +263,38 @@ export const AgentsPane: React.FC = () => {
                 ) : (
                   agents.map((agent) => {
                     const unconfiguredAcp = agent.agentType === "acp" && !agent.installed && !acpCommand.trim();
+                    // The daemon found the agent but it waits for the model of the assistant:
+                    // the status says what it waits for, and waits quietly, without an error.
+                    const waitsForModel = !agent.installed && matrixReasonOf(agent.agentType) === "no-model";
                     return (
                       <tr key={agent.agentType}>
                         <td>{agentLabel(agent.agentType, t)}</td>
                         <td>
                           <span
                             className={
-                              agent.installed ? "t-completed" : unconfiguredAcp ? "t-idle" : "t-error"
+                              agent.installed ? "t-completed" : unconfiguredAcp || waitsForModel ? "t-idle" : "t-error"
                             }
                           >
-                            {agent.installed ? t("installed") : unconfiguredAcp ? t("notConfigured") : t("missing")}
+                            {agent.installed
+                              ? t("installed")
+                              : unconfiguredAcp
+                                ? t("notConfigured")
+                                : waitsForModel
+                                  ? s("noModelStatus")
+                                  : t("missing")}
                           </span>
                         </td>
                         <td>
                           <div className="clip" title={agent.binaryPath ?? ""}>
-                            {agent.binaryPath || (unconfiguredAcp ? t("notConfigured") : t("notFound"))}
+                            {/* Installed with no path is no defect: the daemon is its own program.
+                                The same holds while it waits for the model of the assistant: there
+                                is never a binary to find for the built-in agent. */}
+                            {agent.binaryPath ||
+                              (unconfiguredAcp
+                                ? t("notConfigured")
+                                : agent.installed || waitsForModel
+                                  ? s("agentBinaryBuiltIn")
+                                  : t("notFound"))}
                             {agent.version ? ` (${agent.version})` : ""}
                           </div>
                         </td>
@@ -261,6 +311,56 @@ export const AgentsPane: React.FC = () => {
             </table>
           </div>
         </SettingBlock>
+      </SettingGroup>
+
+      <SettingGroup title={s("agentMatrixSection")} hint={s("agentMatrixDesc")}>
+        {matrixUnavailable ? (
+          // The daemon did not answer: the line takes the place of the table, so the group is
+          // never a title and a silence. The muted note of the page, announced as an alert.
+          <p className="set-note" role="alert">
+            {s("agentMatrixUnavailable")}
+          </p>
+        ) : matrix.length > 0 ? (
+          <>
+            <CapabilityMatrix agents={matrix} lang={lang} />
+            {matrixWaitsForModel && (
+              <p className="set-note">
+                {onOpenProviders ? (
+                  <>
+                    {`${s("noModelMatrixNote")} `}
+                    <button type="button" className="mini-btn" onClick={onOpenProviders}>
+                      {s("tabProviders")}
+                    </button>
+                  </>
+                ) : (
+                  `${s("noModelMatrixNote")} ${s("noModelMatrixGo")}`
+                )}
+              </p>
+            )}
+          </>
+        ) : null}
+      </SettingGroup>
+
+      <SettingGroup title={s("builtinSection")}>
+        <SelectRow
+          id="set-thinny-approvals"
+          label={s("builtinApprovalsLabel")}
+          description={s("builtinApprovalsDesc")}
+          value={settings.thinnyApprovals}
+          options={[
+            { value: "ask", label: s("builtinApprovalsAsk") },
+            { value: "never", label: s("builtinApprovalsNever") },
+          ]}
+          onChange={(value) => void change({ thinnyApprovals: value as ThinnySettings["thinnyApprovals"] })}
+        />
+        <TextField
+          id="set-thinny-model"
+          label={s("builtinModelLabel")}
+          description={s("builtinModelDesc")}
+          value={settings.thinnyModel ?? ""}
+          mono
+          onCommit={(next) => change({ thinnyModel: next.trim() })}
+        />
       </SettingGroup>
 
       <SpecialistsGroup onSubagentCreated={() => setSubagentRevision((value) => value + 1)} />

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import { ASSISTANT_KEY_VAR, type AgentAvailability, type AgentType } from "@thinnytt/shared";
+import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { CONFIRMATION_TTL_MS } from "../src/assistant-confirmation";
 import { ThinnyDatabase } from "../src/db";
@@ -11,6 +11,8 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended: these tests are all about the tasks. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;

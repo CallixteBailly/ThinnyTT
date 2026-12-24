@@ -81,8 +81,8 @@ export * from "./local-commands";
 // The readiness of ThinnyTT on this Mac: the checks, their pages and their sentences.
 export * from "./readiness";
 
-/** The agents ThinnyTT knows. Codex is read from its app: its sessions are listed, no turn is started in it. */
-export type AgentType = "claude" | "zcode" | "hermes" | "acp" | "codex";
+/** The agents ThinnyTT knows. Thinny is the agent the daemon runs itself. Codex is read from its app: its sessions are listed, no turn is started in it. */
+export type AgentType = "thinny" | "claude" | "zcode" | "hermes" | "acp" | "codex";
 
 /**
  * The agents ThinnyTT reads without driving them: their sessions are listed and read again while
@@ -998,6 +998,8 @@ export interface AgentModelMap {
   acp: string;
   /** Empty, always: no turn of Codex is started. */
   codex: string;
+  /** Empty: the model of the built-in agent is read from `thinnyModel` instead. */
+  thinny: string;
 }
 
 /**
@@ -2230,6 +2232,13 @@ export interface ThinnySettings {
    */
   autoCompactPercent: number;
   /**
+   * Asks the owner before the built-in agent leaves the folder of the project. `never`: only a
+   * refusal stops it.
+   */
+  thinnyApprovals: "ask" | "never";
+  /** The model of the built-in agent. Empty: the model of the chat of the assistant. */
+  thinnyModel: string;
+  /**
    * Minutes an agent may write nothing during a turn before ThinnyTT cancels it: a hung tool, a
    * stalled network, an unexpected prompt. A turn that keeps writing runs as long as its order
    * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
@@ -2737,6 +2746,63 @@ export interface AgentAvailability {
   version: string | null;
 }
 
+/**
+ * What an agent truly does in ThinnyTT. Its adapter alone declares it, and nothing elsewhere
+ * assumes it: a capability the adapter does not hold is a gate closed, never a feature faked.
+ */
+export interface AgentCapabilities {
+  /** Finds in the store of its tool the sessions ThinnyTT did not start. */
+  discovery: boolean;
+  /** Continues a session its tool started before. */
+  resume: boolean;
+  /** Gives the text of its answer as it is written. */
+  streaming: boolean;
+  /** Gives the reasoning of its model apart from the answer. */
+  thinking: boolean;
+  /** Asks the owner through ThinnyTT before a sensitive action. */
+  approvals: boolean;
+  /** Says how much of its context window is used. */
+  contextGauge: boolean;
+  /** Says the tokens it used. */
+  usage: boolean;
+  /** Hands the MCP servers of a turn to the agent, by the way its protocol has. */
+  mcpServers: boolean;
+  /** Keeps from its model the tools ThinnyTT denies. */
+  deniedTools: boolean;
+  /** Loads the skills kept in the folders of its tool. */
+  skills: boolean;
+  /** Can be launched by a scheduled task with nobody watching. */
+  unattended: boolean;
+  /** Reads, searches and runs by itself: needs no other tool installed. */
+  selfSufficient: boolean;
+}
+
+export type CapabilityKey = keyof AgentCapabilities;
+
+/** The capabilities, in the order the matrix shows them. */
+export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
+  "discovery", "resume", "streaming", "thinking", "approvals", "contextGauge",
+  "usage", "mcpServers", "deniedTools", "skills", "unattended", "selfSufficient",
+];
+
+/** What an adapter that declares nothing holds: nothing. The adapters of tests start from it. */
+export const DEFAULT_CAPABILITIES: Readonly<AgentCapabilities> = Object.freeze({
+  discovery: false, resume: false, streaming: false, thinking: false, approvals: false,
+  contextGauge: false, usage: false, mcpServers: false, deniedTools: false, skills: false,
+  unattended: false, selfSufficient: false,
+});
+
+/** One agent in the matrix: what the daemon found of it, and what it declares. */
+export interface AgentMatrixEntry extends AgentAvailability {
+  capabilities: AgentCapabilities;
+  /** Why the agent is not available, in words, when it is not. Null when nothing is wrong. */
+  reason: string | null;
+}
+
+export interface AgentsPayload {
+  agents: AgentMatrixEntry[];
+}
+
 export interface DaemonSnapshot {
   projects: ProjectRecord[];
   sessions: SessionRecord[];
@@ -2979,6 +3045,8 @@ export const PROVIDER_MODEL_PRESETS: Record<JarvisProvider, string[]> = {
 };
 
 export const AGENT_MODEL_PRESETS: Record<AgentType, string[]> = {
+  // The models of the built-in agent are not presets: they come from the catalogue of the daemon.
+  thinny: [],
   claude: [
     "claude-sonnet-4-6",
     "claude-opus-4-6",
@@ -3014,6 +3082,9 @@ export const AGENT_TIERS: readonly AgentTier[] = ["fast", "balanced", "powerful"
  * the models of its own configuration, so they stand whatever runs behind it.
  */
 export const TIER_MODELS: Record<AgentType, Record<AgentTier, string>> = {
+  // The model of the built-in agent is one route, not a tier: its setting names it, or the strong
+  // model of the provider the route names.
+  thinny: { fast: "", balanced: "", powerful: "" },
   claude: { fast: "haiku", balanced: "sonnet", powerful: "opus" },
   zcode: { fast: "glm-4.5-air", balanced: "glm-4.7", powerful: "glm-5.4" },
   hermes: { fast: "glm-5.3", balanced: "glm-5.4", powerful: "glm-5.4" },
@@ -3439,6 +3510,11 @@ export function normalizeAutoCompactPercent(value: unknown): number {
   return Number.isFinite(percent) && percent >= 1 && percent <= 90 ? Math.round(percent) : DEFAULT_SETTINGS.autoCompactPercent;
 }
 
+/** How far the built-in agent may go: only the two words are kept, anything else asks. */
+export function normalizeThinnyApprovals(value: unknown): "ask" | "never" {
+  return value === "never" ? "never" : "ask";
+}
+
 /** The silences offered for the line that ends a turn, in minutes. */
 export const TURN_IDLE_LINES: readonly number[] = [5, 10, 15, 20, 30, 60];
 
@@ -3475,6 +3551,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
     hermes: "",
     acp: "",
     codex: "",
+    thinny: "",
   },
   acpCommand: "",
   computerUseEnabled: true,
@@ -3497,6 +3574,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   assistantMemory: true,
   projectMemory: true,
   autoCompactPercent: 50,
+  thinnyApprovals: "ask",
+  thinnyModel: "",
   turnIdleTimeoutMinutes: 15,
   hooksEnabled: true,
   autoRetryFailedTurns: true,

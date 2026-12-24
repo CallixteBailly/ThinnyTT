@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ASSISTANT_KEY_VAR, type AgentAvailability, type AgentType } from "@thinnytt/shared";
+import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { JarvisSupervisor } from "../src/jarvis";
@@ -8,6 +8,7 @@ import { MAX_IDENTICAL_ACTION_CALLS, ORDER_TOOLS, ToolLoopGuard } from "../src/t
 
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
   /** Turns the assistant really started. */
   public started = 0;
 

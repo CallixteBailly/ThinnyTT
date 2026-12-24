@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AgentAvailability, AgentType } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import {
   AssistantFollowUps,
@@ -18,6 +18,7 @@ const out = (data: unknown) => ({ exitCode: 0, stdout: JSON.stringify(data), std
 /** An agent whose turn ends when the test says so. */
 class HeldAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
   private release: (() => void) | null = null;
   private released: Promise<void> = Promise.resolve();
 

@@ -33,6 +33,9 @@ export const PROJECT_REPORT_FILE = "REPORT.md";
 /** The title each report carries, so a reader knows what wrote it. */
 export const PROJECT_REPORT_TITLE_PREFIX = "Rapport d'architecture";
 
+// Guard exception (tests/agent-knowledge): this list names private folders of tools on
+// purpose. They are the folders a report of a project ignores, held beside the folders of
+// dependencies and build output; the list says what is skipped, it decides no feature.
 /** Folders no report reads: dependencies, build output, caches, tool state. */
 const IGNORED_DIRS = new Set([
   ".git", ".hg", ".svn", ".vscode", ".idea", ".claude", ".agents", ".zcode",

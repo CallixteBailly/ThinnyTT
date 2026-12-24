@@ -209,7 +209,7 @@ export function toolModels(agentType: AgentType): readonly string[] {
 }
 
 const CLAUDE_CODE_ALIASES = ["haiku", "sonnet", "opus"];
-const TOOLS: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+const TOOLS: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
 
 /**
  * The model a specialist starts a tool with: the one chosen for it by hand, else the one its tier

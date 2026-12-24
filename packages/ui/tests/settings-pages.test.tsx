@@ -283,6 +283,11 @@ describe("what each page holds", () => {
   test("Contrôle du Mac holds Computer Use alone; the browser and the passwords have their pages", () => {
     const mac = pane(render("mac"), "mac");
     expect(mac).toContain("Computer Use (macOS)");
+    // The switch of the confirmations says what waits for the agreement, the actions the decider
+    // judges risky and each action of the built-in agent, and that a refusal is never run.
+    // Rendered once, the apostrophes come as HTML entities.
+    expect(mac).toContain("attendent ton accord, et chaque action de l&#x27;agent intégré sur l&#x27;écran aussi");
+    expect(mac).toContain("jamais exécuté");
     expect(mac).not.toContain("Navigateur isolé");
     expect(mac).not.toContain("Coffre-fort");
     expect(pane(render("browser"), "browser")).toContain("Navigateur isolé");

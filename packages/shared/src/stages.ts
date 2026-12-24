@@ -7,7 +7,7 @@ import { WORK_STAGES, type WorkStage } from "./actions";
 import type { AgentType } from "./index";
 
 /** The tools a model may be chosen for. */
-const TOOLS: readonly AgentType[] = ["claude", "zcode", "hermes", "acp"];
+const TOOLS: readonly AgentType[] = ["thinny", "claude", "zcode", "hermes", "acp"];
 
 /** The interface key of the name of a stage. */
 export const STAGE_LABEL_KEYS: Record<WorkStage, string> = {

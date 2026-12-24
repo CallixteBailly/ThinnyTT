@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentType, TurnUsage } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentCapabilities, type AgentType, type TurnUsage } from "@thinnytt/shared";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator, type OrchestratorOptions } from "../src/orchestrator";
@@ -11,6 +11,8 @@ import { ThinnyOrchestrator, type OrchestratorOptions } from "../src/orchestrato
 /** Writes down its orders. Each turn answers with the next queued result and reports the queued usage. */
 class ScriptedAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly opts: StartTurnOptions[] = [];
   public readonly answers: TurnResult[] = [];
   public usage: TurnUsage | null = null;
