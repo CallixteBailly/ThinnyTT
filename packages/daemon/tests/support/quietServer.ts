@@ -1,3 +1,4 @@
+import type { FetchImpl } from "../../src/marketplace";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,11 +15,13 @@ import { FakeWorker, makeTtsEngine, type TtsEngineFixture } from "./ttsEngine";
 /** An agent that ends each turn at once, and keeps what it was asked: nothing real is launched. */
 export class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public acceptsInlineSubagents: boolean;
   /** Every prompt and every model this agent was started with, in order. */
-  public readonly turns: Array<{ prompt: string; model: string | null }> = [];
+  public readonly turns: Array<{ prompt: string; model: string | null; subagents: StartTurnOptions["subagents"]; pluginDirs?: StartTurnOptions["pluginDirs"] }> = [];
 
   public constructor(agentType: AgentType) {
     this.agentType = agentType;
+    this.acceptsInlineSubagents = agentType === "claude";
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -30,7 +33,7 @@ export class QuietAdapter implements AgentAdapter {
   }
 
   public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
-    this.turns.push({ prompt: opts.prompt, model: opts.model ?? null });
+    this.turns.push({ prompt: opts.prompt, model: opts.model ?? null, subagents: opts.subagents, ...(opts.pluginDirs?.length ? { pluginDirs: opts.pluginDirs } : {}) });
     return {
       handle: { cancel: async () => undefined },
       resultPromise: Promise.resolve({ ok: true, nativeSessionId: null, outputText: "Done.", summary: "Done." }),
@@ -64,6 +67,7 @@ export interface QuietServer {
 export async function startQuietServer(
   options: {
     skillBaseDir?: string;
+    fetchImpl?: FetchImpl;
     /** The daemon builds its own assistant, as in production, and wires what it needs behind it. */
     ownAssistant?: boolean;
     /** The local servers of the projects, on the machine of a test. Built for real when omitted. */
@@ -77,9 +81,9 @@ export async function startQuietServer(
   if (options.skillBaseDir) {
     dirs.push(options.skillBaseDir);
     const { SkillBase } = await import("../../src/skill-base");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, skillBase: new SkillBase(options.skillBaseDir), buildStamp: null });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, fetchImpl: options.fetchImpl, skillBase: new SkillBase(options.skillBaseDir), buildStamp: null });
   } else {
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, buildStamp: null });
+    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, fetchImpl: options.fetchImpl, buildStamp: null });
   }
   await orchestrator.init();
   const jarvis = new JarvisSupervisor(orchestrator, { memory: true });

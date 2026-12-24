@@ -1,3 +1,4 @@
+// @daemon-test macos
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 
 // The real worker, without a model: its protocol on a fake input. Skipped when the environment
 // of the engine is not installed on this Mac (the models are 9 GB).
-const PYTHON = join(homedir(), ".thinnytt", "tts-engine", "venv", "bin", "python");
+const PYTHON = process.env.THINNY_TEST_TTS_PYTHON ?? join(homedir(), ".thinnytt", "tts-engine", "venv", "bin", "python");
 const SCRIPT = join(import.meta.dir, "..", "tts", "qwen_worker.py");
 const installed = existsSync(PYTHON);
 

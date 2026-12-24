@@ -135,6 +135,7 @@ describe("ThinnyOrchestrator external session project discovery", () => {
         claude: claudeAdapter,
         zcode: zcodeAdapter,
         hermes: hermesAdapter,
+        codex: new FakeDiscoveryAdapter("codex", []),
       },
     });
 
@@ -207,6 +208,7 @@ describe("ThinnyOrchestrator external session project discovery", () => {
         claude: new FakeDiscoveryAdapter("claude", []),
         zcode: zcodeAdapter,
         hermes: new FakeDiscoveryAdapter("hermes", []),
+        codex: new FakeDiscoveryAdapter("codex", []),
       },
     });
 
@@ -295,6 +297,7 @@ describe("ThinnyOrchestrator external session project discovery", () => {
         claude: new FakeDiscoveryAdapter("claude", []),
         zcode: new FakeDiscoveryAdapter("zcode", [realSession]),
         hermes: new FakeDiscoveryAdapter("hermes", [homeSession, rootSession]),
+        codex: new FakeDiscoveryAdapter("codex", []),
       },
     });
 
@@ -345,6 +348,7 @@ describe("ThinnyOrchestrator external session project discovery", () => {
         claude: new FakeDiscoveryAdapter("claude", []),
         zcode: new FakeDiscoveryAdapter("zcode", []),
         hermes: new FakeDiscoveryAdapter("hermes", [goneSession]),
+        codex: new FakeDiscoveryAdapter("codex", []),
       },
     });
 

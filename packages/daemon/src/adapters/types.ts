@@ -254,7 +254,18 @@ export interface McpServerSpec {
   args: string[];
 }
 
+export interface InlineSubagent {
+  slug: string;
+  name: string;
+  description: string;
+  prompt: string;
+  tools?: string[];
+  model?: string;
+}
+
 export interface StartTurnOptions {
+  pluginDirs?: readonly string[];
+  subagents?: readonly InlineSubagent[];
   sessionId: string;
   nativeSessionId: string | null;
   cwd: string;
@@ -306,6 +317,7 @@ export interface AgentAdapter {
   acceptsMcpServers?: boolean;
   /** True when `startOrContinueTurn` keeps `deniedTools` away from the agent. */
   acceptsDeniedTools?: boolean;
+  acceptsInlineSubagents?: boolean;
   archiveNative?(nativeSessionId: string): Promise<boolean>;
 }
 

@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import type {
   HarnessInventory,
@@ -9,6 +9,7 @@ import type {
   LearnedSkill,
   SkillSourceInfo,
   SpecialistAgent,
+  SubagentDefinition,
 } from "@thinnytt/shared";
 import { readSkillFile } from "./skills";
 
@@ -39,6 +40,13 @@ export function maskSecrets(text: string): string {
 /** Drops the quotes that surround a scalar value, as the header of skills.ts reads them. */
 function cleanScalar(raw: string): string {
   const value = raw.trim();
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try {
+      return (JSON.parse(value) as string).trim();
+    } catch {
+      // YAML double-quoted scalars may use escapes that JSON does not recognize.
+    }
+  }
   const quoted = value.match(/^"(.*)"$/s) ?? value.match(/^'(.*)'$/s);
   return quoted ? quoted[1]!.trim() : value;
 }
@@ -133,24 +141,40 @@ function usableName(name: string): boolean {
 }
 
 /** True for a name that says a credential: such a file is never opened, listed or warned about. */
-function isCredentialName(name: string): boolean {
+export function isCredentialName(name: string): boolean {
   const lower = name.toLowerCase();
+  // The stem "credentials", with or without a leading dot: alone, with any extension, or in a longer word.
+  if (/^\.?credentials/.test(lower)) return true;
+  // The private keys of SSH, with or without an extension.
+  if (/^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.|$)/.test(lower)) return true;
   return (
     lower === "auth.json" ||
-    lower === "credentials.json" ||
     lower === ".env" ||
     lower.startsWith(".env.") ||
     lower.endsWith(".key") ||
     lower.endsWith(".pem") ||
+    lower.endsWith(".p12") ||
+    lower.endsWith(".pfx") ||
+    lower.endsWith(".jks") ||
+    lower.endsWith(".keystore") ||
     lower.startsWith("token")
   );
+}
+
+/** The name of the file an entry points at: a link is read by the name of its target too. */
+function targetName(entry: string, file: string): string {
+  try {
+    return basename(realpathSync(file));
+  } catch {
+    return entry;
+  }
 }
 
 /** The occurrences of the path of the home in a text become `~` when a terminator of a command follows: a slash, a blank, a quote, a closing sign, a punctuation of a shell, or the end of the text. A longer name that merely starts with the same letters stays whole. */
 function shortenHome(text: string, home: string | null): string {
   if (!home) return text;
   const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`${escaped}(?=[/ \\t\\n'")\\]};:=,]|$)`, "g"), "~");
+  return text.replace(new RegExp(`${escaped}(?=[/ \\t\\n'"\`)\\]};:=,]|$)`, "g"), "~");
 }
 
 /** The first bytes of a file, or null when it cannot be read. */
@@ -300,8 +324,10 @@ function walkDefinitions(list: HarnessItem[], root: string, tool: HarnessTool, s
   if (!entries) return;
   for (const entry of entries.sort()) {
     if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry) || !entry.endsWith(".md")) continue;
+    const file = join(root, entry);
+    if (isCredentialName(targetName(entry, file))) continue;
     try {
-      addDefinition(list, join(root, entry), tool, scope);
+      addDefinition(list, file, tool, scope);
     } catch {
       // Left out silently.
     }
@@ -364,14 +390,16 @@ function walkCommands(list: HarnessItem[], root: string, depth: number, tool: Ha
   if (!entries) return;
   for (const entry of entries.sort()) {
     if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry)) continue;
+    const file = join(root, entry);
     if (entry.endsWith(".md")) {
+      if (isCredentialName(targetName(entry, file))) continue;
       try {
-        addCommand(list, join(root, entry), tool, scope);
+        addCommand(list, file, tool, scope);
       } catch {
         // Left out silently.
       }
     } else if (depth > 1) {
-      walkCommands(list, join(root, entry), depth - 1, tool, scope);
+      walkCommands(list, file, depth - 1, tool, scope);
     }
   }
 }
@@ -415,6 +443,7 @@ function walkHookFiles(list: HarnessItem[], root: string, tool: HarnessTool, sco
   for (const entry of entries.sort()) {
     if (!usableName(entry) || entry.startsWith(".") || isCredentialName(entry)) continue;
     const file = join(root, entry);
+    if (isCredentialName(targetName(entry, file))) continue;
     const text = readHead(file);
     if (text == null) continue;
     const lines = text.split(/\r?\n/);
@@ -742,10 +771,25 @@ export function readHarnessFiles(input: { home: string | null; projectPath: stri
 /** What ThinnyTT holds: the sources of the base counted by source, the savoir-faire appris, the specialists. */
 export function thinnyHarnessItems(input: {
   sources: SkillSourceInfo[];
+  installed?: Array<{ name: string; installedPath: string }>;
   learned: LearnedSkill[];
   specialists: SpecialistAgent[];
+  definitions?: SubagentDefinition[];
 }): HarnessItem[] {
   const items: HarnessItem[] = [];
+  for (const item of input.installed ?? []) {
+    const file = join(item.installedPath, "SKILL.md");
+    try {
+      if (realpathSync(file) !== file || !lstatSync(file).isFile()) continue;
+      const header = readSkillFile(file);
+      items.push({
+        kind: "skill", scope: "user", name: item.name, description: header?.description ?? "",
+        path: item.installedPath, tools: ["thinnytt"], enabled: Boolean(header),
+      });
+    } catch {
+      // The owner may have removed or changed a managed skill independently.
+    }
+  }
   for (const source of input.sources) {
     items.push({
       kind: "skill",
@@ -767,6 +811,18 @@ export function thinnyHarnessItems(input: {
       path: "",
       tools: ["thinnytt"],
       detail: { learned: true },
+    });
+  }
+  for (const definition of input.definitions ?? []) {
+    items.push({
+      kind: "subagent",
+      scope: "user",
+      name: definition.name,
+      description: definition.description,
+      path: "",
+      tools: ["thinnytt"],
+      detail: { tools: definition.tools, skills: definition.skills, ...(definition.model ? { model: definition.model } : {}) },
+      enabled: definition.available,
     });
   }
   for (const specialist of input.specialists) {

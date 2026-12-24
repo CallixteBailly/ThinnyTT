@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   AGENT_MODEL_PRESETS,
   DEFAULT_SETTINGS,
@@ -9,6 +9,7 @@ import {
 } from "@thinnytt/shared";
 import { AGENT_LABELS, useLang, useT } from "../../i18n";
 import { str } from "../../settingsStrings";
+import { SubagentsGroup } from "./SubagentsGroup";
 import { SpecialistsGroup } from "./SpecialistsGroup";
 import {
   AGENT_TYPES,
@@ -42,6 +43,7 @@ function withModel(
     zcode: models?.zcode ?? "",
     hermes: models?.hermes ?? "",
     acp: models?.acp ?? "",
+    codex: models?.codex ?? "",
     [agent]: value,
   };
 }
@@ -63,6 +65,7 @@ export function withProgram(
 export const AgentsPane: React.FC = () => {
   const t = useT();
   const lang = useLang();
+  const [subagentRevision, setSubagentRevision] = useState(0);
   const s = useStr();
   const { settings, agents, change, status } = useSettings();
   const acpCommand = settings.acpCommand ?? "";
@@ -84,6 +87,8 @@ export const AgentsPane: React.FC = () => {
     wanted !== undefined &&
     !wanted.installed &&
     !(wanted.agentType === "acp" && !acpCommand.trim());
+  // Codex is read from its app: the table of the detection says so under its heading, once found.
+  const codexInstalled = agents.some((agent) => agent.agentType === "codex" && agent.installed);
 
   return (
     <div className="settings-column">
@@ -193,7 +198,10 @@ export const AgentsPane: React.FC = () => {
         />
       </SettingGroup>
 
-      <SettingGroup title={t("agentDetection")}>
+      <SettingGroup
+        title={t("agentDetection")}
+        hint={codexInstalled ? s("codexReadOnlyNote") : undefined}
+      >
         <SettingBlock flush>
           <div className="set-scroll">
             <table className="table set-table">
@@ -255,7 +263,22 @@ export const AgentsPane: React.FC = () => {
         </SettingBlock>
       </SettingGroup>
 
-      <SpecialistsGroup />
+      <SpecialistsGroup onSubagentCreated={() => setSubagentRevision((value) => value + 1)} />
+      <SubagentsGroup revision={subagentRevision} showInlineCap={settings.subagentContextMode === "all"}>
+        <SelectRow
+          id="set-subagent-context-mode"
+          label={s("subagentContextMode")}
+          description={s("subagentContextModeDesc")}
+          value={settings.subagentContextMode}
+          options={[
+            { value: "all", label: s("subagentContextAll") },
+            { value: "delegated", label: s("subagentContextDelegated") },
+          ]}
+          onChange={(value) => {
+            if (value === "all" || value === "delegated") void change({ subagentContextMode: value });
+          }}
+        />
+      </SubagentsGroup>
     </div>
   );
 };

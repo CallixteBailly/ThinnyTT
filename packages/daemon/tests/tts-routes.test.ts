@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer } from "../src/server";
-import { startQuietServer, type QuietServer } from "./support/quietServer";
+import { QuietAdapter, startQuietServer, type QuietServer } from "./support/quietServer";
 import { makeTtsEngine } from "./support/ttsEngine";
 
 describe("the routes of the voice", () => {
@@ -101,11 +101,22 @@ describe("the routes of the voice", () => {
       throw new Error("boom");
     };
     const db = new ThinnyDatabase(":memory:");
-    const orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, buildStamp: null });
-    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, uiDir: "", orchestrator, computerUseSocket: false, connectorsIdleMs: 50, tts: made.engine });
+    const orchestrator = new ThinnyOrchestrator({
+      db, autoDiscoverOnInit: false, buildStamp: null,
+      adapters: {
+        claude: new QuietAdapter("claude"), zcode: new QuietAdapter("zcode"),
+        hermes: new QuietAdapter("hermes"), acp: new QuietAdapter("acp"),
+      },
+    });
     try {
+      const handle = await createDaemonServer({
+        port: 0, writeDaemonJson: false, uiDir: "", orchestrator,
+        computerUseSocket: false, connectorsIdleMs: 50, tts: made.engine,
+      });
       await expect(handle.stop()).resolves.toBeUndefined();
+      expect(db.listSessions()).toEqual([]);
     } finally {
+      await orchestrator.shutdown();
       made.cleanup();
     }
   });

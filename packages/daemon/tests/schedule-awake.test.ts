@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ServerEvent } from "@thinnytt/shared";
 import { ThinnyDatabase } from "../src/db";
 import { ScheduleRunner, type ScheduleDelivery } from "../src/schedule";
@@ -8,8 +11,7 @@ const BASE = { title: "Recap of the mail", prompt: "Recap my inbox", agentType: 
 const TIMING = { kind: "every", everyMinutes: 30 } as const;
 
 /** A runner whose Mac answers what the test says, with its clock and what it delivered. */
-function rig(start: string, gate: () => Promise<AwakeReading>) {
-  const db = new ThinnyDatabase(":memory:");
+function rig(start: string, gate: () => Promise<AwakeReading>, db = new ThinnyDatabase(":memory:")) {
   let clock = Date.parse(start);
   const delivered: string[] = [];
   const runner = new ScheduleRunner({
@@ -96,6 +98,36 @@ describe("The scheduler waits for a Mac that is awake for good", () => {
     expect(db.listScheduleRuns(schedule.id)[0]?.error).toBe(
       "Missed while ThinnyTT was closed: planned for 2026-12-17T06:30:00.000Z.",
     );
+  });
+
+  test("a missed occurrence stays skipped across two database reopens", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "thinny-schedule-restart-"));
+    const path = join(dir, "daemon.sqlite");
+    let db = new ThinnyDatabase(path);
+    try {
+      const first = rig("2026-12-17T06:00:00Z", async () => FREE, db);
+      const schedule = first.runner.create({
+        ...BASE, target: "new", timing: { kind: "once", at: "2026-12-17T06:30:00Z" },
+      });
+      db.close();
+
+      db = new ThinnyDatabase(path);
+      const resumed = rig("2026-12-17T18:55:00Z", async () => FREE, db);
+      expect(await resumed.runner.tick()).toBe(0);
+      expect(resumed.delivered).toEqual([]);
+      const skipped = db.listScheduleRuns(schedule.id);
+      expect(skipped).toEqual([expect.objectContaining({ status: "skipped", reason: "missed", scheduledFor: "2026-12-17T06:30:00.000Z" })]);
+      db.close();
+
+      db = new ThinnyDatabase(path);
+      const restarted = rig("2026-12-18T18:55:00Z", async () => FREE, db);
+      expect(await restarted.runner.tick()).toBe(0);
+      expect(restarted.delivered).toEqual([]);
+      expect(db.listScheduleRuns(schedule.id)).toEqual(skipped);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a host that cannot say holds nothing", async () => {

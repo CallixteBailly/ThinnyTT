@@ -131,7 +131,7 @@ export interface ConsoleShellProps {
   commandReply?: string | null;
   goalBusy?: boolean;
   onLoadSpill?: (sessionId: string, spillId: string) => Promise<string>;
-  onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
+  onGoalAction?: (sessionId: string, action: GoalAction) => boolean | void | Promise<boolean | void>;
   /** Opens the scheduled tasks in the centre. */
   onSelectSchedules?: () => void;
   /** True while the scheduled tasks are the active centre view. */

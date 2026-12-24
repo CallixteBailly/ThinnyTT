@@ -1,41 +1,34 @@
-import React, { useEffect, useMemo, useState } from "react";
-import type { BaseSkill, ProjectRecord, SkillSourceInfo, SkillSummary } from "@thinnytt/shared";
-import { api, openExternalUrl } from "../../api";
+import React, { useEffect, useState } from "react";
+import type { BaseSkill, SkillSourceInfo } from "@thinnytt/shared";
+import { openExternalUrl } from "../../api";
 import { useT } from "../../i18n";
 import { PathText } from "../PathText";
 import { capSkills, sourceSummaryKey } from "../../skillTools";
-import { SelectRow, SettingGroup, SettingNote, SettingRow, SwitchRow, useSettings, useStr } from "./primitives";
+import { SettingBlock, SettingGroup, SettingNote, SettingRow, SwitchRow, useSettings } from "./primitives";
 
-/** Value of the skills selector that leaves the project out: the user's skills only. */
-const SKILLS_USER_ONLY = "__user__";
 const SEARCH_DEBOUNCE_MS = 200;
 
 export interface SkillsPaneProps {
-  /** Projects whose own skills can be listed. */
-  projects?: readonly ProjectRecord[];
   /** The skill base bundled with ThinnyTT, empty when it is not installed. */
   skillBase?: readonly BaseSkill[];
   /** The sources of that base, with what their skills need and whether this machine has it. */
   skillSources?: readonly SkillSourceInfo[];
   /** Searches the base through the daemon, so a French word finds an English skill. */
   onSearchSkills?: (query: string) => Promise<BaseSkill[]>;
+  /** Opens the page Inventaire, where the skills installed in the tools are listed. */
+  onOpenInventory: () => void;
 }
 
-/** The tab Compétences: the base the orders are compared with, and the skills installed on this Mac. */
+/** The tab Compétences: the base the orders are compared with, and a note that sends the installed skills to the inventory. */
 export const SkillsPane: React.FC<SkillsPaneProps> = ({
-  projects = [],
   skillBase = [],
   skillSources = [],
   onSearchSkills,
+  onOpenInventory,
 }) => {
   const t = useT();
-  const s = useStr();
   const { settings, change } = useSettings();
   const [skillBaseQuery, setSkillBaseQuery] = useState("");
-  // The skills are read, never written: they follow the folder picked below.
-  const [skillsFolder, setSkillsFolder] = useState<string>(SKILLS_USER_ONLY);
-  // What the daemon keeps in that folder; null until it answered.
-  const [skills, setSkills] = useState<SkillSummary[] | null>(null);
   // What the search of the base matched; null when nothing was searched.
   const [baseResults, setBaseResults] = useState<BaseSkill[] | null>(null);
 
@@ -64,31 +57,6 @@ export const SkillsPane: React.FC<SkillsPaneProps> = ({
     };
   }, [skillBaseQuery, onSearchSkills]);
   const { shown: baseShown, hidden: baseHidden } = capSkills(baseResults ?? []);
-
-  useEffect(() => {
-    let active = true;
-    const project = projects.find((item) => item.id === skillsFolder) ?? null;
-    setSkills(null);
-    api
-      .listSkills(project?.path ?? null)
-      .then((res) => {
-        if (active) setSkills(res.skills);
-      })
-      .catch(() => {
-        if (active) setSkills([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [skillsFolder, projects]);
-
-  const skillsOptions = useMemo(
-    () => [
-      { value: SKILLS_USER_ONLY, label: t("skillsUserOnly") },
-      ...projects.map((project) => ({ value: project.id, label: project.name })),
-    ],
-    [projects, t],
-  );
 
   // How many skills the base holds, and from how many sources, each in the plural it needs.
   const countLine = `${t(skillBase.length === 1 ? "skillCountOne" : "skillCountMany", {
@@ -215,38 +183,15 @@ export const SkillsPane: React.FC<SkillsPaneProps> = ({
         {baseResults !== null && baseHidden > 0 && (
           <SettingNote>{t("skillBaseMore", { count: baseHidden })}</SettingNote>
         )}
-      </SettingGroup>
-
-      <SettingGroup title={t("skillsInstalledTitle")} hint={t("skillsHint")}>
-        <SelectRow
-          id="set-skills-folder"
-          label={t("skillsFor")}
-          value={skillsFolder}
-          options={skillsOptions}
-          onChange={setSkillsFolder}
-        />
-        {skills === null ? (
-          <SettingRow label={s("reading")} />
-        ) : skills.length === 0 ? (
-          <SettingRow label={t("skillsEmpty")} />
-        ) : (
-          <ul className="skills" role="list" aria-label={t("skillsInstalledTitle")}>
-            {skills.map((skill) => (
-              <li key={skill.path} className="skill">
-                <div className="skill-head">
-                  <span className="skill-name">{skill.name}</span>
-                  <span className="skill-meta">
-                    {skill.origin === "project" ? t("project") : t("skillOriginUser")} · {skill.scope}
-                  </span>
-                </div>
-                {skill.description && <p className="skill-desc">{skill.description}</p>}
-                <span className="skill-path" title={skill.path}>
-                  {skill.path}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {/* The skills installed on this Mac are listed in the inventory now: the page says where. */}
+        <SettingBlock>
+          <SettingNote>{t("skillsInInventoryNote")}</SettingNote>
+          <div className="set-control">
+            <button type="button" className="btn btn-sm" onClick={onOpenInventory}>
+              {t("skillsOpenInventory")}
+            </button>
+          </div>
+        </SettingBlock>
       </SettingGroup>
     </div>
   );

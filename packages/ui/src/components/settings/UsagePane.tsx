@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { GoalCapsRows } from "./GoalCapsRows";
 import { api } from "../../api";
 import { useLang } from "../../i18n";
 import { ntr } from "../../nodStrings";
@@ -113,6 +114,7 @@ export const UsagePane: React.FC = () => {
             onKeyDown={checkIn.onKeyDown}
           />
         </SettingRow>
+        <GoalCapsRows defaults={settings} onSave={change} />
       </SettingGroup>
 
       <SettingGroup title={ntr(lang, "quietHoursTitle")} hint={ntr(lang, "quietHoursHint")}>

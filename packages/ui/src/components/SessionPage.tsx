@@ -1,5 +1,8 @@
+import type { SessionGoalInput } from "@thinnytt/shared";
+import type { GoalDefaults } from "../goalForm";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  isReadOnlyAgent,
   isSessionVisibleInSlime,
   plainExcerpt,
   type ApprovalRequest,
@@ -32,7 +35,7 @@ type SessionTab = "recap" | "transcript" | "tasks" | "diff" | "context";
 
 /** What the objective card can ask for. `set` carries the objective, `more` raises the round limit. */
 export type GoalAction =
-  | { type: "set"; objective: string }
+  | { type: "set"; goal: SessionGoalInput }
   | { type: "pause" }
   | { type: "resume" }
   | { type: "complete" }
@@ -40,6 +43,7 @@ export type GoalAction =
   | { type: "delete" };
 
 export interface SessionPageProps {
+  goalDefaults?: GoalDefaults;
   session: UiSession | null;
   messages: SessionMessage[];
   approvals: ApprovalRequest[];
@@ -93,7 +97,7 @@ export interface SessionPageProps {
   /** Loads the whole output of a tool call whose card only shows its beginning. */
   onLoadSpill?: (sessionId: string, spillId: string) => Promise<string>;
   /** Changes the objective of the session. */
-  onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
+  onGoalAction?: (sessionId: string, action: GoalAction) => boolean | void | Promise<boolean | void>;
   /** Turns this session into a recurring scheduled task. */
   onScheduleSession?: (session: UiSession) => void;
   /** The subagents this session launched, as the daemon answers them: the oldest first. */
@@ -172,6 +176,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   commands,
   commandReply = null,
   goalBusy = false,
+  goalDefaults,
   retrying = false,
   sending = false,
   skills,
@@ -340,7 +345,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   );
 
   const goalAction = (action: GoalAction) => {
-    if (session && onGoalAction) void onGoalAction(session.id, action);
+    if (session && onGoalAction) return onGoalAction(session.id, action);
   };
 
   const backButton = onBack ? (
@@ -387,7 +392,9 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   const failed = session.status === "error";
   // Why the session is in error, when the daemon read its cause.
   const cause = failed ? failureLine(session, lang) : null;
-  const showComposer = Boolean(onSendSessionMessage) && session.status !== "archived";
+  // A session of Codex is read from its app: no order, no stop, no retry and no schedule leaves from here.
+  const readOnly = isReadOnlyAgent(session.agentType);
+  const showComposer = Boolean(onSendSessionMessage) && session.status !== "archived" && !readOnly;
   const showJump = tab === "transcript" && !pinned;
 
   const tabs: { id: SessionTab; label: string }[] = [
@@ -435,7 +442,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           {cause && <p className="session-cause">{cause}</p>}
         </div>
         <div className="session-actions">
-          {onScheduleSession && (
+          {onScheduleSession && !readOnly && (
             <button
               type="button"
               className="btn btn-sm"
@@ -444,7 +451,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
               {ntr(lang, "scheduleThisTask")}
             </button>
           )}
-          {!showComposer && isRunning && (
+          {!showComposer && !readOnly && isRunning && (
             <button
               type="button"
               className="btn btn-sm btn-danger"
@@ -456,7 +463,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
             </button>
           )}
           {/* The head keeps the same actions on every tab: the error block of the transcript offers its own retry. */}
-          {failed && (
+          {failed && !readOnly && (
             <button
               type="button"
               className="btn btn-sm"
@@ -600,12 +607,13 @@ export const SessionPage: React.FC<SessionPageProps> = ({
                   usage={usage}
                   gitBranch={gitBranch}
                   busy={goalBusy}
-                  onSetGoal={(objective) => goalAction({ type: "set", objective })}
-                  onPauseGoal={() => goalAction({ type: "pause" })}
-                  onResumeGoal={() => goalAction({ type: "resume" })}
-                  onCompleteGoal={() => goalAction({ type: "complete" })}
-                  onMoreRounds={() => goalAction({ type: "more" })}
-                  onDeleteGoal={() => goalAction({ type: "delete" })}
+                  goalDefaults={goalDefaults}
+                  onSetGoal={(goal) => goalAction({ type: "set", goal })}
+                  onPauseGoal={() => void goalAction({ type: "pause" })}
+                  onResumeGoal={() => void goalAction({ type: "resume" })}
+                  onCompleteGoal={() => void goalAction({ type: "complete" })}
+                  onMoreRounds={() => void goalAction({ type: "more" })}
+                  onDeleteGoal={() => void goalAction({ type: "delete" })}
                 />
               </div>
             ) : turns.length === 0 && !isRunning ? (
@@ -646,7 +654,15 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           )}
         </div>
 
-        {(commandReply && tab === "transcript") || showComposer ? (
+        {readOnly && tab === "transcript" ? (
+          <div className="session-foot">
+            <div className="session-foot-inner">
+              <p className="composer-reply" role="status">
+                {ntr(lang, "codexReadOnlyNote")}
+              </p>
+            </div>
+          </div>
+        ) : (commandReply && tab === "transcript") || showComposer ? (
           <div className="session-foot">
             <div className="session-foot-inner">
               {commandReply && tab === "transcript" && (

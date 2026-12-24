@@ -1,6 +1,10 @@
+import { ASSISTANT_AUTHOR_SCHEMAS, THINNY_TOOL_NAMES } from "./thinny-tools";
+import { marketplaceInput } from "./marketplace-routes";
+import type { MarketplaceInstallInput } from "@thinnytt/shared";
 import {
   countActions,
   isSessionVisibleInSlime,
+  matchLocalCommand,
   normalizeRuleCategory,
   type AgentType,
   type JarvisActionResult,
@@ -8,6 +12,7 @@ import {
   type JarvisMission,
   type JarvisSpeakPayload,
   type LanguageCode,
+  type LocalCommandMatch,
   type MissionStep,
   type PendingProposal,
   type ProjectRecord,
@@ -56,6 +61,7 @@ import {
   type OpenConnectorOperation,
 } from "./policy-guard";
 import type { IntegrationTools } from "./integrations";
+import { AUTOMATION_SCHEMAS, prepareAutomationTool } from "./automation-tools";
 import { computerBatchFromTool, computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
 import { getGitDiff } from "./git";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "./llm-keys";
@@ -78,7 +84,9 @@ import {
   type OpenAiAssistantMessage,
   type ReplyDeltaSink,
 } from "./model-stream";
-import type { ThinnyOrchestrator } from "./orchestrator";
+import { LocalCommandRunner } from "./local-commands-runner";
+import { workspacePathOf, type ThinnyOrchestrator } from "./orchestrator";
+import { normalizeGoalObjective, normalizeGoalVerifyCommand } from "./harness";
 import type { OutlookMessage } from "./outlook-connector";
 import { normalizeScheduleTiming, type ScheduleInput } from "./schedule";
 import {
@@ -152,6 +160,7 @@ const HISTORY_LOOKBACK = 40;
  * create or to delete, a mission to start. It lives in memory, for two minutes, and runs once.
  */
 type ProposedAction =
+  | { kind: "install"; input: MarketplaceInstallInput; what: string; title: string }
   | { kind: "create"; input: ScheduleInput; timing: ScheduleTiming; what: string; title: string }
   | { kind: "delete"; scheduleId: string; what: string; title: string }
   | { kind: "mission"; goal: string; language: ResolvedLanguage; what: string; title: string }
@@ -543,6 +552,8 @@ export class JarvisSupervisor {
   public followUps: AssistantFollowUps | null = null;
   /** What the current turn answers: a follow-up says what came of it. */
   private currentQuestion: { text: string; language: ResolvedLanguage } | null = null;
+  /** The runner of the spoken shortcuts, built on the first order; the rules are read again at each run. */
+  private voiceShortcutsRunner: LocalCommandRunner | null = null;
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
@@ -704,6 +715,15 @@ export class JarvisSupervisor {
     if (input.source === "voice" && this.spoken.echoes(input.text)) {
       return this.ignoreEcho(input.text, language);
     }
+    // A short spoken order that is a known shortcut runs on the Mac with no model call (D2, D3).
+    // Null (a stop with no run in progress, an encore too late) goes on to the model as before.
+    if (input.source === "voice" && settings.voiceLocalCommands !== false) {
+      const shortcut = matchLocalCommand(input.text);
+      if (shortcut) {
+        const outcome = await this.runVoiceShortcut(shortcut, language, input.text, Boolean(input.quiet));
+        if (outcome) return outcome;
+      }
+    }
     // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
     // the question stays the one of that request.
     if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
@@ -848,6 +868,88 @@ export class JarvisSupervisor {
     }
   }
 
+  /** The runner of the spoken shortcuts, built on the first order. */
+  private voiceShortcuts(): LocalCommandRunner {
+    if (!this.voiceShortcutsRunner) {
+      this.voiceShortcutsRunner = new LocalCommandRunner({
+        computerUse: this.orchestrator.computerUse,
+        policy: (toolName, args) => {
+          // The same evaluation as executeTool, on the server, read again at each order: the
+          // rules of the owner change.
+          const rules = this.orchestrator.db.listRules();
+          const settings = this.orchestrator.db.getSettings();
+          return evaluateOwnerPolicy({ toolName, args, rules, standingInstruction: settings.standingInstruction });
+        },
+      });
+    }
+    return this.voiceShortcutsRunner;
+  }
+
+  /**
+   * Runs a spoken shortcut and keeps the exchange in the thread like any other turn: the order
+   * stored as a message of the user, the reply through `finalizeReply`, quiet when it worked (D4:
+   * a shortcut that worked says nothing aloud, its effect is on the screen). Null when the order
+   * depends on a context that is absent: the hook above then leaves everything as it was, and the
+   * order goes on to the model exactly as before.
+   */
+  private async runVoiceShortcut(
+    shortcut: LocalCommandMatch,
+    language: ResolvedLanguage,
+    orderText: string,
+    quiet: boolean,
+  ): Promise<JarvisReply | null> {
+    const settings = this.orchestrator.db.getSettings();
+    // The Slime shows the thinking during the whole shortcut: an app that opens, a scroll with its
+    // look of the screen, last longer than the state should flicker for. Wrapped whole: this hook
+    // sits outside the try of `handleMessage`, so a shortcut that throws would leave the Slime in
+    // thinking until the next turn.
+    const stateBefore = this.orchestrator.getVoiceState();
+    try {
+      this.orchestrator.setVoiceState(
+        "thinking",
+        language === "en" ? `${settings.assistantName} thinking...` : `${settings.assistantName} reflechit...`,
+      );
+      const outcome = await this.voiceShortcuts().run(shortcut, language);
+      if (!outcome) {
+        // The order goes on to the model exactly as before: the state goes back where it was.
+        this.orchestrator.setVoiceState(stateBefore);
+        return null;
+      }
+      const userMsg = this.orchestrator.db.addJarvisMessage({
+        role: "user",
+        source: "voice",
+        language,
+        text: orderText,
+        speechText: null,
+        actions: [],
+        missionId: null,
+      });
+      this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
+      try {
+        return this.finalizeReply({
+          language,
+          source: "voice",
+          replyText: outcome.replyText,
+          speechText: outcome.speechText,
+          actions: [outcome.action],
+          missionId: null,
+          // Quiet follows the channel (a reply read elsewhere says nothing) as well as the outcome
+          // (D4: a shortcut that worked says nothing aloud).
+          quiet: quiet || outcome.ok,
+        });
+      } finally {
+        this.orchestrator.setVoiceState("idle");
+      }
+    } finally {
+      // Every exit that did not reach one of the restores above, a throw first of all, puts the
+      // state back where it was. The paths above left "idle" or handed the order to the model;
+      // the guard keeps this from fighting what they set.
+      if (this.orchestrator.getVoiceState() === "thinking") {
+        this.orchestrator.setVoiceState(stateBefore);
+      }
+    }
+  }
+
   /**
    * Persist and broadcast a Jarvis reply.
    *
@@ -951,6 +1053,17 @@ export class JarvisSupervisor {
     return this.pending;
   }
 
+  public async proposeMarketplaceInstall(request: MarketplaceInstallInput) {
+    const input = marketplaceInput(request);
+    const reading = await this.orchestrator.marketplace.read(input);
+    const targets = input.targets?.length ? `, linked to ${input.targets.join(", ")}` : "";
+    const pending = this.propose({
+      kind: "install", input: { ...input, ...reading.draft }, title: input.name,
+      what: `install ${input.name} from ${reading.origin}${targets}`,
+    });
+    return { id: pending.id, action: pending.what, scan: reading.scan };
+  }
+
   /** Public view of the currently live proposal for interactive chat cards. */
   public getPendingProposal(): PendingProposal | null {
     const p = this.livePending();
@@ -977,6 +1090,12 @@ export class JarvisSupervisor {
         detail: p.what,
         proposedAt: p.proposedAt,
         expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
+      };
+    }
+    if (p.kind === "install") {
+      return {
+        id: p.id, kind: "tool", title: p.title, what: p.what, detail: p.what,
+        proposedAt: p.proposedAt, expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
       };
     }
     if (p.kind === "tool") {
@@ -1207,6 +1326,17 @@ export class JarvisSupervisor {
     result: unknown;
     action: JarvisActionResult;
   }> {
+    if (pending.kind === "install") {
+      try {
+        const installed = await this.orchestrator.marketplace.install(pending.input);
+        return {
+          ok: true, result: { done: true, installed },
+          action: { tool: toolName, ok: true, summary: `Installed ${installed.name}` },
+        };
+      } catch {
+        return refused(toolName, "Marketplace installation failed");
+      }
+    }
     if (pending.kind === "tool") {
       // The replay is judged as its card was: with what the catalog said when the owner said yes.
       return this.executeTool(pending.toolName, pending.args, {
@@ -1270,7 +1400,7 @@ export class JarvisSupervisor {
     }
     const run = await this.runPending(
       pending,
-      pending.kind === "tool" ? pending.toolName : pending.kind === "create" ? "create_schedule" : "delete_schedule",
+      pending.kind === "tool" ? pending.toolName : pending.kind === "install" ? "install_skill" : pending.kind === "create" ? "create_schedule" : "delete_schedule",
     );
     if (!run.ok) {
       const reason = String((run.result as { error: string }).error);
@@ -1284,7 +1414,7 @@ export class JarvisSupervisor {
       };
     }
     const text =
-      pending.kind === "tool"
+      pending.kind === "tool" || pending.kind === "install"
         ? french
           ? `C'est fait : ${run.action.summary}.`
           : `Done: ${run.action.summary}.`
@@ -1333,6 +1463,21 @@ export class JarvisSupervisor {
 
   // Tool Registry
 
+  public async handleThinnyTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
+    if (!THINNY_TOOL_NAMES.has(name)) {
+      return { ok: false, error: `Unknown ThinnyTT tool. Known: ${[...THINNY_TOOL_NAMES].join(", ")}.` };
+    }
+    const tools: Record<string, string> = {
+      thinny_save_skill: "save_skill",
+      thinny_save_subagent: "create_subagent",
+      thinny_install_skill: "install_skill",
+      thinny_save_command: "thinny_save_command",
+    };
+    const result = await this.executeTool(tools[name]!, args);
+    if (!result.ok) return { ok: false, error: result.action.summary };
+    return { ok: true, result: result.result };
+  }
+
   public async executeTool(
     toolName: string,
     args: Record<string, unknown>,
@@ -1362,6 +1507,24 @@ export class JarvisSupervisor {
         : options?.confirmedOperation !== undefined
           ? options.confirmedOperation
           : await this.integrations.openConnectorOperation(args.actionId);
+    const goalSession = toolName === "set_goal" && typeof args.sessionId === "string"
+      ? this.orchestrator.db.getSession(args.sessionId)
+      : null;
+    const goalObjective = goalSession ? normalizeGoalObjective(args.objective) : "";
+    if (toolName === "set_goal" && !goalSession) return refused(toolName, "Session not found");
+    if (goalSession && !goalObjective) return refused(toolName, "An objective is required");
+    let verifyCommand: string | null = null;
+    if (goalSession) {
+      // Pin the command in the proposal so a later edit cannot change the approved verifier.
+      const existing = this.orchestrator.db.getSessionGoal(goalSession.id);
+      const inherited = existing?.objective === goalObjective ? existing?.verifyCommand : null;
+      try {
+        verifyCommand = normalizeGoalVerifyCommand(args.verifyCommand === undefined ? inherited : args.verifyCommand);
+        args = { ...args, objective: goalObjective, verifyCommand };
+      } catch (error) {
+        return refused(toolName, error instanceof Error ? error.message : "Invalid goal verifier");
+      }
+    }
     const policy = evaluateOwnerPolicy({
       toolName,
       args,
@@ -1374,15 +1537,18 @@ export class JarvisSupervisor {
     }
     // Then what ThinnyTT asks by itself: an action of OpenConnector that modifies, until the owner allows it.
     const gate =
-      policy.decision === "confirm"
-        ? { decision: "confirm" as const, text: policy.rule.text }
-        : builtInToolGate(toolName, args, {
-            openConnectorMutatingAllowed: settings.openConnectorMutatingAllowed,
-            openConnectorOperation,
-          });
+      verifyCommand
+        ? { decision: "confirm" as const, text: `Allow this goal to run the verifier in the session folder? ${verifyCommand}` }
+        : policy.decision === "confirm"
+          ? { decision: "confirm" as const, text: policy.rule.text }
+          : builtInToolGate(toolName, args, {
+              openConnectorMutatingAllowed: settings.openConnectorMutatingAllowed,
+              openConnectorOperation,
+            });
     if (
       gate.decision === "confirm" &&
       !options?.skipConfirmPolicy &&
+      toolName !== "install_skill" &&
       toolName !== "create_schedule" &&
       toolName !== "delete_schedule"
     ) {
@@ -1407,7 +1573,7 @@ export class JarvisSupervisor {
         toolName,
         args,
         ruleText: gate.text,
-        title: `${toolName}: ${targetHint}`,
+        title: goalSession ? `Goal verifier: ${goalSession.title}` : `${toolName}: ${targetHint}`,
         what: `run ${toolName} (${targetHint})`,
         openConnectorOperation,
       });
@@ -1428,6 +1594,25 @@ export class JarvisSupervisor {
       };
     }
     try {
+      if (toolName === "create_command" && args.project) {
+        const project = this.projectForSchedule(args.project);
+        if (project.error) return refused(toolName, project.error);
+        args = { ...args, projectId: project.id };
+      }
+      const automation = prepareAutomationTool(this.orchestrator.db, toolName, args);
+      if (automation) {
+        const { title, what } = automation;
+        if (what && automation.args && !options?.skipConfirmPolicy) {
+          const pending = this.propose({
+            kind: "tool", toolName, args: automation.args, title, what, ruleText: what,
+          });
+          return {
+            ok: true, result: { waiting: true, id: pending.id, action: pending.what, note: PROPOSAL_NOTE },
+            action: { tool: toolName, ok: true, summary: title },
+          };
+        }
+        return { ok: true, result: automation.run(), action: { tool: toolName, ok: true, summary: title } };
+      }
       switch (toolName) {
         case "list_projects": {
           const projects = this.orchestrator.db.listProjects();
@@ -1448,8 +1633,34 @@ export class JarvisSupervisor {
           };
         }
 
+        case "delegate":
         case "create_session": {
-          const agentType = (args.agentType as AgentType | undefined) ?? this.orchestrator.db.getSettings().defaultAgent;
+          const delegated = toolName === "delegate";
+          const wanted = typeof args.name === "string" ? args.name.trim() : "";
+          const task = typeof args.task === "string" ? args.task.trim() : "";
+          if (delegated && (!wanted || !task)) {
+            return {
+              ok: false,
+              result: { error: "A subagent name and task are required" },
+              action: { tool: toolName, ok: false, summary: "Missing subagent or task" },
+            };
+          }
+          const available = delegated ? this.orchestrator.db.listSubagents().filter((item) => item.available) : [];
+          const needle = wanted.toLowerCase();
+          const definition = available.find((item) => item.slug === needle)
+            ?? available.find((item) => item.name.toLowerCase() === needle);
+          if (delegated && !definition) {
+            return {
+              ok: false,
+              result: { error: `No available subagent named "${wanted}". Available: ${available.map((item) => item.name).join(", ") || "none"}.` },
+              action: { tool: toolName, ok: false, summary: "Unknown subagent" },
+            };
+          }
+          if (delegated && args.agentType !== undefined &&
+              args.agentType !== "claude" && args.agentType !== "zcode" && args.agentType !== "hermes" && args.agentType !== "acp") {
+            return refused(toolName, "Unknown agent type");
+          }
+          const agentType = (args.agentType as AgentType | undefined) ?? settings.defaultAgent;
           const projectQuery = typeof args.project === "string" ? args.project : undefined;
           let projectId = typeof args.projectId === "string" ? args.projectId : undefined;
           let cwd = typeof args.cwd === "string" ? args.cwd : undefined;
@@ -1467,18 +1678,23 @@ export class JarvisSupervisor {
               projectId = firstProject.id;
               cwd = firstProject.path;
             } else {
-              cwd = process.cwd();
+              cwd = delegated ? workspacePathOf(this.orchestrator.db.dbPath) : process.cwd();
             }
           }
 
-          const prompt = typeof args.prompt === "string" ? args.prompt : undefined;
-          const title = typeof args.title === "string" ? args.title : undefined;
+          const prompt = delegated ? task : typeof args.prompt === "string" ? args.prompt : undefined;
+          const prefix = settings.language === "en" ? "Subagent" : "Sous-agent";
+          const title = definition
+            ? `${prefix} ${definition.name} : ${task.slice(0, 80)}`
+            : typeof args.title === "string" ? args.title : undefined;
           const { session } = await this.orchestrator.createSession({
             projectId,
             cwd,
             agentType,
             title,
             prompt,
+            model: definition?.model || undefined,
+            subagentSlug: definition?.slug,
           });
           // A session that works is told when its turn ends: this reply does not wait for it.
           if (prompt) this.watchLaunchedSession(session.id, prompt);
@@ -1488,7 +1704,8 @@ export class JarvisSupervisor {
             action: {
               tool: toolName,
               ok: true,
-              summary: `Created ${session.agentType} session "${session.title}" on ${session.projectName}`,
+              summary: definition ? `Delegated to "${definition.name}" in session "${session.title}"`
+                : `Created ${session.agentType} session "${session.title}" on ${session.projectName}`,
               sessionId: session.id,
               projectId: session.projectId ?? undefined,
               agentType: session.agentType,
@@ -1820,6 +2037,27 @@ export class JarvisSupervisor {
           };
         }
 
+        case "search_skills": {
+          const results = await this.orchestrator.marketplace.search(typeof args.query === "string" ? args.query : "");
+          return { ok: true, result: { results }, action: { tool: toolName, ok: true, summary: `${results.length} skill results` } };
+        }
+        case "read_skill": {
+          const reading = await this.orchestrator.marketplace.read(marketplaceInput(args));
+          // Return inspection facts and the pinned draft to the model, with the raw prose kept in the settings reader.
+          const rankWords = { clear: "nothing to report", read: "worth a read", verify: "check before installing" };
+          return {
+            ok: true, result: { draft: reading.draft, files: reading.files, scan: reading.scan, rank: rankWords[reading.scan.rank] },
+            action: { tool: toolName, ok: true, summary: rankWords[reading.scan.rank] },
+          };
+        }
+        case "install_skill": {
+          const proposal = await this.proposeMarketplaceInstall(marketplaceInput(args));
+          return {
+            ok: true, result: { waiting: true, ...proposal, note: PROPOSAL_NOTE },
+            action: { tool: toolName, ok: true, summary: proposal.action },
+          };
+        }
+
         case "create_schedule": {
           // Checked in full, then proposed: what the user agrees to is what will run. Nothing is
           // created here, only once the user said yes.
@@ -1976,6 +2214,59 @@ export class JarvisSupervisor {
           };
         }
 
+        case "thinny_save_command": {
+          const outcome = this.orchestrator.saveCommandFromAgent({
+            name: typeof args.name === "string" ? args.name : "",
+            description: typeof args.description === "string" ? args.description : undefined,
+            template: typeof args.template === "string" ? args.template : "",
+          });
+          if (!outcome.ok) return refused(toolName, outcome.error);
+          return {
+            ok: true, result: outcome.command,
+            action: { tool: toolName, ok: true, summary: `Command saved: /${outcome.command.name}` },
+          };
+        }
+        case "save_skill": {
+          const outcome = this.orchestrator.saveSkill(args);
+          if (!outcome.ok) return refused(toolName, outcome.error);
+          const { saved } = outcome;
+          return {
+            ok: true, result: saved,
+            action: { tool: toolName, ok: true, summary: `Skill saved: ${saved.name} (${saved.path}, ${saved.replaced ? "replaced" : "new"})` },
+          };
+        }
+        case "promote_learned_skill": {
+          const outcome = this.orchestrator.promoteLearnedSkill(typeof args.name === "string" ? args.name : "");
+          if (!outcome.ok) return refused(toolName, outcome.error);
+          return {
+            ok: true, result: { skill: outcome.skill, saved: outcome.saved },
+            action: { tool: toolName, ok: true, summary: `Skill promoted: "${outcome.skill.name}" written to ${outcome.saved.path}` },
+          };
+        }
+        case "create_subagent": {
+          const outcome = this.orchestrator.createSubagentByHand(args);
+          if (!outcome.ok) return refused(toolName, outcome.error);
+          const { subagent } = outcome;
+          return {
+            ok: true, result: subagent,
+            action: { tool: toolName, ok: true, summary: `Subagent "${subagent.name}" written (slug ${subagent.slug})` },
+          };
+        }
+        case "set_goal": {
+          if (!goalSession || !goalObjective) return refused(toolName, "A session and objective are required");
+          const goal = this.orchestrator.setSessionGoal(goalSession.id, {
+            objective: goalObjective,
+            verifyCommand,
+            maxRounds: typeof args.maxRounds === "number" ? args.maxRounds : undefined,
+            maxCostUsd: typeof args.maxCostUsd === "number" ? args.maxCostUsd : undefined,
+            maxMinutes: typeof args.maxMinutes === "number" ? args.maxMinutes : undefined,
+          });
+          const caps = `${goal.maxRounds} rounds, ${goal.maxCostUsd ?? settings.goalMaxCostUsd} USD, ${goal.maxMinutes ?? settings.goalMaxMinutes} min`;
+          return {
+            ok: true, result: goal,
+            action: { tool: toolName, ok: true, sessionId: goalSession.id, summary: `Goal set on "${goalSession.title}": ${goal.objective} (caps: ${caps})` },
+          };
+        }
         case "save_learned_skill": {
           const name = typeof args.name === "string" ? args.name.trim() : "";
           const body = typeof args.body === "string" ? args.body.trim() : "";
@@ -3628,6 +3919,8 @@ export class JarvisSupervisor {
     input_schema: Record<string, unknown>;
   }> {
     return [
+      ...ASSISTANT_AUTHOR_SCHEMAS,
+      ...AUTOMATION_SCHEMAS,
       {
         name: "list_projects",
         description: "List all registered local projects.",
@@ -3639,6 +3932,62 @@ export class JarvisSupervisor {
         input_schema: {
           type: "object",
           properties: { activeOnly: { type: "boolean" } },
+        },
+      },
+      {
+        name: "delegate",
+        description: "Start a coding agent session briefed with a saved subagent definition. If the name is unknown, the result lists available definitions.",
+        input_schema: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            task: { type: "string" },
+            project: { type: "string" },
+            agentType: { type: "string", enum: ["claude", "zcode", "hermes", "acp"] },
+          },
+          required: ["name", "task"],
+        },
+      },
+      {
+        name: "search_skills",
+        description: "Search a skill on skills.sh for what the user needs.",
+        input_schema: {
+          type: "object",
+          properties: { query: { type: "string", description: "What the skill should do." } },
+          required: ["query"],
+        },
+      },
+      {
+        name: "read_skill",
+        description: "Download a skill or a plugin of the marketplace into a temporary folder and state what its files say. Nothing is installed.",
+        input_schema: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["skill", "plugin"] },
+            source: { type: "string", description: "owner/repo the files come from." },
+            name: { type: "string" },
+            marketplace: { type: "string" },
+            commit: { type: "string" },
+            pathInRepo: { type: "string", description: "The folder of the repository, when known." },
+          },
+          required: ["kind", "source", "name"],
+        },
+      },
+      {
+        name: "install_skill",
+        description: "Propose to install a skill or a plugin of the marketplace: it writes on the machine, the user agrees first.",
+        input_schema: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["skill", "plugin"] },
+            source: { type: "string" },
+            name: { type: "string" },
+            marketplace: { type: "string" },
+            commit: { type: "string" },
+            pathInRepo: { type: "string" },
+            targets: { type: "array", items: { type: "string", enum: ["claude", "zcode", "hermes"] } },
+          },
+          required: ["kind", "source", "name"],
         },
       },
       {

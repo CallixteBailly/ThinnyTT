@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ASSISTANT_NAME,
   EXPERT_MODE_AVAILABLE,
+  isReadOnlyAgent,
   isSessionVisibleInSlime,
   plainExcerpt,
   type ApprovalRequest,
@@ -30,6 +31,7 @@ import { AGENT_LABELS, statusLabel, formatRelativeTime, sessionSummaryLine } fro
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { slimeBlobClass } from "../slimeBlob";
+import { batchStillRunning } from "../stoppedRun";
 import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
 import { IconClock, IconFolder, IconMic, IconSend, IconSettings, IconSpeaker } from "./Icons";
@@ -292,7 +294,10 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   };
 
   const tasksBadgeCount = runningSessions.length + pendingApprovals.length + activeMissions.length;
-  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0;
+  // A batch of Computer Use runs: the live line wakes for it, even with no session of its own.
+  // A running step older than two minutes no longer counts: the daemon is gone.
+  const batchRunning = computerUseSteps.some((step) => batchStillRunning(step, Date.now()));
+  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0 || batchRunning;
   const showSessionPage = Boolean(selectedSessionId);
 
   return (
@@ -841,7 +846,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                             >
                               {ntr(lang, "taskStackOpen")}
                             </button>
-                            {session.status === "error" && (
+                            {session.status === "error" && !isReadOnlyAgent(session.agentType) && (
                               <button
                                 type="button"
                                 className="mini-btn"
@@ -850,7 +855,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                                 {lang === "fr" ? "Réessayer" : "Retry"}
                               </button>
                             )}
-                            {session.status === "running" && (
+                            {session.status === "running" && !isReadOnlyAgent(session.agentType) && (
                               <button
                                 type="button"
                                 className="mini-btn"

@@ -16,9 +16,20 @@ import type {
   ComputerUseActionResult,
   ComputerUseBatchRequest,
   ComputerUseBatchResult,
+  ComputerUseHandoverKind,
   ComputerUseStatus,
   ComputerUseStepEvent,
+  ComputerUseStopReason,
 } from "@thinnytt/shared";
+import {
+  changedCells,
+  decodeScreenSignature,
+  inputKindOf,
+  parseActivity,
+  shouldLookAtScreen,
+  stopsWhenNothingChanged,
+  TakeoverWatch,
+} from "./computer-use-guard";
 
 export type ComputerUseRunner = (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
@@ -79,6 +90,10 @@ const ALLOWED_SUBCOMMANDS = new Set<string>([
   "scroll",
   "type",
   "key",
+  // Read only probes of the handover guard (D7) and of the screen response (D10). They answer
+  // without the Accessibility permission and are never exposed as actions of the model.
+  "activity",
+  "screen-signature",
 ]);
 
 export function resolveCuaHelperPath(): string | null {
@@ -241,6 +256,15 @@ export class ComputerUseService {
   private readonly getHelperPath: () => string | null;
   private readonly getConfig: () => { enabled: boolean; requireApproval: boolean };
   private readonly customRunner?: ComputerUseRunner;
+  private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly nowFn: () => number;
+  /**
+   * The batches in progress, each with its own cancel token, keyed by the id `executeBatch` gave
+   * it (D12). One flag for the whole instance lost a stop: batch B starting before A read the
+   * flag erased it, and a batch ending reset it while another still ran. A batch that starts
+   * after a stop was asked is a new run: that older stop never touches it.
+   */
+  private activeBatches = new Map<string, { cancelled: boolean }>();
   private stepListeners = new Set<(event: ComputerUseStepEvent) => void>();
 
   constructor(options: {
@@ -248,10 +272,14 @@ export class ComputerUseService {
     getHelperPath?: () => string | null;
     runner?: ComputerUseRunner;
     onStep?: (event: ComputerUseStepEvent) => void;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
   }) {
     this.getConfig = options.getConfig;
     this.getHelperPath = options.getHelperPath ?? resolveCuaHelperPath;
     this.customRunner = options.runner;
+    this.sleepFn = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.nowFn = options.now ?? Date.now;
     if (options.onStep) {
       this.stepListeners.add(options.onStep);
     }
@@ -276,6 +304,26 @@ export class ComputerUseService {
 
   public isMutatingAction(action: ComputerUseActionName): boolean {
     return MUTATING_ACTIONS.has(action);
+  }
+
+  /** Asks every batch in progress to stop; true when one was running (D12). */
+  public cancelRun(): boolean {
+    if (this.activeBatches.size === 0) return false;
+    for (const token of this.activeBatches.values()) {
+      token.cancelled = true;
+    }
+    return true;
+  }
+
+  /** True while a batch is in progress. */
+  public isRunning(): boolean {
+    return this.activeBatches.size > 0;
+  }
+
+  /** The pointer in global coordinates, or null when the helper answers nothing. */
+  public async pointerLocation(): Promise<{ x: number; y: number } | null> {
+    const probe = parseActivity(await this.runHelper("activity"));
+    return probe ? { ...probe.pointer } : null;
   }
 
   private async runHelper(subcommand: string, extraArgs: string[] = []): Promise<Record<string, unknown>> {
@@ -369,9 +417,16 @@ export class ComputerUseService {
 
   public async executeAction(
     req: ComputerUseActionRequest,
-    meta?: { batchId?: string | null; stepIndex?: number; stepTotal?: number; silent?: boolean },
+    meta?: {
+      batchId?: string | null;
+      stepIndex?: number;
+      stepTotal?: number;
+      silent?: boolean;
+      /** A step of a composite tool (`runCommand`): the screen response is not for it (D10). */
+      internal?: boolean;
+    },
   ): Promise<ComputerUseActionResult> {
-    const startedAtMs = Date.now();
+    const startedAtMs = this.nowFn();
     const createdAt = new Date(startedAtMs).toISOString();
     const stepId = crypto.randomUUID();
     const desc = describeAction(req);
@@ -395,7 +450,7 @@ export class ComputerUseService {
     };
 
     const fail = (error: string): ComputerUseActionResult => {
-      const durationMs = Date.now() - startedAtMs;
+      const durationMs = this.nowFn() - startedAtMs;
       emitUpdate({ status: "error", error, durationMs });
       return { ok: false, action: req.action, error, durationMs, stepId };
     };
@@ -409,12 +464,22 @@ export class ComputerUseService {
 
     if (req.action === "wait") {
       const ms = Math.max(0, Math.min(10_000, Math.round(Number(req.delayMs ?? 300))));
+      let waitedMs = ms;
       if (ms > 0) {
-        await new Promise((r) => setTimeout(r, ms));
+        // Inside a batch the wait is sliced against the cancel token of that batch (D12), so a
+        // spoken stop or the button lands at once; alone, or with an id no batch holds, the
+        // action keeps its plain sleep (D9).
+        const token = meta?.batchId ? this.activeBatches.get(meta.batchId) : undefined;
+        if (token) {
+          waitedMs = await this.sleepUntil(ms, token);
+        } else {
+          await new Promise((r) => setTimeout(r, ms));
+        }
       }
-      const durationMs = Date.now() - startedAtMs;
-      emitUpdate({ status: "ok", durationMs, detail: `${ms} ms` });
-      return { ok: true, action: "wait", data: { ok: true, waitedMs: ms }, durationMs, stepId };
+      const durationMs = this.nowFn() - startedAtMs;
+      // The time really waited: a wait cut by a stop does not claim the delay it was given.
+      emitUpdate({ status: "ok", durationMs, detail: `${waitedMs} ms` });
+      return { ok: true, action: "wait", data: { ok: true, waitedMs }, durationMs, stepId };
     }
 
     let subcommand = "";
@@ -602,12 +667,41 @@ export class ComputerUseService {
         return fail(`Unsupported action: ${String(req.action)}`);
     }
 
+    // D10: the miniature of the screen before an action that should change it. A capture that
+    // cannot be read leaves the flag absent: a check that cannot run never counts as a change,
+    // and never as "nothing changed".
+    let screenBefore: Uint8Array | null = null;
+    if (shouldLookAtScreen(req) && !meta?.internal) {
+      screenBefore = decodeScreenSignature(await this.runHelper("screen-signature"));
+    }
+
     const raw = await this.runHelper(subcommand, extraArgs);
-    const durationMs = Date.now() - startedAtMs;
+    const durationMs = this.nowFn() - startedAtMs;
+
+    // D8: the helper stops typing when the owner moves the pointer. That is the owner taking the
+    // pointer back, inside a batch and outside one.
+    if (req.action === "type" && raw.interrupted === true) {
+      const typedCount = typeof raw.typed === "number" && Number.isFinite(raw.typed) ? Math.max(0, Math.floor(raw.typed)) : 0;
+      const ownerError = `Typing stopped after ${typedCount} characters: the owner moved the pointer. Look at the screen again before going on.`;
+      emitUpdate({ status: "error", error: ownerError, durationMs, stopped: "owner", handover: "pointer" });
+      return { ok: false, action: req.action, error: ownerError, durationMs, stepId, stopped: "owner", handover: "pointer" };
+    }
+
     if (raw.ok === true) {
       const summary = summarizeResult(req.action, raw);
+      const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId };
+      if (screenBefore) {
+        const visibleChange = await this.visibleChangeAfter(screenBefore);
+        if (visibleChange !== undefined) {
+          raw.visibleChange = visibleChange;
+          if (!visibleChange) {
+            raw.note = "The screen did not change after this action.";
+          }
+          result.visibleChange = visibleChange;
+        }
+      }
       emitUpdate({ status: "ok", durationMs, detail: summary ?? desc.detail });
-      return { ok: true, action: req.action, data: raw, durationMs, stepId };
+      return result;
     }
     const errMsg = String(raw.error ?? "Computer Use action failed");
     emitUpdate({ status: "error", error: errMsg, durationMs });
@@ -620,9 +714,25 @@ export class ComputerUseService {
     };
   }
 
+  /**
+   * D10: the signature 250 ms after the action and, when no cell moved, one 450 ms later. True
+   * when a cell moved, false when none did, undefined when a capture could not be read (the flag
+   * then stays absent).
+   */
+  private async visibleChangeAfter(before: Uint8Array): Promise<boolean | undefined> {
+    await this.sleepFn(250);
+    let after = decodeScreenSignature(await this.runHelper("screen-signature"));
+    if (!after) return undefined;
+    if (changedCells(before, after) > 0) return true;
+    await this.sleepFn(450);
+    after = decodeScreenSignature(await this.runHelper("screen-signature"));
+    if (!after) return undefined;
+    return changedCells(before, after) > 0;
+  }
+
   public async executeBatch(req: ComputerUseBatchRequest): Promise<ComputerUseBatchResult> {
     const batchId = crypto.randomUUID();
-    const startedAt = Date.now();
+    const startedAt = this.nowFn();
     const steps = Array.isArray(req.steps) ? req.steps.slice(0, 40) : [];
     const stopOnError = req.stopOnError !== false;
     const defaultDelayMs =
@@ -649,25 +759,103 @@ export class ComputerUseService {
     const results: ComputerUseActionResult[] = [];
     let completed = 0;
     let firstError: string | undefined;
+    let stopped: ComputerUseStopReason | null = null;
+    const watch = new TakeoverWatch({ now: this.nowFn });
+    let watchStarted = false;
 
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i]!;
-      const res = await this.executeAction(step, {
-        batchId,
-        stepIndex: i + 1,
-        stepTotal: steps.length,
-      });
-      results.push(res);
-      if (res.ok) {
-        completed++;
-      } else {
-        firstError = firstError ?? res.error;
-        if (stopOnError) break;
+    // The token of this batch, in the map from the synchronous start to the finally: a stop asked
+    // of the service marks it, whatever other batches come and go meanwhile.
+    const token = { cancelled: false };
+    this.activeBatches.set(batchId, token);
+    try {
+      // D7: the first reading of the owner, before the first step.
+      const startProbe = parseActivity(await this.runHelper("activity"));
+      if (startProbe) {
+        watch.start(startProbe);
+        watchStarted = true;
       }
-      const nextStep = steps[i + 1];
-      if (nextStep && step.action !== "wait" && nextStep.action !== "wait" && defaultDelayMs > 0) {
-        await new Promise((r) => setTimeout(r, defaultDelayMs));
+
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i]!;
+        const position = `${i + 1}/${steps.length}`;
+        const meta = { batchId, stepIndex: i + 1, stepTotal: steps.length };
+
+        // D12: the owner asked to stop; the step does not run.
+        if (token.cancelled) {
+          stopped = "cancelled";
+          const error = `Stopped before step ${position} (${describeAction(step).label}): the owner asked to stop.`;
+          results.push({ ok: false, action: step.action, error, stopped, durationMs: 0 });
+          this.emitStoppedStep(step, meta, error, stopped);
+          firstError = firstError ?? error;
+          break;
+        }
+
+        // D7: the owner took an input or the pointer back since the last step; the step does not
+        // run. A first reading that failed is tried again here, so a transient failure of the
+        // first probe costs one step of guard, not the whole run.
+        const probe = parseActivity(await this.runHelper("activity"));
+        if (probe && !watchStarted) {
+          watch.start(probe);
+          watchStarted = true;
+        }
+        const taken = probe && watchStarted ? watch.check(probe) : null;
+        if (taken) {
+          stopped = "owner";
+          const reason =
+            taken === "keyboard"
+              ? "the owner typed on the keyboard"
+              : taken === "mouse"
+                ? "the owner used the mouse or the trackpad"
+                : "the owner moved the pointer";
+          const error = `Stopped before step ${position} (${describeAction(step).label}): ${reason}. Look at the screen again before going on.`;
+          results.push({ ok: false, action: step.action, error, stopped, handover: taken, durationMs: 0 });
+          this.emitStoppedStep(step, meta, error, stopped, taken);
+          firstError = firstError ?? error;
+          break;
+        }
+
+        const res = await this.executeAction(step, meta);
+        results.push(res);
+        if (res.ok) {
+          completed++;
+          const kind = inputKindOf(step);
+          if (kind) watch.agentInput(kind, this.nowFn());
+          this.watchPointerAfter(step, res, watch);
+          // D10, R17: in a batch, an action that should change the screen and changed nothing
+          // stops the run. The text names the step that changed nothing; the extra result stays
+          // attached to the step that did not run.
+          if (res.visibleChange === false && stopsWhenNothingChanged(step)) {
+            stopped = "no_change";
+            const error =
+              `Stopped at step ${position} (${describeAction(step).label}): nothing changed on screen. ` +
+              (steps[i + 1] ? "The next step did not run. " : "") +
+              "Look at the screen again (computer_screenshot or computer_read_ui) before going on.";
+            const next = steps[i + 1];
+            if (next) {
+              const nextMeta = { batchId, stepIndex: i + 2, stepTotal: steps.length };
+              results.push({ ok: false, action: next.action, error, stopped, durationMs: 0 });
+              this.emitStoppedStep(next, nextMeta, error, stopped);
+            }
+            firstError = firstError ?? error;
+            break;
+          }
+        } else {
+          firstError = firstError ?? res.error;
+          if (res.stopped) {
+            // D8: the owner took the pointer back while the agent typed.
+            stopped = res.stopped;
+            break;
+          }
+          if (stopOnError) break;
+        }
+
+        const nextStep = steps[i + 1];
+        if (nextStep && step.action !== "wait" && nextStep.action !== "wait" && defaultDelayMs > 0) {
+          await this.sleepUntil(defaultDelayMs, token);
+        }
       }
+    } finally {
+      this.activeBatches.delete(batchId);
     }
 
     return {
@@ -675,10 +863,76 @@ export class ComputerUseService {
       batchId,
       completed,
       total: steps.length,
-      durationMs: Date.now() - startedAt,
+      durationMs: this.nowFn() - startedAt,
       results,
       error: firstError,
+      ...(stopped ? { stopped } : {}),
     };
+  }
+
+  /**
+   * The step event of a step that did not run (D7, D12): an error that says why the run stopped.
+   */
+  private emitStoppedStep(
+    req: ComputerUseActionRequest,
+    meta: { batchId?: string | null; stepIndex?: number; stepTotal?: number },
+    error: string,
+    stopped: ComputerUseStopReason,
+    handover?: ComputerUseHandoverKind,
+  ): void {
+    if (req.action === "status") return;
+    const desc = describeAction(req);
+    const at = new Date().toISOString();
+    this.emitStep({
+      id: crypto.randomUUID(),
+      batchId: meta.batchId ?? null,
+      stepIndex: meta.stepIndex,
+      stepTotal: meta.stepTotal,
+      action: req.action,
+      label: desc.label,
+      detail: desc.detail,
+      status: "error",
+      error,
+      stopped,
+      ...(handover ? { handover } : {}),
+      createdAt: at,
+      updatedAt: at,
+    });
+  }
+
+  /**
+   * Tells the watch where the agent left the pointer: `click` and `move` place it at their
+   * coordinates, `scroll` only when it carries some, `click_element` through what the helper
+   * answered (D7).
+   */
+  private watchPointerAfter(req: ComputerUseActionRequest, res: ComputerUseActionResult, watch: TakeoverWatch): void {
+    if (req.action === "click" || req.action === "move" || req.action === "scroll") {
+      if (typeof req.x === "number" && Number.isFinite(req.x) && typeof req.y === "number" && Number.isFinite(req.y)) {
+        watch.agentPointer(req.x, req.y);
+      }
+      return;
+    }
+    if (req.action === "click_element") {
+      const data = res.data as Record<string, unknown> | undefined;
+      const x = typeof data?.x === "number" && Number.isFinite(data.x) ? data.x : null;
+      const y = typeof data?.y === "number" && Number.isFinite(data.y) ? data.y : null;
+      if (x !== null && y !== null) watch.agentPointer(x, y);
+    }
+  }
+
+  /**
+   * Waits the delay between two steps, ending at once when the batch is cancelled (D12), and
+   * returns the time it really waited: a wait cut by a stop does not claim its full delay.
+   */
+  private async sleepUntil(ms: number, token: { cancelled: boolean }): Promise<number> {
+    const slice = 50;
+    let waited = 0;
+    while (waited < ms && !token.cancelled) {
+      const wait = Math.min(slice, ms - waited);
+      await this.sleepFn(wait);
+      waited += wait;
+    }
+    return waited;
   }
 
   /**
@@ -731,11 +985,11 @@ export class ComputerUseService {
     const pollMs = Math.max(5, Math.min(2000, Math.round(meta?.pollMs ?? COMMAND_POLL_MS)));
 
     const before = await this.readText(app);
-    const opened = await this.executeAction({ action: "open_app", app });
+    const opened = await this.executeAction({ action: "open_app", app }, { internal: true });
     if (!opened.ok) {
       return { ...this.emptyCommand(line), durationMs: Date.now() - startedAt, error: opened.error ?? "The terminal could not be opened" };
     }
-    const typed = await this.executeAction({ action: "type", text: line, pressEnter: true, keepSpaces: true });
+    const typed = await this.executeAction({ action: "type", text: line, pressEnter: true, keepSpaces: true }, { internal: true });
     if (!typed.ok) {
       return { ...this.emptyCommand(line), durationMs: Date.now() - startedAt, error: typed.error ?? "The command could not be typed" };
     }

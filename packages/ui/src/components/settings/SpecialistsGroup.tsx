@@ -38,7 +38,7 @@ type SpecialistPatch = Parameters<typeof api.updateSpecialist>[1];
 const MODEL_TOOLS: readonly AgentType[] = ["claude", "zcode", "hermes"];
 
 /** What is offered before the daemon answered: the choice by tier alone. */
-const NO_MODELS: SpecialistsOverview["models"] = { claude: [], zcode: [], hermes: [], acp: [] };
+const NO_MODELS: SpecialistsOverview["models"] = { claude: [], zcode: [], hermes: [], acp: [], codex: [] };
 
 /** Forgotten specialists shown at the end of the list: the others are counted. */
 const FORGOTTEN_SHOWN = 5;
@@ -92,7 +92,8 @@ const SpecialistItem: React.FC<{
   models: readonly ConsoleSelectOption[];
   onPatch: (id: string, patch: SpecialistPatch) => void;
   onEdit: (item: SpecialistAgent) => void;
-}> = ({ item, models, onPatch, onEdit }) => {
+  onMakeSubagent?: (id: string) => void;
+}> = ({ item, models, onPatch, onEdit, onMakeSubagent }) => {
   const s = useStr();
   const t = useT();
   const lang = useLang();
@@ -120,6 +121,9 @@ const SpecialistItem: React.FC<{
         <button type="button" className="mini-btn" onClick={() => onPatch(item.id, { retired: !forgotten })}>
           {s(forgotten ? "specialistWake" : "specialistForget")}
         </button>
+        {onMakeSubagent && <button type="button" className="mini-btn" onClick={() => onMakeSubagent(item.id)}>
+          {s("subagentFromSpecialist")}
+        </button>}
       </SettingRow>
       {!forgotten && (
         <div className="spec-controls">
@@ -153,7 +157,10 @@ const SpecialistItem: React.FC<{
   );
 };
 
-export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null }> = ({ overview: given }) => {
+export const SpecialistsGroup: React.FC<{
+  overview?: SpecialistsOverview | null;
+  onSubagentCreated?: () => void;
+}> = ({ overview: given, onSubagentCreated }) => {
   const s = useStr();
   const t = useT();
   const { settings, change } = useSettings();
@@ -161,6 +168,19 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
   const [read, setRead] = useState<SpecialistsOverview | null>(null);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<SpecialistAgent | "new" | null>(null);
+  const [subagentStatus, setSubagentStatus] = useState<"saving" | "made" | "failed" | null>(null);
+  const makeSubagent = async (id: string) => {
+    if (subagentStatus === "saving") return;
+    setSubagentStatus("saving");
+    try {
+      await api.createSubagent({ specialistId: id });
+      setSubagentStatus("made");
+      onSubagentCreated?.();
+    } catch {
+      setSubagentStatus("failed");
+    }
+  };
+
   const [saving, setSaving] = useState(false);
   const [formFailure, setFormFailure] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -237,7 +257,8 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
   else if (all.length === 0) list = <SettingNote>{s("specialistsEmpty")}</SettingNote>;
   else
     list = [...live, ...forgotten.slice(0, FORGOTTEN_SHOWN)].map((item) => (
-      <SpecialistItem key={item.id} item={item} models={models} onPatch={patch} onEdit={setEditing} />
+      <SpecialistItem key={item.id} item={item} models={models} onPatch={patch} onEdit={setEditing}
+        onMakeSubagent={onSubagentCreated ? (id) => void makeSubagent(id) : undefined} />
     ));
 
   return (
@@ -257,6 +278,8 @@ export const SpecialistsGroup: React.FC<{ overview?: SpecialistsOverview | null 
         disabled={settings.specialistAgents === false}
         onChange={(checked) => void change({ specialistModelChoice: checked })}
       />
+      {subagentStatus === "made" && <p className="set-note" role="status">{s("subagentMade")}</p>}
+      {subagentStatus === "failed" && <p className="set-note t-error" role="alert">{s("subagentCreateFailed")}</p>}
       <div ref={listRef} className="spec-list">
         {list}
         {moreForgotten > 0 && (

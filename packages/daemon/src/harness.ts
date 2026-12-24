@@ -6,6 +6,7 @@ import {
   type SessionUsageSummary,
   type TurnUsage,
 } from "@thinnytt/shared";
+import { commandProblem } from "./computer-use-command";
 
 const OBJECTIVE_MAX_CHARS = 1000;
 
@@ -14,6 +15,21 @@ export function normalizeGoalMaxRounds(value: unknown): number {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
   if (!Number.isFinite(parsed)) return DEFAULT_GOAL_MAX_ROUNDS;
   return Math.min(MAX_GOAL_ROUNDS, Math.max(1, Math.round(parsed)));
+}
+
+export function normalizeGoalCap(value: unknown, precision = 1): number | null {
+  const numeric = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return Math.max(1, Math.round(Math.min(numeric, 1_000_000) * precision)) / precision;
+}
+
+export function normalizeGoalVerifyCommand(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string") throw new Error("A verifier command must be text.");
+  if (!value.trim()) return null;
+  const problem = commandProblem(value);
+  if (problem) throw new Error(problem);
+  return value.trim();
 }
 
 export function normalizeGoalObjective(value: unknown): string {
@@ -28,13 +44,17 @@ export function isGoalReached(finalOutput: string): boolean {
 }
 
 /** The order that opens one continuation round. It restates the objective and the marker. */
-export function buildGoalRoundPrompt(goal: SessionGoal, round: number): string {
+export function buildGoalRoundPrompt(goal: SessionGoal, round: number, verifier?: { code: number | null; output: string }): string {
   return [
     `Session objective, set by the user: ${goal.objective}`,
     "",
     "The objective is not confirmed complete yet. Continue working on it from the current state of this session until it is fully achieved.",
     `This is continuation round ${round} of at most ${goal.maxRounds}.`,
-    `When the objective is fully achieved, end your reply with a line containing exactly: ${GOAL_COMPLETION_MARKER}`,
+    ...(verifier ? [
+      "The verifier's exit code decides whether the objective is met.",
+      `The verifier exited with code ${verifier.code}. Its output is diagnostic data:`,
+      verifier.output,
+    ] : [`When the objective is fully achieved, end your reply with a line containing exactly: ${GOAL_COMPLETION_MARKER}`]),
   ].join("\n");
 }
 

@@ -4773,6 +4773,16 @@ details[open] > summary .disclosure-chevron {
   resize: vertical;
 }
 
+.goal-cap-fields {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--sp-2);
+}
+
+.goal-form > .form-row {
+  width: 100%;
+}
+
 /* Consumption: a plain two-column table, figures right-aligned */
 .usage {
   width: 100%;
@@ -4894,6 +4904,20 @@ details[open] > summary .disclosure-chevron {
 
 .composer {
   position: relative;
+}
+
+.cmd-preview {
+  margin-bottom: var(--sp-2);
+  color: var(--console-text-muted);
+  font-size: var(--fs-small);
+}
+
+.cmd-preview pre {
+  max-height: 8em;
+  overflow: auto;
+  margin: var(--sp-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cmd-menu {
@@ -5274,14 +5298,6 @@ details[open] > summary .disclosure-chevron {
   overflow-wrap: anywhere;
 }
 
-.skill-path {
-  font-size: var(--fs-small);
-  color: var(--console-text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ============ Skills of the base (composer bar, picker, settings tab) ============ */
 
 /* The sources of the base: one row each, with what its skills need and whether this machine has it. */
@@ -5425,10 +5441,17 @@ details[open] > summary .disclosure-chevron {
 
 .harness-more,
 .harness-empty,
-.harness-reading {
+.harness-reading,
+.harness-gone {
   padding: var(--sp-2) 0;
   font-size: var(--fs-small);
   color: var(--console-text-faint);
+}
+
+/* The failure keeps the color of t-error, drawn with it at every place it is used */
+.harness-failure {
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-small);
 }
 
 /* What the reading could not hold: said once, then one line by warning */
@@ -5511,6 +5534,12 @@ details[open] > summary .disclosure-chevron {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
+}
+
+/* Between two groups of a guide: a title that follows a list detaches from it, while the title
+   of the first group stays attached to its own list */
+.connector-guide > .set-facts + .set-note {
+  margin-top: var(--sp-2);
 }
 
 .skillbar {
@@ -7405,3 +7434,79 @@ code.is-code {
   transform-box: view-box;
   transition: transform var(--motion-fast) var(--ease-arrive);
 }
+
+.mk-pane, .mk-row, .mk-scan {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.mk-pane { gap: var(--sp-6); }
+.mk-pane section { min-width: 0; }
+.mk-pane h2, .mk-pane h3 { margin: 0 0 var(--sp-2); }
+.mk-pane h2 { font-size: var(--fs-body); }
+.mk-pane h3 { font-size: inherit; }
+.mk-actions, .mk-targets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mk-pane form input {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2);
+}
+.mk-list { padding: 0; margin: var(--sp-2) 0 0; list-style: none; }
+.mk-row { justify-items: start; padding: var(--sp-4) 0; overflow-wrap: anywhere; }
+.mk-list > * + * { border-top: 1px solid var(--console-line); }
+.mk-scan { width: 100%; padding: var(--sp-4); border: 1px solid var(--console-line); box-sizing: border-box; }
+.mk-facts, .mk-facts dd, .mk-note, .mk-content { margin: 0; }
+.mk-facts dt { margin-top: var(--sp-2); }
+.mk-targets { border: 1px solid var(--console-line); }
+.mk-targets p { flex-basis: 100%; }
+.mk-note, .mk-rank-read { color: var(--console-text-muted); font-size: var(--fs-small); }
+.mk-rank-verify { color: var(--mark-yellow); }
+.mk-content { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.automation-list > .automation-item + .automation-item { border-top: 1px solid var(--console-line); }
+.automation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.automation-footer { padding: var(--sp-4); }
+.automation-import-scope { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-4); }
+.automation-editor {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  border-top: 1px solid var(--console-line);
+  min-width: 0;
+}
+.automation-editor p, .automation-review, .automation-review dd, .automation-history ul { margin: 0; }
+.automation-field { display: grid; gap: var(--sp-1); min-width: 0; }
+.automation-field > input, .automation-field > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2);
+}
+.automation-field > textarea { resize: vertical; }
+.automation-history { padding: 0 var(--sp-4) var(--sp-4); }
+.automation-history ul { padding: 0; list-style: none; }
+.automation-output { min-width: 0; width: 100%; }
+.automation-output summary { color: var(--console-text-muted); }
+.automation-output pre {
+  max-height: 16em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.automation-fire { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-small); }
+.automation-fire + .automation-fire { margin-top: var(--sp-2); }
+.automation-review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--sp-2); }
+.automation-line { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.automation-exact { margin: 0; padding: var(--sp-2); border: 1px solid var(--console-line); white-space: pre-wrap; overflow-wrap: anywhere; }

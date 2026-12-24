@@ -32,6 +32,14 @@ export const SESSION_COMMANDS: readonly CommandDescriptor[] = [
   { name: "help", usage: "/help", description: "List the commands." },
 ];
 
+export const COMMAND_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+export const BUILTIN_COMMAND_NAMES = new Set([...SESSION_COMMANDS.map(({ name }) => name), "loop"]);
+
+export function normalizeCommandName(raw: string): string | null {
+  const name = raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return COMMAND_NAME_PATTERN.test(name) ? name : null;
+}
+
 export interface ParsedCommand {
   /** Lowercase name, without the slash. */
   name: string;
@@ -45,7 +53,8 @@ const COMMAND_PATTERN = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/;
 export function parseCommand(text: string): ParsedCommand | null {
   const match = text.trim().match(COMMAND_PATTERN);
   if (!match) return null;
-  return { name: match[1]!.toLowerCase(), rawInput: match[2] ?? "" };
+  const name = match[1]!.toLowerCase();
+  return { name: name === "loop" ? "goal" : name, rawInput: match[2] ?? "" };
 }
 
 export function isSessionCommand(text: string): boolean {

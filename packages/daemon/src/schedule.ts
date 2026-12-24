@@ -6,10 +6,12 @@ import {
   type ScheduleRecord,
   type ScheduleRun,
   type ScheduleTiming,
+  type SessionGoalInput,
   type ServerEvent,
   type SlimeRoutineItem,
 } from "@thinnytt/shared";
 import type { ThinnyDatabase } from "./db";
+import { normalizeGoalCap, normalizeGoalMaxRounds, normalizeGoalObjective, normalizeGoalVerifyCommand } from "./harness";
 import { AWAKE_BLOCK_TEXT, type AwakeBlock, type AwakeReading } from "./machine-awake";
 
 /** How often the daemon looks for a schedule whose time has come. */
@@ -120,6 +122,7 @@ export type ScheduleDelivery =
   | { failed: string };
 
 export interface ScheduleRunnerHost {
+  onRun?(schedule: ScheduleRecord, run: ScheduleRun): void;
   db: ThinnyDatabase;
   now(): Date;
   emit(event: ServerEvent): void;
@@ -136,6 +139,25 @@ export interface ScheduleRunnerHost {
 }
 
 /** Fields of a schedule as they arrive from the interface; every value is checked before use. */
+export function normalizeScheduleGoal(input: unknown): SessionGoalInput | null {
+  if (input == null) return null;
+  if (typeof input !== "object" || Array.isArray(input)) throw new ScheduleValidationError("Invalid schedule goal.");
+  const draft = input as Record<string, unknown>;
+  const objective = normalizeGoalObjective(draft.objective);
+  if (!objective) throw new ScheduleValidationError("A schedule goal requires an objective.");
+  try {
+    return {
+      objective,
+      verifyCommand: normalizeGoalVerifyCommand(draft.verifyCommand),
+      maxRounds: draft.maxRounds == null ? null : normalizeGoalMaxRounds(draft.maxRounds),
+      maxCostUsd: normalizeGoalCap(draft.maxCostUsd, 100),
+      maxMinutes: normalizeGoalCap(draft.maxMinutes),
+    };
+  } catch (error) {
+    throw new ScheduleValidationError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export type ScheduleInput = Record<string, unknown>;
 
 /**
@@ -192,6 +214,7 @@ export class ScheduleRunner {
         : (this.host.db.listScheduleRuns(schedule.id, 1)[0]?.sessionId ?? null);
     return {
       ...schedule,
+      goal: schedule.goal ?? null,
       folderMissing: folder !== null && !existsSync(folder),
       lastSessionId,
     };
@@ -219,6 +242,7 @@ export class ScheduleRunner {
       cwd,
       timing,
       target: input.target === "new" ? "new" : "reuse",
+      goal: normalizeScheduleGoal(input.goal),
       enabled: true,
       ...(input.onlyWhenChanged === true ? { onlyWhenChanged: true } : {}),
       sessionId: null,
@@ -266,6 +290,7 @@ export class ScheduleRunner {
       cwd,
       timing,
       target,
+      goal: patch.goal === undefined ? existing.goal : normalizeScheduleGoal(patch.goal),
       ...(onlyWhenChanged ? { onlyWhenChanged: true } : { onlyWhenChanged: false }),
       // Reset the comparison baseline when the prompt changes so the next run always notifies.
       ...(patch.prompt !== undefined && prompt !== existing.prompt
@@ -412,6 +437,7 @@ export class ScheduleRunner {
     };
     this.host.db.upsertSchedule(updated);
     this.host.emit({ type: "schedule.updated", payload: this.presented(updated) });
+    this.host.onRun?.(schedule, run);
   }
 
   private async fire(schedule: ScheduleRecord, now: Date, manual: boolean): Promise<ScheduleRun> {
@@ -454,6 +480,7 @@ export class ScheduleRunner {
     };
     this.host.db.upsertSchedule(updated);
     this.host.emit({ type: "schedule.updated", payload: this.presented(updated) });
+    this.host.onRun?.(schedule, run);
     return run;
   }
 }

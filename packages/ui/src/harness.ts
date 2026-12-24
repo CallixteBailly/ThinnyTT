@@ -1,13 +1,34 @@
 import type { HarnessItem, HarnessKind, HarnessTool } from "@thinnytt/shared";
+import type { TKey } from "./i18n";
 
 /**
- * The pure helpers of the page Inventaire: the kinds and the tools it lists, the filter it
- * applies, the most rows it draws, and the front matter of a file it opens. Nothing here
- * reaches the daemon: the calls live in api.ts, the page in HarnessPane.tsx.
+ * The pure helpers of the inventory: the kinds and the tools it lists, their labels, the rules
+ * that say what a row opens, the filter the page applies, the items a project keeps, the most
+ * rows the page draws, and the front matter of a file it opens. Nothing here reaches the
+ * daemon: the calls live in api.ts, the page in HarnessPane.tsx, the section of a project in
+ * ProjectToolsSection.tsx.
  */
 
 export const HARNESS_KINDS: readonly HarnessKind[] = ["skill", "subagent", "hook", "command", "plugin", "mcp"];
 export const HARNESS_TOOLS: readonly HarnessTool[] = ["claude", "zcode", "hermes", "thinnytt"];
+
+/** The key of the label of each kind, in the dictionary of the interface. */
+export const HARNESS_KIND_KEYS: Record<HarnessKind, TKey> = {
+  skill: "inventoryKindSkill",
+  subagent: "inventoryKindSubagent",
+  hook: "inventoryKindHook",
+  command: "inventoryKindCommand",
+  plugin: "inventoryKindPlugin",
+  mcp: "inventoryKindMcp",
+};
+
+/** The label of each tool, read the same way in both languages. */
+export const HARNESS_TOOL_LABELS: Record<HarnessTool, string> = {
+  claude: "Claude Code",
+  zcode: "ZCode",
+  hermes: "Hermes",
+  thinnytt: "ThinnyTT",
+};
 
 /** What the reader holds on the page: the kind, the tool, the lane of the scope, and the words. */
 export interface HarnessFilter {
@@ -50,6 +71,42 @@ export function filterHarnessItems(items: readonly HarnessItem[], filter: Harnes
       if (!words.every((word) => text.includes(word))) return false;
     }
     return true;
+  });
+}
+
+/**
+ * What a row opens: a file the daemon serves. The settings of a server or of a plugin are never
+ * read, and a marketplace is a folder, not a file.
+ */
+export function harnessCanRead(item: HarnessItem): boolean {
+  if (!item.path) return false;
+  if (item.kind === "plugin" || item.kind === "mcp") return false;
+  return item.detail?.marketplace !== true;
+}
+
+/**
+ * What the folders of a project declare: the items of the scope `project` alone. The scope
+ * `project` of the reader means "declared in the folders of the project"; the items of the
+ * account and those of the plugins stay out. The order is the one of the inventory.
+ */
+export function projectScopeItems(items: readonly HarnessItem[]): HarnessItem[] {
+  return items.filter((item) => item.scope === "project");
+}
+
+/** One kind of the inventory and how many items of it a list holds. */
+export interface HarnessKindCount {
+  kind: HarnessKind;
+  count: number;
+}
+
+/**
+ * The counts of a list by kind, in the order of HARNESS_KINDS, a kind at zero left out: the
+ * line of counts of the section Outils du dossier reads them one by one.
+ */
+export function countsByKind(items: readonly HarnessItem[]): HarnessKindCount[] {
+  return HARNESS_KINDS.flatMap((kind) => {
+    const count = items.filter((item) => item.kind === kind).length;
+    return count > 0 ? [{ kind, count }] : [];
   });
 }
 

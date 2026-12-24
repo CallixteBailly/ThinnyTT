@@ -31,7 +31,7 @@ export * from "./branches";
 export * from "./actions";
 
 /** What is put around an order before the agent reads it. */
-export type OrderBlockName = "specialist" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note" | "business-logic" | "schema";
+export type OrderBlockName = "specialist" | "subagent" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note" | "business-logic" | "schema";
 
 /** One block of the prompt of an order: its name, the side of the order it stands on, and its size. */
 export interface OrderBlock {
@@ -73,7 +73,23 @@ export * from "./stages";
 
 export * from "./tts";
 
-export type AgentType = "claude" | "zcode" | "hermes" | "acp";
+// The spoken shortcuts that run on the Mac without going to a model: phrases and pure matcher.
+export * from "./local-commands";
+
+/** The agents ThinnyTT knows. Codex is read from its app: its sessions are listed, no turn is started in it. */
+export type AgentType = "claude" | "zcode" | "hermes" | "acp" | "codex";
+
+/**
+ * The agents ThinnyTT reads without driving them: their sessions are listed and read again while
+ * they work, and nothing starts in them. The console offers no order, no stop, no new attempt
+ * and no schedule for a session of one of them.
+ */
+export const READ_ONLY_AGENTS: readonly AgentType[] = ["codex"];
+
+/** True for an agent ThinnyTT reads alone (see READ_ONLY_AGENTS). */
+export function isReadOnlyAgent(agentType: AgentType): boolean {
+  return READ_ONLY_AGENTS.includes(agentType);
+}
 
 export type SessionStatus =
   | "idle"
@@ -119,6 +135,8 @@ export interface AgentModelMap {
   zcode: string;
   hermes: string;
   acp: string;
+  /** Empty, always: no turn of Codex is started. */
+  codex: string;
 }
 
 /**
@@ -308,6 +326,7 @@ export interface SessionRecord {
   parentNativeId?: string | null;
   /** The session this one is a subagent of, once ThinnyTT knows it. Null for a main session or an orphan. */
   parentSessionId?: string | null;
+  hookDepth?: number;
   /** The definition the agent used to launch this subagent. */
   subagentType?: string | null;
   /** What the agent asked of this subagent, in its words. */
@@ -324,6 +343,42 @@ export function isSubagent(session: Pick<SessionRecord, "parentNativeId">): bool
 }
 
 /** What the page of a session says of one of its subagents. */
+export const SUBAGENTS_INLINE_MAX = 25;
+
+export interface SubagentDefinition {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  instructions: string;
+  tools: string[];
+  model: string;
+  skills: string[];
+  source: string;
+  exported?: string[];
+  available: boolean;
+  retiredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SubagentExportTool = "claude" | "zcode";
+export type SubagentDraft = Pick<SubagentDefinition, "name"> &
+  Partial<Pick<SubagentDefinition, "description" | "instructions" | "tools" | "model" | "skills">>;
+export type SubagentPatch = Partial<SubagentDraft> & { available?: boolean };
+
+export interface SubagentExportResult {
+  subagent: SubagentDefinition;
+  exported: string[];
+  conflict: string | null;
+}
+
+export interface SubagentRemovalResult {
+  subagent: SubagentDefinition;
+  exported: string[];
+  kept: boolean;
+}
+
 export interface SubagentSummary {
   id: string;
   title: string;
@@ -768,7 +823,20 @@ export type SessionGoalPhase = "active" | "paused" | "blocked" | "complete";
 /** A line the agent ends its reply with once the session objective is fully met. */
 export const GOAL_COMPLETION_MARKER = "OBJECTIF_ATTEINT";
 export const DEFAULT_GOAL_MAX_ROUNDS = 10;
+export const DEFAULT_GOAL_MAX_COST_USD = 5;
+export const DEFAULT_GOAL_MAX_MINUTES = 120;
 export const MAX_GOAL_ROUNDS = 50;
+
+export interface GoalLimits {
+  maxRounds?: number | null;
+  maxCostUsd?: number | null;
+  maxMinutes?: number | null;
+}
+
+export interface SessionGoalInput extends GoalLimits {
+  objective: string;
+  verifyCommand?: string | null;
+}
 
 export interface SessionGoal {
   id: string;
@@ -780,6 +848,12 @@ export interface SessionGoal {
   /** Continuation rounds started for this objective. Human turns do not count. */
   roundsStarted: number;
   maxRounds: number;
+  verifyCommand?: string | null;
+  maxCostUsd?: number | null;
+  maxMinutes?: number | null;
+  startedAt?: string | null;
+  /** Scheduled goals pause when a turn provides no price. */
+  requiresCostTelemetry?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -805,6 +879,97 @@ export interface SessionUsageSummary {
   costUsd: number | null;
   /** Usage of the most recent turn that reported one. */
   last: TurnUsage | null;
+}
+
+export type HookEventName =
+  | "session.started"
+  | "session.waiting"
+  | "session.completed"
+  | "session.failed"
+  | "session.silent"
+  | "schedule.missed"
+  | "schedule.done"
+  | "subagent.done";
+
+export const HOOK_EVENTS: readonly HookEventName[] = [
+  "session.started", "session.waiting", "session.completed", "session.failed",
+  "session.silent", "schedule.missed", "schedule.done", "subagent.done",
+];
+
+export interface HookConditions {
+  projectId?: string | null;
+  agentType?: AgentType | null;
+  summaryContains?: string;
+}
+
+export type HookAction =
+  | { kind: "notify"; text: string }
+  | {
+      kind: "order";
+      target: "same" | "new";
+      projectId?: string | null;
+      agentType?: AgentType | null;
+      specialistId?: string | null;
+      order: string;
+    }
+  | { kind: "command"; command: string }
+  | { kind: "note"; text: string };
+
+export interface HookRecord {
+  id: string;
+  name: string;
+  enabled: boolean;
+  event: HookEventName;
+  conditions: HookConditions;
+  action: HookAction;
+  firedCount: number;
+  lastFiredAt: string | null;
+  createdFrom: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HookFireOutcome {
+  kind: HookAction["kind"];
+  ok: boolean;
+  detail?: string;
+  sessionId?: string;
+  exitCode?: number | null;
+  output?: string;
+}
+
+export interface HookFireRecord {
+  id: string;
+  hookId: string;
+  event: HookEventName;
+  sessionId: string | null;
+  outcome: HookFireOutcome;
+  createdAt: string;
+}
+
+export interface CommandRecord {
+  id: string;
+  name: string;
+  description: string;
+  template: string;
+  projectId: string | null;
+  agentType: AgentType | null;
+  specialistId: string | null;
+  enabled: boolean;
+  usage?: string;
+  createdFrom: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HookInput = Pick<HookRecord, "name" | "event" | "action"> & Partial<Pick<HookRecord, "conditions" | "enabled">>;
+export type CommandInput = Pick<CommandRecord, "name" | "template"> &
+  Partial<Pick<CommandRecord, "description" | "projectId" | "agentType" | "specialistId" | "enabled">>;
+
+export function resolveCommand(template: string, rawArgs: string): string {
+  const words = rawArgs.trim().split(/\s+/);
+  return template.replace(/\{(args|[1-9])\}/g, (_, key: string) =>
+    key === "args" ? rawArgs : words[Number(key) - 1] ?? "");
 }
 
 export type ScheduleTiming =
@@ -843,6 +1008,7 @@ export interface ScheduleRecord {
   cwd: string | null;
   timing: ScheduleTiming;
   target: ScheduleTarget;
+  goal?: SessionGoalInput | null;
   enabled: boolean;
   /** When true, suppress external/noisy recap notifications if the run's output is unchanged. */
   onlyWhenChanged?: boolean;
@@ -1178,6 +1344,8 @@ export interface ThinnySettings {
   alwaysOnMicrophone: boolean;
   // When true, the always-on microphone only takes an order after the wake phrase ("hello <name>")
   wakeWordEnabled: boolean;
+  /** When true, the spoken shortcuts (tabs, scroll, keys) run on the Mac without going to a model. */
+  voiceLocalCommands: boolean;
   /** What the interface, the voice and the prompts call the assistant. */
   assistantName: string;
   /** When true the assistant recalls the conversation and what it learned about the user. */
@@ -1198,6 +1366,7 @@ export interface ThinnySettings {
    * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
    */
   turnIdleTimeoutMinutes: number;
+  hooksEnabled: boolean;
   /**
    * Whether ThinnyTT runs again by itself, once, an order whose turn ended before its work was
    * done for a cause that can pass: the Mac went to sleep, the network failed, the limit of the
@@ -1217,6 +1386,9 @@ export interface ThinnySettings {
   monthlyBudgetUsd: number | null;
   /** Optional per-task cost check-in threshold in USD. Null means no check-in cap. */
   taskCheckInUsd: number | null;
+  goalMaxRounds: number;
+  goalMaxCostUsd: number;
+  goalMaxMinutes: number;
   /** When true, recurring schedules defer execution during quiet hours. */
   quietHoursEnabled: boolean;
   /** Quiet hours start time (local HH:mm). */
@@ -1257,6 +1429,8 @@ export interface ThinnySettings {
   automaticPreparation: boolean;
   /** When true, the lists of sessions show the subagents beside the main sessions. */
   subagentsInLists: boolean;
+  /** Which ThinnyTT definitions are supplied inline to supported agent sessions. */
+  subagentContextMode: "all" | "delegated";
   agentBinaries: {
     claude: string;
     zcode: string;
@@ -1456,6 +1630,12 @@ export interface ComputerUseActionRequest {
   label?: string;
 }
 
+/** Why a run of Computer Use orders stopped before its end. */
+export type ComputerUseStopReason = "owner" | "no_change" | "cancelled";
+
+/** What the owner took when a run stopped for a handover (D7). */
+export type ComputerUseHandoverKind = "keyboard" | "mouse" | "pointer";
+
 export interface ComputerUseActionResult {
   ok: boolean;
   action: ComputerUseActionName;
@@ -1463,6 +1643,12 @@ export interface ComputerUseActionResult {
   error?: string;
   durationMs?: number;
   stepId?: string;
+  /** Why the helper stopped the run before its end, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
+  /** What the owner took, when the run stopped for a handover; null while nothing stopped it. */
+  handover?: ComputerUseHandoverKind | null;
+  /** True when the screen visibly changed during the action. */
+  visibleChange?: boolean;
 }
 
 export interface ComputerUseBatchRequest {
@@ -1480,6 +1666,8 @@ export interface ComputerUseBatchResult {
   durationMs: number;
   results: ComputerUseActionResult[];
   error?: string;
+  /** Why the helper stopped the batch before its end, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
 }
 
 export interface ComputerUseStepEvent {
@@ -1493,6 +1681,10 @@ export interface ComputerUseStepEvent {
   status: "running" | "ok" | "error";
   durationMs?: number;
   error?: string;
+  /** Why the helper stopped the run at this step, when it did; null while nothing stopped it. */
+  stopped?: ComputerUseStopReason | null;
+  /** What the owner took at this step, when the run stopped for a handover; null otherwise. */
+  handover?: ComputerUseHandoverKind | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1604,6 +1796,8 @@ export interface SessionStreamDelta {
 }
 
 export type ServerEvent =
+  | { type: "commands.updated"; payload: null }
+  | { type: "hooks.updated"; payload: { hookId: string } }
   | { type: "snapshot"; payload: DaemonSnapshot }
   | { type: "project.updated"; payload: ProjectRecord }
   | { type: "project.deleted"; payload: { id: string } }
@@ -1803,6 +1997,7 @@ export const AGENT_MODEL_PRESETS: Record<AgentType, string[]> = {
     "gpt-5.4",
   ],
   acp: [],
+  codex: [],
 };
 
 /**
@@ -1823,6 +2018,7 @@ export const TIER_MODELS: Record<AgentType, Record<AgentTier, string>> = {
   zcode: { fast: "glm-4.5-air", balanced: "glm-4.7", powerful: "glm-5.4" },
   hermes: { fast: "glm-5.3", balanced: "glm-5.4", powerful: "glm-5.4" },
   acp: { fast: "", balanced: "", powerful: "" },
+  codex: { fast: "", balanced: "", powerful: "" },
 };
 
 /** A specialist at rest waits; invoked, it works in a session; forgotten, it is no longer called. */
@@ -2278,6 +2474,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
     zcode: "",
     hermes: "",
     acp: "",
+    codex: "",
   },
   acpCommand: "",
   computerUseEnabled: true,
@@ -2292,11 +2489,13 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   slimeVisible: true,
   alwaysOnMicrophone: false,
   wakeWordEnabled: true,
+  voiceLocalCommands: true,
   assistantName: DEFAULT_ASSISTANT_NAME,
   assistantMemory: true,
   projectMemory: true,
   autoCompactPercent: 50,
   turnIdleTimeoutMinutes: 15,
+  hooksEnabled: true,
   autoRetryFailedTurns: true,
   dashboardTheme: "simple",
   experienceMode: "simple",
@@ -2305,6 +2504,9 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   themeLight: "light",
   monthlyBudgetUsd: null,
   taskCheckInUsd: null,
+  goalMaxRounds: DEFAULT_GOAL_MAX_ROUNDS,
+  goalMaxCostUsd: DEFAULT_GOAL_MAX_COST_USD,
+  goalMaxMinutes: DEFAULT_GOAL_MAX_MINUTES,
   quietHoursEnabled: false,
   quietHoursStart: "22:00",
   quietHoursEnd: "08:00",
@@ -2323,6 +2525,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,
   subagentsInLists: false,
+  subagentContextMode: "all",
   agentBinaries: {
     claude: "claude",
     zcode: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",
@@ -2403,4 +2606,101 @@ export function localServerUrl(address: string, port: number): string {
   const onThisMachine = address === "*" || address === "0.0.0.0" || address === "127.0.0.1" || address === "::1";
   const host = onThisMachine ? "localhost" : address.includes(":") ? `[${address}]` : address;
   return `http://${host}:${port}`;
+}
+
+/** A skill skills.sh answered for a search. */
+export interface MarketplaceSkillResult {
+  /** The id skills.sh holds for its own list. */
+  id: string;
+  /** The repository that carries the skill: owner/repo. */
+  source: string;
+  skillId: string;
+  name: string;
+  installs: number;
+}
+/** How the manifest of a marketplace says a plugin is fetched. Any other form is listed as not supported. */
+export type MarketplacePluginSource =
+  | { kind: "path"; path: string }
+  | { kind: "github"; repo: string }
+  | { kind: "git-subdir"; repo: string; directory: string }
+  | { kind: "url"; url: string };
+/** A plugin listed by the manifest of a marketplace. */
+export interface MarketplacePlugin {
+  name: string;
+  description: string;
+  category: string;
+  /** Null with `unsupported` true when the form of the source is not one of the four read. */
+  source: MarketplacePluginSource | null;
+  unsupported: boolean;
+  homepage: string;
+}
+/** A marketplace of plugins the owner added, with its manifest read at a commit. */
+export interface MarketplaceRecord {
+  id: string;
+  name: string;
+  /** "owner/repo" or the https address the owner gave. */
+  source: string;
+  description: string;
+  owner: string;
+  commit: string;
+  pluginCount: number;
+  addedAt: string;
+  updatedAt: string;
+}
+/** Something the marketplace installed: a skill or a plugin, with what ThinnyTT wrote. */
+export interface InstalledExtension {
+  id: string;
+  kind: "skill" | "plugin";
+  name: string;
+  /** For a plugin: the marketplace it came from. Empty for a skill. */
+  marketplace: string;
+  /** owner/repo of a skill, the name of the marketplace of a plugin. */
+  source: string;
+  /** The folder of the repository the files came from, "" for a root. */
+  pathInRepo: string;
+  commit: string;
+  /** The folder ThinnyTT wrote on the disk. */
+  installedPath: string;
+  /** For a skill: the agent tools asked at install. For a plugin: "claude" when « Charger dans les sessions Claude Code » is on. */
+  targets: string[];
+  /** The files written, relative to `installedPath`. */
+  files: string[];
+  installedAt: string;
+  updatedAt: string;
+  removedAt: string | null;
+}
+/** What the scan states. Facts alone: no verdict but the three words of `rank`. */
+export interface MarketplaceScanResult {
+  commands: string[];
+  hosts: string[];
+  outsideWrites: string[];
+  secretReads: string[];
+  allowedTools: string | null;
+  hooks: Array<{ events: string[]; command: string }>;
+  servers: Array<{ name: string; command: string }>;
+  scripts: string[];
+  files: number;
+  bytes: number;
+  rank: "clear" | "read" | "verify";
+}
+export interface MarketplaceItemInput {
+  kind: "skill" | "plugin";
+  /** owner/repo the files come from. */
+  source: string;
+  name: string;
+  /** The folder of the repository, when the caller knows it; empty lets the read find it. */
+  pathInRepo?: string;
+  commit?: string;
+  /** For a plugin: the marketplace it came from. */
+  marketplace?: string;
+  description?: string;
+}
+export interface MarketplaceInstallInput extends MarketplaceItemInput {
+  /** The agent tools a skill is linked into, among claude, zcode, hermes. */
+  targets?: string[];
+}
+export interface MarketplaceReadItem {
+  /** The main file: the SKILL.md of a skill, the plugin manifest of a plugin (its JSON, or its description). */
+  path: string;
+  content: string;
 }

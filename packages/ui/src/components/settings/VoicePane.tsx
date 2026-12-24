@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_ASSISTANT_NAME,
+  LOCAL_COMMAND_GROUPS,
   QWEN_SPEAKERS,
   TTS_DESIGN_EXAMPLES,
   TTS_MODELS,
@@ -14,6 +15,7 @@ import {
 } from "@thinnytt/shared";
 import { useLang, useT } from "../../i18n";
 import { api } from "../../api";
+import { IconChevron } from "../Icons";
 import {
   playTtsAudioViaShellOrBrowser,
   speakSampleViaShellOrBrowser,
@@ -43,6 +45,18 @@ import { useTtsStatus } from "./useTtsStatus";
  * the tab also shows the engine (installed, installing, ready or in error), the voice and its
  * style, the studio that creates a voice from a description, and the voices kept so far.
  */
+
+/** The title of each group of spoken phrases, by the id of a row of LOCAL_COMMAND_GROUPS. */
+const SHORTCUT_GROUP_KEYS: Record<string, SettingsStringKey> = {
+  scroll: "voiceShortcutsGroup_scroll",
+  tabs: "voiceShortcutsGroup_tabs",
+  navigation: "voiceShortcutsGroup_navigation",
+  zoom: "voiceShortcutsGroup_zoom",
+  apps: "voiceShortcutsGroup_apps",
+  text: "voiceShortcutsGroup_text",
+  keys: "voiceShortcutsGroup_keys",
+  pointer: "voiceShortcutsGroup_pointer",
+};
 
 /** The voices the select of the tab offers: the nine presets, then the kept ones, each with its hint. */
 function voiceOptions(
@@ -356,12 +370,58 @@ export const VoicePaneBody: React.FC<{
           disabled={!alwaysOn}
           onChange={(enabled) => void change({ wakeWordEnabled: enabled })}
         />
+        <SwitchRow
+          id="set-voice-local-commands"
+          label={s("voiceShortcutsSwitch")}
+          // The hint of the switch is the summary of the list that follows it.
+          checked={settings.voiceLocalCommands}
+          onChange={(enabled) => void change({ voiceLocalCommands: enabled })}
+        />
+        {settings.voiceLocalCommands && <VoiceShortcutsList />}
         <SettingRow label={t("hotkey")} description={s("hotkeyDesc")}>
           {/* A key combination is read as a key: the mono type of an identifier, in the chip of a value */}
           <SettingValue isKey>{s("hotkeyValue")}</SettingValue>
         </SettingRow>
       </SettingGroup>
     </div>
+  );
+};
+
+/**
+ * The phrases the voice runs without the assistant, grouped as the shortcuts are: a group by
+ * row of LOCAL_COMMAND_GROUPS, one line by phrase, in French and in English (both languages
+ * are matched whatever the setting). The list waits closed; its summary is the hint the
+ * switch points at.
+ */
+export const VoiceShortcutsList: React.FC = () => {
+  const s = useStr();
+  return (
+    <SettingBlock flush>
+      <details className="connector-guide">
+        {/* The chevron of the console instead of the marker of the browser */}
+        <summary>
+          <span>{s("voiceShortcutsHint")}</span>
+          <IconChevron size={12} className="disclosure-chevron" />
+        </summary>
+        {LOCAL_COMMAND_GROUPS.map((group) => {
+          const titleKey = SHORTCUT_GROUP_KEYS[group.id];
+          if (!titleKey) return null;
+          const title = s(titleKey);
+          return (
+            <React.Fragment key={group.id}>
+              <SettingNote>{title}</SettingNote>
+              <SettingList label={title}>
+                {group.phrases.map((phrase) => (
+                  <li key={phrase.kind}>{`${phrase.fr} / ${phrase.en}`}</li>
+                ))}
+              </SettingList>
+            </React.Fragment>
+          );
+        })}
+      </details>
+      {/* The spoken stop is a way in of its own (D12): the page says what the two words do. */}
+      <SettingNote>{s("voiceShortcutsSpokenNote")}</SettingNote>
+    </SettingBlock>
   );
 };
 

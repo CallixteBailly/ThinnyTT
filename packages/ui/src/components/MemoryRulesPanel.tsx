@@ -12,7 +12,8 @@ import { api, type MemoryImportProjects } from "../api";
 import { labelColon, type UiLang } from "../i18n";
 import { ntr, RULE_PRESETS, type NodKey } from "../nodStrings";
 import { IconCheck, IconClose, IconCopy, IconSearch } from "./Icons";
-import { IconDownload, IconEdit, IconMoon, IconRotate, IconUpload } from "./NodIcons";
+import { IconDownload, IconMoon, IconUpload } from "./NodIcons";
+import { LearnedSkillRow } from "./LearnedSkillRow";
 import { formatDay } from "./chat/transcript";
 
 export interface MemoryRulesPanelProps {
@@ -869,59 +870,24 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
               {learnedSkills.map((skill) => {
                 const isEditing = editingSkillId === skill.id;
                 return (
-                  <li key={skill.id} className="nod-item-card nod-skill-card">
-                    <div className="nod-skill-top">
-                      <div>
-                        <b>{skill.name}</b>
-                        <span className="nod-chip">{ntr(lang, "skillsVersion", { v: skill.version })}</span>
-                        {skill.stale && <span className="nod-chip t-waiting">{ntr(lang, "skillsStale")}</span>}
-                      </div>
-                      <div className="nod-item-actions">
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          onClick={() => {
-                            if (isEditing) {
-                              setEditingSkillId(null);
-                            } else {
-                              setEditingSkillId(skill.id);
-                              setEditSkillDesc(skill.description);
-                              setEditSkillBody(skill.body);
-                            }
-                          }}
-                        >
-                          <IconEdit size={14} />
-                          <span>{ntr(lang, "memoryEditBtn")}</span>
-                        </button>
-                        {skill.history.length > 0 && (
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            disabled={busy}
-                            onClick={() => {
-                              const prev = skill.history[skill.history.length - 1]!;
-                              void runAction(() => onRollbackLearnedSkill(skill.id, prev.version));
-                            }}
-                          >
-                            <IconRotate size={14} />
-                            <span>
-                              {ntr(lang, "skillsRollback", {
-                                v: skill.history[skill.history.length - 1]!.version,
-                              })}
-                            </span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          disabled={busy}
-                          onClick={() => void runAction(() => onDeleteLearnedSkill(skill.id))}
-                        >
-                          {ntr(lang, "memoryDeleteBtn")}
-                        </button>
-                      </div>
-                    </div>
-
+                  <LearnedSkillRow
+                    key={skill.id}
+                    skill={skill}
+                    lang={lang}
+                    busy={busy}
+                    onEdit={() => {
+                      if (isEditing) {
+                        setEditingSkillId(null);
+                      } else {
+                        setEditingSkillId(skill.id);
+                        setEditSkillDesc(skill.description);
+                        setEditSkillBody(skill.body);
+                      }
+                    }}
+                    onRollback={(version) => void runAction(() => onRollbackLearnedSkill(skill.id, version))}
+                    onDelete={() => void runAction(() => onDeleteLearnedSkill(skill.id))}
+                    onPromote={async () => (await api.promoteLearnedSkill(skill.id)).installed}
+                  >
                     {isEditing ? (
                       <div className="nod-edit-inline">
                         <input
@@ -963,7 +929,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
                         <pre className="nod-skill-body">{skill.body}</pre>
                       </>
                     )}
-                  </li>
+                  </LearnedSkillRow>
                 );
               })}
             </ul>

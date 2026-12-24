@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { isSubagent, plainExcerpt, type SessionRecord } from "@thinnytt/shared";
+import { isReadOnlyAgent, isSubagent, plainExcerpt, type SessionRecord } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { failureLine } from "../../failureLine";
 import { useLang, useT, type TKey } from "../../i18n";
@@ -107,7 +107,8 @@ export const SessionRow: React.FC<SessionRowProps> = ({ state, session, nowMs, c
             <button type="button" className="mini-btn" onClick={() => onOpen(session.id)}>
               {t("open")}
             </button>
-            {state === "error" ? (
+            {/* A session of an agent ThinnyTT reads alone is not run again from here. */}
+            {state === "error" && !isReadOnlyAgent(session.agentType) ? (
               <button type="button" className="mini-btn" disabled={busy || retrying} onClick={() => onResume(session.id)}>
                 {retrying ? t("sessionResuming") : t("sessionResume")}
               </button>
