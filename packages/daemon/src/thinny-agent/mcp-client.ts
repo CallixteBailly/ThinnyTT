@@ -14,7 +14,7 @@
  */
 import type { McpServerSpec } from "../adapters/types";
 import { shellEnvironment } from "./command-policy";
-import { BASH_OUTPUT_CHARS, BASH_OUTPUT_FULL_CHARS } from "./tools/shell";
+import { clipOutputForModel } from "./tools/shell";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "./types";
 
 export interface McpToolDefinition {
@@ -52,26 +52,11 @@ const STDERR_TAIL_CHARS = 4_000;
 /** The characters of stderr an error reports, as the review asked. */
 const STDERR_NOTE_CHARS = 500;
 
-/** The characters kept free for the line that says how much was cut, the same reserve the tool of shell keeps. */
-const CUT_NOTE_RESERVE = 200;
+/** What a wrapped tool answers when the turn was cancelled before the call went out. */
+const CANCELLED_BEFORE_OUTPUT = "The turn was cancelled before the tool ran.";
 
-/** What a wrapped tool answers when the turn was cancelled, before or during a call. */
-const CANCELLED_OUTPUT = "The turn was cancelled before the tool ran.";
-
-/** The constants of the cut are the exported ones of `tools/shell.ts`; its helper of cut is private there, so this file repeats its shape: the head, the line that says how much was cut, the tail, and the whole held for the page. */
-function clipForModel(text: string): { output: string; outputFull?: string } {
-  const full = text.slice(0, BASH_OUTPUT_FULL_CHARS);
-  const half = Math.floor((BASH_OUTPUT_CHARS - CUT_NOTE_RESERVE) / 2);
-  if (full.length > half * 2) {
-    const cut = full.length - half * 2;
-    const note =
-      text.length > BASH_OUTPUT_FULL_CHARS
-        ? `(... ${cut} characters cut; the output is longer than the ${BASH_OUTPUT_FULL_CHARS}-character page cap ...)`
-        : `(... ${cut} characters cut ...)`;
-    return { output: `${full.slice(0, half)}\n${note}\n${full.slice(-half)}`, outputFull: full };
-  }
-  return { output: full };
-}
+/** What it answers when the call was in flight and the turn was cancelled during it. */
+const CANCELLED_IN_FLIGHT_OUTPUT = "The turn was cancelled while the tool ran.";
 
 /** The seconds a wait of `ms` lasts, as the error of a timeout says them: 200 gives "0.2". */
 function secondsOf(ms: number): string {
@@ -468,32 +453,65 @@ type CallSettled =
   | { kind: "failure"; err: unknown }
   | { kind: "cancelled" };
 
+/** What the caller of the wrapper may say about the tools it wraps. */
+export interface McpToolsOptions {
+  /**
+   * Says, per tool of the server, whether the caller wants it asked before it
+   * runs, and why: the reason in words when the tool asks, null when it runs.
+   * Read at each decision, so a setting that moves during a turn applies to
+   * the next call. Left out, every tool runs without approval, as before.
+   */
+  asks?: (toolName: string) => string | null;
+}
+
 /**
- * The tools of a client wrapped for the loop. `decide` is always `run`: the
- * server says what it refuses. `run` reports a refusal or a failure as a
- * result with `ok: false`, never a throw, and ignores the `approved` argument.
- * What the model reads is cut to what it can use, the whole held for the page
- * in `outputFull`, as the tool of shell does; a call in flight fails at once
- * when the signal of the context fires.
+ * The tools of a client wrapped for the loop. A tool the caller asks for
+ * decides `ask` with the reason given, and its `run` answers a failed result
+ * in the words of the tool of shell unless it is given `approved === true`;
+ * every other tool decides `run` and ignores `approved`: the server says what
+ * it refuses. `run` reports a refusal or a failure as a result with
+ * `ok: false`, never a throw. What the model reads is cut to what it can use,
+ * the whole held for the page in `outputFull`, as the tool of shell does; a
+ * call in flight fails at once when the signal of the context fires.
  */
-export function mcpToolsOf(server: string, client: StdioMcpClient): AgentTool[] {
+export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpToolsOptions = {}): AgentTool[] {
   return client.tools.map((tool): AgentTool => {
     const name = mcpToolName(server, tool.name);
-    const cancelledResult = (): AgentToolResult => ({
+    const asks = options.asks;
+    const cancelledResult = (output: string): AgentToolResult => ({
       ok: false,
-      output: CANCELLED_OUTPUT,
+      output,
       summary: `${name}: cancelled`,
     });
+    /** The refusal a tool that asks answers when it is run without the approval it asked for, in the words of the tool of shell. */
+    const refusalResult = (askReason: string): AgentToolResult => {
+      const why = `Refused: the owner did not approve this call. ${askReason.replace(/^Asks: /, "")}`;
+      return { ok: false, output: why, summary: `${name}: ${why}` };
+    };
     return {
       name,
       description: tool.description.length > 0 ? tool.description : `A tool of the MCP server "${server}".`,
       parameters: tool.inputSchema,
-      decide: (): AgentToolDecision => ({
-        decision: "run",
-        reason: `The tool "${tool.name}" of the MCP server "${server}" runs at once: the server says what it refuses.`,
-      }),
-      run: async (args: Record<string, unknown>, ctx: AgentToolContext): Promise<AgentToolResult> => {
-        if (ctx.signal.aborted) return cancelledResult();
+      decide: (): AgentToolDecision => {
+        const askReason = asks ? asks(tool.name) : null;
+        if (askReason !== null) {
+          // The question is mandatory (Ruling P3-g): the mode "never" of the
+          // session does not carry an action on the screen of the user
+          // through, whatever thinnyApprovals says.
+          return { decision: "ask", reason: askReason, mandatory: true };
+        }
+        return {
+          decision: "run",
+          reason: `The tool "${tool.name}" of the MCP server "${server}" runs at once: the server says what it refuses.`,
+        };
+      },
+      run: async (args: Record<string, unknown>, ctx: AgentToolContext, approved = false): Promise<AgentToolResult> => {
+        // The ask is read again here, at run time: a setting that moved between
+        // the decision and the run still holds, and no call leaves without the
+        // approval the tool asked for.
+        const askReason = asks ? asks(tool.name) : null;
+        if (askReason !== null && approved !== true) return refusalResult(askReason);
+        if (ctx.signal.aborted) return cancelledResult(CANCELLED_BEFORE_OUTPUT);
         const call = client.callTool(tool.name, args).then(
           (outcome): CallSettled => ({ kind: "outcome", outcome }),
           (err: unknown): CallSettled => ({ kind: "failure", err }),
@@ -505,12 +523,15 @@ export function mcpToolsOf(server: string, client: StdioMcpClient): AgentTool[] 
         });
         try {
           const raced = await Promise.race([call, cancelled]);
-          if (raced.kind === "cancelled") return cancelledResult();
+          if (raced.kind === "cancelled") return cancelledResult(CANCELLED_IN_FLIGHT_OUTPUT);
           if (raced.kind === "failure") {
             const why = raced.err instanceof Error ? raced.err.message : String(raced.err);
             return { ok: false, output: why, summary: `${name}: failed: ${firstLineOf(why)}` };
           }
-          const cut = clipForModel(raced.outcome.text);
+          // The cut is counted from the answer of the server, what the page
+          // cap removed included, so the note says what was truly dropped
+          // from what the model reads.
+          const cut = clipOutputForModel(raced.outcome.text, { sourceChars: raced.outcome.text.length });
           const head = firstLineOf(raced.outcome.text);
           const tail = head.length > 0 ? `: ${head}` : "";
           const full = cut.outputFull !== undefined ? { outputFull: cut.outputFull } : {};

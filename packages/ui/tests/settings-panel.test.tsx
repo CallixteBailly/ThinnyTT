@@ -358,6 +358,20 @@ describe("the words of the settings page", () => {
     expect(SETTINGS_STRINGS.fr.keyKeptDesc).toContain("Laisse le champ vide");
   });
 
+  test("say what the confirmation of the actions of the built-in agent waits for, in both languages", () => {
+    // The switch of Computer Use: each action of the built-in agent on the screen waits, a
+    // refusal is never run, and the assistant and the other tools keep their own rules.
+    expect(SETTINGS_STRINGS.fr.requireApprovalDesc).toBe(
+      "Chaque action de l'agent int\u00e9gr\u00e9 sur l'\u00e9cran (ouvrir, cliquer, d\u00e9placer, d\u00e9filer, taper, appuyer sur une touche) attend ton accord. Un refus n'est jamais ex\u00e9cut\u00e9. L'assistant et les sessions des autres outils gardent leurs propres r\u00e8gles.",
+    );
+    expect(SETTINGS_STRINGS.en.requireApprovalDesc).toBe(
+      "Each action on the screen of the built-in agent (open, click, move, scroll, type, press a key) waits for your agreement. A refusal is never run. The assistant and the sessions of the other tools keep their own rules.",
+    );
+    // The name of the switch does not move.
+    expect(tr("fr", "computerUseRequireApproval")).toBe("Demander confirmation avant les actions interactives");
+    expect(tr("en", "computerUseRequireApproval")).toBe("Require confirmation before interactive actions");
+  });
+
   test("say how the page saves, under the title of the view", () => {
     expect(tr("fr", "settingsApplyAtOnce")).toBe("Chaque réglage s'applique dès que tu le changes.");
     expect(tr("en", "settingsApplyAtOnce")).toBe("Each setting applies as soon as you change it.");

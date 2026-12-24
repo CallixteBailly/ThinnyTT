@@ -55,6 +55,20 @@ beforeEach(() => {
 });
 
 const tools = createFileTools();
+// The tools with the list the adapters of the tools answer: the files of credentials of Claude
+// Code, written in the home of the test. The settings file of the home counts too: its env
+// block may carry a key.
+writeFileSync(join(home, ".claude.json"), "{}");
+mkdirSync(join(home, ".claude"));
+writeFileSync(join(home, ".claude", "settings.json"), "{}");
+const wiredTools = createFileTools({
+  credentialFiles: [join(home, ".claude.json"), join(home, ".claude", "settings.json")],
+});
+function wiredToolNamed(name: string) {
+  const found = wiredTools.find((t) => t.name === name);
+  if (found === undefined) throw new Error(`missing tool: ${name}`);
+  return found;
+}
 
 function toolNamed(name: string) {
   const found = tools.find((t) => t.name === name);
@@ -141,6 +155,30 @@ describe("read_file", () => {
     const t = toolNamed("read_file");
     const decision = t.decide({ path: "../outside.txt" }, makeCtx());
     expect(decision.decision).toBe("ask");
+  });
+
+  test("the file of credentials of another tool is denied only through the list of its adapter", () => {
+    // Without the list: a file outside the project, no more.
+    const bare = toolNamed("read_file");
+    const bareDecision = bare.decide({ path: join(home, ".claude.json") }, makeCtx());
+    expect(bareDecision.decision).toBe("ask");
+    // With the list: a file of secrets, denied before it runs.
+    const wired = wiredToolNamed("read_file");
+    const decision = wired.decide({ path: join(home, ".claude.json") }, makeCtx());
+    expect(decision.decision).toBe("deny");
+    expect(decision.reason).toMatch(/credentials/i);
+  });
+
+  test("the settings file of Claude Code in the home is denied through the list of its adapter", () => {
+    const wired = wiredToolNamed("read_file");
+    const decision = wired.decide({ path: join(home, ".claude", "settings.json") }, makeCtx());
+    expect(decision.decision).toBe("deny");
+    expect(decision.reason).toMatch(/credentials/i);
+    // The same name inside the project stays an ordinary file: it reads on its own.
+    mkdirSync(join(workspace, ".claude"), { recursive: true });
+    writeFileSync(join(workspace, ".claude", "settings.json"), "{}");
+    const inside = wired.decide({ path: ".claude/settings.json" }, makeCtx());
+    expect(inside.decision).toBe("run");
   });
 
   test("a binary file is refused", async () => {

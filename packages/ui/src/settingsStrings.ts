@@ -250,6 +250,13 @@ export const SETTINGS_STRINGS = {
     capYes: "oui",
     capNo: "non",
     agentMatrixUnavailable: "La liste des agents n'a pas pu être lue.",
+    // Le mot court d'un agent présent sur ce Mac mais privé du modèle de l'assistant, et la ligne
+    // qui l'explique sous la matrice, avec la sortie de secours quand la page ne peut pas ouvrir
+    // Fournisseurs elle-même.
+    noModelStatus: "Pas de modèle",
+    noModelMatrixNote:
+      "Aucun modèle n'est configuré pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil installé.",
+    noModelMatrixGo: "Ouvre Fournisseurs dans la colonne à gauche",
     // Agents : l'agent intégré de ThinnyTT, ses demandes d'accord et son modèle
     builtinSection: "L'agent intégré",
     builtinApprovalsLabel: "Avant de quitter le projet",
@@ -282,7 +289,8 @@ export const SETTINGS_STRINGS = {
     computerUseHandoverKeyboard: "clavier",
     computerUseHandoverMouse: "souris",
     computerUseHandoverPointer: "pointeur",
-    requireApprovalDesc: "Chaque action interactive sur l'écran attend ton accord.",
+    requireApprovalDesc:
+      "Chaque action de l'agent intégré sur l'écran (ouvrir, cliquer, déplacer, défiler, taper, appuyer sur une touche) attend ton accord. Un refus n'est jamais exécuté. L'assistant et les sessions des autres outils gardent leurs propres règles.",
     permissionDesc:
       "Accès que macOS accorde à ThinnyTT. À accorder dans Réglages Système tant qu'il est requis.",
     // Projets : what a project works with, and what is kept about it
@@ -603,6 +611,13 @@ export const SETTINGS_STRINGS = {
     capYes: "yes",
     capNo: "no",
     agentMatrixUnavailable: "The list of agents could not be read.",
+    // The short word for an agent this Mac has but that waits for the model of the assistant, and
+    // the line under the matrix that says it, with the way out when the page cannot open
+    // Providers itself.
+    noModelStatus: "No model",
+    noModelMatrixNote:
+      "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
+    noModelMatrixGo: "Open Providers in the column at the left",
     // Agents: the built-in agent of ThinnyTT, its approvals and its model
     builtinSection: "The built-in agent",
     builtinApprovalsLabel: "Before it leaves the project",
@@ -633,7 +648,8 @@ export const SETTINGS_STRINGS = {
     computerUseHandoverKeyboard: "keyboard",
     computerUseHandoverMouse: "mouse",
     computerUseHandoverPointer: "pointer",
-    requireApprovalDesc: "Each interactive action on the screen waits for your agreement.",
+    requireApprovalDesc:
+      "Each action on the screen of the built-in agent (open, click, move, scroll, type, press a key) waits for your agreement. A refusal is never run. The assistant and the sessions of the other tools keep their own rules.",
     permissionDesc:
       "An access macOS grants to ThinnyTT. Grant it in System Settings while it is required.",
     // Projects: what a project works with, and what is kept about it

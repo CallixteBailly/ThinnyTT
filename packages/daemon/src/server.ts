@@ -347,6 +347,8 @@ export async function createDaemonServer(
     orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
     // The same model writes the profile of a specialist the first time an order needs one.
     orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+    // The built-in agent runs on the route of the chat of the same assistant.
+    orchestrator.assistantRoute = () => jarvis.chatModelRoute();
   }
   // The model of the assistant also reads the turns that end in a project, for the memory of that project.
   if (!options.jarvis) {
@@ -1853,7 +1855,8 @@ async function handleApiRequest(
   if (method === "GET" && pathname === "/api/skills") {
     try {
       const folder = resolveSkillsFolder(url.searchParams.get("cwd"));
-      return jsonResponse(req, { cwd: folder, skills: listSkills(folder) });
+      // The roots of the tools come from the adapters, through the orchestrator.
+      return jsonResponse(req, { cwd: folder, skills: listSkills(folder, undefined, orchestrator.agentSkillRoots(folder)) });
     } catch (err) {
       return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid folder" }, 400);
     }
@@ -2278,7 +2281,16 @@ async function handleApiRequest(
     const settings = orchestrator.db.getSettings();
     const route = await jarvis.chatModelRoute();
     const builtin = route ? [builtinModel(route, settings.thinnyModel)].filter(Boolean) : [];
-    return jsonResponse(req, buildModelsCatalog(await secrets.saved(), builtin));
+    // The models each tool keeps in its own settings come from the adapters, through the
+    // orchestrator. The server itself reads no file of a tool.
+    return jsonResponse(
+      req,
+      buildModelsCatalog({
+        assistantKeySaved: await secrets.saved(),
+        builtinModels: builtin,
+        agents: orchestrator.adaptersForCatalog(),
+      }),
+    );
   }
 
   // Computer Use (macOS Accessibility & Screen Recording)
@@ -2378,7 +2390,12 @@ async function handleApiRequest(
     let agents = orchestrator.getSnapshot().agents;
     if (
       (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||
-      body.agentBinaries !== undefined
+      body.agentBinaries !== undefined ||
+      // A change of the route of the assistant turns the built-in agent on or off: read it again.
+      body.jarvisProvider !== undefined ||
+      body.jarvisModel !== undefined ||
+      body.jarvisBaseUrl !== undefined ||
+      body.byokEnabled !== undefined
     ) {
       agents = await orchestrator.listAgents(true);
     }

@@ -405,7 +405,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   {id === "notifications" && <NotificationsPane />}
                   {id === "providers" && <ProvidersPane />}
                   {id === "assistant" && <AssistantPane />}
-                  {id === "agents" && <AgentsPane />}
+                  {id === "agents" && <AgentsPane onOpenProviders={() => onTabChange("providers")} />}
                   {id === "skills" && (
                     <SkillsPane
                       projects={projects}

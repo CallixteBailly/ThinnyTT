@@ -119,8 +119,8 @@ function resolveToolPath(given: string, ctx: AgentToolContext): ToolPath {
 }
 
 /** The reason a file of secrets is refused, or null when the path is clear. */
-function secretReason(path: ToolPath, ctx: AgentToolContext): string | null {
-  const secret = isSecretPath(path.absolute, ctx.home);
+function secretReason(path: ToolPath, ctx: AgentToolContext, credentialFiles: readonly string[]): string | null {
+  const secret = isSecretPath(path.absolute, ctx.home, credentialFiles);
   return secret.secret ? secret.reason : null;
 }
 
@@ -241,7 +241,7 @@ function walkFolder(folder: string, prefix: string, depth: number, out: string[]
 // The tools.
 // ---------------------------------------------------------------------------
 
-function readFileTool(): AgentTool {
+function readFileTool(credentialFiles: readonly string[]): AgentTool {
   return {
     name: "read_file",
     description:
@@ -260,7 +260,7 @@ function readFileTool(): AgentTool {
       const path = requiredString(args, "path", false);
       if (!path.ok) return { decision: "deny", reason: path.why };
       const resolved = resolveToolPath(path.value, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
         return {
@@ -279,7 +279,7 @@ function readFileTool(): AgentTool {
         const limitArg = countArg(args, "limit");
         if (!limitArg.ok) return failWhy("read_file", limitArg.why);
         const resolved = resolveToolPath(path.value, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("read_file", resolved.display, `Refused: ${secret}`);
         }
@@ -351,7 +351,7 @@ function readFileTool(): AgentTool {
   };
 }
 
-function writeFileTool(): AgentTool {
+function writeFileTool(credentialFiles: readonly string[]): AgentTool {
   return {
     name: "write_file",
     description:
@@ -374,7 +374,7 @@ function writeFileTool(): AgentTool {
       const content = requiredString(args, "content", true);
       if (!content.ok) return { decision: "deny", reason: content.why };
       const resolved = resolveToolPath(path.value, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       const unread = unreadReason(resolved, ctx, "writing");
       if (unread !== null) return { decision: "deny", reason: unread };
@@ -400,7 +400,7 @@ function writeFileTool(): AgentTool {
         const content = requiredString(args, "content", true);
         if (!content.ok) return failWhy("write_file", content.why);
         const resolved = resolveToolPath(path.value, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("write_file", resolved.display, `Refused: ${secret}`);
         }
@@ -436,7 +436,7 @@ function writeFileTool(): AgentTool {
   };
 }
 
-function editFileTool(): AgentTool {
+function editFileTool(credentialFiles: readonly string[]): AgentTool {
   return {
     name: "edit_file",
     description:
@@ -465,7 +465,7 @@ function editFileTool(): AgentTool {
       const replaceAll = booleanArg(args, "replace_all");
       if (!replaceAll.ok) return { decision: "deny", reason: replaceAll.why };
       const resolved = resolveToolPath(path.value, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       const unread = unreadReason(resolved, ctx, "editing");
       if (unread !== null) return { decision: "deny", reason: unread };
@@ -494,7 +494,7 @@ function editFileTool(): AgentTool {
         const replaceAll = booleanArg(args, "replace_all");
         if (!replaceAll.ok) return failWhy("edit_file", replaceAll.why);
         const resolved = resolveToolPath(path.value, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("edit_file", resolved.display, `Refused: ${secret}`);
         }
@@ -553,7 +553,7 @@ function editFileTool(): AgentTool {
   };
 }
 
-function listFilesTool(): AgentTool {
+function listFilesTool(credentialFiles: readonly string[]): AgentTool {
   return {
     name: "list_files",
     description:
@@ -575,7 +575,7 @@ function listFilesTool(): AgentTool {
       }
       const given = typeof raw === "string" && raw.length > 0 ? raw : ".";
       const resolved = resolveToolPath(given, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
         return {
@@ -596,7 +596,7 @@ function listFilesTool(): AgentTool {
         }
         const given = typeof raw === "string" && raw.length > 0 ? raw : ".";
         const resolved = resolveToolPath(given, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("list_files", resolved.display, `Refused: ${secret}`);
         }
@@ -631,7 +631,12 @@ function listFilesTool(): AgentTool {
   };
 }
 
-/** The four tools of files: read_file, write_file, edit_file and list_files. */
-export function createFileTools(): AgentTool[] {
-  return [readFileTool(), writeFileTool(), editFileTool(), listFilesTool()];
+/**
+ * The four tools of files: read_file, write_file, edit_file and list_files. `credentialFiles`
+ * is the list of the files of credentials the agents keep, answered by their adapters: a path
+ * on it is refused as a file of secrets. Without it, only the generic secrets are refused.
+ */
+export function createFileTools(options: { credentialFiles?: readonly string[] } = {}): AgentTool[] {
+  const credentialFiles = options.credentialFiles ?? [];
+  return [readFileTool(credentialFiles), writeFileTool(credentialFiles), editFileTool(credentialFiles), listFilesTool(credentialFiles)];
 }

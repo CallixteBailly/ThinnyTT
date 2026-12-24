@@ -24,6 +24,17 @@ writeFileSync(join(workspace, ".env"), "SECRET=1\nTOKEN=env-secret\n");
 writeFileSync(join(workspace, "script.js"), "const js = 1;\n");
 writeFileSync(join(workspace, "notes.md"), "TOKEN=public\n");
 writeFileSync(join(workspace, "credentials.json"), "TOKEN=shhh\n");
+// The files of credentials of the tools, in the home of the test: the fake list the tools of
+// search are given in the fix round, beside the fixtures that prove the refusal.
+mkdirSync(join(home, ".zcode", "v2"), { recursive: true });
+mkdirSync(join(home, ".claude"), { recursive: true });
+const zcodeConfig = join(home, ".zcode", "v2", "config.json");
+const claudeSettings = join(home, ".claude", "settings.json");
+writeFileSync(zcodeConfig, JSON.stringify({ apiKey: "test-key-not-a-secret" }));
+writeFileSync(claudeSettings, JSON.stringify({ env: { ANTHROPIC_API_KEY: "test-key-not-a-secret" } }));
+// One of the names of files of secrets the review of plan 2 found open: the search tools skip
+// it like the others, whatever the mode of the run.
+writeFileSync(join(workspace, "service-account.json"), "TOKEN=service-shhh\n");
 writeFileSync(join(workspace, ".hidden.txt"), "TOKEN in the dark\n");
 writeFileSync(join(workspace, "--glob=**", "keep.md"), "keep\n");
 writeFileSync(join(workspace, "noread", "match.txt"), "TOKEN readable\n");
@@ -149,6 +160,45 @@ for (const mode of modes) {
       expect(result.output).toMatch(/secret/i);
     });
 
+    // The list the adapters answer, handed to the tools of search: a file of credentials is
+    // denied before the question of the outside, whatever the mode of the run.
+    const wiredTools = createSearchTools({ ...mode.options, credentialFiles: [zcodeConfig, claudeSettings] });
+    function wiredToolNamed(name: string): AgentTool {
+      const found = wiredTools.find((t) => t.name === name);
+      if (found === undefined) throw new Error(`missing tool: ${name}`);
+      return found;
+    }
+
+    test("a file of credentials is denied before the question of the outside", () => {
+      const grep = wiredToolNamed("grep");
+      const decision = grep.decide({ pattern: "apiKey", path: zcodeConfig }, makeCtx());
+      expect(decision.decision).toBe("deny");
+      expect(decision.reason).toMatch(/credentials/i);
+      const settings = grep.decide({ pattern: "apiKey", path: claudeSettings }, makeCtx());
+      expect(settings.decision).toBe("deny");
+      expect(settings.reason).toMatch(/credentials/i);
+      const glob = wiredToolNamed("glob");
+      const globDecision = glob.decide({ pattern: "**/*", path: zcodeConfig }, makeCtx());
+      expect(globDecision.decision).toBe("deny");
+      expect(globDecision.reason).toMatch(/credentials/i);
+    });
+
+    test("a grep of a file of credentials refuses even approved, in both modes", async () => {
+      const grep = wiredToolNamed("grep");
+      const result = await grep.run({ pattern: "apiKey", path: zcodeConfig }, makeCtx(), true);
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/credentials/i);
+      expect(result.output).not.toContain("test-key-not-a-secret");
+    });
+
+    test("the same file without the list keeps the ask of the outside, not a denial", () => {
+      // The contrast the fix pins: the denial comes from the list, not from the name.
+      const bare = toolNamed("grep");
+      const decision = bare.decide({ pattern: "apiKey", path: zcodeConfig }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      expect(decision.reason).toMatch(/outside/i);
+    });
+
     test("a file of secrets gives no line of grep and is not listed by glob", async () => {
       const grep = toolNamed("grep");
       const result = await grep.run({ pattern: "TOKEN" }, makeCtx());
@@ -156,6 +206,7 @@ for (const mode of modes) {
       expect(result.output).toContain("notes.md:1:TOKEN=public");
       expect(result.output).toContain("noread/match.txt:1:TOKEN readable");
       expect(result.output).not.toContain("credentials.json");
+      expect(result.output).not.toContain("service-account.json");
       expect(result.output).not.toContain(".env");
       expect(result.output).not.toContain("hidden.txt");
       expect(result.output).not.toContain("TOKEN hidden");
@@ -168,6 +219,7 @@ for (const mode of modes) {
       const globResult = await toolNamed("glob").run({ pattern: "**/*" }, makeCtx());
       expect(globResult.ok).toBe(true);
       expect(globResult.output).not.toContain("credentials.json");
+      expect(globResult.output).not.toContain("service-account.json");
       expect(globResult.output).not.toContain(".env");
       expect(globResult.output).toContain("notes.md");
     });

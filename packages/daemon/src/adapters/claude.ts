@@ -14,6 +14,7 @@ import {
   truncateSummary,
   truncateToolOutput,
   type AgentAdapter,
+  type AgentSkillRoot,
   type DiscoveredSession,
   type ImportedMessage,
   type McpServerSpec,
@@ -88,6 +89,8 @@ interface ClaudeTurnContext {
 export interface ClaudeAdapterOptions {
   getBinary?: () => string;
   projectsDir?: string;
+  /** The home Claude Code keeps its settings under. Defaults to the home of the daemon; a test gives a false one. */
+  home?: string;
 }
 
 function extractTextFromContent(content: unknown): string {
@@ -172,10 +175,12 @@ export class ClaudeAdapter implements AgentAdapter {
   };
   private readonly getBinary: () => string;
   private readonly projectsDir: string;
+  private readonly home: string;
 
   constructor(options: ClaudeAdapterOptions = {}) {
     this.getBinary = options.getBinary ?? (() => "claude");
-    this.projectsDir = options.projectsDir ?? join(homedir(), ".claude", "projects");
+    this.home = options.home ?? homedir();
+    this.projectsDir = options.projectsDir ?? join(this.home, ".claude", "projects");
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -188,6 +193,64 @@ export class ClaudeAdapter implements AgentAdapter {
       acpAvailable: false,
       version,
     };
+  }
+
+  /**
+   * The model ids Claude Code keeps in its own settings, its default first. Read from
+   * `.claude/settings.json` of the home alone: model identifiers, never a token nor a key.
+   * Empty when the file is missing or unreadable.
+   */
+  public localModels(): string[] {
+    const models: string[] = [];
+    try {
+      const path = join(this.home, ".claude", "settings.json");
+      if (!existsSync(path)) return models;
+      const data = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+      if (typeof data.model === "string") models.push(data.model);
+      const envObj = data.env as Record<string, unknown> | undefined;
+      if (envObj && typeof envObj === "object") {
+        for (const k of [
+          "ANTHROPIC_MODEL",
+          "ANTHROPIC_DEFAULT_SONNET_MODEL",
+          "ANTHROPIC_DEFAULT_OPUS_MODEL",
+          "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        ]) {
+          const val = envObj[k];
+          if (typeof val === "string" && val.trim()) {
+            models.push(val);
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable local config
+    }
+    return models;
+  }
+
+  /**
+   * The folders of skills Claude Code reads beside the shared `.agents/skills`: those of the
+   * project hide those of the user when they share a name. Folders only, named here alone.
+   */
+  public skillRoots(cwd: string, home: string): AgentSkillRoot[] {
+    return [
+      { origin: "project", scope: "claude", dir: join(cwd, ".claude", "skills") },
+      { origin: "user", scope: "claude", dir: join(home, ".claude", "skills") },
+    ];
+  }
+
+  /**
+   * The files where Claude Code keeps a key or a token, under the home given. Named here alone:
+   * no file outside the adapters decides on them. The settings file of the home counts (Ruling
+   * P4-d): its env block may carry a key, and the daemon itself reads that block for the models.
+   * A settings file inside a project stays an ordinary file of the project: it is never on this
+   * list, which names the home alone.
+   */
+  public credentialFiles(home: string): string[] {
+    return [
+      join(home, ".claude.json"),
+      join(home, ".claude", ".credentials.json"),
+      join(home, ".claude", "settings.json"),
+    ];
   }
 
   public async discoverSessions(): Promise<DiscoveredSession[]> {

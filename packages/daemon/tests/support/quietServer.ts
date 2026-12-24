@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ProjectRecord, type TtsModelKey } from "@thinnytt/shared";
+import { ClaudeAdapter } from "../../src/adapters/claude";
+import { HermesAdapter } from "../../src/adapters/hermes";
+import { ZCodeAdapter } from "../../src/adapters/zcode";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../../src/adapters/types";
+import type { AgentSkillRoot } from "../../src/skills";
 import { ThinnyDatabase } from "../../src/db";
 import { JarvisSupervisor } from "../../src/jarvis";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
@@ -18,10 +22,21 @@ export class QuietAdapter implements AgentAdapter {
   public readonly capabilities: AgentCapabilities;
   /** Every prompt and every model this agent was started with, in order. */
   public readonly turns: Array<{ prompt: string; model: string | null }> = [];
+  /** The roots of skills this agent reads beside `.agents/skills`, given at construction. */
+  public readonly skillRoots?: (cwd: string, home: string) => AgentSkillRoot[];
+  /** The files of credentials this agent names, given at construction. */
+  public readonly credentialFiles?: (home: string) => string[];
 
-  public constructor(agentType: AgentType, overrides: Partial<AgentCapabilities> = {}) {
+  public constructor(
+    agentType: AgentType,
+    overrides: Partial<AgentCapabilities> = {},
+    skillRoots?: (cwd: string, home: string) => AgentSkillRoot[],
+    credentialFiles?: (home: string) => string[],
+  ) {
     this.agentType = agentType;
     this.capabilities = { ...DEFAULT_CAPABILITIES, unattended: true, ...overrides };
+    this.skillRoots = skillRoots;
+    this.credentialFiles = credentialFiles;
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -39,6 +54,35 @@ export class QuietAdapter implements AgentAdapter {
       resultPromise: Promise.resolve({ ok: true, nativeSessionId: null, outputText: "Done.", summary: "Done." }),
     };
   }
+}
+
+/**
+ * The roots of skills a quiet agent answers, those its real adapter answers: a test that reads
+ * skills through the orchestrator sees the folders of the tools as in production.
+ */
+function quietSkillRoots(agentType: AgentType): ((cwd: string, home: string) => AgentSkillRoot[]) | undefined {
+  const real: AgentAdapter | undefined =
+    agentType === "claude" ? new ClaudeAdapter() : agentType === "zcode" ? new ZCodeAdapter() : undefined;
+  return real?.skillRoots?.bind(real);
+}
+
+/**
+ * The files of credentials a quiet agent answers, those its real adapter answers for the home of
+ * the test. The answer is fixed to that home whatever home is asked: the orchestrator flattens
+ * its lists over the home of the daemon, and a test must read nothing of the real home, so the
+ * quiet agent answers the files of the false home of the test instead.
+ */
+function quietCredentialFiles(agentType: AgentType, home: string): ((home: string) => string[]) | undefined {
+  const real: AgentAdapter | undefined =
+    agentType === "claude"
+      ? new ClaudeAdapter({ home })
+      : agentType === "zcode"
+        ? new ZCodeAdapter({ home })
+        : agentType === "hermes"
+          ? new HermesAdapter({ home })
+          : undefined;
+  const bound = real?.credentialFiles?.bind(real);
+  return bound ? () => bound(home) : undefined;
 }
 
 export interface QuietServer {
@@ -69,6 +113,18 @@ export async function startQuietServer(
     skillBaseDir?: string;
     /** The daemon builds its own assistant, as in production, and wires what it needs behind it. */
     ownAssistant?: boolean;
+    /** The real ThinnyAdapter is left to the orchestrator, wired as the daemon wires it. */
+    realThinny?: boolean;
+    /**
+     * The home the quiet agents of the tools answer for their own folders: skills and files of
+     * credentials. The home of the daemon when omitted.
+     */
+    agentHome?: string;
+    /**
+     * The folder the transcripts of the built-in agent live in. Without it the orchestrator
+     * builds its adapter on the home of the daemon, and a turn of a test would write there.
+     */
+    thinnySessionsDir?: string;
     /** The local servers of the projects, on the machine of a test. Built for real when omitted. */
     projectServers?: ProjectServers;
     /** Flags merged into every quiet adapter, on top of a runnable and reading default. */
@@ -77,26 +133,45 @@ export async function startQuietServer(
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
   // Every agent is quiet, none is left to the real adapter: a reading here asks the fixtures of
-  // the tests, never the stores of the tools of this Mac.
+  // the tests, never the stores of the tools of this Mac. `realThinny` leaves the built-in agent
+  // to the orchestrator, which builds the real one the way the daemon wires it.
+  const realThinny = options.realThinny === true;
   const capabilities = { discovery: true, ...options.capabilities };
+  // Without the option, the home the quiet tools answer for is a false home of the test, not
+  // the home of the daemon: nothing of the real home is ever named.
+  const dirs: string[] = [];
+  const agentHome = options.agentHome ?? mkdtempSync(join(tmpdir(), "thinny-quiet-home-"));
+  dirs.push(agentHome);
   const adapters = {
-    // Runnable unattended, as the real one will be once its loop lands (Task 8).
-    thinny: new QuietAdapter("thinny", capabilities),
-    claude: new QuietAdapter("claude", capabilities),
-    zcode: new QuietAdapter("zcode", capabilities),
-    hermes: new QuietAdapter("hermes", capabilities),
+    // Runnable unattended, as the real one is once its loop has landed (Task 8).
+    ...(realThinny ? {} : { thinny: new QuietAdapter("thinny", capabilities) }),
+    claude: new QuietAdapter("claude", capabilities, quietSkillRoots("claude"), quietCredentialFiles("claude", agentHome)),
+    zcode: new QuietAdapter("zcode", capabilities, quietSkillRoots("zcode"), quietCredentialFiles("zcode", agentHome)),
+    hermes: new QuietAdapter("hermes", capabilities, undefined, quietCredentialFiles("hermes", agentHome)),
     acp: new QuietAdapter("acp", capabilities),
     // Read without driving it, as the real one: no order, no schedule.
     codex: new QuietAdapter("codex", { ...capabilities, unattended: false }),
   };
-  const dirs: string[] = [];
   let orchestrator: ThinnyOrchestrator;
   if (options.skillBaseDir) {
     dirs.push(options.skillBaseDir);
     const { SkillBase } = await import("../../src/skill-base");
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, skillBase: new SkillBase(options.skillBaseDir), buildStamp: null });
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters,
+      skillBase: new SkillBase(options.skillBaseDir),
+      buildStamp: null,
+      ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
+    });
   } else {
-    orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, adapters, buildStamp: null });
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters,
+      buildStamp: null,
+      ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
+    });
   }
   await orchestrator.init();
   const jarvis = new JarvisSupervisor(orchestrator, { memory: true });

@@ -12,6 +12,10 @@ import type {
   ToolStatus,
   TurnUsage,
 } from "@thinnytt/shared";
+import type { AgentSkillRoot } from "../skills";
+
+/** Re-exported so the adapters take it from this file, the one that declares the method. */
+export type { AgentSkillRoot };
 
 /**
  * The environment given to an agent: the daemon's own, without the key of its assistant, which
@@ -289,6 +293,13 @@ export interface AgentAdapter {
   /** What this agent truly does. Declared here alone; read by everything that decides a feature. */
   readonly capabilities: AgentCapabilities;
   detect(): Promise<AgentAvailability>;
+  /**
+   * Why a turn cannot start in this agent, as a code the console translates
+   * (`"no-model"` today), or null when nothing stands in the way. The adapters
+   * whose availability does not depend on an install on the disk answer it:
+   * their `installed` and this reason read the same source.
+   */
+  unavailableReason?(): Promise<string | null>;
   discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]>;
   loadDiscoveredMessages?(
     nativeSessionId: string,
@@ -306,6 +317,30 @@ export interface AgentAdapter {
     resultPromise: Promise<TurnResult>;
   };
   archiveNative?(nativeSessionId: string): Promise<boolean>;
+  /**
+   * The model ids the tool keeps in its own settings, its default first. Read from its settings
+   * alone: model identifiers, never a token nor a key. Empty when it keeps none, or when its
+   * settings are missing or unreadable. Only the adapters whose tool keeps models in its own
+   * settings implement it; the catalogue of models asks the adapters through the orchestrator
+   * and reads no file of a tool itself.
+   */
+  localModels?(): string[];
+  /**
+   * The folders of skills this tool reads beside the shared `.agents/skills`, those of the
+   * project first, in order of precedence. Only folders are named here, never another
+   * configuration file. Only the adapters whose tool keeps skills in its own folder implement
+   * it; the discovery of skills asks the adapters through the orchestrator, which flattens it
+   * over its adapters.
+   */
+  skillRoots?(cwd: string, home: string): AgentSkillRoot[];
+  /**
+   * The absolute paths of the files where this tool keeps a key or a token, under the home
+   * given. Named here alone: the classifier of commands and the tools of the built-in agent ask
+   * for the list through the orchestrator and name no file of a tool themselves, so a command
+   * that reads the key of one tool is refused before it runs. Only the adapters whose tool
+   * keeps credentials of its own implement it.
+   */
+  credentialFiles?(home: string): string[];
 }
 
 /** How long a program has to answer a lookup or a version probe. */

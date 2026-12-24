@@ -21,6 +21,14 @@ export interface AgentToolDecision {
   decision: "run" | "ask" | "deny";
   /** One sentence: on the card of approval, or told to the model with the refusal. */
   reason: string;
+  /**
+   * True for a question the mode `thinnyApprovals: "never"` cannot turn away:
+   * the loop asks the owner anyway. It serves the setting
+   * `computerUseRequireApproval` (Ruling P3-g), the more specific word of the
+   * owner about the actions on the screen of the built-in agent; every other
+   * question stays answerable by "never" (P2-r).
+   */
+  mandatory?: boolean;
 }
 
 export interface AgentToolResult {

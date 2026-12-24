@@ -38,6 +38,10 @@ export const CapabilityMatrix: React.FC<{ agents: AgentMatrixEntry[]; lang: UiLa
 }) => {
   const yes = str(lang, "capYes");
   const no = str(lang, "capNo");
+  const missing = tr(lang, "missing");
+  // An agent this Mac has but that waits for the model of the assistant is not missing: the word
+  // under its name says what it waits for. Every other agent that is not installed stays missing.
+  const noModel = str(lang, "noModelStatus");
   return (
     <table className="agent-matrix">
       <thead>
@@ -48,7 +52,10 @@ export const CapabilityMatrix: React.FC<{ agents: AgentMatrixEntry[]; lang: UiLa
               {AGENT_LABELS[agent.agentType]}
               {/* The word gets its own space, so a flat reading says "Codex Missing", not "CodexMissing". */}
               {!agent.installed && (
-                <span className="agent-matrix-missing">{" "}{tr(lang, "missing")}</span>
+                <span className="agent-matrix-missing">
+                  {" "}
+                  {agent.reason === "no-model" ? noModel : missing}
+                </span>
               )}
             </th>
           ))}

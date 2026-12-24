@@ -101,8 +101,8 @@ function resolveToolPath(given: string, ctx: AgentToolContext): ToolPath {
 }
 
 /** The reason a file of secrets is refused, or null when the path is clear. */
-function secretReason(path: ToolPath, ctx: AgentToolContext): string | null {
-  const secret = isSecretPath(path.absolute, ctx.home);
+function secretReason(path: ToolPath, ctx: AgentToolContext, credentialFiles: readonly string[]): string | null {
+  const secret = isSecretPath(path.absolute, ctx.home, credentialFiles);
   return secret.secret ? secret.reason : null;
 }
 
@@ -515,7 +515,7 @@ async function globWithRg(
 // The tools.
 // ---------------------------------------------------------------------------
 
-function grepTool(rgPath: string | null): AgentTool {
+function grepTool(rgPath: string | null, credentialFiles: readonly string[]): AgentTool {
   return {
     name: "grep",
     description:
@@ -549,7 +549,7 @@ function grepTool(rgPath: string | null): AgentTool {
       const given = pathArg(args);
       if (!given.ok) return { decision: "deny", reason: given.why };
       const resolved = resolveToolPath(given.value, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
         return { decision: "ask", reason: `Asks: "${given.value}" searches outside the project folder.` };
@@ -570,7 +570,7 @@ function grepTool(rgPath: string | null): AgentTool {
         const given = pathArg(args);
         if (!given.ok) return failWhy("grep", given.why);
         const resolved = resolveToolPath(given.value, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("grep", resolved.display, `Refused: ${secret}`);
         }
@@ -621,7 +621,7 @@ function grepTool(rgPath: string | null): AgentTool {
           }
           const rel = `${shown}${file.rel}`;
           if (glob.value !== undefined && !globMatches(rel, glob.value)) continue;
-          if (isSecretPath(file.abs, ctx.home).secret) continue;
+          if (isSecretPath(file.abs, ctx.home, credentialFiles).secret) continue;
           let buffer: Buffer;
           try {
             const info = statSync(file.abs);
@@ -654,7 +654,7 @@ function grepTool(rgPath: string | null): AgentTool {
   };
 }
 
-function globTool(rgPath: string | null): AgentTool {
+function globTool(rgPath: string | null, credentialFiles: readonly string[]): AgentTool {
   return {
     name: "glob",
     description:
@@ -682,7 +682,7 @@ function globTool(rgPath: string | null): AgentTool {
       const given = pathArg(args);
       if (!given.ok) return { decision: "deny", reason: given.why };
       const resolved = resolveToolPath(given.value, ctx);
-      const secret = secretReason(resolved, ctx);
+      const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
         return { decision: "ask", reason: `Asks: "${given.value}" lists outside the project folder.` };
@@ -701,7 +701,7 @@ function globTool(rgPath: string | null): AgentTool {
         const given = pathArg(args);
         if (!given.ok) return failWhy("glob", given.why);
         const resolved = resolveToolPath(given.value, ctx);
-        const secret = secretReason(resolved, ctx);
+        const secret = secretReason(resolved, ctx, credentialFiles);
         if (secret !== null) {
           return failPath("glob", resolved.display, `Refused: ${secret}`);
         }
@@ -732,7 +732,7 @@ function globTool(rgPath: string | null): AgentTool {
         // and the files of secrets stay out, like ripgrep leaves them out.
         const shown = walkPrefix(given.value);
         const lines = files
-          .filter((file) => !isSecretPath(file.abs, ctx.home).secret)
+          .filter((file) => !isSecretPath(file.abs, ctx.home, credentialFiles).secret)
           .map((file) => `${shown}${file.rel}`)
           .filter((rel) => globMatches(rel, pattern.value));
         let output = cutLines(lines, maxResults.value);
@@ -749,8 +749,13 @@ function globTool(rgPath: string | null): AgentTool {
   };
 }
 
-/** The two tools of search: grep and glob. */
-export function createSearchTools(options: { rgPath?: string | null } = {}): AgentTool[] {
+/**
+ * The two tools of search: grep and glob. `credentialFiles` is the list of the files of
+ * credentials the agents keep, answered by their adapters: a path on it is denied before any
+ * question of the outside, so no approval can open it.
+ */
+export function createSearchTools(options: { rgPath?: string | null; credentialFiles?: readonly string[] } = {}): AgentTool[] {
   const rgPath = findRg(options.rgPath);
-  return [grepTool(rgPath), globTool(rgPath)];
+  const credentialFiles = options.credentialFiles ?? [];
+  return [grepTool(rgPath, credentialFiles), globTool(rgPath, credentialFiles)];
 }

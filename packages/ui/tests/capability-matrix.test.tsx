@@ -73,6 +73,19 @@ const hermes: AgentMatrixEntry = {
   reason: null,
   capabilities: { ...DEFAULT_CAPABILITIES },
 };
+// The built-in agent of ThinnyTT with no model configured for the assistant: the daemon marks it
+// not installed and carries the code "no-model" as its reason.
+const thinnyNoModel: AgentMatrixEntry = {
+  agentType: "thinny",
+  installed: false,
+  binaryPath: null,
+  acpAvailable: false,
+  version: null,
+  reason: "no-model",
+  capabilities: { ...DEFAULT_CAPABILITIES },
+};
+// The same agent once the assistant has its model: installed, and nothing is wrong.
+const thinnyReady: AgentMatrixEntry = { ...thinnyNoModel, installed: true, reason: null };
 
 describe("the matrix of the capabilities", () => {
   test("one line by capability, a mark where the agent does it, a dash where it does not", () => {
@@ -128,6 +141,150 @@ describe("the matrix of the capabilities", () => {
     const width = rule![0].match(/width:\s*(\d+(?:\.\d+)?)%/);
     expect(width).not.toBeNull();
     expect(Number(width![1])).toBeGreaterThanOrEqual(100 / 3);
+  });
+});
+
+describe("the word under the name of an agent that waits for a model", () => {
+  test("says No model for the entry whose reason is no-model, and keeps Missing for the others", () => {
+    const en = renderToStaticMarkup(<CapabilityMatrix agents={[thinnyNoModel, hermes]} lang="en" />);
+    // The built-in agent is on this Mac: what it waits for is a model, not an install.
+    expect(en).toContain('<th scope="col">ThinnyTT<span class="agent-matrix-missing"> No model</span></th>');
+    // An agent the Mac does not have keeps the word it showed before.
+    expect(en).toContain('<th scope="col">Hermes<span class="agent-matrix-missing"> Missing</span></th>');
+    const fr = renderToStaticMarkup(<CapabilityMatrix agents={[thinnyNoModel, hermes]} lang="fr" />);
+    expect(fr).toContain('<th scope="col">ThinnyTT<span class="agent-matrix-missing"> Pas de mod\u00e8le</span></th>');
+    expect(fr).toContain('<th scope="col">Hermes<span class="agent-matrix-missing"> Absent</span></th>');
+    // Each language keeps its words apart.
+    expect(fr).not.toContain("No model");
+    expect(en).not.toContain("Pas de mod\u00e8le");
+  });
+
+  test("shows no word of absence for an installed agent, with or without a model", () => {
+    const en = renderToStaticMarkup(<CapabilityMatrix agents={[thinnyReady, claude]} lang="en" />);
+    expect(en).not.toContain("agent-matrix-missing");
+    expect(en).not.toContain("No model");
+    const fr = renderToStaticMarkup(<CapabilityMatrix agents={[thinnyReady, claude]} lang="fr" />);
+    expect(fr).not.toContain("Pas de mod\u00e8le");
+    expect(fr).not.toContain("Absent");
+  });
+
+  test("keeps both marks named for the reader while an agent waits for a model", () => {
+    // The marks were fixed for screen readers: role img and the word of the page stay as they are.
+    const html = renderToStaticMarkup(<CapabilityMatrix agents={[thinnyNoModel, claude]} lang="en" />);
+    expect(html).toContain('<span class="agent-matrix-yes" role="img" aria-label="yes"></span>');
+    expect(html).toContain('<span class="agent-matrix-no" role="img" aria-label="no">-</span>');
+  });
+});
+
+describe("the page Agents when the built-in agent has no model", () => {
+  const thinnyAvailability = {
+    agentType: "thinny" as const,
+    installed: false,
+    binaryPath: null,
+    acpAvailable: false,
+    version: "1.2",
+  };
+  const hermesAvailability = {
+    agentType: "hermes" as const,
+    installed: false,
+    binaryPath: null,
+    acpAvailable: false,
+    version: null,
+  };
+  const detected: SettingsBag["agents"] = [
+    thinnyAvailability,
+    { agentType: "claude" as const, installed: true, binaryPath: "/usr/bin/claude", acpAvailable: false, version: "2.1" },
+    hermesAvailability,
+  ];
+  const bag: SettingsBag = { ...settingsBag, agents: detected };
+
+  async function renderPane(lang: "en" | "fr", props: { onOpenProviders?: () => void } = {}): Promise<string> {
+    const container = doc.createElement("div");
+    doc.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      root.render(
+        createElement(
+          LangProvider,
+          { lang },
+          createElement(SettingsProvider, { value: bag }, createElement(AgentsPane, props)),
+        ),
+      );
+      await sleep(30);
+      return container.innerHTML;
+    } finally {
+      root.unmount();
+      await sleep(20);
+      container.remove();
+    }
+  }
+
+  test("the matrix carries a line that says the truth, with the button that opens Providers", async () => {
+    const originalGetAgents = api.getAgents;
+    api.getAgents = async () => [thinnyNoModel, claude, hermes];
+    try {
+      const html = await renderPane("en", { onOpenProviders: () => undefined });
+      expect(html).toContain(
+        "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
+      );
+      // The way out is a button of the page, seen at rest, that opens Providers.
+      expect(html).toContain('<button type="button" class="mini-btn">Providers</button>');
+      // The line is a note of the page, not a heading, and no badge is laid on it.
+      expect(html).toContain('<p class="set-note">');
+    } finally {
+      api.getAgents = originalGetAgents;
+    }
+  });
+
+  test("without a way to open the page, the line says where to go", async () => {
+    const originalGetAgents = api.getAgents;
+    api.getAgents = async () => [thinnyNoModel, claude, hermes];
+    try {
+      const html = await renderPane("fr");
+      expect(html).toContain(
+        "Aucun mod\u00e8le n'est configur\u00e9 pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil install\u00e9. Ouvre Fournisseurs dans la colonne \u00e0 gauche",
+      );
+      // No button is drawn where there is no way to open the page.
+      expect(html).not.toContain("mini-btn");
+    } finally {
+      api.getAgents = originalGetAgents;
+    }
+  });
+
+  test("no line is drawn when no agent of the matrix waits for a model", async () => {
+    const originalGetAgents = api.getAgents;
+    api.getAgents = async () => [claude, hermes];
+    try {
+      const html = await renderPane("en", { onOpenProviders: () => undefined });
+      expect(html).not.toContain("No model is configured");
+      expect(html).not.toContain("mini-btn");
+    } finally {
+      api.getAgents = originalGetAgents;
+    }
+  });
+
+  test("the table of the detection says No model for the built-in agent, and keeps its words for the others", async () => {
+    const originalGetAgents = api.getAgents;
+    api.getAgents = async () => [thinnyNoModel, claude, hermes];
+    try {
+      const html = await renderPane("en");
+      // The row of ThinnyTT waits for a model, not for an install: a quiet word, not an error.
+      expect(html).toContain('<span class="t-idle">No model</span>');
+      // The agent the Mac does not have keeps the word it showed before.
+      expect(html).toContain('<span class="t-error">Missing</span>');
+      // The agent that is installed keeps its own word too.
+      expect(html).toContain('<span class="t-completed">Installed</span>');
+      const fr = await renderPane("fr");
+      expect(fr).toContain('<span class="t-idle">Pas de mod\u00e8le</span>');
+      // For the built-in agent there is never a binary to find: the daemon is its program with
+      // or without a model, and the version is told the same way in both states.
+      expect(html).toContain("Built into the daemon (1.2)");
+      expect(fr).toContain("Int\u00e9gr\u00e9 au d\u00e9mon (1.2)");
+      // The agent the Mac does not have is the only one whose binary is not found.
+      expect((html.match(/Not found/g) ?? []).length).toBe(1);
+    } finally {
+      api.getAgents = originalGetAgents;
+    }
   });
 });
 

@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mcpToolName, mcpToolsOf, StdioMcpClient } from "../src/thinny-agent/mcp-client";
 import type { McpServerSpec } from "../src/adapters/types";
@@ -15,8 +17,41 @@ function markerFor(label: string): string {
   return `thinny-mcp-test-${label}-${process.pid}-${markerSeq}`;
 }
 
-function fakeSpec(marker: string): McpServerSpec {
-  return { name: "fake", command: process.execPath, args: [SERVER_PATH, marker] };
+function fakeSpec(marker: string, modes: string[] = []): McpServerSpec {
+  return { name: "fake", command: process.execPath, args: [SERVER_PATH, marker, ...modes] };
+}
+
+// ---------------------------------------------------------------------------
+// The recording of the fake server: one JSON line per tools/call it received.
+// ---------------------------------------------------------------------------
+
+interface RecordedCall {
+  name: string;
+  arguments: Record<string, unknown> | null;
+}
+
+const tempParents: string[] = [];
+
+afterEach(() => {
+  while (tempParents.length > 0) {
+    rmSync(tempParents.pop()!, { recursive: true, force: true });
+  }
+});
+
+/** A fresh folder for the recording of one run. */
+function tempRecordingDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "thinny-mcp-client-"));
+  tempParents.push(dir);
+  return dir;
+}
+
+/** Reads the calls the fake server recorded for one run. No file, no call. */
+function readCalls(recordingPath: string): RecordedCall[] {
+  if (!existsSync(recordingPath)) return [];
+  return readFileSync(recordingPath, "utf8")
+    .split("\n")
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as RecordedCall);
 }
 
 /** True while a process whose command line holds the marker stands. */
@@ -211,7 +246,7 @@ describe("mcpToolsOf", () => {
     }
   });
 
-  test("a call in flight fails at once when the signal of the context fires", async () => {
+  test("a call in flight fails at once when the signal of the context fires, and says the tool ran", async () => {
     const marker = markerFor("cancel-flight");
     const client = await StdioMcpClient.start(fakeSpec(marker));
     try {
@@ -228,9 +263,154 @@ describe("mcpToolsOf", () => {
         expect(Date.now() - started).toBeLessThan(1000);
         expect(result.ok).toBe(false);
         expect(result.output).toContain("cancelled");
+        // The call was in flight when the turn stopped: the tool ran.
+        expect(result.output).toContain("while the tool ran");
       }
       await client.close();
       expect(markerFound(marker)).toBe(false);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a call whose turn was already cancelled says the tool never ran", async () => {
+    const client = await StdioMcpClient.start(fakeSpec(markerFor("pre-cancel")));
+    try {
+      const tools = mcpToolsOf("fake", client);
+      const echo = tools.find((tool) => tool.name === "mcp__fake__echo");
+      expect(echo).toBeDefined();
+      if (echo) {
+        const controller = new AbortController();
+        controller.abort();
+        const abortedCtx: AgentToolContext = { ...ctx, signal: controller.signal };
+        const result = await echo.run({ text: "hi" }, abortedCtx);
+        expect(result.ok).toBe(false);
+        expect(result.output).toBe("The turn was cancelled before the tool ran.");
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("the cut note of a huge answer counts from the answer of the server, page cap included", async () => {
+    const client = await StdioMcpClient.start(fakeSpec(markerFor("huge"), ["extended"]));
+    try {
+      const tools = mcpToolsOf("fake", client);
+      const huge = tools.find((tool) => tool.name === "mcp__fake__huge");
+      expect(huge).toBeDefined();
+      if (huge) {
+        // The server answers 250 000 characters; what the model reads keeps
+        // 29 800 of them. The note must count what was truly dropped from what
+        // the model reads: 220 200, the page cap of 200 000 included, not the
+        // 170 200 the capped text alone would say.
+        const result = await huge.run({}, ctx);
+        expect(result.ok).toBe(true);
+        expect(result.output).toContain(
+          "(... 220200 characters cut; the output is longer than the 200000-character page cap ...)",
+        );
+        expect(result.outputFull?.length).toBe(200_000);
+        expect(result.output.length).toBeLessThanOrEqual(30_000);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("the cut note of an answer under the page cap keeps its plain wording", async () => {
+    const client = await StdioMcpClient.start(fakeSpec(markerFor("long-note"), ["extended"]));
+    try {
+      const tools = mcpToolsOf("fake", client);
+      const long = tools.find((tool) => tool.name === "mcp__fake__long");
+      expect(long).toBeDefined();
+      if (long) {
+        const result = await long.run({}, ctx);
+        expect(result.ok).toBe(true);
+        expect(result.output).toContain("(... 70200 characters cut ...)");
+        expect(result.output).not.toContain("page cap");
+        expect(result.outputFull?.length).toBe(100_000);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("mcpToolsOf with the asks option", () => {
+  /** The reason the caller of the tests gives for the tool `echo`. */
+  const ECHO_REASON =
+    'Asks: "echo" acts on your screen. You asked to be asked before each action of the built-in agent on the screen.';
+
+  /** A client of the fake server that records every call it receives. */
+  async function recordedClient(marker: string): Promise<{ client: StdioMcpClient; recordingPath: string }> {
+    const recordingPath = join(tempRecordingDir(), "calls.jsonl");
+    const client = await StdioMcpClient.start(fakeSpec(marker, [`record:${recordingPath}`]));
+    return { client, recordingPath };
+  }
+
+  test("a tool the caller asks decides ask with the reason, and run without approval refuses without reaching the server", async () => {
+    const { client, recordingPath } = await recordedClient(markerFor("asks"));
+    try {
+      const tools = mcpToolsOf("fake", client, { asks: (toolName) => (toolName === "echo" ? ECHO_REASON : null) });
+      const echo = tools.find((tool) => tool.name === "mcp__fake__echo");
+      const fail = tools.find((tool) => tool.name === "mcp__fake__fail");
+      expect(echo).toBeDefined();
+      expect(fail).toBeDefined();
+      if (echo && fail) {
+        const decision = echo.decide({ text: "hi" }, ctx);
+        expect(decision.decision).toBe("ask");
+        expect(decision.reason).toBe(ECHO_REASON);
+        const refused = await echo.run({ text: "hi" }, ctx);
+        expect(refused.ok).toBe(false);
+        expect(refused.output).toBe(
+          'Refused: the owner did not approve this call. "echo" acts on your screen. You asked to be asked before each action of the built-in agent on the screen.',
+        );
+        expect(refused.summary).toContain("Refused: the owner did not approve this call.");
+        // No call left the client: the server received nothing.
+        expect(readCalls(recordingPath)).toEqual([]);
+        const allowed = await echo.run({ text: "hi" }, ctx, true);
+        expect(allowed.ok).toBe(true);
+        expect(allowed.output).toBe("hi");
+        expect(readCalls(recordingPath)).toEqual([{ name: "echo", arguments: { text: "hi" } }]);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a tool that does not ask keeps run, approved or not", async () => {
+    const { client, recordingPath } = await recordedClient(markerFor("asks-other"));
+    try {
+      const tools = mcpToolsOf("fake", client, { asks: (toolName) => (toolName === "echo" ? ECHO_REASON : null) });
+      const fail = tools.find((tool) => tool.name === "mcp__fake__fail");
+      expect(fail).toBeDefined();
+      if (fail) {
+        const decision = fail.decide({}, ctx);
+        expect(decision.decision).toBe("run");
+        const ran = await fail.run({}, ctx);
+        expect(ran.ok).toBe(false);
+        expect(ran.output).toContain("broken");
+        expect(readCalls(recordingPath)).toEqual([{ name: "fail", arguments: {} }]);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("without the option nothing changes: every tool runs without approval", async () => {
+    const { client, recordingPath } = await recordedClient(markerFor("asks-none"));
+    try {
+      const tools = mcpToolsOf("fake", client);
+      for (const tool of tools) {
+        expect(tool.decide({}, ctx).decision).toBe("run");
+      }
+      const echo = tools.find((tool) => tool.name === "mcp__fake__echo");
+      expect(echo).toBeDefined();
+      if (echo) {
+        const ran = await echo.run({ text: "hi" }, ctx);
+        expect(ran.ok).toBe(true);
+        expect(ran.output).toBe("hi");
+        expect(readCalls(recordingPath)).toEqual([{ name: "echo", arguments: { text: "hi" } }]);
+      }
     } finally {
       await client.close();
     }

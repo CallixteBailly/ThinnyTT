@@ -81,6 +81,45 @@ function secondsOf(ms: number): string {
 }
 
 // ---------------------------------------------------------------------------
+// The cut of an answer for the model, shared with the tools of MCP.
+// ---------------------------------------------------------------------------
+
+/** What a cut of an answer gives: what the model reads, and the whole held for the page. */
+export interface ClippedOutput {
+  /** What the model reads: the head, the line that says how much was cut, the tail. */
+  output: string;
+  /** The whole held for the page, when the answer was cut. */
+  outputFull?: string;
+}
+
+/**
+ * Cuts an answer for the model: the head, the line that says how much was cut,
+ * the tail, and the whole held for the page in `outputFull`. The cut is
+ * counted from `sourceChars`, the length of the answer the text came from
+ * (the answer of a server, or the pipes of a command, what went past the page
+ * cap included), so the note counts what was truly dropped from what the
+ * model reads. Left out, the count is taken from the text given, which is
+ * then the whole answer. `truncated` says the answer went past the page cap,
+ * for the wording of the note; left out, it is read from `sourceChars`. An
+ * answer at or under what the model can use is given back whole, untouched.
+ */
+export function clipOutputForModel(
+  text: string,
+  options: { sourceChars?: number; truncated?: boolean } = {},
+): ClippedOutput {
+  const full = text.slice(0, BASH_OUTPUT_FULL_CHARS);
+  const half = Math.floor((BASH_OUTPUT_CHARS - CUT_NOTE_RESERVE) / 2);
+  if (full.length <= half * 2) return { output: full };
+  const sourceChars = options.sourceChars ?? full.length;
+  const cut = Math.max(0, sourceChars - half * 2);
+  const truncated = options.truncated ?? sourceChars > BASH_OUTPUT_FULL_CHARS;
+  const note = truncated
+    ? `(... ${cut} characters cut; the output is longer than the ${BASH_OUTPUT_FULL_CHARS}-character page cap ...)`
+    : `(... ${cut} characters cut ...)`;
+  return { output: `${full.slice(0, half)}\n${note}\n${full.slice(-half)}`, outputFull: full };
+}
+
+// ---------------------------------------------------------------------------
 // Running the command.
 // ---------------------------------------------------------------------------
 
@@ -101,6 +140,8 @@ function runShell(
     let cancelled = false;
     let truncated = false;
     let bytes = 0;
+    /** The bytes that arrived once the cap of the page was full: the note of the cut counts them. */
+    let droppedBytes = 0;
     let settled = false;
     const parts: Buffer[] = [];
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -160,6 +201,7 @@ function runShell(
     const onChunk = (chunk: Buffer): void => {
       if (bytes >= BASH_OUTPUT_FULL_BYTES) {
         truncated = true;
+        droppedBytes += chunk.length;
         return;
       }
       parts.push(chunk);
@@ -195,24 +237,18 @@ function runShell(
       const held = Buffer.concat(parts)
         .toString("utf8")
         .replace(/\0/g, "");
-      const full = held.slice(0, BASH_OUTPUT_FULL_CHARS);
       const firstLine = timedOut
         ? `Stopped after ${secondsOf(timeoutMs)} s`
         : cancelled
           ? "Cancelled"
           : `Exit code: ${code ?? 0}`;
       const ok = !timedOut && !cancelled && code === 0;
-      const half = Math.floor((BASH_OUTPUT_CHARS - CUT_NOTE_RESERVE) / 2);
-      let output: string;
-      if (full.length > half * 2) {
-        const cut = full.length - half * 2;
-        const note = truncated
-          ? `(... ${cut} characters cut; the output is longer than the ${BASH_OUTPUT_FULL_CHARS}-character page cap ...)`
-          : `(... ${cut} characters cut ...)`;
-        output = `${firstLine}\n${full.slice(0, half)}\n${note}\n${full.slice(-half)}`;
-      } else {
-        output = `${firstLine}\n${full}`;
-      }
+      // The pipes stopped at the cap of the page, in bytes: the dropped bytes
+      // ride in the count of the source, so the note counts what was truly
+      // dropped from what the model reads. Bytes stand for characters there,
+      // which is exact for ASCII and an upper bound for multibyte text.
+      const clipped = clipOutputForModel(held, { sourceChars: held.length + droppedBytes, truncated });
+      const output = `${firstLine}\n${clipped.output}`;
       const commandSummary = summaryCommand(command);
       const summary = timedOut
         ? `${commandSummary}: stopped after ${secondsOf(timeoutMs)} s`
@@ -222,7 +258,7 @@ function runShell(
             ? commandSummary
             : `${commandSummary}: exit code ${code ?? 0}`;
       const result: AgentToolResult = { ok, output, summary };
-      if (full.length > half * 2) result.outputFull = full;
+      if (clipped.outputFull !== undefined) result.outputFull = clipped.outputFull;
       resolve(result);
     };
 
@@ -245,7 +281,11 @@ function runShell(
 // The tool.
 // ---------------------------------------------------------------------------
 
-function bashTool(approvals: () => "ask" | "never", envSource: Record<string, string | undefined>): AgentTool {
+function bashTool(
+  approvals: () => "ask" | "never",
+  envSource: Record<string, string | undefined>,
+  credentialFiles: readonly string[]
+): AgentTool {
   return {
     name: "bash",
     description:
@@ -271,12 +311,17 @@ function bashTool(approvals: () => "ask" | "never", envSource: Record<string, st
     decide(args, ctx): AgentToolDecision {
       const command = requiredString(args, "command", false);
       if (!command.ok) return { decision: "deny", reason: command.why };
-      const verdict = classifyCommand(command.value, ctx.cwd, ctx.home);
+      const verdict = classifyCommand(command.value, ctx.cwd, ctx.home, credentialFiles);
       if (verdict.decision === "deny") return { decision: "deny", reason: verdict.reason };
       if (verdict.decision === "ask") {
+        // Ruling P2-x: the owner sees what would run before the why. The whole command, cut
+        // to 400 characters, then the reason of the classifier as today.
+        const shown =
+          command.value.length > 400 ? `${command.value.slice(0, 400)}...` : command.value;
+        const description = `Asks to run: ${shown}. Why: ${verdict.reason}`;
         // The word of the owner is already given: never ask again.
-        if (approvals() === "never") return { decision: "run", reason: verdict.reason };
-        return { decision: "ask", reason: verdict.reason };
+        if (approvals() === "never") return { decision: "run", reason: description };
+        return { decision: "ask", reason: description };
       }
       return { decision: "run", reason: verdict.reason };
     },
@@ -288,7 +333,7 @@ function bashTool(approvals: () => "ask" | "never", envSource: Record<string, st
         if (!timeout.ok) return failWhy("bash", timeout.why);
         // The classifier answers again at run time: no approval lifts a deny,
         // and an ask runs only with the approval of the owner.
-        const verdict = classifyCommand(command.value, ctx.cwd, ctx.home);
+        const verdict = classifyCommand(command.value, ctx.cwd, ctx.home, credentialFiles);
         if (verdict.decision === "deny") {
           return failWhy("bash", verdict.reason);
         }
@@ -320,6 +365,8 @@ function bashTool(approvals: () => "ask" | "never", envSource: Record<string, st
 export function createShellTool(options: {
   approvals: () => "ask" | "never";
   env?: Record<string, string | undefined>;
+  /** The files of credentials of the agents, answered by their adapters. */
+  credentialFiles?: readonly string[];
 }): AgentTool {
-  return bashTool(options.approvals, options.env ?? process.env);
+  return bashTool(options.approvals, options.env ?? process.env, options.credentialFiles ?? []);
 }

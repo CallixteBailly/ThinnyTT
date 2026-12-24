@@ -23,6 +23,16 @@ const envTool = createShellTool({
   approvals: () => "ask",
   env: { THINNY_ASSISTANT_KEY: "thinny-test-secret-value", PATH: process.env.PATH },
 });
+// The list the adapter of a tool would hand over: the config of ZCode in the home of the test.
+const wiredTool = createShellTool({
+  approvals: () => "ask",
+  credentialFiles: [join(home, ".zcode", "v2", "config.json")],
+});
+// The list of Claude Code: its settings file in the home, which may carry a key in its env block.
+const settingsTool = createShellTool({
+  approvals: () => "ask",
+  credentialFiles: [join(home, ".claude", "settings.json")],
+});
 
 function makeCtx(signal?: AbortSignal): AgentToolContext {
   return {
@@ -142,6 +152,62 @@ describe("bash", () => {
       expect(decision.decision).toBe("deny");
       expect(decision.reason).toMatch(/never run/);
     });
+
+    test("the description of a question names the whole command before the reason (P2-x)", () => {
+      const decision = askTool.decide({ command: "git push origin main" }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      expect(decision.reason).toBe(
+        "Asks to run: git push origin main. Why: Asks: \"git push\" publishes outside the project."
+      );
+    });
+
+    test("a command over 400 characters is cut in the description", () => {
+      const command = `git push ${"x".repeat(500)}`;
+      const decision = askTool.decide({ command }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      expect(decision.reason.startsWith(`Asks to run: ${command.slice(0, 400)}...`)).toBe(true);
+      expect(decision.reason).toContain("Why:");
+    });
+
+    test("the config of another tool asks only with the list of its adapter", () => {
+      const config = join(home, ".zcode", "v2", "config.json");
+      const command = `cat ${config}`;
+      // Without the list: a plain file of the home, safe.
+      const bare = askTool.decide({ command }, makeCtx());
+      expect(bare.decision).toBe("run");
+      // With the list: a file of secrets, and the refusal of a run unapproved.
+      const decision = wiredTool.decide({ command }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      expect(decision.reason).toContain(`Asks to run: ${command}`);
+      expect(decision.reason).toContain("file of secrets");
+    });
+  });
+
+  test("a command on a file of credentials of another tool runs nothing unapproved", async () => {
+    const command = `cat ${join(home, ".zcode", "v2", "config.json")}`;
+    const result = await wiredTool.run({ command }, makeCtx(), false);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/file of secrets/);
+    expect(result.output).not.toContain("Exit code:");
+  });
+
+  test("the settings file of Claude Code in the home asks with the list of its adapter", () => {
+    const command = `cat ${join(home, ".claude", "settings.json")}`;
+    // Without the list in the tool, the file is an ordinary file of the home.
+    expect(askTool.decide({ command }, makeCtx()).decision).toBe("run");
+    // With the list: a file that may carry a key in an env block asks.
+    const decision = settingsTool.decide({ command }, makeCtx());
+    expect(decision.decision).toBe("ask");
+    expect(decision.reason).toContain("Asks to run:");
+    expect(decision.reason).toContain("file of secrets");
+  });
+
+  test("a cat of the settings file of another tool runs nothing unapproved", async () => {
+    const command = `cat ${join(home, ".claude", "settings.json")}`;
+    const result = await settingsTool.run({ command }, makeCtx(), false);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/file of secrets/);
+    expect(result.output).not.toContain("Exit code:");
   });
 
   test("a command the classifier denies runs nothing, even approved", async () => {

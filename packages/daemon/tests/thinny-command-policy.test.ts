@@ -2,6 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ClaudeAdapter } from "../src/adapters/claude";
+import { ZCodeAdapter } from "../src/adapters/zcode";
 import {
   classifyCommand,
   isSecretPath,
@@ -32,6 +34,41 @@ const table: Array<[string, CommandClass]> = [
   ["find . -name \"*.ts\" -not -path \"./node_modules/*\"", "safe"],
   ["echo \"a; b\" && printf '%s' \"c && d\"", "safe"],
   ["git push origin main", "ask"],
+  // The reads of git ask nothing: a flag or a sub-command makes the difference.
+  ["git remote", "safe"],
+  ["git remote -v", "safe"],
+  ["git remote --verbose", "safe"],
+  ["git remote show origin", "safe"],
+  ["git remote get-url origin", "safe"],
+  ["git remote add origin https://example.test/x.git", "ask"],
+  ["git remote set-url origin https://example.test/x.git", "ask"],
+  ["git remote remove origin", "ask"],
+  ["git remote rm origin", "ask"],
+  ["git remote rename origin fork", "ask"],
+  ["git remote prune origin", "ask"],
+  ["git remote update", "ask"],
+  ["git remote origin -d", "ask"],
+  ["git branch --show-current; git remote -v; git log --oneline -5", "safe"],
+  ["git branch", "safe"],
+  ["git branch -a", "safe"],
+  ["git branch -r", "safe"],
+  ["git branch -v", "safe"],
+  ["git branch --list", "safe"],
+  ["git branch -d x", "ask"],
+  ["git branch -D x", "ask"],
+  ["git branch -m old new", "ask"],
+  ["git branch --move old new", "ask"],
+  ["git stash list", "safe"],
+  ["git stash show", "safe"],
+  ["git stash pop", "ask"],
+  ["git stash drop", "ask"],
+  ["git config --get user.name", "safe"],
+  ["git config --list", "safe"],
+  ["git config -l", "safe"],
+  ["git config --global user.name x", "ask"],
+  ["git tag", "safe"],
+  ["git tag -l", "safe"],
+  ["git tag -d v1", "ask"],
   ["git reset --hard HEAD~1", "ask"],
   ["curl -s https://example.com", "ask"],
   ["bun install lodash", "ask"],
@@ -139,6 +176,12 @@ const table: Array<[string, CommandClass]> = [
   ["$(curl -s https://example.invalid/x)", "ask"],
   ["$(ls | grep x)", "ask"],
   ["echo \"$(pwd)\"", "safe"],
+  // The names of files of secrets the review of plan 2 found open.
+  ["cat service-account.json", "ask"],
+  ["cat secrets.yml", "ask"],
+  ["cat credentials.yaml", "ask"],
+  ["cat credentials.yml", "ask"],
+  ["cat token.txt", "ask"],
 ];
 
 describe("classifyCommand", () => {
@@ -174,6 +217,77 @@ describe("classifyCommand", () => {
     expect(classifyCommand(strange, project, home).decision).toBe("safe");
     expect(classifyCommand("cd $NOWHERE && rm -rf x", project, home).decision).toBe("ask");
     expect(classifyCommand("rm -rf '*'", project, home).decision).toBe("safe");
+  });
+
+  test("the config of a tool is safe without the list of its adapter and asks with it", () => {
+    const command = `cat ${join(home, ".zcode", "v2", "config.json")}`;
+    expect(classifyCommand(command, project, home).decision).toBe("safe");
+    const zcodeFiles = new ZCodeAdapter({ home }).credentialFiles!(home);
+    const verdict = classifyCommand(command, project, home, zcodeFiles);
+    expect(verdict.decision).toBe("ask");
+    expect(verdict.reason).toContain("file of secrets");
+  });
+
+  test("the settings file of Claude Code in the home asks with the list of its adapter", () => {
+    const command = `cat ${join(home, ".claude", "settings.json")}`;
+    expect(classifyCommand(command, project, home).decision).toBe("safe");
+    const claudeFiles = new ClaudeAdapter({ home }).credentialFiles!(home);
+    const verdict = classifyCommand(command, project, home, claudeFiles);
+    expect(verdict.decision).toBe("ask");
+    expect(verdict.reason).toContain("file of secrets");
+    // Inside the project the same name stays an ordinary file of the project.
+    expect(classifyCommand("cat .claude/settings.json", project, home, claudeFiles).decision).toBe("safe");
+  });
+});
+
+describe("the shapes of a relative read of a file of credentials", () => {
+  const list = [
+    ...new ClaudeAdapter({ home }).credentialFiles!(home),
+    ...new ZCodeAdapter({ home }).credentialFiles!(home),
+  ];
+
+  test("a bare relative path is judged by what it resolves to against the workspace", () => {
+    // The workspace is the home: the bare path resolves onto the file of the list.
+    expect(classifyCommand("cat .zcode/v2/config.json", home, home, list).decision).toBe("ask");
+    // Inside a project, the same bare path resolves onto a file of the project: ordinary.
+    expect(classifyCommand("cat .zcode/v2/config.json", project, home, list).decision).toBe("safe");
+  });
+
+  test("after a change of directory to the home, the words after it resolve against the home", () => {
+    for (const command of [
+      "cd ~ && cat .zcode/v2/config.json",
+      "cd ~; cat .zcode/v2/config.json",
+      `cd ${home} && cat .zcode/v2/config.json`,
+      `cd "${home}" && cat .zcode/v2/config.json`,
+      "cd $HOME && cat .zcode/v2/config.json",
+      "cd ${HOME} && cat .zcode/v2/config.json",
+    ]) {
+      const verdict = classifyCommand(command, project, home, list);
+      expect(verdict.decision).toBe("ask");
+      expect(verdict.reason).toContain("file of secrets");
+    }
+  });
+
+  test("a change of directory inside the project keeps the bare words ordinary", () => {
+    expect(classifyCommand("cd src && cat package.json", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("cd src && cat .zcode/v2/config.json", project, home, list).decision).toBe("safe");
+  });
+
+  test("$HOME and ${HOME} are expanded to the home before a word is judged as a path", () => {
+    expect(classifyCommand("cat $HOME/.zcode/v2/config.json", project, home, list).decision).toBe("ask");
+    expect(classifyCommand("cat ${HOME}/.zcode/v2/config.json", project, home, list).decision).toBe("ask");
+    expect(classifyCommand('cat "$HOME/.claude/settings.json"', project, home, list).decision).toBe("ask");
+    expect(classifyCommand("cat $HOME/.ssh/id_rsa", project, home, list).decision).toBe("ask");
+    // Another variable keeps its literal judgment and its verdict of today.
+    expect(classifyCommand("cat $OTHER/notes.txt", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("cat $OTHER/.ssh/id_rsa", project, home, list).decision).toBe("ask");
+  });
+
+  test("the ordinary bare words of a project keep their verdict", () => {
+    expect(classifyCommand("cat README.md", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("cat package.json", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("git rev-parse HEAD", project, home, list).decision).toBe("safe");
+    expect(classifyCommand("git push origin main", project, home, list).decision).toBe("ask");
   });
 });
 
@@ -220,10 +334,27 @@ describe("isSecretPath", () => {
   test("credential files and folders of the agents", () => {
     expect(isSecretPath(join(home, "credentials.json"), home).secret).toBe(true);
     expect(isSecretPath(join(home, "secrets.yaml"), home).secret).toBe(true);
-    expect(isSecretPath(join(home, ".claude.json"), home).secret).toBe(true);
     expect(isSecretPath(join(home, ".codex", "auth.json"), home).secret).toBe(true);
     expect(isSecretPath(join(home, ".config", "gh", "hosts.yml"), home).secret).toBe(true);
     expect(isSecretPath(join(project, "src", "index.ts"), home).secret).toBe(false);
+    // The files of the tools are secrets only through the lists their adapters answer.
+    const claudeFiles = new ClaudeAdapter({ home }).credentialFiles!(home);
+    expect(isSecretPath(join(home, ".claude.json"), home, claudeFiles).secret).toBe(true);
+    expect(isSecretPath(join(home, ".claude", ".credentials.json"), home, claudeFiles).secret).toBe(true);
+    // Ruling P4-d: the settings file of the home counts, its env block may carry a key.
+    expect(isSecretPath(join(home, ".claude", "settings.json"), home, claudeFiles).secret).toBe(true);
+    const zcodeFiles = new ZCodeAdapter({ home }).credentialFiles!(home);
+    expect(isSecretPath(join(home, ".zcode", "v2", "config.json"), home, zcodeFiles).secret).toBe(true);
+  });
+
+  test("a file of a tool is not a secret until the list of its adapter is given", () => {
+    const zcodeConfig = join(home, ".zcode", "v2", "config.json");
+    expect(isSecretPath(zcodeConfig, home).secret).toBe(false);
+    const zcodeFiles = new ZCodeAdapter({ home }).credentialFiles!(home);
+    expect(isSecretPath(zcodeConfig, home, zcodeFiles).secret).toBe(true);
+    // The generic secrets stand whatever the list holds.
+    expect(isSecretPath(join(home, ".ssh", "id_ed25519"), home).secret).toBe(true);
+    expect(isSecretPath(join(home, ".ssh", "id_ed25519"), home, zcodeFiles).secret).toBe(true);
   });
 
   test("the reason names the file and never its content", () => {
@@ -237,8 +368,9 @@ describe("isSecretPath", () => {
 const NAMES_REFUSED_BY_NAME = [
   ".env", ".env.local", ".env.production", ".npmrc", ".netrc", ".pypirc",
   ".gitconfig", ".git-credentials", ".htpasswd", "credentials",
-  "credentials.json", "auth.json", "token", "tokens.json", "secrets.json",
-  "secrets.yaml", "id_rsa", "id_rsa.pub", "id_dsa", "id_ecdsa",
+  "credentials.json", "credentials.yaml", "credentials.yml", "auth.json",
+  "service-account.json", "token", "token.txt", "tokens.json", "secrets.json",
+  "secrets.yaml", "secrets.yml", "id_rsa", "id_rsa.pub", "id_dsa", "id_ecdsa",
   "id_ed25519", "id_ed25519.pub", "server.pem", "server.key", "cert.p12",
   "cert.pfx", "keystore.jks", "app.keystore",
 ];

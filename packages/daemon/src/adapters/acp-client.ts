@@ -196,7 +196,7 @@ export class AcpClient {
 
   public async newSession(
     cwd: string,
-    mcpServers: unknown[] = [],
+    mcpServers: StdioMcpServer[] = [],
   ): Promise<{ sessionId: string; [key: string]: unknown }> {
     return this.request<{ sessionId: string; [key: string]: unknown }>("session/new", {
       cwd,
@@ -207,7 +207,7 @@ export class AcpClient {
   public async loadSession(
     sessionId: string,
     cwd: string,
-    mcpServers: unknown[] = [],
+    mcpServers: StdioMcpServer[] = [],
   ): Promise<Record<string, unknown>> {
     return this.request<Record<string, unknown>>("session/load", {
       sessionId,
@@ -610,11 +610,21 @@ export function extractAcpUpdateText(params: Record<string, unknown>): {
 }
 
 /**
+ * One server of MCP of a turn, in the shape the ACP protocol writes it
+ * (`StdioMcpServer`): a name, the program to run, its arguments.
+ */
+export interface StdioMcpServer {
+  name: string;
+  command: string;
+  args: string[];
+}
+
+/**
  * The servers of a turn in the shape the ACP protocol writes them
- * (StdioMcpServer), with a copy of the args: the request the adapter sends
+ * (`StdioMcpServer`), with a copy of the args: the request the adapter sends
  * must not share the arrays of its caller.
  */
-function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): unknown[] {
+function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): StdioMcpServer[] {
   return (servers ?? []).map((server) => ({
     name: server.name,
     command: server.command,

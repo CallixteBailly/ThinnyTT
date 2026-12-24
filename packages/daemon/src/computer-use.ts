@@ -74,6 +74,16 @@ const MUTATING_ACTIONS = new Set<ComputerUseActionName>([
   "key",
 ]);
 
+/**
+ * Whether one action of Computer Use changes the screen of the user, as
+ * opposed to reading it (status, the lists, the reading of the interface, the
+ * search of elements, the screenshot) or waiting. This is the truth of the
+ * service, and the method `isMutatingAction` reads it here.
+ */
+export function isMutatingComputerUseAction(action: ComputerUseActionName): boolean {
+  return MUTATING_ACTIONS.has(action);
+}
+
 const ALLOWED_SUBCOMMANDS = new Set<string>([
   "status",
   "request-permissions",
@@ -303,7 +313,7 @@ export class ComputerUseService {
   }
 
   public isMutatingAction(action: ComputerUseActionName): boolean {
-    return MUTATING_ACTIONS.has(action);
+    return isMutatingComputerUseAction(action);
   }
 
   /** Asks every batch in progress to stop; true when one was running (D12). */

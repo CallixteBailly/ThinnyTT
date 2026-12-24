@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
@@ -19,6 +19,7 @@ import {
   truncateSummary,
   truncateToolOutput,
   type AgentAdapter,
+  type AgentSkillRoot,
   type CompactionReport,
   type ContextGauge,
   type DiscoveryRequest,
@@ -87,6 +88,8 @@ export interface ZCodeAdapterOptions {
   dbPath?: string;
   /** How many of the sessions changed last are read at each discovery. */
   recentLimit?: number;
+  /** The home ZCode keeps its settings under. Defaults to the home of the daemon; a test gives a false one. */
+  home?: string;
 }
 
 interface ZCodeSessionRow {
@@ -224,6 +227,7 @@ export class ZCodeAdapter implements AgentAdapter {
   private readonly getAcpServerBin: () => string;
   private readonly dbPath: string;
   private readonly recentLimit: number;
+  private readonly home: string;
   /** The compaction of a context still running for a session, by its native id: a next turn waits for it. */
   private readonly housekeeping = new Map<string, Promise<void>>();
   /** Where the last compaction of a session landed, and under which line, so that one is not started again at once. */
@@ -242,9 +246,61 @@ export class ZCodeAdapter implements AgentAdapter {
       options.getZCodeScript ??
       (() => "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs");
     this.getAcpServerBin = options.getAcpServerBin ?? (() => process.env.THINNY_ZCODE_ACP_BIN ?? "");
-    this.dbPath = options.dbPath ?? join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+    this.home = options.home ?? homedir();
+    this.dbPath = options.dbPath ?? join(this.home, ".zcode", "cli", "db", "db.sqlite");
     const limit = options.recentLimit ?? RECENT_SESSIONS;
     this.recentLimit = Number.isInteger(limit) && limit > 0 ? limit : RECENT_SESSIONS;
+  }
+
+  /**
+   * The model ids ZCode keeps in its own settings, its default first. Read from
+   * `.zcode/v2/config.json` of the home alone: model identifiers, never a token nor a key.
+   * Empty when the file is missing or unreadable.
+   */
+  public localModels(): string[] {
+    const models: string[] = [];
+    try {
+      const path = join(this.home, ".zcode", "v2", "config.json");
+      if (!existsSync(path)) return models;
+      const data = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+      // Read only model identifiers, never tokens or API keys
+      if (typeof data.defaultModel === "string") models.push(data.defaultModel);
+      if (typeof data.model === "string") models.push(data.model);
+      const providers = data.providers as Record<string, unknown> | undefined;
+      if (providers && typeof providers === "object") {
+        for (const entry of Object.values(providers)) {
+          if (!entry || typeof entry !== "object") continue;
+          const obj = entry as Record<string, unknown>;
+          if (Array.isArray(obj.models)) {
+            for (const m of obj.models) {
+              if (typeof m === "string") models.push(m);
+              else if (m && typeof m === "object" && typeof (m as Record<string, unknown>).id === "string") {
+                models.push(String((m as Record<string, unknown>).id));
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable local config
+    }
+    return models;
+  }
+
+  /**
+   * The folder of skills ZCode reads beside the shared `.agents/skills`, in its home. A folder
+   * only, named here alone: ZCode keeps no skills of its own in a project.
+   */
+  public skillRoots(_cwd: string, home: string): AgentSkillRoot[] {
+    return [{ origin: "user", scope: "zcode", dir: join(home, ".zcode", "skills") }];
+  }
+
+  /**
+   * The file where ZCode keeps its keys, under the home given. Named here alone: no file
+   * outside the adapters decides on it.
+   */
+  public credentialFiles(home: string): string[] {
+    return [join(home, ".zcode", "v2", "config.json")];
   }
 
   public async detect(): Promise<AgentAvailability> {

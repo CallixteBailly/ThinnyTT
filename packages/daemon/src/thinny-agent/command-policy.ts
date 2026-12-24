@@ -879,6 +879,25 @@ function bunAskVerdict(args: Word[]): CommandVerdict | null {
 
 const GIT_ALWAYS_ASK_SUBS = new Set(["filter-branch", "update-ref", "gc", "prune", "submodule"]);
 
+// "git remote" reads nothing and writes nothing on its own: alone, with -v or
+// --verbose, and under its reads (show, get-url) it only lists or answers. It
+// asks when a sub-command changes the remote configuration, or when an option
+// that changes something stands anywhere on the line.
+const GIT_REMOTE_MUTATING_SUBS = new Set(["add", "remove", "rm", "set-url", "rename", "prune", "update"]);
+const GIT_REMOTE_MUTATING_FLAGS = ["-d", "--delete", "-t", "--track", "-m", "--master", "--set-head"];
+
+function gitRemoteVerdict(rest: Word[]): CommandVerdict | null {
+  const next = indexOfFirstNonOption(rest);
+  const name = next >= 0 ? rest[next].text : null;
+  if (name !== null && GIT_REMOTE_MUTATING_SUBS.has(name)) {
+    return { decision: "ask", reason: 'Asks: "git remote" changes remote configuration.' };
+  }
+  if (hasExactFlag(rest, GIT_REMOTE_MUTATING_FLAGS)) {
+    return { decision: "ask", reason: 'Asks: "git remote" changes remote configuration.' };
+  }
+  return null;
+}
+
 function gitAskVerdict(args: Word[]): CommandVerdict | null {
   const idx = indexOfFirstNonOption(args);
   if (idx < 0) return null;
@@ -908,10 +927,19 @@ function gitAskVerdict(args: Word[]): CommandVerdict | null {
     }
     return null;
   }
-  if (sub === "branch" && isShortFlagWith(rest, "dD")) {
-    return ask('Asks: "git branch -d" deletes a branch.');
+  if (sub === "branch") {
+    if (isShortFlagWith(rest, "dD")) {
+      return ask('Asks: "git branch -d" deletes a branch.');
+    }
+    if (isShortFlagWith(rest, "mM") || hasLongFlag(rest, "--move")) {
+      return ask('Asks: "git branch -m" renames a branch.');
+    }
+    return null;
   }
-  if (sub === "remote") return ask('Asks: "git remote" changes remote configuration.');
+  if (sub === "remote") return gitRemoteVerdict(rest);
+  if (sub === "tag" && (isShortFlagWith(rest, "d") || hasLongFlag(rest, "--delete"))) {
+    return ask('Asks: "git tag -d" deletes a tag.');
+  }
   if (sub === "config" && (hasLongFlag(rest, "--global") || hasLongFlag(rest, "--system"))) {
     return ask('Asks: "git config --global" changes global configuration.');
   }
@@ -1120,7 +1148,8 @@ function writerAndRedirectVerdict(
   folder: string,
   project: string,
   home: string,
-  escaped: boolean
+  escaped: boolean,
+  credentialFiles: readonly string[]
 ): CommandVerdict | null {
   // A "cd" that left the project makes every later piece that writes ask.
   if (escaped && (piece.redirects.length > 0 || isWriter(program, args))) {
@@ -1134,7 +1163,7 @@ function writerAndRedirectVerdict(
     if (!isInside(resolved, project)) {
       return { decision: "ask", reason: WRITES_OUTSIDE };
     }
-    if (isSecretPath(resolved, home).secret) {
+    if (isSecretPath(resolved, home, credentialFiles).secret) {
       return { decision: "ask", reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.` };
     }
   }
@@ -1157,14 +1186,15 @@ function writerAndRedirectVerdict(
 // Rule 6: files of secrets.
 // ---------------------------------------------------------------------------
 
-const PATH_PREFIXES = ["/", "~", "./", "../"];
-
-function isPathLikeWord(w: Word): boolean {
-  if (w.text.startsWith("-")) return false;
-  for (const prefix of PATH_PREFIXES) {
-    if (w.text.startsWith(prefix)) return true;
-  }
-  return isSecretBasename(basename(w.text));
+// A leading $HOME or ${HOME} names the home of the context: it is expanded
+// before the word is judged as a path, so the word is read as the place it
+// names. Any other variable keeps its literal text. Null when the word does
+// not begin with the home variable.
+function expandHomePrefix(word: string, home: string): string | null {
+  if (word === "$HOME" || word === "${HOME}") return home;
+  if (word.startsWith("$HOME/")) return home + word.slice("$HOME".length);
+  if (word.startsWith("${HOME}/")) return home + word.slice("${HOME}".length);
+  return null;
 }
 
 // Programs that only print: a bare variable is harmless there, since the
@@ -1172,16 +1202,23 @@ function isPathLikeWord(w: Word): boolean {
 // still applies to them: printing a secret puts it in the output.
 const PRINT_ONLY_PROGRAMS = new Set(["echo", "printf", "true", "false", "test", "["]);
 
-// Rule 6: files of secrets. A word holding a variable is judged on its
-// literal text, without resolution: the literal text still says which file is
-// meant. A word that is a variable alone has no literal path to read, so it
-// cannot be read with certainty and asks, except under a program that only
-// prints. A substitution is judged by its own command, never as a path.
+// Rule 6: files of secrets. Every word is resolved against the folder of work
+// and judged on the place it names: a bare relative word (`cat
+// .zcode/v2/config.json` with the workspace at the home) lands on the file of
+// the list as surely as an absolute one, and asks only when that place is one,
+// so an ordinary name (README.md, package.json) keeps the verdict it had. A
+// word holding a variable is judged on its literal text, without resolution:
+// the literal text still says which file is meant, except a leading $HOME or
+// ${HOME}, which is expanded first. A word that is a variable alone has no
+// literal path to read, so it cannot be read with certainty and asks, except
+// under a program that only prints. A substitution is judged by its own
+// command, never as a path.
 function secretVerdict(
   words: Word[],
   program: string | null,
   folder: string,
-  home: string
+  home: string,
+  credentialFiles: readonly string[]
 ): CommandVerdict | null {
   const printsOnly = program !== null && PRINT_ONLY_PROGRAMS.has(program);
   for (const w of words) {
@@ -1193,8 +1230,19 @@ function secretVerdict(
       }
       continue;
     }
+    const expanded = expandHomePrefix(w.text, home);
+    if (expanded !== null) {
+      const resolved = resolvePathWord(expanded, folder, home);
+      if (isSecretPath(resolved, home, credentialFiles).secret) {
+        return {
+          decision: "ask",
+          reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.`,
+        };
+      }
+      continue;
+    }
     if (w.text.includes("$")) {
-      if (isSecretPath(w.text, home).secret) {
+      if (isSecretPath(w.text, home, credentialFiles).secret) {
         return {
           decision: "ask",
           reason: `Asks: the command touches a file of secrets: ${basename(w.text)}.`,
@@ -1202,9 +1250,8 @@ function secretVerdict(
       }
       continue;
     }
-    if (!isPathLikeWord(w)) continue;
     const resolved = resolvePathWord(w.text, folder, home);
-    if (isSecretPath(resolved, home).secret) {
+    if (isSecretPath(resolved, home, credentialFiles).secret) {
       return {
         decision: "ask",
         reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.`,
@@ -1244,7 +1291,12 @@ function cdDestination(
   if (target === null) {
     return { to: home, escaped: !isInside(home, project) };
   }
-  // "cd -" and a variable target go somewhere we cannot know.
+  // "cd $HOME" and "cd ${HOME}" go to the home of the context, spelled as the
+  // models spell it: the words after the change resolve against it.
+  if (target.text === "$HOME" || target.text === "${HOME}") {
+    return { to: home, escaped: !isInside(home, project) };
+  }
+  // "cd -" and any other variable target go somewhere we cannot know.
   if (target.text.startsWith("-") || target.text.includes("$")) {
     return { to: folder, escaped: true };
   }
@@ -1257,7 +1309,8 @@ function classifyPiece(
   project: string,
   folder: string,
   home: string,
-  escaped: boolean
+  escaped: boolean,
+  credentialFiles: readonly string[]
 ): PieceOutcome {
   const words = piece.words;
 
@@ -1280,7 +1333,7 @@ function classifyPiece(
     if (wrapper.text === null) {
       wrapperVerdict = { decision: "ask", reason: UNCERTAIN_REASON };
     } else {
-      wrapperVerdict = classifyCommandIn(wrapper.text, project, wrapper.folder ?? folder, home, escaped);
+      wrapperVerdict = classifyCommandIn(wrapper.text, project, wrapper.folder ?? folder, home, escaped, credentialFiles);
     }
   }
 
@@ -1319,11 +1372,11 @@ function classifyPiece(
   }
   // Rule 5: writes outside the project.
   if (ordered === null) {
-    ordered = writerAndRedirectVerdict(piece, programName, args, folder, project, home, escaped);
+    ordered = writerAndRedirectVerdict(piece, programName, args, folder, project, home, escaped, credentialFiles);
   }
   // Rule 6: a word that resolves to a file of secrets.
   if (ordered === null) {
-    ordered = secretVerdict(words, programName, folder, home);
+    ordered = secretVerdict(words, programName, folder, home, credentialFiles);
   }
   // Rules 7 and 8: the table of what is known safe, else unknown. A piece
   // made only of substitution sentinels has no program of its own, and the
@@ -1348,7 +1401,8 @@ function classifyCommandIn(
   project: string,
   folder: string,
   home: string,
-  escaped: boolean
+  escaped: boolean,
+  credentialFiles: readonly string[]
 ): CommandVerdict {
   const trimmed = command.trim();
   if (trimmed.length === 0) {
@@ -1365,12 +1419,12 @@ function classifyCommandIn(
   let verdict: CommandVerdict = { decision: "safe", reason: SAFE_NOTHING };
   // A sub-command cut out of the stream classifies as a command of its own.
   for (const sub of parsed.subcommands) {
-    verdict = mergeVerdicts(verdict, classifyCommandIn(sub, project, folder, home, escaped));
+    verdict = mergeVerdicts(verdict, classifyCommandIn(sub, project, folder, home, escaped, credentialFiles));
   }
   let currentFolder = folder;
   let currentEscaped = escaped;
   for (const piece of parsed.pieces) {
-    const outcome = classifyPiece(piece, project, currentFolder, home, currentEscaped);
+    const outcome = classifyPiece(piece, project, currentFolder, home, currentEscaped, credentialFiles);
     verdict = mergeVerdicts(verdict, outcome.verdict);
     if (outcome.cd !== undefined) {
       currentFolder = outcome.cd.to;
@@ -1380,14 +1434,17 @@ function classifyCommandIn(
   return verdict;
 }
 
-// The pure classifier: sorts a command in safe, ask or deny before it runs.
+// The pure classifier: sorts a command in safe, ask or deny before it runs. The files of
+// credentials of the agents come from the list their adapters answer: nothing of a tool is
+// named in this file.
 export function classifyCommand(
   command: string,
   workspace: string,
-  home: string = homedir()
+  home: string = homedir(),
+  credentialFiles: readonly string[] = []
 ): CommandVerdict {
   const project = resolvePathDetails(workspace).path;
-  return classifyCommandIn(command, project, project, home, false);
+  return classifyCommandIn(command, project, project, home, false, credentialFiles);
 }
 
 // ---------------------------------------------------------------------------
@@ -1404,11 +1461,16 @@ const SECRET_EXACT_BASENAMES = new Set([
   ".htpasswd",
   "credentials",
   "credentials.json",
+  "credentials.yaml",
+  "credentials.yml",
   "auth.json",
+  "service-account.json",
   "token",
+  "token.txt",
   "tokens.json",
   "secrets.json",
   "secrets.yaml",
+  "secrets.yml",
 ]);
 
 const SECRET_KEY_PREFIXES = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
@@ -1425,15 +1487,9 @@ const SECRET_SEGMENT_PAIRS: Array<[string, string]> = [
   [".cargo", "credentials"],
 ];
 
-// The files of credentials of the agents, relative to the home.
-const AGENT_SECRET_FILES = [
-  ".claude.json",
-  ".claude/.credentials.json",
-  ".codex/auth.json",
-  ".zcode/v2/config.json",
-  ".hermes/config.yaml",
-  ".hermes/.env",
-];
+// The files of credentials of the agents are not listed here any more: each adapter answers
+// the list for its tool (`AgentAdapter.credentialFiles`), and the classifier receives it from
+// the tools. No file of a tool is named in this file.
 
 // The globs of the names of files of secrets, in the form ripgrep takes after
 // a "--glob !": every name isSecretPath refuses by its name alone, wherever
@@ -1449,11 +1505,16 @@ export const SECRET_FILE_GLOBS: readonly string[] = [
   ".htpasswd",
   "credentials",
   "credentials.json",
+  "credentials.yaml",
+  "credentials.yml",
   "auth.json",
+  "service-account.json",
   "token",
+  "token.txt",
   "tokens.json",
   "secrets.json",
   "secrets.yaml",
+  "secrets.yml",
   "id_rsa*",
   "id_dsa*",
   "id_ecdsa*",
@@ -1474,9 +1535,14 @@ function isSecretBasename(name: string): boolean {
   return false;
 }
 
-// True when the absolute path is a file of secrets. The reason names the file,
-// never its content.
-export function isSecretPath(absolutePath: string, home: string): { secret: boolean; reason: string } {
+// True when the absolute path is a file of secrets. The generic secrets are judged here; the
+// files of credentials of the tools come from the list their adapters answer. The reason names
+// the file, never its content.
+export function isSecretPath(
+  absolutePath: string,
+  home: string,
+  credentialFiles: readonly string[] = []
+): { secret: boolean; reason: string } {
   const normalized = normalizePosixPath(absolutePath);
   const name = basename(normalized);
   const secret = (why: string): { secret: boolean; reason: string } => ({ secret: true, reason: why });
@@ -1491,9 +1557,8 @@ export function isSecretPath(absolutePath: string, home: string): { secret: bool
       return secret(`A folder of secrets: ${segments[i + 1]}.`);
     }
   }
-  const homeNorm = normalizePosixPath(home);
-  for (const rel of AGENT_SECRET_FILES) {
-    if (normalized === normalizePosixPath(join(homeNorm, rel))) {
+  for (const file of credentialFiles) {
+    if (normalized === normalizePosixPath(file)) {
       return secret(`A file of agent credentials: ${name}.`);
     }
   }

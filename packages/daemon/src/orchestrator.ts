@@ -78,6 +78,7 @@ import {
   type TurnResult,
   withTurnActivity,
 } from "./adapters/types";
+import type { AgentModelRoute } from "./thinny-agent/types";
 import { ZCodeAdapter } from "./adapters/zcode";
 import { readBuildStamp, type BuildStamp } from "./build-stamp";
 import { COMPUTER_USE_NOTE } from "./computer-use-brief";
@@ -152,7 +153,7 @@ import {
   skillsOfProject,
   writeProjectReport,
 } from "./project-report";
-import { listSkills } from "./skills";
+import { listSkills, type AgentSkillRoot } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { closesWithReport } from "./task-recap";
 import { buildOrder } from "./order-brief";
@@ -248,6 +249,11 @@ export interface OrchestratorOptions {
   skillBaseDir?: string;
   /** The skill bases themselves, for a test that fixes the PATH their tools are looked up in. */
   skillBase?: SkillBase;
+  /**
+   * For a test: the folder the transcripts of the built-in agent live in, in place of the home
+   * of the daemon. A turn of a test must write nothing to the real home.
+   */
+  thinnySessionsDir?: string;
   /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
   turnIdleTimeoutMs?: number;
   /** For a test: what the hardware answers of the lid and the power. The real Mac is asked otherwise. */
@@ -365,6 +371,12 @@ export class ThinnyOrchestrator {
   public specialistDesigner:
     | ((order: string, candidates: readonly SkillCandidate[]) => Promise<SpecialistDesign | null>)
     | null = null;
+  /**
+   * Reads the route of the model the assistant chats with, for the built-in agent: the provider,
+   * the key, the model. The daemon sets it, since the assistant is built after the orchestrator;
+   * null, or left unset, answers that no model is configured.
+   */
+  public assistantRoute: (() => Promise<AgentModelRoute | null>) | null = null;
   /** The memory of the projects: reads the turns that end and keeps, per project, what stays true. */
   public readonly projectMemory: ProjectMemory;
   /** Names the sessions an agent left with the start of their first message as a title. */
@@ -466,8 +478,15 @@ export class ThinnyOrchestrator {
       }),
       // Read alone: ThinnyTT lists the sessions of Codex and starts no turn in it.
       codex: new CodexAdapter(),
-      // The agent the daemon runs itself. The shape only, until its loop lands (Task 8).
-      thinny: new ThinnyAdapter(),
+      // The agent the daemon runs itself, on the route of the chat of the assistant. It is told
+      // at each turn which files of credentials the other tools keep (Ruling P4-c): the adapter
+      // asks this orchestrator, which asks each adapter. A test fixes the folder of transcripts.
+      thinny: new ThinnyAdapter({
+        resolveRoute: async () => (this.assistantRoute ? await this.assistantRoute() : null),
+        getSettings: () => this.db.getSettings(),
+        credentialFiles: () => this.credentialFilesOfAgents(),
+        ...(options.thinnySessionsDir ? { sessionsDir: options.thinnySessionsDir } : {}),
+      }),
     };
 
     this.adapters = {
@@ -600,37 +619,102 @@ export class ThinnyOrchestrator {
     return this.adapters[type];
   }
 
-  public async listAgents(refresh = false): Promise<AgentAvailability[]> {
-    if (!refresh && this.agentsCache.length > 0) {
-      return this.agentsCache;
+  /** The adapters the catalogue of models asks for the models each tool keeps in its own settings. */
+  public adaptersForCatalog(): AgentAdapter[] {
+    return Object.values(this.adapters).filter(Boolean);
+  }
+
+  /**
+   * The roots of skills the agents read beside the shared `.agents/skills`, asked of each
+   * adapter and flattened. No folder of a tool is named here: only its adapter knows it. A
+   * side that is not given (null or empty) names nothing: no root of that origin leaves this
+   * method, so the list can never carry a relative path. The adapters answer both sides of
+   * one call; a missing side is asked with a folder that exists nowhere (never the empty
+   * string, whose join is a relative path that resolves against the working directory), and
+   * the roots built from it are dropped at once. An omitted home (the argument not given) is
+   * the home of the daemon, as the route `/api/skills` reads it with one argument.
+   */
+  public agentSkillRoots(cwd: string | null, home: string | null = homedir()): AgentSkillRoot[] {
+    const roots: AgentSkillRoot[] = [];
+    const cwdDir = typeof cwd === "string" && cwd.length > 0 ? cwd : null;
+    const homeDir = typeof home === "string" && home.length > 0 ? home : null;
+    if (!cwdDir && !homeDir) return roots;
+    const nowhere = "-"; // A folder of no name: joined roots like "-/.claude/skills", dropped below.
+    for (const adapter of Object.values(this.adapters)) {
+      for (const root of adapter.skillRoots?.(cwdDir ?? nowhere, homeDir ?? nowhere) ?? []) {
+        if (root.origin === "project" && !cwdDir) continue;
+        if (root.origin === "user" && !homeDir) continue;
+        roots.push(root);
+      }
     }
-    const detected = await Promise.all(
-      Object.values(this.adapters).map(async (adapter) => {
+    return roots;
+  }
+
+  /**
+   * The files of credentials the agents keep, asked of each adapter and flattened. No file of a
+   * tool is named here: only its adapter knows it. The list goes to the tools of the built-in
+   * agent, whose classifier refuses a command that touches one: without it the agent of a daemon
+   * could read the keys of the other tools.
+   */
+  public credentialFilesOfAgents(): string[] {
+    const files: string[] = [];
+    const home = homedir();
+    for (const adapter of Object.values(this.adapters)) {
+      for (const file of adapter.credentialFiles?.(home) ?? []) files.push(file);
+    }
+    return files;
+  }
+
+  public async listAgents(refresh = false): Promise<AgentAvailability[]> {
+    let detected: AgentAvailability[];
+    if (!refresh && this.agentsCache.length > 0) {
+      detected = this.agentsCache;
+    } else {
+      detected = await Promise.all(
+        Object.values(this.adapters).map(async (adapter) => {
+          try {
+            return await adapter.detect();
+          } catch {
+            return {
+              agentType: adapter.agentType,
+              installed: false,
+              binaryPath: null,
+              acpAvailable: false,
+              version: null,
+            } satisfies AgentAvailability;
+          }
+        }),
+      );
+    }
+    // The row of an adapter that declares `unavailableReason` is rebuilt at each read (Ruling
+    // P2-v): its availability follows the settings and the keys, which any route may change,
+    // while the probe of a binary is read once. The rebuilt row feeds the cache too, so the
+    // snapshot and every answer that reads it follow the route as well.
+    const rows = await Promise.all(
+      detected.map(async (entry) => {
+        const adapter = this.adapters[entry.agentType];
+        if (!adapter.unavailableReason) return entry;
         try {
           return await adapter.detect();
         } catch {
-          return {
-            agentType: adapter.agentType,
-            installed: false,
-            binaryPath: null,
-            acpAvailable: false,
-            version: null,
-          } satisfies AgentAvailability;
+          return { ...entry, installed: false };
         }
       }),
     );
-    this.agentsCache = detected;
-    return detected;
+    this.agentsCache = rows;
+    return rows;
   }
 
   /** The matrix: what the daemon found of each agent, and what its adapter declares. */
   public async agentMatrix(refresh = false): Promise<AgentMatrixEntry[]> {
     const found = await this.listAgents(refresh);
-    return found.map((entry) => ({
-      ...entry,
-      capabilities: { ...this.adapters[entry.agentType].capabilities },
-      reason: null,
-    }));
+    return Promise.all(
+      found.map(async (entry) => ({
+        ...entry,
+        capabilities: { ...this.adapters[entry.agentType].capabilities },
+        reason: (await this.adapters[entry.agentType].unavailableReason?.()) ?? null,
+      })),
+    );
   }
 
   private recordComputerUseStep(step: ComputerUseStepEvent): void {
@@ -846,7 +930,7 @@ export class ThinnyOrchestrator {
       sessionCount,
       baseSources: this.skillBase.sources(),
       baseSkills: this.skillBase.list(),
-      localSkills: listSkills(project.path),
+      localSkills: listSkills(project.path, undefined, this.agentSkillRoots(project.path)),
     };
   }
 
@@ -925,7 +1009,7 @@ export class ThinnyOrchestrator {
       messages,
       base: this.skillBase.list().map((skill) => ({ name: skill.name, source: skill.source, dir: skill.dir })),
       // The skills of the folder alone: a null home reads none of the user's folders.
-      local: listSkills(project.path, null).filter((skill) => skill.origin === "project").map((skill) => ({ name: skill.name, path: skill.path })),
+      local: listSkills(project.path, null, this.agentSkillRoots(project.path, null)).filter((skill) => skill.origin === "project").map((skill) => ({ name: skill.name, path: skill.path })),
       projectDir: project.path,
     });
   }
@@ -967,7 +1051,7 @@ export class ThinnyOrchestrator {
     if (query.path) {
       // The home is not read (the second argument is null); the filter on the origin stays, in
       // case a home is given to listSkills again.
-      const listed = listSkills(project.path, null).find((skill) => skill.origin === "project" && skill.path === query.path);
+      const listed = listSkills(project.path, null, this.agentSkillRoots(project.path, null)).find((skill) => skill.origin === "project" && skill.path === query.path);
       if (!listed) return { ok: false, reason: "Unlisted path" };
       const content = read(listed.path);
       return content === null ? { ok: false, reason: "Unreadable skill" } : { ok: true, skill: { name: listed.name, source: null, path: listed.path, content } };
@@ -1585,7 +1669,7 @@ export class ThinnyOrchestrator {
         })),
         activeTotal: inScope.length,
         // Only the skills of the folders of the project: the ones of the user are not about it.
-        local: listSkills(project.path).filter((skill) => skill.origin === "project"),
+        local: listSkills(project.path, undefined, this.agentSkillRoots(project.path)).filter((skill) => skill.origin === "project"),
       },
       report: readProjectReportStatus(project.path),
     };
@@ -1911,6 +1995,24 @@ export class ThinnyOrchestrator {
     return this.db.listSessions(filters);
   }
 
+  /**
+   * The agent a session with none asked for takes (Ruling P2-y). The one named is kept when it
+   * is installed, and when the fallback is ambiguous: zero, or more than one adapter installed
+   * that declares both `selfSufficient` and `unattended`. The detection is read through
+   * `listAgents`, which answers from its cache when it holds one.
+   */
+  private async installedFallbackAgent(requested: AgentType): Promise<AgentType> {
+    const rows = await this.listAgents();
+    if (rows.find((row) => row.agentType === requested)?.installed) return requested;
+    const flagged = new Set(
+      Object.values(this.adapters)
+        .filter((adapter) => adapter.capabilities.selfSufficient && adapter.capabilities.unattended)
+        .map((adapter) => adapter.agentType),
+    );
+    const candidates = rows.filter((row) => row.installed && flagged.has(row.agentType));
+    return candidates.length === 1 ? candidates[0]!.agentType : requested;
+  }
+
   public async createSession(input: CreateSessionInput): Promise<{
     session: SessionRecord;
     turnPromise: Promise<TurnResult> | null;
@@ -1943,7 +2045,12 @@ export class ThinnyOrchestrator {
       effectiveCwd = wt.worktreePath;
     }
 
-    const agentType = input.agentType ?? project?.defaultAgent ?? this.db.getSettings().defaultAgent;
+    const wantedType = input.agentType ?? project?.defaultAgent ?? this.db.getSettings().defaultAgent;
+    // Ruling P2-y: an agent asked for is honored as asked, installed or not. When no agent was
+    // asked for and the one the settings name is not installed, the session takes the one
+    // adapter installed that declares both selfSufficient and unattended, so its first turn
+    // does not fail for want of a binary. From the flags, never from a name.
+    const agentType = input.agentType !== undefined ? wantedType : await this.installedFallbackAgent(wantedType);
     const settings = this.db.getSettings();
     const resolvedModel = (input.model?.trim() || settings.agentModels[agentType]?.trim() || "") || null;
     const projectName = project?.name ?? (inWorkspace ? "No project" : basename(baseCwd) || baseCwd);

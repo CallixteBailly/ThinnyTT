@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AcpAgentAdapter } from "../src/adapters/acp-client";
-import type { StartTurnOptions, TurnResult } from "../src/adapters/types";
+import type { StdioMcpServer } from "../src/adapters/acp-client";
+import type { McpServerSpec, StartTurnOptions, TurnResult } from "../src/adapters/types";
 
 /**
  * One request the fake agent received, as its recording file holds it: the
@@ -119,13 +120,21 @@ function writeFakeAcpAgent(): string {
   return scriptPath;
 }
 
-/** Reads the requests the fake agent recorded for one turn. */
+/** Reads the requests the fake agent recorded for one turn. A malformed line fails naming the file. */
 function readRequests(recordingPath: string): RecordedRequest[] {
   if (!existsSync(recordingPath)) return [];
   return readFileSync(recordingPath, "utf8")
     .split("\n")
     .filter((line) => line.trim().length > 0)
-    .map((line) => JSON.parse(line) as RecordedRequest);
+    .map((line, index) => {
+      try {
+        return JSON.parse(line) as RecordedRequest;
+      } catch {
+        throw new Error(
+          `The recording "${recordingPath}" holds a malformed line (${index + 1}): ${line.slice(0, 80)}`,
+        );
+      }
+    });
 }
 
 /** An adapter driving the fake agent, which records its requests into recordingPath. */
@@ -223,5 +232,29 @@ describe("the ACP adapter hands the servers of MCP of a turn over", () => {
 
   test("the adapter declares the capability mcpServers", () => {
     expect(new AcpAgentAdapter().capabilities.mcpServers).toBe(true);
+  });
+
+  test("a malformed recording line fails with an error that names the recording file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "thinny-acp-mcp-guard-"));
+    tempDirs.push(dir);
+    const recordingPath = join(dir, "requests.jsonl");
+    writeFileSync(recordingPath, '{"method":"initialize"}\nnot json at all\n', "utf8");
+    let failure: unknown = null;
+    try {
+      readRequests(recordingPath);
+    } catch (caught) {
+      failure = caught;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("requests.jsonl");
+    expect((failure as Error).message).toContain("malformed line (2)");
+  });
+
+  test("the shape the adapter writes for the protocol is StdioMcpServer, the shape of the spec of a turn", () => {
+    // The interface pins the wire shape: a spec of a turn fits it as it is,
+    // and what the adapter writes keeps exactly the three fields.
+    const spec: McpServerSpec = MCP_SPEC;
+    const wire: StdioMcpServer = { name: spec.name, command: spec.command, args: [...spec.args] };
+    expect(wire).toEqual({ name: "thinnytt", command: "/bin/echo", args: ["--socket", "/tmp/x.sock"] });
   });
 });

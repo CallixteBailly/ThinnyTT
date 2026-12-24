@@ -63,10 +63,10 @@ export function withProgram(
 /**
  * The page Agents: the agent a new session starts with, the model each agent starts with, the
  * command of the ACP agent, the programs that launch them, what the daemon found, how the
- * sessions run, what each agent declares, the built-in agent (its approvals and its model), and
- * the specialists.
+ * sessions run, what each agent declares (with one line when an agent waits for the model of the
+ * assistant), the built-in agent (its approvals and its model), and the specialists.
  */
-export const AgentsPane: React.FC = () => {
+export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenProviders }) => {
   const t = useT();
   const lang = useLang();
   const s = useStr();
@@ -112,6 +112,14 @@ export const AgentsPane: React.FC = () => {
       live = false;
     };
   }, []);
+
+  // The reason the daemon gave an agent of the matrix, or null while it has not answered. The
+  // list of the detection carries no reason: the table joins on the type of the agent to read it.
+  const matrixReasonOf = (type: AgentType): string | null =>
+    matrix.find((entry) => entry.agentType === type)?.reason ?? null;
+  // An agent of the matrix waits for the model of the assistant: the page says it in one line,
+  // with the way out.
+  const matrixWaitsForModel = matrix.some((entry) => entry.reason === "no-model");
 
   return (
     <div className="settings-column">
@@ -253,25 +261,36 @@ export const AgentsPane: React.FC = () => {
                 ) : (
                   agents.map((agent) => {
                     const unconfiguredAcp = agent.agentType === "acp" && !agent.installed && !acpCommand.trim();
+                    // The daemon found the agent but it waits for the model of the assistant:
+                    // the status says what it waits for, and waits quietly, without an error.
+                    const waitsForModel = !agent.installed && matrixReasonOf(agent.agentType) === "no-model";
                     return (
                       <tr key={agent.agentType}>
                         <td>{agentLabel(agent.agentType, t)}</td>
                         <td>
                           <span
                             className={
-                              agent.installed ? "t-completed" : unconfiguredAcp ? "t-idle" : "t-error"
+                              agent.installed ? "t-completed" : unconfiguredAcp || waitsForModel ? "t-idle" : "t-error"
                             }
                           >
-                            {agent.installed ? t("installed") : unconfiguredAcp ? t("notConfigured") : t("missing")}
+                            {agent.installed
+                              ? t("installed")
+                              : unconfiguredAcp
+                                ? t("notConfigured")
+                                : waitsForModel
+                                  ? s("noModelStatus")
+                                  : t("missing")}
                           </span>
                         </td>
                         <td>
                           <div className="clip" title={agent.binaryPath ?? ""}>
-                            {/* Installed with no path is no defect: the daemon is its own program. */}
+                            {/* Installed with no path is no defect: the daemon is its own program.
+                                The same holds while it waits for the model of the assistant: there
+                                is never a binary to find for the built-in agent. */}
                             {agent.binaryPath ||
                               (unconfiguredAcp
                                 ? t("notConfigured")
-                                : agent.installed
+                                : agent.installed || waitsForModel
                                   ? s("agentBinaryBuiltIn")
                                   : t("notFound"))}
                             {agent.version ? ` (${agent.version})` : ""}
@@ -300,7 +319,23 @@ export const AgentsPane: React.FC = () => {
             {s("agentMatrixUnavailable")}
           </p>
         ) : matrix.length > 0 ? (
-          <CapabilityMatrix agents={matrix} lang={lang} />
+          <>
+            <CapabilityMatrix agents={matrix} lang={lang} />
+            {matrixWaitsForModel && (
+              <p className="set-note">
+                {onOpenProviders ? (
+                  <>
+                    {`${s("noModelMatrixNote")} `}
+                    <button type="button" className="mini-btn" onClick={onOpenProviders}>
+                      {s("tabProviders")}
+                    </button>
+                  </>
+                ) : (
+                  `${s("noModelMatrixNote")} ${s("noModelMatrixGo")}`
+                )}
+              </p>
+            )}
+          </>
         ) : null}
       </SettingGroup>
 

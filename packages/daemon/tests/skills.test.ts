@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SkillSummary } from "@thinnytt/shared";
+import { ClaudeAdapter } from "../src/adapters/claude";
+import { ZCodeAdapter } from "../src/adapters/zcode";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
-import { listSkills, readSkillHeader, resolveSkillsFolder } from "../src/skills";
+import { listSkills, readSkillHeader, resolveSkillsFolder, type AgentSkillRoot } from "../src/skills";
 import { ThinnyDatabase } from "../src/db";
 
 let handle: DaemonServerHandle | null = null;
@@ -36,6 +38,17 @@ function writeSkill(root: string, name: string, header: string): string {
 }
 
 const outline = (skills: SkillSummary[]) => skills.map((skill) => [skill.name, skill.origin, skill.scope]);
+
+/**
+ * The roots of the tools, as their adapters answer them (the orchestrator flattens the same).
+ * The discovery drops a root that does not apply: a null cwd or home ignores the roots of that
+ * side, whatever folder the adapters were asked with.
+ */
+function agentRoots(cwd: string | null, home: string | null): AgentSkillRoot[] {
+  const cwdDir = cwd ?? home ?? "";
+  const homeDir = home ?? cwd ?? "";
+  return [...new ClaudeAdapter().skillRoots!(cwdDir, homeDir), ...new ZCodeAdapter().skillRoots!(cwdDir, homeDir)];
+}
 
 describe("Skills", () => {
   test("reads the name and the description of a SKILL.md header", () => {
@@ -83,14 +96,14 @@ describe("Skills", () => {
     writeSkill(homeAgents, "empty-header", "---\n---\n");
 
     // Without a project: the user's skills only.
-    expect(outline(listSkills(null, home))).toEqual([
+    expect(outline(listSkills(null, home, agentRoots(null, home)))).toEqual([
       ["ab-testing", "user", "zcode"],
       ["deploy", "user", "claude"],
       ["figma", "user", "agents"],
       ["unnamed-skill", "user", "agents"],
     ]);
-    expect(listSkills(null, home).find((skill) => skill.name === "figma")?.path).toBe(figma);
-    expect(listSkills(null, home).find((skill) => skill.name === "unnamed-skill")).toMatchObject({
+    expect(listSkills(null, home, agentRoots(null, home)).find((skill) => skill.name === "figma")?.path).toBe(figma);
+    expect(listSkills(null, home, agentRoots(null, home)).find((skill) => skill.name === "unnamed-skill")).toMatchObject({
       description: "Takes its name from its folder.",
       path: nameless,
     });
@@ -98,14 +111,14 @@ describe("Skills", () => {
     // A skill of the project with the same name hides the user's.
     const local = writeSkill(join(project, ".claude", "skills"), "deploy", "---\nname: deploy\ndescription: Deploys for this project only.\n---");
     writeSkill(join(project, ".agents", "skills"), "release", "---\nname: release\ndescription: Cuts a release of this project.\n---");
-    expect(outline(listSkills(project, home))).toEqual([
+    expect(outline(listSkills(project, home, agentRoots(project, home)))).toEqual([
       ["ab-testing", "user", "zcode"],
       ["deploy", "project", "claude"],
       ["figma", "user", "agents"],
       ["release", "project", "agents"],
       ["unnamed-skill", "user", "agents"],
     ]);
-    expect(listSkills(project, home).find((skill) => skill.name === "deploy")?.path).toBe(local);
+    expect(listSkills(project, home, agentRoots(project, home)).find((skill) => skill.name === "deploy")?.path).toBe(local);
 
     // An empty home, or a folder without skills, lists nothing.
     expect(listSkills(join(project, "missing"), tempDir("thinny-skills-empty-"))).toEqual([]);
@@ -118,7 +131,7 @@ describe("Skills", () => {
     writeSkill(join(project, ".claude", "skills"), "local-only", "---\nname: local-only\ndescription: Lives in the project.\n---");
 
     // A null home does not read the folders of the user at all; the skills of the project still are.
-    expect(outline(listSkills(project, null))).toEqual([["local-only", "project", "claude"]]);
+    expect(outline(listSkills(project, null, agentRoots(project, null)))).toEqual([["local-only", "project", "claude"]]);
   });
 
   test("only looks into a folder given as an absolute path", () => {
