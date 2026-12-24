@@ -7,6 +7,8 @@ import {
   type AgentType,
   type ComputerUseActionRequest,
   type ComputerUseActionResult,
+  type ComputerUseInkEvent,
+  type ComputerUseMode,
   type ServerEvent,
 } from "@thinnytt/shared";
 import { matchLocalCommand } from "@thinnytt/shared";
@@ -521,5 +523,122 @@ describe("LocalCommandRunner", () => {
     expect(outcome).not.toBeNull();
     expect(outcome!.ok).toBe(false);
     expect(fake.actions).toEqual([]);
+  });
+
+  test("runs the nine shortcuts of the Mac with the combos the helper reads", async () => {
+    const fake = new FakeComputerUse();
+    const runner = new LocalCommandRunner({ computerUse: fake, policy: () => ({ decision: "allow" }) });
+    const rows: Array<{ phrase: string; combo: string }> = [
+      { phrase: "Plein écran", combo: "ctrl+cmd+f" },
+      { phrase: "Bureau suivant", combo: "ctrl+right" },
+      { phrase: "Bureau précédent", combo: "ctrl+left" },
+      { phrase: "Mission control", combo: "ctrl+up" },
+      { phrase: "Affiche le bureau", combo: "f11" },
+      { phrase: "Fenêtre suivante", combo: "cmd+`" },
+      { phrase: "Réduis la fenêtre", combo: "cmd+m" },
+      { phrase: "Coupe", combo: "cmd+x" },
+      { phrase: "Nouvelle fenêtre", combo: "cmd+n" },
+    ];
+    for (const row of rows) {
+      fake.actions = [];
+      const match = matchLocalCommand(row.phrase);
+      expect(match).not.toBeNull();
+      const outcome = await runner.run(match!, "fr");
+      expect(outcome).not.toBeNull();
+      expect(outcome!.ok).toBe(true);
+      expect(fake.actions).toEqual([{ action: "key", combo: row.combo }]);
+    }
+  });
+
+  test("clears the ink on Efface l'ecran, and says so without touching the helper", async () => {
+    const fake = new FakeComputerUse();
+    const inks: ComputerUseInkEvent[] = [];
+    const runner = new LocalCommandRunner({
+      computerUse: fake,
+      policy: () => ({ decision: "allow" }),
+      onInk: (event) => inks.push(event),
+    });
+    const outcome = await runner.run(matchLocalCommand("Efface l'écran")!, "fr");
+    expect(outcome).not.toBeNull();
+    expect(outcome!.ok).toBe(true);
+    expect(outcome!.speechText).toBe("L'écran est effacé.");
+    expect(inks).toEqual([{ shapes: [], ttlMs: 0, clearAll: true }]);
+    expect(fake.actions).toEqual([]);
+  });
+
+  test("the three mode shortcuts patch the mode, clear the ink and say the mode", async () => {
+    const fake = new FakeComputerUse();
+    const inks: ComputerUseInkEvent[] = [];
+    const modes: ComputerUseMode[] = [];
+    const runner = new LocalCommandRunner({
+      computerUse: fake,
+      policy: () => ({ decision: "allow" }),
+      onInk: (event) => inks.push(event),
+      setComputerUseMode: (mode) => modes.push(mode),
+    });
+    const guide = await runner.run(matchLocalCommand("Mode guide")!, "fr");
+    expect(modes).toEqual(["guide"]);
+    expect(guide!.speechText).toBe("Mode guide : je montre sans agir.");
+    const essai = await runner.run(matchLocalCommand("Mode essai")!, "fr");
+    expect(modes).toEqual(["guide", "dry_run"]);
+    expect(essai!.speechText).toBe("Mode essai : je montre la cible sans agir.");
+    const live = await runner.run(matchLocalCommand("Mode normal")!, "fr");
+    expect(modes).toEqual(["guide", "dry_run", "live"]);
+    expect(live!.speechText).toBe("Mode normal : j'agis.");
+    // Each mode change erased the marks on the screen.
+    expect(inks).toEqual([
+      { shapes: [], ttlMs: 0, clearAll: true },
+      { shapes: [], ttlMs: 0, clearAll: true },
+      { shapes: [], ttlMs: 0, clearAll: true },
+    ]);
+    expect(fake.actions).toEqual([]);
+  });
+
+  test("a shortcut that acts is refused in guide with one sentence, and the way out stays open", async () => {
+    const fake = new FakeComputerUse();
+    const state: { mode: ComputerUseMode } = { mode: "guide" };
+    const runner = new LocalCommandRunner({
+      computerUse: fake,
+      policy: () => ({ decision: "allow" }),
+      mode: () => state.mode,
+      setComputerUseMode: (mode) => {
+        state.mode = mode;
+      },
+    });
+    const refused = await runner.run(matchLocalCommand("Copie")!, "fr");
+    expect(refused).not.toBeNull();
+    expect(refused!.ok).toBe(false);
+    expect(refused!.speechText).toBe("Mode guide : je montre sans agir. Dis mode normal pour agir.");
+    expect(fake.actions).toEqual([]);
+
+    const wayOut = await runner.run(matchLocalCommand("Mode normal")!, "fr");
+    expect(wayOut!.ok).toBe(true);
+    expect(state.mode).toBe("live");
+
+    const copy = await runner.run(matchLocalCommand("Coupe")!, "fr");
+    expect(copy!.ok).toBe(true);
+    expect(fake.actions).toEqual([{ action: "key", combo: "cmd+x" }]);
+  });
+});
+
+describe("JarvisSupervisor runs the shortcuts of the Mac", () => {
+  test("runs Plein écran by voice as ctrl+cmd+f, and Mode essai patches the settings", async () => {
+    await withoutKeyVariables(async () => {
+      const fake = new FakeComputerUse();
+      const { db, jarvis } = await start(fake);
+      const model = modelServer();
+      try {
+        const reply = await jarvis.handleMessage({ text: "Plein écran", source: "voice" });
+        expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+cmd+f" }]);
+        expect(model.calls).toEqual([]);
+
+        const modeReply = await jarvis.handleMessage({ text: "Mode essai", source: "voice" });
+        expect(db.getSettings().computerUseMode).toBe("dry_run");
+        expect(modeReply.speechText).toBe("Mode essai : je montre la cible sans agir.");
+        expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+cmd+f" }]);
+      } finally {
+        model.restore();
+      }
+    });
   });
 });

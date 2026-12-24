@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisSpeech:(ThinnyJarvisSpeech *)speech;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisMessage:(ThinnyJarvisSpeech *)message;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveApprovalCreated:(ThinnyApprovalItem *)approval;
+// The marks of the guide mode: the event of computer_use.ink, read as a dictionary (D12, D14).
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveInk:(NSDictionary *)event;
 @end
 
 @interface DaemonBridge : NSObject
@@ -28,6 +30,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSURL *)dashboardURLWithSessionId:(nullable NSString *)sessionId;
 - (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle;
 
+// A partial transcript while the order is being spoken (D2): the daemon matches its shortcuts
+// live. Dropped without an error when the socket is down.
+- (void)sendVoicePartial:(NSString *)text requestId:(NSString *)requestId seq:(NSInteger)seq;
+// A clock of the shell (D4): the only one it alone sees, the feedback. Dropped the same way.
+- (void)sendVoiceClock:(NSString *)clock requestId:(NSString *)requestId;
+// The readiness of the shell (D7): the microphone, the recognition, the hotkey and the wake
+// word. An older daemon answers 404: it is ignored, never retried in a loop.
+- (void)postShellReadiness:(NSDictionary *)readiness;
+
 - (void)fetchSnapshot:(void (^ _Nullable)(ThinnySlimeState * _Nullable state,
                                           ThinnySettingsState * _Nullable settings,
                                           NSError * _Nullable error))completion;
@@ -35,9 +46,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Asks for the state of the Slime alone, as the snapshot carries it, and hands it to the delegate.
 - (void)fetchSlimeState;
 
+// The meta of a voice request (D3): requestId, speechEndedAt, committedAt, startedBy, stt,
+// wakeWord. Every field is optional for the daemon, and nil keeps the body as it was.
 - (void)sendJarvisMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
+                     meta:(nullable NSDictionary *)meta
                completion:(void (^ _Nullable)(NSDictionary * _Nullable response, NSError * _Nullable error))completion;
 
 - (void)resolveApproval:(NSString *)approvalId
@@ -51,6 +65,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)transcribeCloudAudio:(NSData *)wavData
                     language:(nullable NSString *)language
+                        meta:(nullable NSDictionary *)meta
                   completion:(void (^)(NSString * _Nullable transcript, NSError * _Nullable error))completion;
 
 - (void)synthesizeCloudSpeech:(NSString *)text

@@ -11,6 +11,7 @@ export type StoppedRunKey =
   | "computerUseStoppedOwner"
   | "computerUseStoppedNoChange"
   | "computerUseStoppedCancelled"
+  | "computerUseStoppedStale"
   | "computerUseHandoverKeyboard"
   | "computerUseHandoverMouse"
   | "computerUseHandoverPointer";
@@ -39,7 +40,8 @@ export function batchStillRunning(step: ComputerUseStepEvent, now: number): bool
 /**
  * The short line a stopped run draws: what stopped it, said to the console. A run the owner
  * took back names what was taken; without a handover, or with an unknown one, the pointer.
- * Null for a step that did not stop: an ordinary failure keeps the text of the daemon.
+ * A run stopped by the decider says the plan no longer matches the screen. Null for a step
+ * that did not stop: an ordinary failure keeps the text of the daemon.
  */
 export function stoppedRunLine(
   stopped: ComputerUseStopReason | null | undefined,
@@ -57,5 +59,6 @@ export function stoppedRunLine(
     return t("computerUseStoppedOwner", { what });
   }
   if (stopped === "no_change") return t("computerUseStoppedNoChange");
+  if (stopped === "stale") return t("computerUseStoppedStale");
   return t("computerUseStoppedCancelled");
 }

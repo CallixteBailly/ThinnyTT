@@ -83,6 +83,9 @@ const dict = {
     archive: "Archiver",
     reopen: "R\u00e9ouvrir",
     open: "Ouvrir",
+    // Préparation : la notice des deux consoles et le bouton de ses problèmes
+    readinessOpenSettings: "Ouvrir Réglages",
+    readinessSee: "Voir",
     cancelTurn: "Interrompre",
     diff: "Diff",
     dashboard: "Tableau de bord",
@@ -351,6 +354,9 @@ const dict = {
     jarvisToolComputerClick: "Clic",
     jarvisToolComputerType: "Saisie",
     jarvisToolComputerKey: "Touche",
+    // Le mode guide : ce que l'action montre, sans jamais cliquer (D21)
+    jarvisToolComputerGuide: "Montre : {target}",
+    jarvisToolComputerGuideKind: "repère",
     jarvisToolLinear: "Linear",
     jarvisToolLinearList: "Tickets Linear listés",
     jarvisToolLinearCreate: "Ticket Linear créé",
@@ -1453,6 +1459,9 @@ const dict = {
     archive: "Archive",
     reopen: "Reopen",
     open: "Open",
+    // Readiness: the notice of both consoles and the button of its problems
+    readinessOpenSettings: "Open Settings",
+    readinessSee: "See",
     cancelTurn: "Cancel",
     diff: "Diff",
     dashboard: "Dashboard",
@@ -1715,6 +1724,9 @@ const dict = {
     jarvisToolComputerClick: "Click",
     jarvisToolComputerType: "Typing",
     jarvisToolComputerKey: "Key press",
+    // The guide mode: what the action shows, without ever clicking (D21)
+    jarvisToolComputerGuide: "Shows: {target}",
+    jarvisToolComputerGuideKind: "mark",
     jarvisToolLinear: "Linear",
     jarvisToolLinearList: "Linear issues listed",
     jarvisToolLinearCreate: "Linear issue created",

@@ -93,6 +93,8 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
   // Général, Apparence and Projets show no row of their own here: their words are read below,
   // and the rows of Projets need a project (settings-projects.test.tsx).
   general: [],
+  // The page of readiness claims nothing before the daemon answered: the report arrives later.
+  readiness: [],
   appearance: [],
   voice: ['id="set-tts"', 'id="set-auto-speak"', 'id="set-always-on-mic"', 'id="set-wake-word"'],
   notifications: [
@@ -281,10 +283,11 @@ describe("what each page holds", () => {
   test("Contrôle du Mac holds Computer Use alone; the browser and the passwords have their pages", () => {
     const mac = pane(render("mac"), "mac");
     expect(mac).toContain("Computer Use (macOS)");
-    // The switch of the confirmations says, action by action, what waits for the agreement,
-    // and that a refusal is never run. Rendered once, the apostrophes come as HTML entities.
-    expect(mac).toContain("attend ton accord");
-    expect(mac).toContain("jamais ex\u00e9cut\u00e9");
+    // The switch of the confirmations says what waits for the agreement, the actions the decider
+    // judges risky and each action of the built-in agent, and that a refusal is never run.
+    // Rendered once, the apostrophes come as HTML entities.
+    expect(mac).toContain("attendent ton accord, et chaque action de l&#x27;agent intégré sur l&#x27;écran aussi");
+    expect(mac).toContain("jamais exécuté");
     expect(mac).not.toContain("Navigateur isolé");
     expect(mac).not.toContain("Coffre-fort");
     expect(pane(render("browser"), "browser")).toContain("Navigateur isolé");

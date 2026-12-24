@@ -32,6 +32,8 @@ import {
   type ServerEvent,
   type SpecialistsOverview,
   type ThinnySettings,
+  type VoiceClockName,
+  type VoiceRequestMeta,
   type WorkStage,
 } from "@thinnytt/shared";
 import { AssistantFollowUps } from "./assistant-followups";
@@ -84,6 +86,7 @@ import { synthesizeSpeech, transcribeAudio } from "./voice";
 import { TtsEngine, validateTtsSettingsPatch } from "./tts";
 import { TtsVoiceStore } from "./tts-voices";
 import { handleTtsRoute } from "./tts-routes";
+import { VOICE_CLOCK_NAMES, VOICE_REQUEST_ID_PATTERN } from "./voice-clocks";
 
 export interface DaemonServerOptions {
   port?: number;
@@ -296,6 +299,34 @@ function resolveDefaultUiDir(): string {
   return "";
 }
 
+/**
+ * What the shell knows of a voice request (D3), read from the body of the order. Every field is
+ * optional on the wire; without a requestId nothing is returned, so nothing is opened, tracked
+ * nor stamped: an older shell is served exactly as before.
+ */
+function voiceMetaFromBody(body: Record<string, unknown>): VoiceRequestMeta | null {
+  const requestId = typeof body.requestId === "string" ? body.requestId.trim() : "";
+  if (requestId === "" || !VOICE_REQUEST_ID_PATTERN.test(requestId)) return null;
+  const meta: VoiceRequestMeta = { requestId };
+  if (typeof body.speechEndedAt === "number" && Number.isFinite(body.speechEndedAt)) {
+    meta.speechEndedAt = body.speechEndedAt;
+  }
+  if (typeof body.committedAt === "number" && Number.isFinite(body.committedAt)) {
+    meta.committedAt = body.committedAt;
+  }
+  if (
+    body.startedBy === "hotkey_tap" ||
+    body.startedBy === "hotkey_hold" ||
+    body.startedBy === "wake_word" ||
+    body.startedBy === "always_on"
+  ) {
+    meta.startedBy = body.startedBy;
+  }
+  if (body.stt === "local" || body.stt === "cloud") meta.stt = body.stt;
+  if (typeof body.wakeWord === "boolean") meta.wakeWord = body.wakeWord;
+  return meta;
+}
+
 export async function createDaemonServer(
   options: DaemonServerOptions = {},
 ): Promise<DaemonServerHandle> {
@@ -399,6 +430,24 @@ export async function createDaemonServer(
             }
           } else if (parsed.type === "voice.stop" || parsed.type === "stopVoice") {
             orchestrator.setVoiceState("idle", "");
+          } else if (parsed.type === "voice.partial") {
+            // The shortcut of a request while it is still spoken (D2). Without a valid id or an
+            // empty text, nothing is tracked: the commit alone decides, as before.
+            const requestId = typeof parsed.requestId === "string" ? parsed.requestId : "";
+            const text = typeof parsed.text === "string" ? parsed.text : "";
+            const seq = typeof parsed.seq === "number" ? parsed.seq : 0;
+            const at = typeof parsed.at === "number" && Number.isFinite(parsed.at) ? parsed.at : Date.now();
+            if (VOICE_REQUEST_ID_PATTERN.test(requestId) && text.trim() !== "") {
+              void jarvis.considerVoicePartial({ requestId, text, seq, at });
+            }
+          } else if (parsed.type === "voice.clock") {
+            // The shell alone sees the Slime: its feedback clock arrives here (D4).
+            const requestId = typeof parsed.requestId === "string" ? parsed.requestId : "";
+            const clock = typeof parsed.clock === "string" ? parsed.clock : "";
+            const at = typeof parsed.at === "number" && Number.isFinite(parsed.at) ? parsed.at : undefined;
+            if (VOICE_REQUEST_ID_PATTERN.test(requestId) && (VOICE_CLOCK_NAMES as readonly string[]).includes(clock)) {
+              orchestrator.stampVoiceClock(requestId, clock as VoiceClockName, at);
+            }
           }
         } catch {
           // Ignore malformed WS client messages
@@ -506,6 +555,8 @@ export async function createDaemonServer(
     orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
     // The built-in agent runs on the route of the chat of the same assistant.
     orchestrator.assistantRoute = () => jarvis.chatModelRoute();
+    // D15: the decider asks its questions on the lane of the assistant too, without tools.
+    orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
   }
   // The model of the assistant also reads the turns that end in a project, for the memory of that project.
   if (!options.jarvis) {
@@ -1861,6 +1912,13 @@ async function handleApiRequest(
     return jsonResponse(req, { approval: resolved });
   }
 
+  // The latency of the voice (D5): the percentiles of the runs kept in the folder of the daemon.
+  if (method === "GET" && pathname === "/api/voice/latency") {
+    const rawDays = Number.parseInt(url.searchParams.get("days") ?? "", 10);
+    const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, rawDays)) : 7;
+    return jsonResponse(req, { report: orchestrator.voiceClocks.latency(days) });
+  }
+
   // Jarvis
   if (method === "POST" && pathname === "/api/jarvis/message") {
     const body = await parseJsonBody(req);
@@ -1871,7 +1929,8 @@ async function handleApiRequest(
     const source = body.source === "voice" ? "voice" : "text";
     const language = body.language as LanguageCode | undefined;
     const autonomous = body.autonomous === true;
-    const reply = await jarvis.handleMessage({ text, language, source, autonomous });
+    const voice = voiceMetaFromBody(body);
+    const reply = await jarvis.handleMessage({ text, language, source, autonomous, ...(voice ? { voice } : {}) });
     // Contract: speakId matches the single jarvis.speak WebSocket event so clients dedupe TTS across HTTP and WS.
     return jsonResponse(req, {
       speakId: reply.speakId,
@@ -2499,6 +2558,32 @@ async function handleApiRequest(
   // D12: asks the batch in progress to stop at its next step.
   if (method === "POST" && pathname === "/api/computer-use/cancel") {
     return jsonResponse(req, { cancelled: orchestrator.computerUse.cancelRun() });
+  }
+
+  // D7: the readiness of the Mac, for the console and for the doctor.
+  if (method === "GET" && pathname === "/api/readiness") {
+    return jsonResponse(req, { report: await orchestrator.readiness.report() });
+  }
+
+  // D7: the shell alone knows the microphone, the recognition and the hotkey. It posts here at
+  // its start, when it comes back to the front, after each voice request and every 60 s. The
+  // event leaves only when the report changed, so the 60 s posts stay silent.
+  if (method === "POST" && pathname === "/api/shell/readiness") {
+    const body = await parseJsonBody(req);
+    const flag = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+    const before = orchestrator.readiness.published;
+    await orchestrator.readiness.setShell({
+      microphone: flag(body.microphone),
+      speechRecognition: flag(body.speechRecognition),
+      hotkey: flag(body.hotkey),
+      wakeWord: flag(body.wakeWord),
+      at: Date.now(),
+    });
+    const report = await orchestrator.readiness.report();
+    if (orchestrator.readiness.published !== before) {
+      orchestrator.emit({ type: "readiness.updated", payload: report });
+    }
+    return new Response(null, { status: 204, headers: corsHeaders(req) });
   }
 
   // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it

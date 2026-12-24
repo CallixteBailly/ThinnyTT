@@ -7,6 +7,7 @@ import type {
   ComputerUseStatus,
   ModelsCatalogPayload,
   ProjectRecord,
+  ReadinessReport,
   SkillSourceInfo,
   ThinnySettings,
 } from "@thinnytt/shared";
@@ -21,6 +22,7 @@ import { MarketplacePane } from "./settings/MarketplacePane";
 import { HarnessPane } from "./settings/HarnessPane";
 import { MacControlPane } from "./settings/MacControlPane";
 import { ProjectsPane } from "./settings/ProjectsPane";
+import { ReadinessPane, useReadiness } from "./settings/ReadinessPane";
 import {
   AppearancePane,
   BrowserPane,
@@ -61,13 +63,14 @@ export interface TabAttention {
 
 /**
  * What a page holds that waits for the reader, or null when it holds nothing. Nothing is claimed
- * before the daemon answered.
+ * before the daemon answered. The page of readiness takes the report the console already holds.
  */
 export function tabAttention(
   tab: SettingsTab,
   settings: ThinnySettings,
   agents: readonly AgentAvailability[],
   status: SettingsStatus,
+  readiness?: ReadinessReport | null,
 ): TabAttention | null {
   switch (tab) {
     case "providers": {
@@ -79,6 +82,12 @@ export function tabAttention(
       if (settings.byokEnabled !== true || !status.byok) return null;
       return status.byok.anyKeyConfigured ? null : { kind: "missing", reason: "attentionByok" };
     }
+    case "readiness":
+      // The page wears the dot while one check of the report is a problem.
+      if (!readiness) return null;
+      return readiness.checks.some((check) => check.state === "problem")
+        ? { kind: "missing", reason: "attentionReadiness" }
+        : null;
     case "mac": {
       const cua = status.computerUse;
       if (!settings.computerUseEnabled || !cua) return null;
@@ -366,6 +375,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     () => ({ catalog, assistantKeySaved, computerUse, byok }),
     [catalog, assistantKeySaved, computerUse, byok],
   );
+  // What the checks of readiness say: the hook reads once, then follows the event of the daemon.
+  const readiness = useReadiness();
   const bag: SettingsBag = {
     settings: shown,
     agents,
@@ -382,7 +393,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <SettingsNav
           open={tab}
           query={query}
-          attention={(id) => tabAttention(id, shown, agents, status)}
+          attention={(id) => tabAttention(id, shown, agents, status, readiness)}
           onOpen={onTabChange}
           onQuery={setQuery}
         />
@@ -409,6 +420,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               {visited.current.has(id) && (
                 <>
                   {id === "general" && <GeneralPane />}
+                  {id === "readiness" && <ReadinessPane onChangeTab={onTabChange} />}
                   {id === "appearance" && <AppearancePane />}
                   {id === "voice" && <VoicePane />}
                   {id === "notifications" && <NotificationsPane />}

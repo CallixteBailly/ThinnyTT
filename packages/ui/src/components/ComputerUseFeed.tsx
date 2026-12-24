@@ -214,6 +214,13 @@ export const ComputerUseFeed: React.FC<ComputerUseFeedProps> = ({
                 <span className="cua-live-label" title={step.detail || step.label}>
                   {step.label}
                 </span>
+                {/* A step of a mode that does not act says so; a step judged risky wears the pill (D16, D21) */}
+                {step.mode && step.mode !== "live" && (
+                  <span className="nod-live-step-mode">
+                    {s(step.mode === "dry_run" ? "computerUseModeDryRun" : "computerUseModeGuide")}
+                  </span>
+                )}
+                {step.risk?.answer === true && <span className="risk-pill">{s("computerUseRisky")}</span>}
                 {step.detail && (
                   <span className="cua-live-detail" title={step.detail}>
                     {step.detail}

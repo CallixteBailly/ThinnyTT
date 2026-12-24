@@ -3422,6 +3422,23 @@ details[open] > summary .disclosure-chevron {
   flex: none;
 }
 
+/* The mode of a step that does not act: a quiet word beside its label */
+.nod-live-step-mode {
+  flex: none;
+  color: var(--console-text-faint);
+}
+
+/* The judgment of the decider on a risky step: a plain pill, a neutral edge, the warning of the
+   theme. On the live line and in the feed of Computer Use (D16). */
+.risk-pill {
+  flex: none;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-pill);
+  color: var(--signal-yellow-text);
+  font-size: var(--fs-small);
+}
+
 .nod-live-step-detail {
   color: var(--console-text-muted);
   overflow: hidden;

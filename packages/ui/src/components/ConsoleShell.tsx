@@ -35,6 +35,8 @@ import { ComputerUseFeed } from "./ComputerUseFeed";
 import { SessionPage, type GoalAction } from "./SessionPage";
 import { SimpleBoard } from "./SimpleBoard";
 import { Chibi } from "./Chibi";
+import { ReadinessNotice } from "./settings/ReadinessPane";
+import type { SettingsTab } from "./settings/settingsNav";
 import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
 import { JarvisBand } from "./JarvisBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
@@ -84,6 +86,8 @@ export interface ConsoleShellProps {
   onSelectSettings?: () => void;
   /** True while the settings are the active centre view (lights the rail entry). */
   settingsActive?: boolean;
+  /** Opens a page of the settings (the notice of readiness and its fixes go through it). */
+  onOpenSettingsTab?: (tab: SettingsTab) => void;
   onSubmitJarvis: (text: string, source: "voice" | "text") => void | Promise<void>;
   onDiscoverSessions: () => void | Promise<void>;
   /** Opens the Jarvis conversation thread from the rail. */
@@ -217,6 +221,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onOpenNewSession,
   onSelectSettings,
   settingsActive = false,
+  onOpenSettingsTab,
   onSubmitJarvis,
   onDiscoverSessions,
   onSendSessionMessage,
@@ -344,6 +349,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   return (
     <div className="app-shell">
       {banner}
+      <ReadinessNotice lang={lang} onOpenSettingsTab={onOpenSettingsTab} />
 
       <div className="console-main">
         <ConsoleRail

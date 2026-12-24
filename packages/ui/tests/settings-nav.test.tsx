@@ -38,15 +38,16 @@ function buttons(html: string): string[] {
 }
 
 describe("the column of the settings", () => {
-  test("holds eighteen pages in four groups, in the order the reader comes to them", () => {
+  test("holds nineteen pages in four groups, in the order the reader comes to them", () => {
     expect(SETTINGS_GROUPS.map((group) => [group.id, [...group.pages]])).toEqual([
-      ["preferences", ["general", "appearance", "voice", "notifications"]],
+      ["preferences", ["general", "readiness", "appearance", "voice", "notifications"]],
       ["agents", ["providers", "assistant", "agents", "skills", "inventory", "marketplace", "automations", "projects"]],
       ["connections", ["plugins", "mac", "browser", "vault", "devices"]],
       ["more", ["usage"]],
     ]);
     expect([...SETTINGS_TABS]).toEqual([
       "general",
+      "readiness",
       "appearance",
       "voice",
       "notifications",
@@ -71,6 +72,7 @@ describe("the column of the settings", () => {
     const french = column();
     expect(french.match(/<span>[^<]+<\/span>/g)).toEqual([
       "<span>Général</span>",
+      "<span>Préparation</span>",
       "<span>Apparence</span>",
       "<span>Voix</span>",
       "<span>Notifications</span>",
@@ -103,6 +105,7 @@ describe("the column of the settings", () => {
     const english = column("", "en");
     expect(english.match(/<span>[^<]+<\/span>/g)).toEqual([
       "<span>General</span>",
+      "<span>Readiness</span>",
       "<span>Appearance</span>",
       "<span>Voice</span>",
       "<span>Notifications</span>",
@@ -195,7 +198,9 @@ describe("the search of the settings", () => {
     expect(tabs("budget")).toEqual(["usage"]);
     expect(tabs("coffre")).toEqual(["vault"]);
     expect(tabs("linear")).toEqual(["plugins"]);
-    expect(tabs("wake")).toEqual(["voice"]);
+    // The wake word is asked on the page of the voice, and the readiness page holds the check
+    // of the way to talk: both answer, in the order of the column.
+    expect(tabs("wake")).toEqual(["readiness", "voice"]);
     expect(tabs("compactage")).toEqual(["agents"]);
     expect(tabs("plugins")).toEqual(["plugins", "inventory", "marketplace"]);
     expect(tabs("devices")).toEqual(["devices"]);

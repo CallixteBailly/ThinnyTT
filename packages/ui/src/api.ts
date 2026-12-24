@@ -46,6 +46,8 @@ import type {
   ProjectServersView,
   ProjectSkillScope,
   ProjectSkillUsage,
+  ReadinessCheckId,
+  ReadinessReport,
   RemoteAccessPayload,
   ResolvedLanguage,
   RuleCategory,
@@ -62,6 +64,7 @@ import type {
   SessionUsageSummary,
   SubagentSummary,
   SkillSummary,
+  VoiceLatencyReport,
   BaseSkill,
   SkillSourceInfo,
   StageModels,
@@ -186,6 +189,21 @@ export function openExternalUrl(url: string): boolean {
     return true;
   }
   window.open(url, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+/**
+ * Opens the page of System Settings that fixes one check of readiness. Inside the native shell
+ * the request goes through the bridge (the shell maps the id of the check to its page); in a
+ * plain browser nothing opens and the answer is false. Never a URL of System Settings here:
+ * the console builds none, and `openExternalUrl` stays http(s) alone.
+ */
+export function openSystemSettingsPage(check: ReadinessCheckId): boolean {
+  const bridge = (window as unknown as {
+    webkit?: { messageHandlers?: { thinnyNative?: { postMessage: (msg: unknown) => void } } };
+  }).webkit?.messageHandlers?.thinnyNative;
+  if (!bridge) return false;
+  bridge.postMessage({ action: "openSettingsPage", check });
   return true;
 }
 
@@ -1902,6 +1920,17 @@ export const api = {
 
   async closeIsolatedBrowser(): Promise<IsolatedBrowserStatusPayload> {
     return requestJson<IsolatedBrowserStatusPayload>("/api/connectors/browser", { method: "DELETE" });
+  },
+
+  /** The readiness of ThinnyTT on this Mac: what is missing, and where to fix it. A daemon before this round answers 404: the caller keeps its last report. */
+  async getReadiness(): Promise<ReadinessReport> {
+    return (await requestJson<{ report: ReadinessReport }>("/api/readiness")).report;
+  },
+
+  /** The clocks of the voice over the last days (D5), unwrapped from `{ report }`. A daemon before this round answers 404: the caller keeps its empty state. */
+  async getVoiceLatency(days = 7): Promise<VoiceLatencyReport> {
+    const query = new URLSearchParams({ days: String(days) });
+    return (await requestJson<{ report: VoiceLatencyReport }>(`/api/voice/latency?${query}`)).report;
   },
 
   async getPendingProposal(): Promise<PendingProposal | null> {

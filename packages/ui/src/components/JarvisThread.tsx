@@ -1,17 +1,19 @@
 import React, { useEffect, useRef } from "react";
-import type {
-  ApprovalRequest,
-  JarvisActionResult,
-  JarvisMessage,
-  JarvisMission,
-  LanguageCode,
-  PendingProposal,
-  ResolvedLanguage,
-  SlimeStatePayload,
-  ThinnySettings,
-  VoiceMode,
+import {
+  readinessSettingsUrl,
+  type ApprovalRequest,
+  type JarvisActionResult,
+  type JarvisMessage,
+  type JarvisMission,
+  type LanguageCode,
+  type PendingProposal,
+  type ReadinessCheckId,
+  type ResolvedLanguage,
+  type SlimeStatePayload,
+  type ThinnySettings,
+  type VoiceMode,
 } from "@thinnytt/shared";
-import { speakViaShellOrBrowser, type ResumeMissionOptions } from "../api";
+import { openSystemSettingsPage, speakViaShellOrBrowser, type ResumeMissionOptions } from "../api";
 import { AGENT_LABELS, resolveUiLang, useT, type TKey } from "../i18n";
 import { Chibi } from "./Chibi";
 import { IconAlert, IconCheck, IconSpeaker } from "./Icons";
@@ -133,6 +135,8 @@ export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
   computer_type: "jarvisToolComputerType",
   computer_key: "jarvisToolComputerKey",
   computer_scroll: "jarvisToolComputerScroll",
+  // The guide action: the row reads what it shows, not the raw name (D21).
+  computer_guide: "jarvisToolComputerGuide",
   linear_list_teams: "jarvisToolLinear",
   linear_list_issues: "jarvisToolLinearList",
   linear_create_issue: "jarvisToolLinearCreate",
@@ -212,12 +216,25 @@ const JarvisActionRow: React.FC<{
   const t = useT();
   const { category, name } = describeTool(action.tool);
   const mapped = JARVIS_TOOL_KEYS[action.tool];
-  const label = mapped
-    ? t(mapped)
-    : category === "other"
-      ? name.replace(/[_-]+/g, " ")
-      : `${t(ACTION_CATEGORY_KEYS[category])}${action.agentType ? ` ${AGENT_LABELS[action.agentType]}` : ""}`;
+  // The guide action shows without acting: its label reads the caption it drew, or the kind of
+  // its mark when the summary carries none (D21).
+  const label =
+    action.tool === "computer_guide"
+      ? t("jarvisToolComputerGuide", {
+          target: action.summary.trim() || t("jarvisToolComputerGuideKind"),
+        })
+      : mapped
+        ? t(mapped)
+        : category === "other"
+          ? name.replace(/[_-]+/g, " ")
+          : `${t(ACTION_CATEGORY_KEYS[category])}${action.agentType ? ` ${AGENT_LABELS[action.agentType]}` : ""}`;
   const stateLabel = action.ok ? t("toolStateSuccess") : t("toolStateFailed");
+  // The action open_settings opens the page of System Settings of its check of readiness: its
+  // summary is the button. The checks without such a page keep their summary as text.
+  const opensSettingsPage =
+    action.tool === "open_settings" &&
+    action.ok &&
+    Boolean(action.target && readinessSettingsUrl(action.target as ReadinessCheckId));
 
   return (
     <div className={`action-row ${action.ok ? "is-ok" : "is-failed"}`}>
@@ -225,9 +242,20 @@ const JarvisActionRow: React.FC<{
         {action.ok ? <IconCheck size={12} /> : <IconAlert size={12} />}
       </span>
       <span className="action-label">{label}</span>
-      <span className="action-summary" title={action.summary}>
-        {action.summary}
-      </span>
+      {opensSettingsPage ? (
+        <button
+          type="button"
+          className="mini-btn"
+          title={action.summary}
+          onClick={() => openSystemSettingsPage(action.target as ReadinessCheckId)}
+        >
+          {action.summary}
+        </button>
+      ) : (
+        <span className="action-summary" title={action.summary}>
+          {action.summary}
+        </span>
+      )}
       <span className={`action-state ${action.ok ? "t-completed" : "t-error"}`}>{stateLabel}</span>
       {action.sessionId && (
         <button

@@ -122,6 +122,7 @@ describe("the settings page", () => {
   test("is a view with one page per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
+      // A column of pages, as T3 Code and Paseo have theirs: not a row of tabs.
       expect(column(html).match(/<button /g)).toHaveLength(SETTINGS_TABS.length);
       if (tab === "marketplace") {
         expect(html.match(/<form class="mk-actions"/g)).toHaveLength(2);
@@ -139,6 +140,7 @@ describe("the settings page", () => {
     expect(english).toContain('aria-label="Settings pages"');
     for (const word of [
       "General",
+      "Readiness",
       "Appearance",
       "Voice",
       "Notifications",
@@ -363,14 +365,15 @@ describe("the words of the settings page", () => {
     expect(SETTINGS_STRINGS.fr.keyKeptDesc).toContain("Laisse le champ vide");
   });
 
-  test("say what the confirmation of the actions of the built-in agent waits for, in both languages", () => {
-    // The switch of Computer Use: each action of the built-in agent on the screen waits, a
-    // refusal is never run, and the assistant and the other tools keep their own rules.
+  test("say what the switch of confirmation waits for, in both languages", () => {
+    // The switch of Computer Use commands two rules: what the decider judges risky (the
+    // assistant and the sessions of the other tools), and each action of the built-in agent
+    // on the screen. A refusal is never run.
     expect(SETTINGS_STRINGS.fr.requireApprovalDesc).toBe(
-      "Chaque action de l'agent int\u00e9gr\u00e9 sur l'\u00e9cran (ouvrir, cliquer, d\u00e9placer, d\u00e9filer, taper, appuyer sur une touche) attend ton accord. Un refus n'est jamais ex\u00e9cut\u00e9. L'assistant et les sessions des autres outils gardent leurs propres r\u00e8gles.",
+      "Les actions jug\u00e9es risqu\u00e9es (envoi, suppression, paiement, identifiant) attendent ton accord, et chaque action de l'agent int\u00e9gr\u00e9 sur l'\u00e9cran aussi (ouvrir, cliquer, d\u00e9placer, d\u00e9filer, taper, appuyer sur une touche). Un refus n'est jamais ex\u00e9cut\u00e9.",
     );
     expect(SETTINGS_STRINGS.en.requireApprovalDesc).toBe(
-      "Each action on the screen of the built-in agent (open, click, move, scroll, type, press a key) waits for your agreement. A refusal is never run. The assistant and the sessions of the other tools keep their own rules.",
+      "Actions judged risky (send, delete, payment, sign-in) wait for your agreement, and so does each action on the screen of the built-in agent (open, click, move, scroll, type, press a key). A refusal is never run.",
     );
     // The name of the switch does not move.
     expect(tr("fr", "computerUseRequireApproval")).toBe("Demander confirmation avant les actions interactives");

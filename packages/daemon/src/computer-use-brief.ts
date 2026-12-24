@@ -12,6 +12,8 @@ export function buildComputerUseBrief(order: string, options: { scheduled?: bool
     "Computer Use is on: you have the `computer_*` tools of the `thinnytt` MCP server to act on this Mac yourself.",
     "Use them whenever the order needs an application, a window or a web page, without being asked to:",
     "- `computer_open_app`, `computer_open_url`: open the application or the page.",
+    "- `computer_guide`: show where a thing is with a mark on the screen, without acting; use it",
+    "  whenever the owner asks to be shown, instead of clicking for them.",
     "- `computer_find_elements`, `computer_read_ui`: read what is on screen. `computer_screenshot` returns the",
     "  path of a PNG: read that file as an image to see it.",
     "- `computer_click_element`, `computer_click`, `computer_type`, `computer_key`, `computer_scroll`,",

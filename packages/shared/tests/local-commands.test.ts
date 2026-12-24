@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   LOCAL_COMMAND_GROUPS,
+  LOCAL_COMMAND_PHRASE_TEXTS,
+  isGuideOrder,
+  localCommandIsPrefixOfLonger,
   matchLocalCommand,
   normalizeSpokenOrder,
   VOICE_APPS,
@@ -43,6 +46,19 @@ const KIND_LIST: Record<LocalCommandKind, true> = {
   double_click: true,
   right_click: true,
   stop: true,
+  fullscreen: true,
+  next_space: true,
+  previous_space: true,
+  mission_control: true,
+  show_desktop: true,
+  next_window: true,
+  minimize: true,
+  cut: true,
+  new_window: true,
+  clear_ink: true,
+  mode_guide: true,
+  mode_dry_run: true,
+  mode_live: true,
 };
 const ALL_KINDS: readonly LocalCommandKind[] = Object.keys(KIND_LIST) as LocalCommandKind[];
 
@@ -313,7 +329,7 @@ describe("matchLocalCommand", () => {
 });
 
 describe("LOCAL_COMMAND_GROUPS", () => {
-  test("holds the eight rows of the settings table", () => {
+  test("holds the nine rows of the settings table", () => {
     expect(LOCAL_COMMAND_GROUPS.map((group) => group.id)).toEqual([
       "scroll",
       "tabs",
@@ -323,6 +339,7 @@ describe("LOCAL_COMMAND_GROUPS", () => {
       "text",
       "keys",
       "pointer",
+      "mac",
     ]);
   });
 
@@ -372,5 +389,215 @@ describe("VOICE_APPS", () => {
     for (const aliases of Object.values(VOICE_APPS)) {
       expect(Object.isFrozen(aliases)).toBe(true);
     }
+  });
+});
+
+describe("the thirteen shortcuts of the Mac (D20)", () => {
+  test("the thirteen new kinds match their phrases", () => {
+    expect(matchLocalCommand("plein écran")).toEqual({ kind: "fullscreen" });
+    expect(matchLocalCommand("full screen")).toEqual({ kind: "fullscreen" });
+    expect(matchLocalCommand("bureau suivant")).toEqual({ kind: "next_space" });
+    expect(matchLocalCommand("bureau précédent")).toEqual({ kind: "previous_space" });
+    expect(matchLocalCommand("mission control")).toEqual({ kind: "mission_control" });
+    expect(matchLocalCommand("affiche le bureau")).toEqual({ kind: "show_desktop" });
+    expect(matchLocalCommand("show desktop")).toEqual({ kind: "show_desktop" });
+    expect(matchLocalCommand("fenêtre suivante")).toEqual({ kind: "next_window" });
+    expect(matchLocalCommand("next window")).toEqual({ kind: "next_window" });
+    expect(matchLocalCommand("réduis la fenêtre")).toEqual({ kind: "minimize" });
+    expect(matchLocalCommand("minimize")).toEqual({ kind: "minimize" });
+    expect(matchLocalCommand("coupe")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("cut")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("nouvelle fenêtre")).toEqual({ kind: "new_window" });
+    expect(matchLocalCommand("new window")).toEqual({ kind: "new_window" });
+    expect(matchLocalCommand("efface l'écran")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("efface")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("mode guide")).toEqual({ kind: "mode_guide" });
+    expect(matchLocalCommand("guide mode")).toEqual({ kind: "mode_guide" });
+    expect(matchLocalCommand("mode essai")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("essai à blanc")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("dry run")).toEqual({ kind: "mode_dry_run" });
+    expect(matchLocalCommand("mode normal")).toEqual({ kind: "mode_live" });
+    expect(matchLocalCommand("live mode")).toEqual({ kind: "mode_live" });
+  });
+
+  test("no older row steals coupe, efface, clear or cut: the orders of today keep their kinds", () => {
+    // Read before adding the rows: no existing pattern holds coupe, efface, clear or cut,
+    // and the older orders around them still answer their own kind.
+    expect(matchLocalCommand("coupe")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("copie")).toEqual({ kind: "copy" });
+    expect(matchLocalCommand("colle")).toEqual({ kind: "paste" });
+    expect(matchLocalCommand("clique")).toEqual({ kind: "click" });
+    expect(matchLocalCommand("efface")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("efface l'écran")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("clear the screen")).toEqual({ kind: "clear_ink" });
+    expect(matchLocalCommand("cut")).toEqual({ kind: "cut" });
+    expect(matchLocalCommand("recharge")).toEqual({ kind: "reload" });
+    expect(matchLocalCommand("stop")).toEqual({ kind: "stop" });
+  });
+
+  test("a phrase that begins a longer phrase waits longer", () => {
+    expect(localCommandIsPrefixOfLonger("descends")).toBe(true);
+    expect(localCommandIsPrefixOfLonger("descends un peu")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("recharge")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("bonjour")).toBe(false);
+  });
+
+  test("the grace holds only when a longer listed phrase builds another match", () => {
+    // "descends" begins "descends un peu", another amount: the owner may not have finished.
+    expect(localCommandIsPrefixOfLonger("descends")).toBe(true);
+    expect(localCommandIsPrefixOfLonger("monte")).toBe(true);
+    // "precedent" (back) begins "precedent onglet" and "precedent tab" (previous_tab): another kind.
+    expect(localCommandIsPrefixOfLonger("precedent")).toBe(true);
+    // A longer phrase that builds the same match does not hold the order.
+    expect(localCommandIsPrefixOfLonger("stop")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("arrete")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("encore")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("clear")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("efface")).toBe(false);
+    // "descends un peu" begins "descends un peu plus": the same amount, so the same match.
+    expect(localCommandIsPrefixOfLonger("descends un peu")).toBe(false);
+    // No match at all, or an empty order: false.
+    expect(localCommandIsPrefixOfLonger("bonjour")).toBe(false);
+    expect(localCommandIsPrefixOfLonger("")).toBe(false);
+  });
+
+  test("an order that asks to be shown runs in guide", () => {
+    expect(isGuideOrder("montre moi où est le bouton envoyer")).toBe(true);
+    expect(isGuideOrder("show me the save button")).toBe(true);
+    expect(isGuideOrder("où se trouve le menu Fichier")).toBe(true);
+    expect(isGuideOrder("how do I export a PDF")).toBe(true);
+    expect(isGuideOrder("montre le bureau")).toBe(false);
+    expect(isGuideOrder("")).toBe(false);
+  });
+});
+
+describe("LOCAL_COMMAND_PHRASE_TEXTS", () => {
+  test("holds the normalized spoken phrases of the table, longest first, without a duplicate", () => {
+    expect(Object.isFrozen(LOCAL_COMMAND_PHRASE_TEXTS)).toBe(true);
+    const seen = new Set<string>();
+    for (const phrase of LOCAL_COMMAND_PHRASE_TEXTS) {
+      expect(phrase.length).toBeGreaterThan(0);
+      expect(phrase).toBe(normalizeSpokenOrder(phrase));
+      expect(seen.has(phrase)).toBe(false);
+      seen.add(phrase);
+    }
+    for (let i = 1; i < LOCAL_COMMAND_PHRASE_TEXTS.length; i += 1) {
+      expect(LOCAL_COMMAND_PHRASE_TEXTS[i]!.length).toBeLessThanOrEqual(LOCAL_COMMAND_PHRASE_TEXTS[i - 1]!.length);
+    }
+  });
+
+  test("every phrase is accepted by the matcher, and the ones that grow hold their longer forms", () => {
+    for (const phrase of LOCAL_COMMAND_PHRASE_TEXTS) {
+      expect(matchLocalCommand(phrase)).not.toBeNull();
+    }
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends un peu");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends tout en bas");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("efface l ecran");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("plein ecran");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("mode essai");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("ouvre le terminal");
+    // The tails with plus and more are accepted by the pattern, so the list holds them too.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("descends un peu plus");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("scroll down a bit more");
+  });
+
+  test("every article and noun alternative of the tab rows is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    const qualifiers = ["suivant", "next", "precedent", "previous"];
+    for (const article of articles) {
+      for (const noun of nouns) {
+        for (const qualifier of qualifiers) {
+          const phrases = [
+            normalizeSpokenOrder(`${article}${noun} ${qualifier}`),
+            normalizeSpokenOrder(`${article}${qualifier} ${noun}`),
+          ];
+          for (const phrase of phrases) {
+            expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+            expect(matchLocalCommand(phrase)).not.toBeNull();
+          }
+        }
+      }
+    }
+    // Two shapes the review names, with the noun the English voice says.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("next tab");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("the previous tab");
+    expect(matchLocalCommand("next tab")?.kind).toBe("next_tab");
+    expect(matchLocalCommand("the previous tab")?.kind).toBe("previous_tab");
+  });
+
+  test("every number and ordinal alternative of the tab row is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    const numbers: Readonly<Record<string, number>> = { un: 1, deux: 2, trois: 3, one: 1, three: 3, "7": 7, "9": 9 };
+    const ordinals: Readonly<Record<string, number>> = { premier: 1, troisieme: 3, third: 3, ninth: 9 };
+    for (const article of articles) {
+      for (const noun of nouns) {
+        for (const [word, expected] of Object.entries(numbers)) {
+          const phrase = normalizeSpokenOrder(`${article}${noun} ${word}`);
+          expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+          expect(matchLocalCommand(phrase)).toEqual({ kind: "tab_number", number: expected });
+        }
+      }
+    }
+    for (const noun of nouns) {
+      for (const [word, expected] of Object.entries(ordinals)) {
+        const phrase = normalizeSpokenOrder(`${word} ${noun}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)).toEqual({ kind: "tab_number", number: expected });
+      }
+    }
+    // Shapes the review names.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("third tab");
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("tab trois");
+  });
+
+  test("every article and noun alternative of the reopen and last rows is listed and matched", () => {
+    const articles = ["", "l ", "le ", "la ", "les ", "the "];
+    const nouns = ["onglet", "tab"];
+    for (const verb of ["rouvre", "rouvrir", "reopen"]) {
+      for (const article of articles) {
+        for (const noun of nouns) {
+          const phrases = [
+            normalizeSpokenOrder(`${verb} ${article}${noun}`),
+            normalizeSpokenOrder(`${verb} ${article}${noun} ferme`),
+            normalizeSpokenOrder(`${verb} ${article}closed ${noun}`),
+          ];
+          for (const phrase of phrases) {
+            expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+            expect(matchLocalCommand(phrase)?.kind).toBe("reopen_tab");
+          }
+        }
+      }
+    }
+    for (const noun of nouns) {
+      for (const word of ["dernier", "last"]) {
+        const phrase = normalizeSpokenOrder(`${word} ${noun}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)?.kind).toBe("last_tab");
+      }
+    }
+    // The shape the review names.
+    expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain("reopen the tab");
+  });
+
+  test("every amount tail of the scroll rows is listed and matched", () => {
+    const tails = [
+      "", "un peu", "un peu plus", "beaucoup", "beaucoup plus",
+      "a bit", "a bit more", "a little", "a little more", "a lot", "a lot more",
+    ];
+    for (const verb of ["descend", "descends", "redescends", "monte", "scroll down", "scroll up"]) {
+      for (const tail of tails) {
+        const phrase = tail === "" ? normalizeSpokenOrder(verb) : normalizeSpokenOrder(`${verb} ${tail}`);
+        expect(LOCAL_COMMAND_PHRASE_TEXTS).toContain(phrase);
+        expect(matchLocalCommand(phrase)).not.toBeNull();
+      }
+    }
+    // The tails keep their amount, with plus and more alike.
+    expect(matchLocalCommand("descends un peu plus")).toEqual({ kind: "scroll_down", amount: "little" });
+    expect(matchLocalCommand("scroll down a bit more")).toEqual({ kind: "scroll_down", amount: "little" });
+    expect(matchLocalCommand("monte beaucoup plus")).toEqual({ kind: "scroll_up", amount: "lot" });
   });
 });

@@ -9,6 +9,7 @@ import { str, type SettingsStringKey } from "../../settingsStrings";
 /** A page of the settings. */
 export type SettingsTab =
   | "general"
+  | "readiness"
   | "appearance"
   | "voice"
   | "notifications"
@@ -39,7 +40,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   {
     id: "preferences",
     label: "groupPreferences",
-    pages: ["general", "appearance", "voice", "notifications"],
+    pages: ["general", "readiness", "appearance", "voice", "notifications"],
   },
   {
     id: "agents",
@@ -60,6 +61,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = SETTINGS_GROUPS.flatMap((gr
 /** The name of each page. */
 export const TAB_LABEL: Record<SettingsTab, SettingsStringKey> = {
   general: "tabGeneral",
+  readiness: "tabReadiness",
   appearance: "tabAppearance",
   voice: "tabVoice",
   notifications: "tabNotifications",
@@ -85,6 +87,33 @@ export const TAB_LABEL: Record<SettingsTab, SettingsStringKey> = {
  */
 const WORDS: Record<SettingsTab, readonly string[]> = {
   general: ["langue", "language", "français", "anglais", "French", "English"],
+  readiness: [
+    "préparation",
+    "preparation",
+    "readiness",
+    "prêt",
+    "ready",
+    "problème",
+    "problem",
+    "autorisation",
+    "permission",
+    "micro",
+    "microphone",
+    "accessibilité",
+    "accessibility",
+    "écran",
+    "screen",
+    "clé",
+    "key",
+    "réveil",
+    "wake",
+    "raccourci",
+    "hotkey",
+    "vérifier",
+    "check",
+    "Réglages Système",
+    "System Settings",
+  ],
   appearance: [
     "apparence",
     "appearance",

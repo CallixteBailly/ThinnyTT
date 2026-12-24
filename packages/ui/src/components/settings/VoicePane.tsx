@@ -1,4 +1,4 @@
-import React, { useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_ASSISTANT_NAME,
   LOCAL_COMMAND_GROUPS,
@@ -12,6 +12,9 @@ import {
   type ResolvedLanguage,
   type TtsDesignedVoice,
   type TtsStatus,
+  type VoiceClockName,
+  type VoiceLatencyGroupName,
+  type VoiceLatencyReport,
 } from "@thinnytt/shared";
 import { useLang, useT } from "../../i18n";
 import { api } from "../../api";
@@ -56,6 +59,7 @@ const SHORTCUT_GROUP_KEYS: Record<string, SettingsStringKey> = {
   text: "voiceShortcutsGroup_text",
   keys: "voiceShortcutsGroup_keys",
   pointer: "voiceShortcutsGroup_pointer",
+  mac: "voiceShortcutsGroup_mac",
 };
 
 /** The voices the select of the tab offers: the nine presets, then the kept ones, each with its hint. */
@@ -383,6 +387,8 @@ export const VoicePaneBody: React.FC<{
           <SettingValue isKey>{s("hotkeyValue")}</SettingValue>
         </SettingRow>
       </SettingGroup>
+
+      <VoiceLatencyCard />
     </div>
   );
 };
@@ -422,6 +428,114 @@ export const VoiceShortcutsList: React.FC = () => {
       {/* The spoken stop is a way in of its own (D12): the page says what the two words do. */}
       <SettingNote>{s("voiceShortcutsSpokenNote")}</SettingNote>
     </SettingBlock>
+  );
+};
+
+/** The rows of the card of the clocks, one by way the request began, in the order of the table (D5). */
+const LATENCY_ROWS: ReadonlyArray<{ group: VoiceLatencyGroupName; labelKey: SettingsStringKey }> = [
+  { group: "shortcut_live", labelKey: "latencyGroupShortcutLive" },
+  { group: "shortcut", labelKey: "latencyGroupShortcut" },
+  { group: "turn", labelKey: "latencyGroupTurn" },
+];
+
+/** The columns of the card, one by clock of the turn (D5). */
+const LATENCY_COLUMNS: ReadonlyArray<{ clock: VoiceClockName; labelKey: SettingsStringKey }> = [
+  { clock: "feedback", labelKey: "latencyColFeedback" },
+  { clock: "action", labelKey: "latencyColAction" },
+  { clock: "answer", labelKey: "latencyColAnswer" },
+  { clock: "done", labelKey: "latencyColDone" },
+];
+
+/**
+ * The card of the clocks at the end of the tab Voix (D5): the p50 and p95 of each clock by way
+ * the request began, over the last seven days, and the line on the tap and the hold. A daemon
+ * before this round has no route: the card keeps its empty state, without an error.
+ */
+export const VoiceLatencyCard: React.FC = () => {
+  const s = useStr();
+  const lang = useLang();
+  // Null until the daemon answered; failed, when the route is missing.
+  const [report, setReport] = useState<VoiceLatencyReport | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.getVoiceLatency(7).then(
+      (next) => {
+        if (active) setReport(next);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Nothing is claimed before the daemon answered.
+  if (!report && !failed) return null;
+  const byGroup = new Map((report?.groups ?? []).map((group) => [group.group, group]));
+  const measured = (report?.groups ?? []).reduce((sum, group) => sum + group.count, 0);
+  const since = report?.since
+    ? new Date(report.since).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US")
+    : null;
+
+  return (
+    <SettingGroup title={s("latencyTitle")}>
+      {measured === 0 ? (
+        <SettingNote>{s("latencyEmpty")}</SettingNote>
+      ) : (
+        <>
+          <SettingBlock flush>
+            <div className="set-scroll">
+              <table className="table set-table">
+                <colgroup>
+                  <col style={{ width: "32%" }} />
+                  <col style={{ width: "17%" }} />
+                  <col style={{ width: "17%" }} />
+                  <col style={{ width: "17%" }} />
+                  <col style={{ width: "17%" }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">{s("latencyTitle")}</th>
+                    {LATENCY_COLUMNS.map((column) => (
+                      <th key={column.clock} scope="col">
+                        {s(column.labelKey)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {LATENCY_ROWS.map((row) => {
+                    const group = byGroup.get(row.group);
+                    return (
+                      <tr key={row.group}>
+                        <td>
+                          {s(row.labelKey)}{" "}
+                          <span className="t-idle">{s("latencyRowN", { n: group?.count ?? 0 })}</span>
+                        </td>
+                        {LATENCY_COLUMNS.map((column) => {
+                          const clock = group?.clocks[column.clock];
+                          return (
+                            <td key={column.clock}>{clock ? `${clock.p50} / ${clock.p95}` : "-"}</td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </SettingBlock>
+          <SettingNote>
+            {since ? `${s("latencyMeasure")} ${s("latencySince", { since })}` : s("latencyMeasure")}
+          </SettingNote>
+        </>
+      )}
+      <SettingNote>{s("latencyTapHold")}</SettingNote>
+    </SettingGroup>
   );
 };
 

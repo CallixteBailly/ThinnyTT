@@ -3,10 +3,13 @@ import { marketplaceInput } from "./marketplace-routes";
 import type { MarketplaceInstallInput } from "@thinnytt/shared";
 import {
   countActions,
+  isGuideOrder,
   isReadOnlyAgent,
   isSessionVisibleInSlime,
   matchLocalCommand,
   normalizeRuleCategory,
+  readinessSentence,
+  readinessSettingsUrl,
   type AgentType,
   type JarvisActionResult,
   type JarvisMessage,
@@ -17,11 +20,13 @@ import {
   type MissionStep,
   type PendingProposal,
   type ProjectRecord,
+  type ReadinessCheckId,
   type ResolvedLanguage,
   type ScheduleRecord,
   type ScheduleTiming,
   type SessionRecord,
   type ThinnySettings,
+  type VoiceRequestMeta,
   type WorkStage,
 } from "@thinnytt/shared";
 import { summarizeTurnOutput, truncateSummary } from "./adapters/types";
@@ -86,7 +91,7 @@ import {
   type OpenAiAssistantMessage,
   type ReplyDeltaSink,
 } from "./model-stream";
-import { LocalCommandRunner } from "./local-commands-runner";
+import { LocalCommandRunner, type LocalCommandOutcome } from "./local-commands-runner";
 import { workspacePathOf, type ThinnyOrchestrator } from "./orchestrator";
 import { normalizeGoalObjective, normalizeGoalVerifyCommand } from "./harness";
 import type { OutlookMessage } from "./outlook-connector";
@@ -107,7 +112,11 @@ import {
   type SpecialistDesign,
 } from "./specialist-design";
 import { ToolLoopGuard } from "./tool-loop-guard";
+import { DECIDER_MODEL_PROMPT, type DeciderKind } from "./decider";
+import { permissionProblemOf } from "./readiness";
 import { SpokenReplies } from "./voice-echo";
+import { LiveShortcutTracker } from "./voice-shortcuts-live";
+import { VOICE_REQUEST_ID_PATTERN } from "./voice-clocks";
 
 export interface JarvisInput {
   text: string;
@@ -116,6 +125,34 @@ export interface JarvisInput {
   autonomous?: boolean;
   /** True when the reply is read on a channel outside the window: nothing of it is said aloud. */
   quiet?: boolean;
+  /** What the shell knows of the request (D3): the id, the times and how it began. Every field
+   * is optional on the wire; without a requestId nothing is opened, tracked nor stamped. */
+  voice?: VoiceRequestMeta;
+}
+
+/** How long a tracker of the live shortcuts lives after its last partial (D2). */
+const LIVE_TRACKER_TTL_MS = 30_000;
+
+/** One tracker by request while it is spoken: its timer for the next due date, and what the
+ * live runs already did, kept for the exchange written at the commit. */
+interface LiveTrackerEntry {
+  tracker: LiveShortcutTracker;
+  timer: ReturnType<typeof setTimeout> | null;
+  lastPartialAt: number;
+  language: ResolvedLanguage;
+  outcome: LocalCommandOutcome | null;
+  shortcutKind: string | null;
+}
+
+/** The voice request a turn carries, for the clocks of D4. Null outside a voice request with an id. */
+interface VoiceRunState {
+  requestId: string;
+  speechEndedAt?: number;
+  committedAt?: number;
+  orderChars: number;
+  isTurn: boolean;
+  ok: boolean;
+  model: string | null;
 }
 
 export interface JarvisReply {
@@ -209,6 +246,27 @@ const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function refused(toolName: string, error: string) {
   return { ok: false, result: { error }, action: { tool: toolName, ok: false, summary: error } };
 }
+
+/** D13: what the prompt of a "montre moi" turn says: guide, and do not act. */
+export const GUIDE_TURN_PROMPT =
+  "Guide the owner: show where the thing is with computer_guide. " +
+  "Do not act: clicks, typing and keys are refused for this turn.";
+
+/** D13: the Computer Use tools a guide turn refuses: everything that acts on the Mac. */
+const GUIDE_TURN_REFUSED_TOOLS = new Set<string>([
+  "computer_open_url",
+  "computer_open_app",
+  "computer_click",
+  "computer_click_element",
+  "computer_type",
+  "computer_key",
+  "computer_scroll",
+  "computer_batch",
+  "computer_run_command",
+]);
+
+/** The budget of tokens of one question of the decider (D15): the answer is one JSON object. */
+const DECIDER_MAX_TOKENS = 80;
 
 /** The order that asks for a day to be prepared, alone in the message ("prépare", "prepare my day"). */
 const PREPARE_REQUEST =
@@ -557,6 +615,19 @@ export class JarvisSupervisor {
   private currentQuestion: { text: string; language: ResolvedLanguage } | null = null;
   /** The runner of the spoken shortcuts, built on the first order; the rules are read again at each run. */
   private voiceShortcutsRunner: LocalCommandRunner | null = null;
+  /** The trackers of the live shortcuts (D2): one by request while it is spoken. */
+  private readonly liveTrackers = new Map<string, LiveTrackerEntry>();
+  /** The voice request this turn carries, for the clocks of D4. Null outside a voice request with an id. */
+  private voiceRun: VoiceRunState | null = null;
+  /** D13: true while the turn of a "montre moi" runs: the acting tools of Computer Use refuse. */
+  private guideTurn = false;
+  /** D8: the permission a Computer Use tool of this turn found missing, when one did. */
+  private turnPermissionProblem: ReadinessCheckId | null = null;
+
+  /** True while the turn of a "montre moi" runs (D13). */
+  public get guideTurnActive(): boolean {
+    return this.guideTurn;
+  }
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
@@ -564,6 +635,9 @@ export class JarvisSupervisor {
     this.now = options.now ?? (() => Date.now());
     this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
     this.byokKeys = options.byokKeys ?? new MemoryByokKeyStore();
+    // The readiness reads the lanes of the assistant through what Jarvis already knows (D7):
+    // a boolean, never a key nor an account.
+    orchestrator.assistantConfiguredProbe = () => this.hasAssistantModel();
   }
 
   /** Puts a store of keys in place of the one built at start. A test seam, and nothing else uses it. */
@@ -709,32 +783,167 @@ export class JarvisSupervisor {
 
   public async handleMessage(input: JarvisInput): Promise<JarvisReply> {
     const settings = this.orchestrator.db.getSettings();
+    // D13: a "montre moi" runs its turn in guide, even in live: Jarvis is told to guide and the
+    // acting tools of Computer Use are refused for that turn alone. The flag lives for the
+    // request, whatever path it takes.
+    this.guideTurn = isGuideOrder(input.text);
     // Each message counts its tool calls from zero.
     this.loopGuard.reset();
+    try {
+      return await this.handleMessageInner(input, settings);
+    } finally {
+      this.guideTurn = false;
+    }
+  }
+
+  private async handleMessageInner(input: JarvisInput, settings: ThinnySettings): Promise<JarvisReply> {
+    // D7: before a voice request the readiness asks the helper again, bounded to 300 ms; a
+    // failure of the refresh never fails the request.
+    if (input.source === "voice") {
+      await this.orchestrator.refreshReadinessSoon();
+    }
     const preferredLang =
       input.language && input.language !== "auto"
         ? input.language
         : settings.language !== "auto"
           ? settings.language
           : "auto";
-    const language = detectLanguage(input.text, preferredLang);
+    let language = detectLanguage(input.text, preferredLang);
 
-    // After a reply the microphone stays open for a follow-up, and the speakers send the reply back.
-    if (input.source === "voice" && this.spoken.echoes(input.text)) {
-      return this.ignoreEcho(input.text, language);
+    // The clocks of the voice (D3, D4): a request with an id opens its file at the entry and the
+    // text of the order stamps the transcript. Without an id the request is served as before.
+    const voiceMeta = input.source === "voice" ? input.voice : undefined;
+    const voiceRequestId = voiceMeta && VOICE_REQUEST_ID_PATTERN.test(voiceMeta.requestId) ? voiceMeta.requestId : null;
+    if (voiceRequestId && voiceMeta) {
+      this.orchestrator.voiceClocks.open(voiceRequestId, {
+        startedAt: this.now(),
+        startedBy: voiceMeta.startedBy,
+        stt: voiceMeta.stt,
+        wakeWord: voiceMeta.wakeWord,
+      });
+      this.orchestrator.voiceClocks.stamp(voiceRequestId, "transcript", voiceMeta.committedAt ?? this.now());
+      this.voiceRun = {
+        requestId: voiceRequestId,
+        speechEndedAt: voiceMeta.speechEndedAt,
+        committedAt: voiceMeta.committedAt,
+        orderChars: input.text.length,
+        isTurn: false,
+        ok: false,
+        model: null,
+      };
+      // D4, D11: the request committed and may now be acting through Computer Use; its id stays
+      // until the run ends, so the clocks `pointer` and `action` land in its file.
+      this.orchestrator.setActiveVoiceRequestId(voiceRequestId);
     }
-    // A short spoken order that is a known shortcut runs on the Mac with no model call (D2, D3).
-    // Null (a stop with no run in progress, an encore too late) goes on to the model as before.
-    if (input.source === "voice" && settings.voiceLocalCommands !== false) {
-      const shortcut = matchLocalCommand(input.text);
-      if (shortcut) {
-        const outcome = await this.runVoiceShortcut(shortcut, language, input.text, Boolean(input.quiet));
-        if (outcome) return outcome;
+
+    try {
+      // After a reply the microphone stays open for a follow-up, and the speakers send the reply back.
+      if (input.source === "voice" && this.spoken.echoes(input.text)) {
+        const echo = this.ignoreEcho(input.text, language);
+        this.voiceRunEnd("turn");
+        return echo;
+      }
+      // A short spoken order that is a known shortcut runs on the Mac with no model call (D2, D3).
+      // Null (a stop with no run in progress, an encore too late) goes on to the model as before.
+      // A request whose partials were tracked (D2) decides at the commit with its tracker: the
+      // phrases that already ran while the owner spoke are dropped (the first run wins), the
+      // remainder alone goes on to the model.
+      if (input.source === "voice" && settings.voiceLocalCommands !== false) {
+        const entry = voiceRequestId ? this.liveTrackers.get(voiceRequestId) : undefined;
+        if (entry) {
+          this.liveTrackers.delete(voiceRequestId!);
+          if (entry.timer) {
+            clearTimeout(entry.timer);
+            entry.timer = null;
+          }
+          const final = entry.tracker.onFinal(input.text, this.now());
+          if (final.run) {
+            const outcome = await this.runVoiceShortcut(final.run, language, input.text, Boolean(input.quiet));
+            if (outcome) {
+              this.voiceRunEnd("shortcut", final.run.kind);
+              return outcome;
+            }
+            // The run could not happen (a context absent): the order goes on as if nothing ran.
+          } else if (final.remainder === "") {
+            if (entry.outcome) {
+              const outcome = entry.outcome;
+              entry.outcome = null;
+              const reply = this.keepShortcutExchange(input.text, language, outcome, Boolean(input.quiet));
+              this.voiceRunEnd("shortcut", entry.shortcutKind ?? undefined);
+              return reply;
+            }
+            // A live attempt that produced nothing: the whole order goes on to the model.
+          } else {
+            input = { ...input, text: final.remainder };
+            language = detectLanguage(input.text, preferredLang);
+          }
+        } else {
+          const shortcut = matchLocalCommand(input.text);
+          if (shortcut) {
+            const outcome = await this.runVoiceShortcut(shortcut, language, input.text, Boolean(input.quiet));
+            if (outcome) {
+              this.voiceRunEnd("shortcut", shortcut.kind);
+              return outcome;
+            }
+          }
+        }
+      }
+      // D16: an order that began without the wake word and without the key is judged first: not
+      // for him, the request ends here without a turn and no model is called, and its summary of
+      // clocks counts it as ignored. Only a shell that sends the meta of the request is judged:
+      // an older shell sends no `voice` field at all and is still served by a turn, whatever it
+      // says (the round keeps the wire compatible in both directions).
+      if (
+        input.source === "voice" &&
+        input.voice !== undefined &&
+        input.voice.wakeWord !== true &&
+        input.voice.startedBy !== "hotkey_tap" &&
+        input.voice.startedBy !== "hotkey_hold"
+      ) {
+        const forMe = await this.orchestrator.decider.ask({ kind: "for_me", text: input.text, wakeWord: false, hotkey: false });
+        if (forMe.answer === false) {
+          const text = language === "en" ? "I don't think that was for me." : "Je ne crois pas que c'etait pour moi.";
+          const reply = this.finalizeReply({
+            language,
+            source: input.source,
+            replyText: text,
+            speechText: text,
+            actions: [],
+            missionId: null,
+            quiet: input.quiet,
+          });
+          if (this.voiceRun) {
+            this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "done", this.now());
+            this.voiceRunEnd("turn", undefined, true);
+          }
+          return reply;
+        }
+      }
+
+      // From here the request always ends with a turn: the clocks say so.
+      if (this.voiceRun) this.voiceRun.isTurn = true;
+      return await this.runTurn(input, language, settings);
+    } finally {
+      // The turn is over: the clock `done` is stamped and the summary written (D4). The exits
+      // before the turn (an echo, a shortcut alone) ended their run themselves.
+      if (this.voiceRun) {
+        this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "done", this.now());
+        this.voiceRunEnd("turn");
       }
     }
+  }
+
+  /**
+   * The turn itself: the history read, the message of the user stored, then the paths that
+   * answer it (a pending agreement, a slash command, the question of the name, a mission, the
+   * model, the deterministic router). The Slime comes back from thinking at the end.
+   */
+  private async runTurn(input: JarvisInput, language: ResolvedLanguage, settings: ThinnySettings): Promise<JarvisReply> {
     // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
     // the question stays the one of that request.
     if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
+    // D8: the permission this turn found missing, read again for every order.
+    this.turnPermissionProblem = null;
 
     // Read before the message is stored, so the history holds what came before it. What nothing
     // said again for ninety days goes first: it is neither recalled nor sent to the model.
@@ -844,6 +1053,7 @@ export class JarvisSupervisor {
       const streamReply = settings.ttsEnabled && settings.autoSpeakReplies && !input.quiet;
       const llmReply = await this.tryCloudLlm(input.text, language, history, remember, streamReply);
       if (llmReply) {
+        if (this.voiceRun) this.voiceRun.model = settings.jarvisProvider;
         // An agent run as the supervisor through its CLI is not an API to ask again.
         if (remember && settings.jarvisProvider !== "local-cli") {
           this.rememberExchange(input.text, llmReply.replyText, {
@@ -851,29 +1061,56 @@ export class JarvisSupervisor {
             excerpt: input.text,
           });
         }
-        return finish({
-          language,
-          source: input.source,
-          replyText: llmReply.replyText,
-          speechText: llmReply.speechText,
-          actions: llmReply.actions,
-          missionId: null,
-        });
+        return finish(
+          this.withPermissionProblem({
+            language,
+            source: input.source,
+            replyText: llmReply.replyText,
+            speechText: llmReply.speechText,
+            actions: llmReply.actions,
+            missionId: null,
+          }),
+        );
       }
 
       // Deterministic FR/EN command router (zero API keys required)
       const routed = await this.routeDeterministic(input.text, language);
-      return finish({
-        language,
-        source: input.source,
-        replyText: routed.replyText,
-        speechText: routed.speechText,
-        actions: routed.actions,
-        missionId: routed.missionId ?? null,
-      });
+      return finish(
+        this.withPermissionProblem({
+          language,
+          source: input.source,
+          replyText: routed.replyText,
+          speechText: routed.speechText,
+          actions: routed.actions,
+          missionId: routed.missionId ?? null,
+        }),
+      );
     } finally {
       this.orchestrator.setVoiceState("idle");
     }
+  }
+
+  /**
+   * D8: the reply of a turn that met a missing permission gains the sentence that says what and
+   * where, and the action that draws the button of the page of System Settings.
+   */
+  private withPermissionProblem(draft: ReplyDraft): ReplyDraft {
+    const problem = this.turnPermissionProblem;
+    if (!problem) return draft;
+    const lang: "fr" | "en" = draft.language === "en" ? "en" : "fr";
+    const sentence = readinessSentence(problem, lang);
+    const action: JarvisActionResult = {
+      tool: "open_settings",
+      ok: true,
+      summary: lang === "en" ? "Open Settings" : "Ouvrir Réglages",
+      target: problem,
+    };
+    return {
+      ...draft,
+      replyText: `${draft.replyText}\n${sentence}`.trim(),
+      speechText: `${draft.speechText} ${sentence}`.trim(),
+      actions: [...draft.actions, action],
+    };
   }
 
   /** The runner of the spoken shortcuts, built on the first order. */
@@ -888,17 +1125,189 @@ export class JarvisSupervisor {
           const settings = this.orchestrator.db.getSettings();
           return evaluateOwnerPolicy({ toolName, args, rules, standingInstruction: settings.standingInstruction });
         },
+        // D12: clear_ink and the mode shortcuts erase the marks through the same event.
+        onInk: (event) => this.orchestrator.emit({ type: "computer_use.ink", payload: event }),
+        // D10, D20: a mode is the word of the owner, read at each order and patched by the
+        // shortcuts mode_guide, mode_dry_run and mode_live.
+        mode: () => this.orchestrator.db.getSettings().computerUseMode ?? "live",
+        setComputerUseMode: (mode) => this.orchestrator.db.updateSettings({ computerUseMode: mode }),
       });
     }
     return this.voiceShortcutsRunner;
   }
 
   /**
-   * Runs a spoken shortcut and keeps the exchange in the thread like any other turn: the order
-   * stored as a message of the user, the reply through `finalizeReply`, quiet when it worked (D4:
-   * a shortcut that worked says nothing aloud, its effect is on the screen). Null when the order
-   * depends on a context that is absent: the hook above then leaves everything as it was, and the
-   * order goes on to the model exactly as before.
+   * The shortcut of a request while it is spoken (D2): the partial matched a phrase and its grace
+   * ran out. The same path as the commit decides: the settings, the owner rules, the mode of
+   * Computer Use. The live run opens no turn and writes no message of the user: what it did is
+   * kept in the tracker, and the exchange is written when the request commits. The daemon tells
+   * the clients with `voice.shortcut`, and the clocks of D4 stamp `action`.
+   */
+  private async considerVoicePartialRun(requestId: string, match: LocalCommandMatch, entry: LiveTrackerEntry): Promise<void> {
+    let outcome: LocalCommandOutcome | null = null;
+    try {
+      outcome = await this.runShortcutAction(match, entry.language);
+    } catch {
+      // A shortcut that throws while the owner still speaks loses nothing: at the commit the
+      // final order goes on as if the live run had not happened.
+      outcome = null;
+    }
+    if (this.liveTrackers.get(requestId) !== entry) return;
+    if (!outcome) return;
+    if (this.orchestrator.getVoiceState() === "thinking") {
+      this.orchestrator.setVoiceState("idle");
+    }
+    entry.outcome = outcome;
+    entry.shortcutKind = match.kind;
+    this.orchestrator.emit({
+      type: "voice.shortcut",
+      payload: { requestId, kind: match.kind, ok: outcome.ok, at: this.now() },
+    });
+    // The clocks of the live run (D4): the file opens at the first run, the action is stamped now.
+    this.orchestrator.voiceClocks.open(requestId, { startedAt: this.now() });
+    this.orchestrator.voiceClocks.stamp(requestId, "action", this.now());
+  }
+
+  /**
+   * Runs what a partial matched, at its grace or at once. The timers live here, one by tracker:
+   * the tracker itself waits for nothing.
+   */
+  public async considerVoicePartial(msg: { requestId: string; text: string; seq: number; at: number }): Promise<void> {
+    void msg.seq;
+    if (!VOICE_REQUEST_ID_PATTERN.test(msg.requestId)) return;
+    if (msg.text.trim() === "") return;
+    const settings = this.orchestrator.db.getSettings();
+    if (settings.voiceLocalCommands === false) return;
+    const now = Date.now();
+    this.sweepLiveTrackers(now);
+    let entry = this.liveTrackers.get(msg.requestId);
+    if (!entry) {
+      entry = {
+        tracker: new LiveShortcutTracker(),
+        timer: null,
+        lastPartialAt: now,
+        language: detectLanguage(msg.text, "auto"),
+        outcome: null,
+        shortcutKind: null,
+      };
+      this.liveTrackers.set(msg.requestId, entry);
+    }
+    entry.lastPartialAt = now;
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    const decision = entry.tracker.onPartial(msg.text, now);
+    if (decision.run) {
+      await this.considerVoicePartialRun(msg.requestId, decision.run, entry);
+      return;
+    }
+    if (decision.dueAt !== undefined) {
+      const delay = Math.max(0, decision.dueAt - Date.now());
+      const timer = setTimeout(() => {
+        const current = this.liveTrackers.get(msg.requestId);
+        if (current) current.timer = null;
+        void this.fireLiveDue(msg.requestId);
+      }, delay);
+      timer.unref?.();
+      entry.timer = timer;
+    }
+  }
+
+  /** The due date of a tracker came and no partial replaced it: the phrase runs. */
+  private async fireLiveDue(requestId: string): Promise<void> {
+    const entry = this.liveTrackers.get(requestId);
+    if (!entry) return;
+    const decision = entry.tracker.onTick(Date.now());
+    if (!decision.run) return;
+    await this.considerVoicePartialRun(requestId, decision.run, entry);
+  }
+
+  /** Drops the trackers that heard nothing for thirty seconds: the request is over or lost. */
+  private sweepLiveTrackers(now: number): void {
+    for (const [id, entry] of this.liveTrackers) {
+      if (now - entry.lastPartialAt <= LIVE_TRACKER_TTL_MS) continue;
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      this.liveTrackers.delete(id);
+    }
+  }
+
+  /**
+   * Runs the action of a spoken shortcut: the Slime shows the thinking during the whole action,
+   * the rules of the owner are evaluated on the server. Null when the order depends on a context
+   * that is absent (a stop with no run in progress, an encore too late). On success the state
+   * stays on thinking: the caller ends it, after the exchange is written.
+   */
+  private async runShortcutAction(shortcut: LocalCommandMatch, language: ResolvedLanguage): Promise<LocalCommandOutcome | null> {
+    const settings = this.orchestrator.db.getSettings();
+    const stateBefore = this.orchestrator.getVoiceState();
+    this.orchestrator.setVoiceState(
+      "thinking",
+      language === "en" ? `${settings.assistantName} thinking...` : `${settings.assistantName} reflechit...`,
+    );
+    try {
+      const outcome = await this.voiceShortcuts().run(shortcut, language);
+      if (!outcome) {
+        // The order goes on to the model exactly as before: the state goes back where it was.
+        this.orchestrator.setVoiceState(stateBefore);
+        return null;
+      }
+      return outcome;
+    } catch (error) {
+      // Every exit that did not reach the restore above, a throw first of all, puts the state
+      // back where it was.
+      if (this.orchestrator.getVoiceState() === "thinking") {
+        this.orchestrator.setVoiceState(stateBefore);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Keeps the exchange of a shortcut in the thread like any other turn: the order stored as a
+   * message of the user, the reply through `finalizeReply`, quiet when it worked (D4: a shortcut
+   * that worked says nothing aloud, its effect is on the screen).
+   */
+  private keepShortcutExchange(orderText: string, language: ResolvedLanguage, outcome: LocalCommandOutcome, quiet: boolean): JarvisReply {
+    // The clock `action` of the shortcut path (D4): the helper acknowledged the command. When the
+    // action already ran while the owner spoke, the live stamp wins (the first stamp of a clock).
+    if (this.voiceRun) {
+      this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "action", this.now());
+    }
+    const userMsg = this.orchestrator.db.addJarvisMessage({
+      role: "user",
+      source: "voice",
+      language,
+      text: orderText,
+      speechText: null,
+      actions: [],
+      missionId: null,
+    });
+    this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
+    try {
+      return this.finalizeReply({
+        language,
+        source: "voice",
+        replyText: outcome.replyText,
+        speechText: outcome.speechText,
+        actions: [outcome.action],
+        missionId: null,
+        // Quiet follows the channel (a reply read elsewhere says nothing) as well as the outcome
+        // (D4: a shortcut that worked says nothing aloud).
+        quiet: quiet || outcome.ok,
+      });
+    } finally {
+      this.orchestrator.setVoiceState("idle");
+    }
+  }
+
+  /**
+   * Runs a spoken shortcut at the commit and keeps the exchange in the thread. Null when the
+   * order depends on a context that is absent: the hook above then leaves everything as it was,
+   * and the order goes on to the model exactly as before.
    */
   private async runVoiceShortcut(
     shortcut: LocalCommandMatch,
@@ -906,56 +1315,32 @@ export class JarvisSupervisor {
     orderText: string,
     quiet: boolean,
   ): Promise<JarvisReply | null> {
-    const settings = this.orchestrator.db.getSettings();
-    // The Slime shows the thinking during the whole shortcut: an app that opens, a scroll with its
-    // look of the screen, last longer than the state should flicker for. Wrapped whole: this hook
-    // sits outside the try of `handleMessage`, so a shortcut that throws would leave the Slime in
-    // thinking until the next turn.
-    const stateBefore = this.orchestrator.getVoiceState();
-    try {
-      this.orchestrator.setVoiceState(
-        "thinking",
-        language === "en" ? `${settings.assistantName} thinking...` : `${settings.assistantName} reflechit...`,
-      );
-      const outcome = await this.voiceShortcuts().run(shortcut, language);
-      if (!outcome) {
-        // The order goes on to the model exactly as before: the state goes back where it was.
-        this.orchestrator.setVoiceState(stateBefore);
-        return null;
-      }
-      const userMsg = this.orchestrator.db.addJarvisMessage({
-        role: "user",
-        source: "voice",
-        language,
-        text: orderText,
-        speechText: null,
-        actions: [],
-        missionId: null,
-      });
-      this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
-      try {
-        return this.finalizeReply({
-          language,
-          source: "voice",
-          replyText: outcome.replyText,
-          speechText: outcome.speechText,
-          actions: [outcome.action],
-          missionId: null,
-          // Quiet follows the channel (a reply read elsewhere says nothing) as well as the outcome
-          // (D4: a shortcut that worked says nothing aloud).
-          quiet: quiet || outcome.ok,
-        });
-      } finally {
-        this.orchestrator.setVoiceState("idle");
-      }
-    } finally {
-      // Every exit that did not reach one of the restores above, a throw first of all, puts the
-      // state back where it was. The paths above left "idle" or handed the order to the model;
-      // the guard keeps this from fighting what they set.
-      if (this.orchestrator.getVoiceState() === "thinking") {
-        this.orchestrator.setVoiceState(stateBefore);
-      }
-    }
+    const outcome = await this.runShortcutAction(shortcut, language);
+    if (!outcome) return null;
+    return this.keepShortcutExchange(orderText, language, outcome, quiet);
+  }
+
+  /**
+   * Closes the clocks of the voice request: the summary of kind shortcut or turn (D4). Once and
+   * only once by request; the exits before the turn call it with their own kind. An order the
+   * decider dropped as not for him ends with ignored true (D16).
+   */
+  private voiceRunEnd(kind: "shortcut" | "turn", shortcutKind?: string, ignored?: boolean): void {
+    const run = this.voiceRun;
+    if (!run) return;
+    this.voiceRun = null;
+    // The request is over: Computer Use no longer stamps its clocks (D4, D11).
+    this.orchestrator.setActiveVoiceRequestId(null);
+    this.orchestrator.voiceClocks.end(run.requestId, {
+      speechEndedAt: run.speechEndedAt,
+      committedAt: run.committedAt,
+      kind,
+      shortcutKind,
+      orderChars: run.orderChars,
+      model: run.model,
+      ok: run.ok,
+      ...(ignored ? { ignored: true } : {}),
+    });
   }
 
   /**
@@ -981,6 +1366,12 @@ export class JarvisSupervisor {
     });
 
     this.orchestrator.emit({ type: "jarvis.message", payload: jarvisMsg });
+
+    // The first non-empty text of the reply stamps the clock `answer` of the voice request (D4).
+    if (this.voiceRun && params.replyText.trim() !== "") {
+      this.voiceRun.ok = true;
+      this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "answer", this.now());
+    }
 
     const settings = this.orchestrator.db.getSettings();
     if (!params.quiet && settings.ttsEnabled && settings.autoSpeakReplies) {
@@ -1469,6 +1860,35 @@ export class JarvisSupervisor {
     return lent ?? refused(toolName, "Unknown tool");
   }
 
+  /**
+   * D8: remembers the permission a Computer Use tool of this turn found missing, read from the
+   * text of its error. The reply of the turn then says what and where.
+   */
+  private notePermissionProblem(errorText: string): void {
+    if (!errorText) return;
+    const problem = permissionProblemOf(errorText);
+    if (problem) this.turnPermissionProblem = problem;
+  }
+
+  /**
+   * D8: the fact the model reads on a Computer Use answer that failed: when the error names a
+   * permission, the fact names it in English with the page of System Settings that grants it.
+   */
+  private permissionNote(result: unknown): unknown {
+    if (result && typeof result === "object" && "error" in result) {
+      const errorText = String((result as { error?: unknown }).error ?? "");
+      const problem = permissionProblemOf(errorText);
+      if (problem) {
+        const url = readinessSettingsUrl(problem);
+        return {
+          ...(result as Record<string, unknown>),
+          note: `The macOS permission ${problem.replace("_", " ")} is missing for ThinnyTT${url ? `: its System Settings page is ${url}` : ""}.`,
+        };
+      }
+    }
+    return result;
+  }
+
   // Tool Registry
 
   public async handleThinnyTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
@@ -1502,6 +1922,16 @@ export class JarvisSupervisor {
           action: { tool: toolName, ok: false, summary: verdict.reason },
         };
       }
+    }
+    // D13: a "montre moi" turn guides. The acting tools of Computer Use are refused for that
+    // turn alone; the read-only ones (read the screen, find elements, guide marks) still run.
+    if (this.guideTurn && GUIDE_TURN_REFUSED_TOOLS.has(toolName)) {
+      const error = "Guide mode: this turn shows where the thing is, it does not act (guide_mode).";
+      return {
+        ok: false,
+        result: { refused: true, reason: "guide_mode", error },
+        action: { tool: toolName, ok: false, summary: error },
+      };
     }
     // Policy lives in the server, not only the prompt: owner rules are enforced deterministically.
     const rules = this.orchestrator.db.listRules();
@@ -1930,9 +2360,10 @@ export class JarvisSupervisor {
 
         case "computer_status": {
           const status = await this.orchestrator.computerUse.getStatus();
+          if (!status.available) this.notePermissionProblem(status.error ?? "");
           return {
             ok: status.available,
-            result: status,
+            result: this.permissionNote(status),
             action: {
               tool: toolName,
               ok: status.available,
@@ -1944,10 +2375,11 @@ export class JarvisSupervisor {
         case "computer_batch": {
           const req = computerBatchFromTool(args);
           const res = await this.orchestrator.computerUse.executeBatch(req);
+          if (!res.ok) this.notePermissionProblem(res.error ?? "");
           return {
             ok: res.ok,
             // The steps that could not be read are named, so the model sees where it went wrong.
-            result: req.dropped.length > 0 ? { ...res, dropped: req.dropped } : res,
+            result: req.dropped.length > 0 ? { ...res, dropped: req.dropped } : this.permissionNote(res),
             action: {
               tool: toolName,
               ok: res.ok,
@@ -1963,6 +2395,7 @@ export class JarvisSupervisor {
         case "computer_read_ui":
         case "computer_find_elements":
         case "computer_click_element":
+        case "computer_guide":
         case "computer_screenshot":
         case "computer_open_app":
         case "computer_open_url":
@@ -1979,9 +2412,10 @@ export class JarvisSupervisor {
             };
           }
           const res = await this.orchestrator.computerUse.executeAction(req);
+          if (!res.ok) this.notePermissionProblem(res.error ?? "");
           return {
             ok: res.ok,
-            result: res.ok ? res.data : { error: res.error },
+            result: res.ok ? res.data : this.permissionNote({ error: res.error }),
             action: {
               tool: toolName,
               ok: res.ok,
@@ -4303,8 +4737,11 @@ export class JarvisSupervisor {
     ];
   }
 
-  /** The prompt of a request: its stable part first, so a provider that caches by prefix reuses it. */
-  private buildSystemPrompt(language: ResolvedLanguage, facts: readonly string[]): string {
+  /**
+   * The prompt of a request: its stable part first, so a provider that caches by prefix reuses
+   * it. Public for the tests of the guide turn: the sentence it gains is the one the plan pins.
+   */
+  public buildSystemPrompt(language: ResolvedLanguage, facts: readonly string[]): string {
     const sections: string[] = [buildStablePrompt(this.assistantName(), language, facts)];
     const settings = this.orchestrator.db.getSettings();
     const activeRules = this.orchestrator.db.listRules().filter((r) => r.enabled);
@@ -4341,6 +4778,10 @@ export class JarvisSupervisor {
       sections.push(
         `Waiting for a yes from the user: ${pending.what} (id: ${pending.id}). Do not run it before the user agrees.`,
       );
+    }
+    // D13: the turn of a "montre moi" guides, even in live: the acting tools refuse themselves.
+    if (this.guideTurn) {
+      sections.push(GUIDE_TURN_PROMPT);
     }
     return sections.join("\n\n");
   }
@@ -4775,6 +5216,15 @@ export class JarvisSupervisor {
    */
   public askModelText(system: string, user: string, maxTokens: number): Promise<string | null> {
     return this.askModel(system, user, maxTokens);
+  }
+
+  /**
+   * The lane of the decider (D15): one question of the decider, asked on the route of the chat
+   * without tools, 80 tokens at most. Null when no model is configured or the request failed:
+   * the decider then keeps its local answer.
+   */
+  public askDecider(kind: DeciderKind, facts: string): Promise<string | null> {
+    return this.askModel(DECIDER_MODEL_PROMPT, `[${kind}] ${facts}`, DECIDER_MAX_TOKENS);
   }
 
   /**
