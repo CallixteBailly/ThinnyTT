@@ -39,6 +39,16 @@ static void ThinnyOpenExternalURL(NSString *rawURL) {
     [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
+/// Opens one exact page of System Settings (D8, R20): the address comes from the table below,
+/// never from the console, so the scheme is always the one of the pages of permissions.
+static void ThinnyOpenSystemSettingsPage(NSString *rawURL) {
+    NSURL *url = [NSURL URLWithString:rawURL];
+    if (![url.scheme.lowercaseString isEqualToString:@"x-apple.systempreferences"]) {
+        return;
+    }
+    [[NSWorkspace sharedWorkspace] openURL:url];
+}
+
 static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
 
 @implementation MainWindowController
@@ -340,6 +350,25 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
         }
     } else if ([action isEqualToString:@"openExternal"]) {
         ThinnyOpenExternalURL(ThinnySafeString(body[@"url"], @""));
+    } else if ([action isEqualToString:@"openSettingsPage"]) {
+        // A page of System Settings for a permission of the readiness (D8, R20): only the four
+        // ids are accepted, each mapped to ONE exact address. Anything else is ignored, and the
+        // console never sends an address.
+        NSString *checkId = ThinnySafeString(body[@"check"], @"");
+        static NSDictionary<NSString *, NSString *> *pages = nil;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            pages = @{
+                @"accessibility": @"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                @"screen_recording": @"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+                @"microphone": @"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+                @"speech_recognition": @"x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition",
+            };
+        });
+        NSString *page = pages[checkId] ?: @"";
+        if (page.length > 0) {
+            ThinnyOpenSystemSettingsPage(page);
+        }
     } else if ([action isEqualToString:@"pickFolder"]) {
         // The page asks for a folder of the Mac: the panel of the system, folders alone, opened as
         // a sheet of the window. The choice goes back to the page under the id of its request.

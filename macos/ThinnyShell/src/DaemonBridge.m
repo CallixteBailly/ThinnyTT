@@ -3,6 +3,11 @@
 static NSString * const kThinnyDefaultHost = @"127.0.0.1";
 static const NSInteger kThinnyDefaultPort = 47321;
 
+// Epoch milliseconds (Unix): the unit the daemon keeps the voice clocks in (D2, D4).
+static uint64_t ThinnyNowMs(void) {
+    return (uint64_t)([[NSDate date] timeIntervalSince1970] * 1000.0);
+}
+
 @interface DaemonBridge () <NSURLSessionWebSocketDelegate>
 @property (nonatomic, assign, readwrite) NSInteger daemonPort;
 @property (nonatomic, copy, readwrite, nullable) NSString *daemonToken;
@@ -574,15 +579,11 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     return [NSURL URLWithString:urlStr];
 }
 
-- (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle {
+// One payload over the socket, dropped without an error when it is not connected.
+- (void)sendSocketJSON:(NSDictionary *)payload {
     if (!self.wsTask || !self.isConnected) {
         return;
     }
-    NSDictionary *payload = @{
-        @"type": @"voice.state",
-        @"state": state ?: @"idle",
-        @"subtitle": subtitle ?: @""
-    };
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
     if (!jsonData) {
         return;
@@ -595,6 +596,64 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     [self.wsTask sendMessage:msg completionHandler:^(NSError * _Nullable error) {
         (void)error;
     }];
+}
+
+- (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle {
+    NSDictionary *payload = @{
+        @"type": @"voice.state",
+        @"state": state ?: @"idle",
+        @"subtitle": subtitle ?: @""
+    };
+    [self sendSocketJSON:payload];
+}
+
+- (void)sendVoicePartial:(NSString *)text requestId:(NSString *)requestId seq:(NSInteger)seq {
+    if (requestId.length == 0) {
+        return;
+    }
+    NSDictionary *payload = @{
+        @"type": @"voice.partial",
+        @"requestId": requestId,
+        @"text": text ?: @"",
+        @"seq": @(seq),
+        @"at": @(ThinnyNowMs())
+    };
+    [self sendSocketJSON:payload];
+}
+
+- (void)sendVoiceClock:(NSString *)clock requestId:(NSString *)requestId {
+    if (requestId.length == 0 || clock.length == 0) {
+        return;
+    }
+    NSDictionary *payload = @{
+        @"type": @"voice.clock",
+        @"requestId": requestId,
+        @"clock": clock,
+        @"at": @(ThinnyNowMs())
+    };
+    [self sendSocketJSON:payload];
+}
+
+// The readiness of the shell (D7). One post, no retry: an older daemon answers 404 and the
+// route is simply not there.
+- (void)postShellReadiness:(NSDictionary *)readiness {
+    if (![readiness isKindOfClass:[NSDictionary class]]) {
+        return;
+    }
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/shell/readiness" method:@"POST" body:readiness];
+    NSURLSessionDataTask *task = [self.httpSession dataTaskWithRequest:req
+                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        (void)data;
+        if (error || ![response isKindOfClass:[NSHTTPURLResponse class]]) {
+            return;
+        }
+        NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+        if (status == 404) {
+            return;   // an older daemon: nothing to do, never retried
+        }
+        (void)status;
+    }];
+    [task resume];
 }
 
 - (NSMutableURLRequest *)authorizedRequestForPath:(NSString *)path method:(NSString *)method body:(nullable NSDictionary *)body {
@@ -690,9 +749,24 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     }];
 }
 
+// The fields of the voice meta (D3) that ride along in a body. Every field is optional for the
+// daemon: what the meta does not carry stays out.
+static void ThinnyAddVoiceMeta(NSMutableDictionary *body, NSDictionary *meta) {
+    if (!meta) {
+        return;
+    }
+    for (NSString *key in @[@"requestId", @"speechEndedAt", @"committedAt", @"startedBy", @"stt", @"wakeWord"]) {
+        id value = meta[key];
+        if (value != nil) {
+            body[key] = value;
+        }
+    }
+}
+
 - (void)sendJarvisMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
+                     meta:(nullable NSDictionary *)meta
                completion:(void (^ _Nullable)(NSDictionary * _Nullable response, NSError * _Nullable error))completion {
     NSMutableDictionary *body = [NSMutableDictionary dictionary];
     body[@"text"] = text ?: @"";
@@ -700,6 +774,7 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     if (language.length > 0) {
         body[@"language"] = language;
     }
+    ThinnyAddVoiceMeta(body, meta);
     NSURLRequest *req = [self authorizedRequestForPath:@"/api/jarvis/message" method:@"POST" body:body];
     [self performJSONRequest:req completion:completion];
 }
@@ -745,6 +820,7 @@ didOpenWithProtocol:(nullable NSString *)protocol {
 
 - (void)transcribeCloudAudio:(NSData *)wavData
                     language:(nullable NSString *)language
+                        meta:(nullable NSDictionary *)meta
                   completion:(void (^)(NSString * _Nullable transcript, NSError * _Nullable error))completion {
     NSString *b64 = [wavData base64EncodedStringWithOptions:0];
     NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -754,6 +830,7 @@ didOpenWithProtocol:(nullable NSString *)protocol {
     if (language.length > 0) {
         body[@"language"] = language;
     }
+    ThinnyAddVoiceMeta(body, meta);
     NSURLRequest *req = [self authorizedRequestForPath:@"/api/voice/transcribe" method:@"POST" body:body];
     [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
         if (error || !json) {

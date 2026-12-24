@@ -44,6 +44,10 @@
 @property (nonatomic, assign) NSUInteger standbyReturnToken;
 @property (nonatomic, copy, nullable) NSString *lastFinalTranscriptKey;
 @property (nonatomic, assign) NSTimeInterval lastFinalTranscriptAt;
+// The readiness of the shell (D7): posted again every 60 s, and whether the microphone was
+// open just before, so a request that ends posts the readiness whatever closed it.
+@property (nonatomic, strong, nullable) NSTimer *readinessTimer;
+@property (nonatomic, assign) BOOL voiceWasListening;
 @end
 
 @implementation AppDelegate
@@ -78,19 +82,42 @@
         [weakSelf handleVoiceToggle];
     };
     [self.hotkeyManager registerOptionSpaceHotkey];
+    // The readiness of the shell (D7) asks the hotkey to its manager.
+    self.voiceController.hotkeyManager = self.hotkeyManager;
 
     [self setupStatusBarItem];
     [self.slimeController showSlime];
     [self refreshMenuItems];
 
     [self.daemonBridge start];
+
+    // The readiness of the shell (D7): at the start, when the app comes back to the front,
+    // after each voice request, and every 60 s.
+    [self postShellReadinessNow];
+    self.readinessTimer = [NSTimer scheduledTimerWithTimeInterval:60.0
+                                                           target:self
+                                                         selector:@selector(postShellReadinessNow)
+                                                         userInfo:nil
+                                                          repeats:YES];
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    [self.readinessTimer invalidate];
+    self.readinessTimer = nil;
     [self.voiceController stopListeningAndCommit:NO];
     [self.voiceController stopSpeaking];
     [self.hotkeyManager unregisterHotkey];
     [self.daemonBridge stopManagedDaemon];
+}
+
+// The readiness of the shell (D7): one post, no retry. An older daemon answers 404 and it is
+// dropped by the bridge.
+- (void)postShellReadinessNow {
+    [self.daemonBridge postShellReadiness:[self.voiceController readiness]];
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    [self postShellReadinessNow];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
@@ -543,7 +570,8 @@
         }
         return;
     }
-    [self.voiceController toggleListening];
+    // The tap and the hold (D1): the order begins at the press and the key is watched.
+    [self.voiceController beginHotkeyRequest];
 }
 
 - (void)handleLanguageToggle {
@@ -581,9 +609,13 @@
     [self.mainWindowController notifyWebVoiceState:@"thinking" transcript:trimmed];
 
     __weak typeof(self) weakSelf = self;
+    // The meta of the voice request (D3) rides with an order that was spoken. The controller
+    // keeps it until the next request begins, so a cloud transcription carries its own.
+    NSDictionary *voiceMeta = [source isEqualToString:@"voice"] ? self.voiceController.lastRequestMeta : nil;
     [self.daemonBridge sendJarvisMessage:trimmed
                                 language:self.latestSettings.language
                                   source:source
+                                    meta:voiceMeta
                               completion:^(NSDictionary * _Nullable response, NSError * _Nullable error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) {
@@ -722,7 +754,13 @@
 #pragma mark - VoiceControllerDelegate
 
 - (void)voiceController:(VoiceController *)controller didChangeState:(NSString *)state {
+    BOOL wasListening = self.voiceWasListening;
+    self.voiceWasListening = [state isEqualToString:@"listening"];
     [self publishVoiceState:state subtitle:nil];
+    if (wasListening && ![state isEqualToString:@"listening"]) {
+        // A voice request is over, whatever ended it (D7): the readiness is posted again.
+        [self postShellReadinessNow];
+    }
     if ([state isEqualToString:@"listening"]) {
         [self.slimeController updateJarvisDisplayText:@"..." isLiveTranscript:YES];
         if (self.webVoiceCaptureActive) {
@@ -753,6 +791,22 @@
     }
 }
 
+// The partial with its request (D2): it goes to the daemon as soon as it changes, so the
+// shortcuts run while the order is still being spoken.
+- (void)voiceController:(VoiceController *)controller
+ didPartialTranscript:(NSString *)transcript
+             requestId:(NSString *)requestId
+                    seq:(NSInteger)seq {
+    [self.daemonBridge sendVoicePartial:transcript requestId:requestId seq:seq];
+}
+
+// The one clock the shell alone sees (D4): the Slime left listening.
+- (void)voiceController:(VoiceController *)controller
+               didClock:(NSString *)clock
+              requestId:(NSString *)requestId {
+    [self.daemonBridge sendVoiceClock:clock requestId:requestId];
+}
+
 - (void)voiceController:(VoiceController *)controller didFinalTranscript:(NSString *)transcript {
     if (self.webVoiceCaptureActive) {
         self.webVoiceCaptureActive = NO;
@@ -781,6 +835,7 @@
     [self.slimeController updateJarvisDisplayText:message isLiveTranscript:NO];
     // The failure is said once: the microphone is not brought back to fail the same way again
     self.standbyReturnToken += 1;
+    [self postShellReadinessNow];
     if (self.webVoiceCaptureActive) {
         self.webVoiceCaptureActive = NO;
         [self.mainWindowController notifyWebVoiceEventType:@"error" text:nil error:message];
