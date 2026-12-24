@@ -77,7 +77,7 @@ describe("the column of the settings, mounted", () => {
     } finally {
       console.error = original;
     }
-    expect(host.querySelectorAll(".settings-tab")).toHaveLength(18);
+    expect(host.querySelectorAll(".settings-tab")).toHaveLength(19);
     expect(host.querySelectorAll(".settings-nav-heading")).toHaveLength(4);
     expect(host.querySelector('[aria-current="page"]')?.id).toBe("settings-tab-usage");
     expect(said.filter((line) => line.includes("same key"))).toEqual([]);
