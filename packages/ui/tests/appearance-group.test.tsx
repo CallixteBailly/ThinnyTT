@@ -59,7 +59,7 @@ describe("The colours of the console on the page Apparence", () => {
 
   test("show the four light themes and the five dark ones, each by a picture of its own theme", () => {
     const html = render();
-    // The themes alone: under them the six chibis are radios of their own gallery.
+    // The themes alone: under them the ten chibis are radios of their own gallery.
     const themes = html.slice(0, html.indexOf(">Chibi<"));
     expect((themes.match(/role="radio"/g) ?? []).length).toBe(9);
     expect((themes.match(/role="radiogroup"/g) ?? []).length).toBe(2);

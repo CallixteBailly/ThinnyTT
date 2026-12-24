@@ -1,4 +1,4 @@
-import type { AvatarId, SlimeMood } from "@thinnytt/shared";
+import type { AvatarId, DrawnAvatarId, SlimeMood } from "@thinnytt/shared";
 
 /**
  * The figures of the console, as paths for an SVG: the same chibis the shell draws in Core
@@ -36,7 +36,7 @@ export interface ChibiPart {
 
 /** The paths of a chibi drawn in code, for one frame. */
 export interface ChibiPaths {
-  id: Exclude<AvatarId, "sprout">;
+  id: DrawnAvatarId;
   /** The outline of the body. */
   body: string;
   /** What stands on the body: the ears, the antenna ball of the robot. */

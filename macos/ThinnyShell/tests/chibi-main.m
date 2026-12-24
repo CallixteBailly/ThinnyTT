@@ -3,16 +3,21 @@
 #import "ThinnySlime.h"
 #import "ThinnyChibi.h"
 #import "ThinnyChibiArt.h"
+#include <errno.h>
 #include <math.h>
+#include <poll.h>
+#include <unistd.h>
 
 // Drives the chibis, line by line: one command per line of stdin, fields separated by a tab, one line
-// of stdout per answer. The checks (on the keys of the gestures, on the sheets of the pack, on what
-// each chibi really draws) are written here, on the geometry really used, so a test reads their
-// verdict and not the constants. The same commands render images for eyes to see: the chibis by
-// mood, a gesture frame by frame, a sheet of the pack.
+// of stdout per answer. The checks (on the keys of the gestures, on the sheets of the packs, on what
+// each chibi and each mark really draws) are written here, on the geometry really used, so a test
+// reads their verdict and not the constants. The same commands render images for eyes to see: the
+// chibis by mood, a gesture frame by frame, a sheet of a pack, the eight states of a pack moment by
+// moment.
 //
-// The probe takes no argument. The folder of the pack comes from the environment (THINNY_CHIBI_PACK)
-// or from the command "pack".
+// The probe takes no argument. The folder of the packs comes from the environment (THINNY_CHIBI_PACK):
+// a folder a chibi in it, named by its identifier (packages/ui/public/chibis), or from the command
+// "packs".
 
 static const CGFloat kSquare = 128.0;
 // No move from one key of a gesture to the next lasts longer, unless the pose is held.
@@ -20,9 +25,12 @@ static const NSTimeInterval kMoveLimit = 0.2;
 // The room taken by the strokes around a path: the outline of the bodies, and the wider tail of the cat.
 static const CGFloat kOutlineRoom = 1.25;
 static const CGFloat kTailRoom = 4.5;
-// A chibi covers more pixels than this at rest, and two of them differ by more than this.
-static const NSInteger kInkedLeast = 1500;
+// A chibi covers more pixels than this in a mood, and two of them differ by more than this. The least
+// is under the puddle of the smallest pack, mid-melt (the King Slime in standby covers 1479).
+static const NSInteger kInkedLeast = 1000;
 static const NSInteger kInkedApart = 80;
+// What a state shows in the images and the checks of ink: this many seconds into the mood.
+static const NSTimeInterval kInto = 0.9;
 
 static NSArray<NSString *> *const kMoods = @[
     @"idle", @"working", @"thinking", @"speaking", @"needs_approval", @"error", @"standby", @"listening"
@@ -30,7 +38,8 @@ static NSArray<NSString *> *const kMoods = @[
 // The chibis drawn in code, the Slime first.
 static NSArray<NSString *> *const kDrawn = @[ @"slime", @"cat", @"robot", @"ghost", @"bunny" ];
 
-static ThinnyChibiPack *ThinnyPack;
+// The packs loaded, by the identifier of their chibi.
+static NSMutableDictionary<NSString *, ThinnyChibiPack *> *ThinnyPacks;
 
 static NSDictionary *ThinnyJSON(NSString *text) {
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
@@ -40,6 +49,41 @@ static NSDictionary *ThinnyJSON(NSString *text) {
 
 static NSString *ThinnyRectText(CGRect rect) {
     return [NSString stringWithFormat:@"%.4f %.4f %.4f %.4f", rect.origin.x, rect.origin.y, rect.size.width, rect.size.height];
+}
+
+// Numbers on one line, four decimals each, separated by a space.
+static NSString *ThinnyNumbers(NSArray<NSNumber *> *numbers) {
+    NSMutableArray<NSString *> *words = [NSMutableArray array];
+    for (NSNumber *number in numbers) {
+        [words addObject:[NSString stringWithFormat:@"%.4f", number.doubleValue]];
+    }
+    return [words componentsJoinedByString:@" "];
+}
+
+static NSString *ThinnyMarkWord(ThinnyChibiMark mark) {
+    switch (mark) {
+        case ThinnyChibiMarkThink:
+            return @"think";
+        case ThinnyChibiMarkSpeak:
+            return @"speak";
+        case ThinnyChibiMarkAsk:
+            return @"ask";
+        case ThinnyChibiMarkError:
+            return @"error";
+        case ThinnyChibiMarkSleep:
+            return @"sleep";
+        default:
+            return @"none";
+    }
+}
+
+static ThinnyChibiMark ThinnyMarkOf(NSString *word) {
+    for (NSInteger mark = ThinnyChibiMarkNone; mark <= ThinnyChibiMarkSleep; mark += 1) {
+        if ([ThinnyMarkWord((ThinnyChibiMark)mark) isEqualToString:word ?: @""]) {
+            return (ThinnyChibiMark)mark;
+        }
+    }
+    return ThinnyChibiMarkNone;
 }
 
 #pragma mark - The keys of the gestures
@@ -188,31 +232,29 @@ static NSString *ThinnyDrawnFits(void) {
     return faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "];
 }
 
-// A figure in the square, as the menus and the view draw it at rest: the frame of a sheet for the
-// pack, a body and its face for the others.
-static void ThinnyDrawFigure(CGContextRef ctx, NSString *chibi, NSString *mood, CGFloat audio) {
+// What a chibi shows in a mood, this many seconds into it, as the view draws it: a chibi of the packs
+// on the frame of the sheet of its mood with its mark over it; one drawn in code at rest, its face
+// saying the mood, and the letters of sleep in standby.
+static void ThinnyDrawState(CGContextRef ctx, NSString *chibi, NSString *mood, NSTimeInterval into, CGFloat audio) {
     ThinnySlimeTone tone = ThinnySlimeLookForMood(mood).body;
-    ThinnyChibiInfo *info = ThinnyChibiInfoFor(chibi);
-    if (info.sheets) {
-        NSString *sheet = @"idle";
-        NSInteger frame = [mood isEqualToString:@"working"] ? 4 : 0;
-        if ([mood isEqualToString:@"standby"]) {
-            sheet = @"death";
-            frame = MAX(0, [ThinnyPack frameCountOfSheet:sheet] - 1);
-        }
-        [ThinnyPack drawSheet:sheet frame:frame inContext:ctx tone:tone];
-        return;
+    ThinnyChibiMark mark = ThinnyChibiMarkFor(chibi, mood);
+    ThinnyChibiPack *pack = ThinnyPacks[chibi];
+    if (pack) {
+        ThinnyChibiStateFrame state = ThinnyChibiStateFrameAt(chibi, mood, 0.0, into, ThinnyChibiRestScale(chibi));
+        [pack drawSheet:ThinnyChibiSheetOfRole(chibi, state.role) frame:state.frame scale:state.scale inContext:ctx tone:tone];
+    } else {
+        ThinnyChibiShape *shape = [[ThinnyChibiShape alloc] initWithChibi:chibi centre:ThinnyChibiCentre breathe:0.0 sway:0.0];
+        BOOL hears = [mood isEqualToString:@"listening"] || audio > 0.0;
+        ThinnyChibiArtDrawStood(ctx, shape, ThinnyChibiRest(), mood, tone, 0.0, CGPointZero, 0.9, (float)audio, hears);
     }
-    ThinnyChibiShape *shape = [[ThinnyChibiShape alloc] initWithChibi:info.identifier centre:ThinnyChibiCentre breathe:0.0 sway:0.0];
-    BOOL hears = [mood isEqualToString:@"listening"] || audio > 0.0;
-    ThinnyChibiArtDrawStood(ctx, shape, ThinnyChibiRest(), mood, tone, 0.0, CGPointZero, 0.9, (float)audio, hears);
+    ThinnyChibiArtDrawMark(ctx, mark, ThinnyChibiMarkFrameAt(mark, into), ThinnyChibiMarkSeat(chibi, mark));
 }
 
-// The chibis the checks and the images cover: all of them when the pack is loaded, the drawn ones otherwise.
+// The chibis the checks and the images cover: all of them when their sheets are there, the drawn ones otherwise.
 static NSArray<NSString *> *ThinnyShown(void) {
     NSMutableArray<NSString *> *chibis = [NSMutableArray array];
     for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
-        if (info.sheets && [ThinnyPack frameCountOfSheet:@"idle"] == 0) {
+        if (info.sheets && !ThinnyPacks[info.identifier]) {
             continue;
         }
         [chibis addObject:info.identifier];
@@ -220,8 +262,60 @@ static NSArray<NSString *> *ThinnyShown(void) {
     return chibis;
 }
 
-// What each chibi covers at rest, mood by mood: its pixels, whether each draws enough to be seen,
-// and whether two of them could be told apart.
+// The chibis whose sheets are there.
+static NSArray<NSString *> *ThinnyLoaded(void) {
+    NSMutableArray<NSString *> *chibis = [NSMutableArray array];
+    for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
+        if (ThinnyPacks[info.identifier]) {
+            [chibis addObject:info.identifier];
+        }
+    }
+    return chibis;
+}
+
+// A context of `side` points on each side, clear, its origin at the bottom left corner.
+static CGContextRef ThinnyBitmap(NSInteger width, NSInteger height, NSColor *background) {
+    CGContextRef ctx = CGBitmapContextCreate(NULL, (size_t)width, (size_t)height, 8, 0,
+                                             [NSColorSpace sRGBColorSpace].CGColorSpace,
+                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    if (ctx && background) {
+        CGContextSetFillColorWithColor(ctx, background.CGColor);
+        CGContextFillRect(ctx, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height));
+    }
+    return ctx;
+}
+
+// The pixels drawn in a context, and how many lie outside the square of 128 points at its centre.
+static void ThinnyInkOf(CGContextRef ctx, NSInteger *inked, NSInteger *outside) {
+    NSInteger width = (NSInteger)CGBitmapContextGetWidth(ctx);
+    NSInteger height = (NSInteger)CGBitmapContextGetHeight(ctx);
+    const uint8_t *bytes = CGBitmapContextGetData(ctx);
+    NSInteger count = 0;
+    NSInteger escaped = 0;
+    NSInteger margin = (width - (NSInteger)kSquare) / 2;
+    for (NSInteger row = 0; row < height; row += 1) {
+        for (NSInteger column = 0; column < width; column += 1) {
+            if (bytes[(row * width + column) * 4 + 3] == 0) {
+                continue;
+            }
+            count += 1;
+            // The rows of a bitmap are counted from its top, the square from its bottom: the
+            // margin is the same on both sides, so the square is found either way.
+            if (column < margin || column >= width - margin || row < margin || row >= height - margin) {
+                escaped += 1;
+            }
+        }
+    }
+    if (inked) {
+        *inked = count;
+    }
+    if (outside) {
+        *outside = escaped;
+    }
+}
+
+// What each chibi covers in each mood: its pixels, whether each draws enough to be seen, and
+// whether two of them could be told apart.
 static NSArray<NSString *> *ThinnyInked(void) {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     NSMutableArray<NSString *> *faults = [NSMutableArray array];
@@ -229,10 +323,8 @@ static NSArray<NSString *> *ThinnyInked(void) {
     NSInteger side = (NSInteger)kSquare;
     for (NSString *chibi in ThinnyShown()) {
         for (NSString *mood in kMoods) {
-            CGContextRef ctx = CGBitmapContextCreate(NULL, (size_t)side, (size_t)side, 8, 0,
-                                                     [NSColorSpace sRGBColorSpace].CGColorSpace,
-                                                     kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-            ThinnyDrawFigure(ctx, chibi, mood, 0.0);
+            CGContextRef ctx = ThinnyBitmap(side, side, nil);
+            ThinnyDrawState(ctx, chibi, mood, kInto, 0.0);
             const uint8_t *bytes = CGBitmapContextGetData(ctx);
             NSInteger count = 0;
             NSMutableData *mask = [NSMutableData dataWithCapacity:(NSUInteger)(side * side)];
@@ -269,23 +361,33 @@ static NSArray<NSString *> *ThinnyInked(void) {
     return lines;
 }
 
-#pragma mark - The pack
+#pragma mark - The packs
 
-static NSString *ThinnyLoadPack(NSString *folder) {
-    ThinnyPack = [[ThinnyChibiPack alloc] initWithFolder:folder];
-    if (!ThinnyPack) {
-        return @"missing";
+// Reads a pack a chibi from the folder: a folder a chibi in it, named by its identifier.
+static NSString *ThinnyLoadPacks(NSString *folder) {
+    ThinnyPacks = [NSMutableDictionary dictionary];
+    NSMutableArray<NSString *> *loaded = [NSMutableArray array];
+    NSMutableArray<NSString *> *missing = [NSMutableArray array];
+    for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
+        if (!info.sheets) {
+            continue;
+        }
+        ThinnyChibiPack *pack = [[ThinnyChibiPack alloc] initWithIdentifier:info.identifier
+                                                                      folder:[folder stringByAppendingPathComponent:info.identifier]];
+        if (pack) {
+            [ThinnyChibiPack registerPack:pack];
+            ThinnyPacks[info.identifier] = pack;
+            [loaded addObject:info.identifier];
+        } else {
+            [missing addObject:info.identifier];
+        }
     }
-    NSMutableArray<NSString *> *counts = [NSMutableArray array];
-    for (NSString *sheet in ThinnyChibiSheets()) {
-        [counts addObject:[NSString stringWithFormat:@"%@=%ld", sheet, (long)[ThinnyPack frameCountOfSheet:sheet]]];
-    }
-    return [@"loaded " stringByAppendingString:[counts componentsJoinedByString:@" "]];
+    return [NSString stringWithFormat:@"loaded %@ missing %@", [loaded componentsJoinedByString:@" "], [missing componentsJoinedByString:@" "]];
 }
 
 // The drawn pixels of a frame, in the square of 128 points, at a scale.
-static CGRect ThinnyFrameInView(NSString *sheet, CGRect bounds, CGFloat scale) {
-    CGRect cell = ThinnyChibiSheetCellRectInViewAt(sheet, scale);
+static CGRect ThinnyFrameInView(NSString *chibi, NSString *sheet, CGRect bounds, CGFloat scale) {
+    CGRect cell = ThinnyChibiSheetCellRectInViewAt(chibi, sheet, scale);
     // The rows of a cell are counted from its top; the view from its bottom.
     return CGRectMake(CGRectGetMinX(cell) + CGRectGetMinX(bounds) * scale,
                       CGRectGetMaxY(cell) - CGRectGetMaxY(bounds) * scale,
@@ -293,60 +395,69 @@ static CGRect ThinnyFrameInView(NSString *sheet, CGRect bounds, CGFloat scale) {
                       CGRectGetHeight(bounds) * scale);
 }
 
-// Whether every drawn pixel of every frame of every sheet stands inside the square of 128 points,
-// and how many frames were read.
+// Whether every drawn pixel of every frame of every sheet of every pack stands inside the square of
+// 128 points, and how many frames were read.
 static NSString *ThinnyPackFits(void) {
-    if (!ThinnyPack) {
-        return @"nopack 0";
-    }
     CGRect square = CGRectMake(0.0, 0.0, kSquare, kSquare);
     NSMutableArray<NSString *> *faults = [NSMutableArray array];
     NSInteger drawn = 0;
-    for (NSString *sheet in ThinnyChibiSheets()) {
-        NSInteger frames = [ThinnyPack frameCountOfSheet:sheet];
-        CGFloat scale = ThinnyChibiSheetInfoFor(sheet).scale;
-        if (frames == 0) {
-            [faults addObject:[NSString stringWithFormat:@"%@ missing", sheet]];
-            continue;
-        }
-        for (NSInteger index = 0; index < frames; index += 1) {
-            CGRect bounds = [ThinnyPack drawnBoundsOfSheet:sheet frame:index];
-            if (CGRectIsNull(bounds)) {
-                [faults addObject:[NSString stringWithFormat:@"%@ %ld empty", sheet, (long)index]];
+    for (NSString *chibi in ThinnyLoaded()) {
+        ThinnyChibiPack *pack = ThinnyPacks[chibi];
+        for (NSString *sheet in ThinnyChibiSheets(chibi)) {
+            NSInteger frames = [pack frameCountOfSheet:sheet];
+            CGFloat scale = ThinnyChibiSheetInfoFor(chibi, sheet).scale;
+            if (frames == 0) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %@ missing", chibi, sheet]];
                 continue;
             }
-            drawn += 1;
-            if (!CGRectContainsRect(square, ThinnyFrameInView(sheet, bounds, scale))) {
-                [faults addObject:[NSString stringWithFormat:@"%@ %ld", sheet, (long)index]];
+            for (NSInteger index = 0; index < frames; index += 1) {
+                CGRect bounds = [pack drawnBoundsOfSheet:sheet frame:index];
+                if (CGRectIsNull(bounds)) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %ld empty", chibi, sheet, (long)index]];
+                    continue;
+                }
+                drawn += 1;
+                if (!CGRectContainsRect(square, ThinnyFrameInView(chibi, sheet, bounds, scale))) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %ld", chibi, sheet, (long)index]];
+                }
             }
         }
     }
     if (drawn == 0) {
         [faults addObject:@"nothing drawn"];
     }
+    if (faults.count > 6) {
+        faults = [[faults subarrayWithRange:NSMakeRange(0, 6)] mutableCopy];
+        [faults addObject:@"..."];
+    }
     return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)drawn];
 }
 
-// Whether every frame stands inside the square through each clip of the pack, the zoom included.
-static NSString *ThinnyZoomFits(void) {
-    if (!ThinnyPack) {
-        return @"nopack 0";
-    }
+// Whether every frame stands inside the square through each clip of each pack, the sheet joining its
+// size from the size of rest.
+static NSString *ThinnyClipFits(void) {
     CGRect square = CGRectMake(0.0, 0.0, kSquare, kSquare);
     NSMutableArray<NSString *> *faults = [NSMutableArray array];
     NSInteger checked = 0;
-    for (NSString *clip in ThinnyChibiInfoFor(@"sprout").clips) {
-        NSString *sheet = ThinnyChibiSheetForClip(clip);
-        NSTimeInterval duration = ThinnyChibiClipDuration(@"sprout", clip);
-        for (NSTimeInterval elapsed = 0.0; elapsed < duration; elapsed += 1.0 / 60.0) {
-            CGRect bounds = [ThinnyPack drawnBoundsOfSheet:sheet frame:ThinnyChibiSheetFrame(sheet, elapsed, NO)];
-            if (CGRectIsNull(bounds)) {
+    for (NSString *chibi in ThinnyLoaded()) {
+        ThinnyChibiPack *pack = ThinnyPacks[chibi];
+        CGFloat rest = ThinnyChibiRestScale(chibi);
+        for (NSString *clip in ThinnyChibiInfoFor(chibi).clips) {
+            NSString *sheet = ThinnyChibiSheetForClip(chibi, clip);
+            if (!sheet) {
                 continue;
             }
-            checked += 1;
-            CGRect inView = ThinnyFrameInView(sheet, bounds, ThinnyChibiSheetScaleAt(sheet, elapsed, duration));
-            if (!CGRectContainsRect(square, inView)) {
-                [faults addObject:[NSString stringWithFormat:@"%@ %.2f", clip, elapsed]];
+            NSTimeInterval duration = ThinnyChibiClipDuration(chibi, clip);
+            for (NSTimeInterval elapsed = 0.0; elapsed < duration; elapsed += 1.0 / 60.0) {
+                CGRect bounds = [pack drawnBoundsOfSheet:sheet frame:ThinnyChibiSheetFrame(chibi, sheet, elapsed, NO)];
+                if (CGRectIsNull(bounds)) {
+                    continue;
+                }
+                checked += 1;
+                CGRect inView = ThinnyFrameInView(chibi, sheet, bounds, ThinnyChibiSheetScaleAt(chibi, sheet, elapsed, rest));
+                if (!CGRectContainsRect(square, inView)) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %.2f", chibi, clip, elapsed]];
+                }
             }
         }
     }
@@ -364,9 +475,9 @@ static CGRect ThinnyConsoleFrame(void) {
     return CGRectMake(24.0, 30.0, 88.0, 84.0);
 }
 
-// Whether every chibi stands inside the frame of the console at rest: the five drawn in code,
-// breathing, and every frame of every sheet of the pack at its scale. The splat of the attack
-// passes the frame on the left, and on that side alone.
+// Whether every chibi stands inside the frame of the console: the five drawn in code, breathing,
+// and every frame of every sheet of every pack at its scale, the sheet of the attack alone excepted
+// (the one gesture of a pack that splashes: it may pass the frame).
 static NSString *ThinnyFrameFits(void) {
     CGRect frame = ThinnyConsoleFrame();
     NSMutableArray<NSString *> *faults = [NSMutableArray array];
@@ -379,25 +490,25 @@ static NSString *ThinnyFrameFits(void) {
             }
         }
     }
-    if (!ThinnyPack) {
-        return [NSString stringWithFormat:@"nopack %ld", (long)checked];
-    }
-    for (NSString *sheet in ThinnyChibiSheets()) {
-        NSInteger frames = [ThinnyPack frameCountOfSheet:sheet];
-        for (NSInteger index = 0; index < frames; index += 1) {
-            CGRect bounds = [ThinnyPack drawnBoundsOfSheet:sheet frame:index];
-            if (CGRectIsNull(bounds)) {
-                [faults addObject:[NSString stringWithFormat:@"%@ %ld empty", sheet, (long)index]];
-                continue;
-            }
-            checked += 1;
-            CGRect inView = ThinnyFrameInView(sheet, bounds, ThinnyChibiSheetInfoFor(sheet).scale);
-            // The left of the attack is let pass: the room is widened there, not the figure.
-            CGRect room = [sheet isEqualToString:@"attack"]
-                ? CGRectMake(CGRectGetMinX(frame) - kSquare, CGRectGetMinY(frame), CGRectGetWidth(frame) + kSquare, CGRectGetHeight(frame))
-                : frame;
-            if (!CGRectContainsRect(room, inView)) {
-                [faults addObject:[NSString stringWithFormat:@"%@ %ld", sheet, (long)index]];
+    for (NSString *chibi in ThinnyLoaded()) {
+        ThinnyChibiPack *pack = ThinnyPacks[chibi];
+        NSString *attack = ThinnyChibiSheetOfRole(chibi, ThinnyChibiSheetRoleAct);
+        for (NSString *sheet in ThinnyChibiSheets(chibi)) {
+            NSInteger frames = [pack frameCountOfSheet:sheet];
+            for (NSInteger index = 0; index < frames; index += 1) {
+                CGRect bounds = [pack drawnBoundsOfSheet:sheet frame:index];
+                if (CGRectIsNull(bounds)) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %ld empty", chibi, sheet, (long)index]];
+                    continue;
+                }
+                checked += 1;
+                CGRect inView = ThinnyFrameInView(chibi, sheet, bounds, ThinnyChibiSheetInfoFor(chibi, sheet).scale);
+                if ([sheet isEqualToString:attack]) {
+                    continue;
+                }
+                if (!CGRectContainsRect(frame, inView)) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %ld", chibi, sheet, (long)index]];
+                }
             }
         }
     }
@@ -408,18 +519,61 @@ static NSString *ThinnyFrameFits(void) {
     return [NSString stringWithFormat:@"%@ %ld", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "], (long)checked];
 }
 
-#pragma mark - Images for eyes
-
-static CGContextRef ThinnyBitmap(NSInteger width, NSInteger height, NSColor *background) {
-    CGContextRef ctx = CGBitmapContextCreate(NULL, (size_t)width, (size_t)height, 8, 0,
-                                             [NSColorSpace sRGBColorSpace].CGColorSpace,
-                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    if (ctx && background) {
-        CGContextSetFillColorWithColor(ctx, background.CGColor);
-        CGContextFillRect(ctx, CGRectMake(0.0, 0.0, (CGFloat)width, (CGFloat)height));
+// How many pixels the mark of a mood draws on its own, this many seconds into the mood, and whether
+// every move of every mark stays inside the square: every mark of every pack is drawn alone in a
+// square with room around it, at eighty moments of its first four seconds.
+static NSArray<NSString *> *ThinnyMarks(void) {
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSMutableArray<NSString *> *faults = [NSMutableArray array];
+    NSInteger side = 3 * (NSInteger)kSquare;
+    for (NSString *chibi in ThinnyLoaded()) {
+        for (NSString *mood in kMoods) {
+            ThinnyChibiMark mark = ThinnyChibiMarkFor(chibi, mood);
+            CGPoint anchor = ThinnyChibiMarkSeat(chibi, mark);
+            NSInteger shown = 0;
+            for (NSInteger step = 0; step <= 80; step += 1) {
+                NSTimeInterval into = step * 0.05;
+                CGContextRef ctx = ThinnyBitmap(side, side, nil);
+                CGContextTranslateCTM(ctx, kSquare, kSquare);
+                ThinnyChibiArtDrawMark(ctx, mark, ThinnyChibiMarkFrameAt(mark, into), anchor);
+                NSInteger inked = 0, outside = 0;
+                ThinnyInkOf(ctx, &inked, &outside);
+                CGContextRelease(ctx);
+                if (outside > 0) {
+                    [faults addObject:[NSString stringWithFormat:@"%@ %@ %.2f outside", chibi, mood, into]];
+                }
+                if (inked > 0) {
+                    shown += 1;
+                }
+            }
+            // A mark is shown at some moments and not at others (the exclamation blinks); a mark that
+            // is never shown is not drawn at all.
+            BOOL moving = mark != ThinnyChibiMarkNone;
+            if (moving && shown == 0) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %@ never", chibi, mood]];
+            }
+            if (!moving && shown != 0) {
+                [faults addObject:[NSString stringWithFormat:@"%@ %@ always", chibi, mood]];
+            }
+            [lines addObject:[NSString stringWithFormat:@"markshown\t%@\t%@\t%ld", chibi, mood, (long)shown]];
+        }
     }
-    return ctx;
+    [lines addObject:[NSString stringWithFormat:@"markverdict\t%@", faults.count == 0 ? @"ok" : [faults componentsJoinedByString:@" "]]];
+    return lines;
 }
+
+// The pixels the mark of a mood draws on its own, this many seconds into the mood.
+static NSInteger ThinnyMarkInk(NSString *chibi, NSString *mood, NSTimeInterval into) {
+    ThinnyChibiMark mark = ThinnyChibiMarkFor(chibi, mood);
+    CGContextRef ctx = ThinnyBitmap((NSInteger)kSquare, (NSInteger)kSquare, nil);
+    ThinnyChibiArtDrawMark(ctx, mark, ThinnyChibiMarkFrameAt(mark, into), ThinnyChibiMarkSeat(chibi, mark));
+    NSInteger inked = 0;
+    ThinnyInkOf(ctx, &inked, NULL);
+    CGContextRelease(ctx);
+    return inked;
+}
+
+#pragma mark - Images for eyes
 
 static BOOL ThinnyWritePNG(CGContextRef ctx, NSString *path) {
     CGImageRef image = CGBitmapContextCreateImage(ctx);
@@ -466,8 +620,8 @@ static NSColor *ThinnyShade(uint32_t tone) {
     return ThinnyChibiArtColor((ThinnySlimeTone)tone, 1.0);
 }
 
-// Every chibi by every mood, on a light wallpaper and on a dark one: two images, the second one
-// named with "-dark".
+// Every chibi by every mood, this many seconds into it, on a light wallpaper and on a dark one: two
+// images, the second one named with "-dark".
 static NSArray<NSString *> *ThinnyGrid(NSString *path) {
     NSArray<NSString *> *chibis = ThinnyShown();
     CGFloat label = 96.0;
@@ -491,7 +645,7 @@ static NSArray<NSString *> *ThinnyGrid(NSString *path) {
             ThinnyLabel(ctx, mood, CGPointMake(4.0, top + kSquare - 6.0 - 14.0), ground[1]);
             [chibis enumerateObjectsUsingBlock:^(NSString *chibi, NSUInteger column, BOOL *stop) {
                 ThinnyTile(ctx, CGRectMake(label + kSquare * column, top, kSquare, kSquare), ^(CGContextRef inside) {
-                    ThinnyDrawFigure(inside, chibi, mood, 0.0);
+                    ThinnyDrawState(inside, chibi, mood, kInto, 0.0);
                 });
             }];
         }];
@@ -535,16 +689,17 @@ static NSArray<NSString *> *ThinnyStrips(NSString *folder) {
     return lines;
 }
 
-// Every frame of a sheet of the pack, recoloured as it is at work, eight on a row.
-static NSString *ThinnyStripOfSheet(NSString *sheet, NSString *path) {
-    if (!ThinnyPack) {
+// Every frame of a sheet of a pack, recoloured as it is at work, eight on a row.
+static NSString *ThinnyStripOfSheet(NSString *chibi, NSString *sheet, NSString *path) {
+    ThinnyChibiPack *pack = ThinnyPacks[chibi];
+    if (!pack) {
         return @"nopack";
     }
-    NSInteger frames = [ThinnyPack frameCountOfSheet:sheet];
+    NSInteger frames = [pack frameCountOfSheet:sheet];
     if (frames == 0) {
         return @"missing";
     }
-    NSInteger perRow = (NSInteger)ThinnyChibiSheetInfoFor(sheet).perRow;
+    NSInteger perRow = (NSInteger)ThinnyChibiSheetInfoFor(chibi, sheet).perRow;
     NSInteger rows = (NSInteger)ceil((CGFloat)frames / (CGFloat)perRow);
     CGContextRef ctx = ThinnyBitmap(perRow * (NSInteger)kSquare, rows * (NSInteger)kSquare, ThinnyShade(0x5b6470));
     for (NSInteger index = 0; index < frames; index += 1) {
@@ -552,7 +707,7 @@ static NSString *ThinnyStripOfSheet(NSString *sheet, NSString *path) {
         NSInteger row = index / perRow;
         CGRect tile = CGRectMake(kSquare * column, kSquare * (rows - row - 1), kSquare, kSquare);
         ThinnyTile(ctx, tile, ^(CGContextRef inside) {
-            [ThinnyPack drawSheet:sheet frame:index inContext:inside tone:ThinnySlimeLookForMood(@"working").body];
+            [pack drawSheet:sheet frame:index inContext:inside tone:ThinnySlimeLookForMood(@"working").body];
         });
     }
     BOOL written = ThinnyWritePNG(ctx, path);
@@ -560,18 +715,73 @@ static NSString *ThinnyStripOfSheet(NSString *sheet, NSString *path) {
     return [NSString stringWithFormat:@"%@ %d", path, written];
 }
 
+// The eight states of a pack moment by moment: a row a state, twelve moments from its start to its
+// third second, on the wallpaper of the desktop. What the floating chibi draws, read as a film.
+static NSString *ThinnyStateStrip(NSString *chibi, NSString *path) {
+    NSArray<NSNumber *> *moments = @[ @0.0, @0.15, @0.3, @0.5, @0.75, @1.0, @1.25, @1.5, @1.75, @2.0, @2.5, @3.0 ];
+    CGFloat label = 112.0;
+    CGFloat head = 20.0;
+    NSInteger width = (NSInteger)(label + kSquare * moments.count);
+    NSInteger height = (NSInteger)(head + kSquare * kMoods.count);
+    CGContextRef ctx = ThinnyBitmap(width, height, ThinnyShade(0x5b6470));
+    [moments enumerateObjectsUsingBlock:^(NSNumber *moment, NSUInteger column, BOOL *stop) {
+        ThinnyLabel(ctx, [NSString stringWithFormat:@"%@ s", moment], CGPointMake(label + kSquare * column + 4.0, (CGFloat)height - 15.0), ThinnyShade(0xf3f1ea));
+    }];
+    [kMoods enumerateObjectsUsingBlock:^(NSString *mood, NSUInteger row, BOOL *stop) {
+        CGFloat top = kSquare * (kMoods.count - row - 1);
+        ThinnyChibiMark mark = ThinnyChibiMarkFor(chibi, mood);
+        ThinnyLabel(ctx, mark == ThinnyChibiMarkNone ? mood : [NSString stringWithFormat:@"%@ (%@)", mood, ThinnyMarkWord(mark)],
+                    CGPointMake(4.0, top + kSquare - 6.0 - 14.0), ThinnyShade(0xf3f1ea));
+        [moments enumerateObjectsUsingBlock:^(NSNumber *moment, NSUInteger column, BOOL *stop) {
+            ThinnyTile(ctx, CGRectMake(label + kSquare * column, top, kSquare, kSquare), ^(CGContextRef inside) {
+                ThinnyDrawState(inside, chibi, mood, moment.doubleValue, 0.0);
+            });
+        }];
+    }];
+    BOOL written = ThinnyWritePNG(ctx, path);
+    CGContextRelease(ctx);
+    return [NSString stringWithFormat:@"%@ %d", path, written];
+}
+
 #pragma mark - main
+
+// Everything written to the standard input, up to its end. Read through poll rather than through
+// NSFileHandle: a pipe that nothing was written to yet, or that a runner hands over non-blocking,
+// is waited for and not an error.
+static NSData *ThinnyReadInput(void) {
+    NSMutableData *input = [NSMutableData data];
+    struct pollfd descriptor = { STDIN_FILENO, POLLIN, 0 };
+    char buffer[65536];
+    for (;;) {
+        int ready = poll(&descriptor, 1, -1);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        ssize_t count = read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count > 0) {
+            [input appendBytes:buffer length:(NSUInteger)count];
+        } else if (!(count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))) {
+            // The end of the input (nothing left to read), or an error that waiting will not fix.
+            break;
+        }
+    }
+    return input;
+}
 
 int main(void) {
     @autoreleasepool {
         ThinnySetInterfaceLanguage(@"fr");
         ThinnySetAssistantName(@"Jarvis");
         NSString *fromEnvironment = [[NSProcessInfo processInfo] environment][@"THINNY_CHIBI_PACK"];
+        ThinnyPacks = [NSMutableDictionary dictionary];
         if (fromEnvironment.length > 0) {
-            ThinnyLoadPack(fromEnvironment);
+            ThinnyLoadPacks(fromEnvironment);
         }
 
-        NSData *all = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
+        NSData *all = ThinnyReadInput();
         NSString *source = [[NSString alloc] initWithData:all encoding:NSUTF8StringEncoding] ?: @"";
         NSMutableArray<NSString *> *out = [NSMutableArray array];
 
@@ -584,6 +794,7 @@ int main(void) {
             NSString *second = parts.count > 1 ? parts[1] : @"";
             NSString *third = parts.count > 2 ? parts[2] : @"";
             NSString *fourth = parts.count > 3 ? parts[3] : @"";
+            NSString *fifth = parts.count > 4 ? parts[4] : @"";
 
             if ([command isEqualToString:@"lang"]) {
                 ThinnySetInterfaceLanguage(second);
@@ -598,7 +809,7 @@ int main(void) {
             } else if ([command isEqualToString:@"name"]) {
                 [out addObject:ThinnyChibiName(second)];
             } else if ([command isEqualToString:@"clipname"]) {
-                [out addObject:ThinnyChibiClipName(second)];
+                [out addObject:ThinnyChibiClipName(second, third)];
             } else if ([command isEqualToString:@"word"]) {
                 [out addObject:[NSString stringWithFormat:@"%@\t%@", ThinnyChibiWord(), ThinnyChibiAnimationWord()]];
             } else if ([command isEqualToString:@"id"]) {
@@ -621,19 +832,6 @@ int main(void) {
                 ThinnySlimeState *before = [ThinnySlimeState fromDictionary:ThinnyJSON(second)];
                 ThinnySlimeState *after = [ThinnySlimeState fromDictionary:ThinnyJSON(third)];
                 [out addObject:ThinnyChibiEventBetween(before, after) ?: @"-"];
-            } else if ([command isEqualToString:@"sheets"]) {
-                for (NSString *sheet in ThinnyChibiSheets()) {
-                    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
-                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f\t%.0f %.0f\t%ld\t%.0f %.0f\t%.0f %.0f\t%.4f", sheet, (long)info.frames,
-                                    info.fps, info.cell.width, info.cell.height, (long)info.perRow, info.sheet.width, info.sheet.height,
-                                    info.pivot.x, info.pivot.y, info.scale]];
-                }
-            } else if ([command isEqualToString:@"sheetfor"]) {
-                [out addObject:ThinnyChibiSheetForClip(second) ?: @"-"];
-            } else if ([command isEqualToString:@"framerect"]) {
-                [out addObject:ThinnyRectText(ThinnyChibiSheetFrameRect(second, third.integerValue))];
-            } else if ([command isEqualToString:@"cellinview"]) {
-                [out addObject:ThinnyRectText(ThinnyChibiSheetCellRectInView(second))];
             } else if ([command isEqualToString:@"keysverdict"]) {
                 for (NSString *clip in ThinnyChibiInfoFor(@"slime").clips) {
                     [out addObject:[NSString stringWithFormat:@"%@ %@", clip, ThinnyVerdict(clip)]];
@@ -643,8 +841,6 @@ int main(void) {
                 CGRect covered = ThinnyCovered(second, pose, parts.count > 5 ? parts[5].doubleValue : 0.0);
                 [out addObject:[NSString stringWithFormat:@"%.2f %.2f %.2f %.2f %.2f %.2f | %@ | top %.2f left %.2f", pose.dx, pose.dy, pose.sx, pose.sy,
                                 pose.rotate, pose.sway, ThinnyRectText(covered), CGRectGetMaxY(covered), CGRectGetMinX(covered)]];
-            } else if ([command isEqualToString:@"frame"]) {
-                [out addObject:[NSString stringWithFormat:@"%ld", (long)ThinnyChibiSheetFrame(second, third.doubleValue, [fourth isEqualToString:@"1"])]];
             } else if ([command isEqualToString:@"tint"]) {
                 ThinnySlimeTone tone = (ThinnySlimeTone)strtoul(second.UTF8String, NULL, 16);
                 ThinnyChibiTint tint = ThinnyChibiTintFor(tone);
@@ -658,19 +854,82 @@ int main(void) {
                                         tint.rgb[value][0], tint.rgb[value][1], tint.rgb[value][2]]];
                 }
                 [out addObject:[entries componentsJoinedByString:@" "]];
-            } else if ([command isEqualToString:@"pack"]) {
-                [out addObject:ThinnyLoadPack(second)];
-            } else if ([command isEqualToString:@"packbounds"]) {
-                CGRect bounds = [ThinnyPack drawnBoundsOfSheet:second frame:third.integerValue];
-                [out addObject:CGRectIsNull(bounds) ? @"null" : ThinnyRectText(bounds)];
+            } else if ([command isEqualToString:@"packs"]) {
+                [out addObject:ThinnyLoadPacks(second)];
+            } else if ([command isEqualToString:@"sheets"]) {
+                for (NSString *sheet in ThinnyChibiSheets(second)) {
+                    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(second, sheet);
+                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f\t%.0f %.0f\t%ld\t%.0f %.0f\t%.0f %.0f\t%.4f", sheet, (long)info.frames,
+                                    info.fps, info.cell.width, info.cell.height, (long)info.perRow, info.sheet.width, info.sheet.height,
+                                    info.pivot.x, info.pivot.y, info.scale]];
+                }
+            } else if ([command isEqualToString:@"sheetfor"]) {
+                [out addObject:ThinnyChibiSheetForClip(second, third) ?: @"-"];
+            } else if ([command isEqualToString:@"framerect"]) {
+                [out addObject:ThinnyRectText(ThinnyChibiSheetFrameRect(second, third, fourth.integerValue))];
+            } else if ([command isEqualToString:@"cellinview"]) {
+                [out addObject:ThinnyRectText(ThinnyChibiSheetCellRectInView(second, third))];
+            } else if ([command isEqualToString:@"frame"]) {
+                [out addObject:[NSString stringWithFormat:@"%ld", (long)ThinnyChibiSheetFrame(second, third, fourth.doubleValue, [fifth isEqualToString:@"1"])]];
+            } else if ([command isEqualToString:@"scale"]) {
+                [out addObject:[NSString stringWithFormat:@"%.4f", ThinnyChibiSheetScaleAt(second, third, fourth.doubleValue, fifth.doubleValue)]];
+            } else if ([command isEqualToString:@"restscale"]) {
+                [out addObject:[NSString stringWithFormat:@"%.4f", ThinnyChibiRestScale(second)]];
+            } else if ([command isEqualToString:@"states"]) {
+                for (NSString *mood in kMoods) {
+                    ThinnyChibiState state = ThinnyChibiStateFor(mood);
+                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f\t%.4f\t%@", mood, (long)state.role, state.rate, state.replay, ThinnyMarkWord(state.mark)]];
+                }
+            } else if ([command isEqualToString:@"stateframe"]) {
+                ThinnyChibiStateFrame state = ThinnyChibiStateFrameAt(second, third, fourth.doubleValue, fifth.doubleValue, parts.count > 5 ? parts[5].doubleValue : ThinnyChibiRestScale(second));
+                [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%.4f", ThinnyChibiSheetOfRole(second, state.role), (long)state.frame, state.scale]];
+            } else if ([command isEqualToString:@"mark"]) {
+                [out addObject:ThinnyMarkWord(ThinnyChibiMarkFor(second, third))];
+            } else if ([command isEqualToString:@"anchor"]) {
+                CGPoint anchor = ThinnyChibiMarkAnchor(second);
+                [out addObject:[NSString stringWithFormat:@"%.4f %.4f", anchor.x, anchor.y]];
+            } else if ([command isEqualToString:@"seat"]) {
+                CGPoint seat = ThinnyChibiMarkSeat(second, ThinnyMarkOf(third));
+                [out addObject:[NSString stringWithFormat:@"%.4f %.4f", seat.x, seat.y]];
+            } else if ([command isEqualToString:@"markframe"]) {
+                ThinnyChibiMark mark = ThinnyMarkOf(second);
+                ThinnyChibiMarkFrame frame = ThinnyChibiMarkFrameAt(mark, third.doubleValue);
+                NSMutableArray<NSString *> *letters = [NSMutableArray array];
+                for (NSInteger index = 0; index < frame.letterCount; index += 1) {
+                    [letters addObject:[NSString stringWithFormat:@"%.4f %.4f %.4f %.4f", frame.letters[index].x, frame.letters[index].y,
+                                        frame.letters[index].size, frame.letters[index].alpha]];
+                }
+                [out addObject:[NSString stringWithFormat:@"%d\t%.4f\t%.4f %.4f %.4f\t%ld\t%.4f %.4f %.4f\t%ld\t%@", frame.shown, frame.lift,
+                                frame.dots[0], frame.dots[1], frame.dots[2], (long)frame.barCount, frame.bars[0], frame.bars[1], frame.bars[2],
+                                (long)frame.letterCount, [letters componentsJoinedByString:@";"]]];
+            } else if ([command isEqualToString:@"markgeometry"]) {
+                // Every number of the geometry of the marks, in the order of AVATAR_MARK of the shared package.
+                [out addObject:ThinnyNumbers(@[
+                    @(ThinnyChibiMarkBubble.width), @(ThinnyChibiMarkBubble.height), @(ThinnyChibiMarkBubbleStroke),
+                    @(ThinnyChibiMarkTailFrom), @(ThinnyChibiMarkTailTo), @(ThinnyChibiMarkTailTip.x), @(ThinnyChibiMarkTailTip.y),
+                    @(ThinnyChibiMarkTrail[0].x), @(ThinnyChibiMarkTrail[0].y), @(ThinnyChibiMarkTrailRadius[0]),
+                    @(ThinnyChibiMarkTrail[1].x), @(ThinnyChibiMarkTrail[1].y), @(ThinnyChibiMarkTrailRadius[1]), @(ThinnyChibiMarkTrailStroke),
+                    @(ThinnyChibiMarkDotSpan), @(ThinnyChibiMarkDotRadius), @(ThinnyChibiMarkBarSpan), @(ThinnyChibiMarkBarWidth),
+                    @(ThinnyChibiMarkBarLeast), @(ThinnyChibiMarkBarMost), @(ThinnyChibiMarkAskArc.x), @(ThinnyChibiMarkAskArc.y),
+                    @(ThinnyChibiMarkAskRadius), @(ThinnyChibiMarkAskFrom), @(ThinnyChibiMarkAskTo), @(ThinnyChibiMarkAskStem.x),
+                    @(ThinnyChibiMarkAskStem.y), @(ThinnyChibiMarkAskDot.x), @(ThinnyChibiMarkAskDot.y), @(ThinnyChibiMarkSignRadius),
+                    @(ThinnyChibiMarkSignStroke), @(ThinnyChibiMarkErrorStem[0].x), @(ThinnyChibiMarkErrorStem[0].y),
+                    @(ThinnyChibiMarkErrorStem[1].x), @(ThinnyChibiMarkErrorStem[1].y), @(ThinnyChibiMarkErrorDot.x), @(ThinnyChibiMarkErrorDot.y),
+                    @(ThinnyChibiMarkSleepSeats[0].x), @(ThinnyChibiMarkSleepSeats[0].y), @(ThinnyChibiMarkSleepSeats[1].x),
+                    @(ThinnyChibiMarkSleepSeats[1].y), @(ThinnyChibiMarkSleepSeats[2].x), @(ThinnyChibiMarkSleepSeats[2].y),
+                    @(ThinnyChibiMarkSleepSize), @(ThinnyChibiMarkSleepGrow), @(ThinnyChibiMarkSleepWidth), @(ThinnyChibiMarkSleepStroke),
+                    @(ThinnyChibiMarkMove),
+                ])];
+            } else if ([command isEqualToString:@"markink"]) {
+                [out addObject:[NSString stringWithFormat:@"%ld", (long)ThinnyMarkInk(second, third, fourth.doubleValue)]];
             } else if ([command isEqualToString:@"packfits"]) {
                 [out addObject:ThinnyPackFits()];
-            } else if ([command isEqualToString:@"zoomfits"]) {
-                [out addObject:ThinnyZoomFits()];
+            } else if ([command isEqualToString:@"clipfits"]) {
+                [out addObject:ThinnyClipFits()];
             } else if ([command isEqualToString:@"framefits"]) {
                 [out addObject:ThinnyFrameFits()];
-            } else if ([command isEqualToString:@"scale"]) {
-                [out addObject:[NSString stringWithFormat:@"%.4f", ThinnyChibiSheetScaleAt(second, third.doubleValue, fourth.doubleValue)]];
+            } else if ([command isEqualToString:@"marks"]) {
+                [out addObjectsFromArray:ThinnyMarks()];
             } else if ([command isEqualToString:@"drawnfits"]) {
                 [out addObject:ThinnyDrawnFits()];
             } else if ([command isEqualToString:@"inked"]) {
@@ -680,7 +939,9 @@ int main(void) {
             } else if ([command isEqualToString:@"strips"]) {
                 [out addObjectsFromArray:ThinnyStrips(second)];
             } else if ([command isEqualToString:@"packstrip"]) {
-                [out addObject:ThinnyStripOfSheet(second, third)];
+                [out addObject:ThinnyStripOfSheet(second, third, fourth)];
+            } else if ([command isEqualToString:@"statestrip"]) {
+                [out addObject:ThinnyStateStrip(second, third)];
             }
         }
 

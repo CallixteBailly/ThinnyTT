@@ -94,25 +94,21 @@ FOUNDATION_EXPORT void ThinnyChibiArtDrawStood(CGContextRef ctx,
                                               BOOL hears);
 
 /// A chibi at rest in the square of 128 points, wearing the tone of a mood and its face: what the
-/// menus show beside a name. A chibi of the pack shows the first frame of its rest; without a pack
-/// it is drawn as the Slime.
-FOUNDATION_EXPORT void ThinnyChibiArtDrawFigure(CGContextRef ctx,
-                                                NSString *chibi,
-                                                NSString *mood,
-                                                ThinnySlimeTone tone,
-                                                ThinnyChibiPack * _Nullable pack);
+/// menus show beside a name. A chibi of the packs shows the first frame of its rest, read from its
+/// pack (ThinnyChibiPack packForIdentifier:); without its sheets it is drawn as the Slime.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawFigure(CGContextRef ctx, NSString *chibi, NSString *mood, ThinnySlimeTone tone);
 
 /// The same as an image of `points` on each side, sharp on a Retina screen.
-FOUNDATION_EXPORT NSImage *ThinnyChibiArtImage(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack * _Nullable pack);
+FOUNDATION_EXPORT NSImage *ThinnyChibiArtImage(NSString *chibi, NSString *mood, CGFloat points);
 
 /// The same, framed for a small image (a line of a menu): the figure fills the image, its centre at
 /// the centre of the image.
-FOUNDATION_EXPORT NSImage *ThinnyChibiArtThumbnail(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack * _Nullable pack);
+FOUNDATION_EXPORT NSImage *ThinnyChibiArtThumbnail(NSString *chibi, NSString *mood, CGFloat points);
 
 /// The menu that chooses the chibi: a line a chibi, with its figure, or its mark when it is the
 /// chosen one, and its name in the language of the interface. A line sends `action` to `target`
 /// with the identifier of the chibi as its represented object.
-FOUNDATION_EXPORT NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id _Nullable target, SEL _Nullable action, ThinnyChibiPack * _Nullable pack);
+FOUNDATION_EXPORT NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id _Nullable target, SEL _Nullable action);
 
 /// The menu that plays the clips of a chibi: a line a clip, in the order of the registry, named in
 /// the language of the interface. A line sends `action` to `target` with the clip as its
@@ -125,16 +121,27 @@ FOUNDATION_EXPORT NSMenu *ThinnyChibiClipMenu(NSString *chibi, id _Nullable targ
 /// as wide and as tall as the one drawn in code, a little lower. The caller releases the path.
 FOUNDATION_EXPORT CGPathRef ThinnyChibiArtCreatePackRing(void);
 
-/// The five sheets of the pack, loaded once. A frame is recoloured as it is drawn.
+/// What a mark draws, in the square of 128 points counted from its bottom left corner: a bubble of
+/// ivory closed by ink with the trailing circles of a thought or the tail of a word, and what it
+/// holds, or the letters of sleep on a halo of ivory. `anchor` is the centre of the marks of the
+/// chibi (ThinnyChibiMarkAnchor). The context is left as it was.
+FOUNDATION_EXPORT void ThinnyChibiArtDrawMark(CGContextRef ctx, ThinnyChibiMark mark, ThinnyChibiMarkFrame frame, CGPoint anchor);
+
+/// The five sheets of a pack, loaded once. A frame is recoloured as it is drawn.
 @interface ThinnyChibiPack : NSObject
-/// The folder of the pack inside the bundle: its images live with the interface of the console.
-/// Nil outside a bundle (a probe gives its own folder to initWithFolder:).
-+ (nullable NSString *)bundledFolder;
-/// The pack of the bundle, read once and shared by all who draw it: the view, the menus. Nil
-/// outside a bundle that carries it.
-+ (nullable instancetype)sharedPack;
+/// The chibi of the pack: one of the five drawn from images.
+@property (nonatomic, readonly) NSString *identifier;
+/// The folder of a pack inside the bundle, where its images live with the interface of the console
+/// (`ui/chibis/<id>`). Nil outside a bundle, or for a chibi drawn in code.
++ (nullable NSString *)bundledFolderForIdentifier:(NSString *)chibi;
+/// The pack of a chibi, read once and shared by all who draw it: the view, the menus. It comes from
+/// the bundle, unless a probe registered one (registerPack:). Nil for a chibi drawn in code.
++ (nullable instancetype)packForIdentifier:(NSString *)chibi;
+/// Gives the pack of a chibi read from a folder of one's choosing (a probe): packForIdentifier:
+/// returns it from then on.
++ (void)registerPack:(ThinnyChibiPack *)pack;
 /// Nil when the folder holds no sheet.
-- (nullable instancetype)initWithFolder:(NSString *)folder;
+- (nullable instancetype)initWithIdentifier:(NSString *)identifier folder:(NSString *)folder;
 @property (nonatomic, readonly) NSString *folder;
 /// The frames a sheet holds in the folder; 0 when the sheet is missing or not of the pack's size.
 - (NSInteger)frameCountOfSheet:(NSString *)sheet;

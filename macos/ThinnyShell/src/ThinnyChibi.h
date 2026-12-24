@@ -49,8 +49,9 @@ FOUNDATION_EXPORT ThinnyChibiEvent _Nullable ThinnyChibiEventBetween(ThinnySlime
 
 /// The names of a chibi and of a clip, in the language of the interface.
 FOUNDATION_EXPORT NSString *ThinnyChibiName(NSString *identifier);
-/// The name of a clip in the language of the interface.
-FOUNDATION_EXPORT NSString *ThinnyChibiClipName(NSString *clip);
+/// The name of a clip of a chibi in the language of the interface: those of its own pack when its
+/// sheets say more than a hop. A clip without a name of its own is named by its identifier.
+FOUNDATION_EXPORT NSString *ThinnyChibiClipName(NSString *chibi, NSString *clip);
 /// The word of the menu that chooses the chibi, and the one that plays its clips.
 FOUNDATION_EXPORT NSString *ThinnyChibiWord(void);
 FOUNDATION_EXPORT NSString *ThinnyChibiAnimationWord(void);
@@ -130,37 +131,174 @@ typedef struct {
     /// The foot of the character in its cell, in pixels from the top left corner.
     CGPoint pivot;
     /// The scale of this sheet in the view, in points a pixel: the largest at which every frame of
-    /// the sheet stands inside the square, the foot on ThinnyChibiSheetFoot.
+    /// the sheet stands inside the frame of the console, the foot on ThinnyChibiSheetFoot. The sheet
+    /// of the attack alone may pass that frame.
     CGFloat scale;
 } ThinnyChibiSheetInfo;
+
+/// The part a sheet of a pack plays: its five sheets stand in that order.
+typedef NS_ENUM(NSInteger, ThinnyChibiSheetRole) {
+    ThinnyChibiSheetRoleRest = 0,
+    ThinnyChibiSheetRoleMove,
+    ThinnyChibiSheetRoleAct,
+    ThinnyChibiSheetRolePain,
+    ThinnyChibiSheetRoleEnd,
+};
 
 /// Where the foot of the character stands in the view of 128 points.
 FOUNDATION_EXPORT const CGPoint ThinnyChibiSheetFoot;
 
-/// The five sheets of the pack.
-FOUNDATION_EXPORT NSArray<NSString *> *ThinnyChibiSheets(void);
-/// What a sheet holds. The name is one of ThinnyChibiSheets().
-FOUNDATION_EXPORT ThinnyChibiSheetInfo ThinnyChibiSheetInfoFor(NSString *sheet);
-/// The sheet a clip of the pack plays; nil for any other clip.
-FOUNDATION_EXPORT NSString * _Nullable ThinnyChibiSheetForClip(NSString *clip);
+/// The first word of the files of the pack of a chibi (`<file>-<sheet>.png`); empty for a chibi
+/// drawn in code.
+FOUNDATION_EXPORT NSString *ThinnyChibiPackFile(NSString *chibi);
+/// The five sheets of the pack of a chibi, in the order of its parts; empty for a chibi drawn in code.
+FOUNDATION_EXPORT NSArray<NSString *> *ThinnyChibiSheets(NSString *chibi);
+/// What a sheet of the pack of a chibi holds. The name is one of ThinnyChibiSheets(), else the first.
+FOUNDATION_EXPORT ThinnyChibiSheetInfo ThinnyChibiSheetInfoFor(NSString *chibi, NSString *sheet);
+/// The name of the sheet that plays a part in the pack of a chibi; empty outside the packs.
+FOUNDATION_EXPORT NSString *ThinnyChibiSheetOfRole(NSString *chibi, ThinnyChibiSheetRole role);
+/// The sheet a clip of the pack of a chibi plays; nil for any other clip.
+FOUNDATION_EXPORT NSString * _Nullable ThinnyChibiSheetForClip(NSString *chibi, NSString *clip);
 /// The rectangle of a frame in its sheet, in pixels from the top left corner of the sheet.
-FOUNDATION_EXPORT CGRect ThinnyChibiSheetFrameRect(NSString *sheet, NSInteger index);
+FOUNDATION_EXPORT CGRect ThinnyChibiSheetFrameRect(NSString *chibi, NSString *sheet, NSInteger index);
 /// Where every frame of a sheet is drawn in the view of 128 points, origin at the bottom left
 /// corner: the sheet at its scale, the foot of the character on ThinnyChibiSheetFoot. A frame is
 /// drawn there, with the pixels of its rectangle in its sheet.
-FOUNDATION_EXPORT CGRect ThinnyChibiSheetCellRectInView(NSString *sheet);
+FOUNDATION_EXPORT CGRect ThinnyChibiSheetCellRectInView(NSString *chibi, NSString *sheet);
 /// The same at another scale: the foot stays where it is.
-FOUNDATION_EXPORT CGRect ThinnyChibiSheetCellRectInViewAt(NSString *sheet, CGFloat scale);
+FOUNDATION_EXPORT CGRect ThinnyChibiSheetCellRectInViewAt(NSString *chibi, NSString *sheet, CGFloat scale);
 
-/// The scale of rest of the pack: that of its idle sheet.
-FOUNDATION_EXPORT CGFloat ThinnyChibiRestScale(void);
-/// The scale of a sheet `elapsed` seconds into a clip `duration` long. The sheets where the slime
-/// jumps or lunges are drawn smaller than the rest: theirs is reached from the scale of rest over
-/// the motion of the console at the start of the clip, and left the same way at its end, so that
-/// the chibi does not pop from one size to the other.
-FOUNDATION_EXPORT CGFloat ThinnyChibiSheetScaleAt(NSString *sheet, NSTimeInterval elapsed, NSTimeInterval duration);
+/// The scale of rest of the pack of a chibi: that of the sheet it rests on.
+FOUNDATION_EXPORT CGFloat ThinnyChibiRestScale(NSString *chibi);
+/// The scale of a sheet `elapsed` seconds after it began while `from` was shown (a clip, or the sheet
+/// of a mood that begins): the size shown gives way to the sheet's own over the motion of the
+/// console, then holds. The sheets where a character jumps are drawn smaller than the rest, so a
+/// chibi never passes from one size to another at once.
+FOUNDATION_EXPORT CGFloat ThinnyChibiSheetScaleAt(NSString *chibi, NSString *sheet, NSTimeInterval elapsed, CGFloat from);
 /// The frame a sheet shows elapsed seconds into a clip. Held on the last frame when it does not loop.
-FOUNDATION_EXPORT NSInteger ThinnyChibiSheetFrame(NSString *sheet, NSTimeInterval elapsed, BOOL loop);
+FOUNDATION_EXPORT NSInteger ThinnyChibiSheetFrame(NSString *chibi, NSString *sheet, NSTimeInterval elapsed, BOOL loop);
+
+#pragma mark - The states
+
+/// What is drawn over a chibi of the packs to say its state. A chibi drawn in code says most of it
+/// with its face.
+typedef NS_ENUM(NSInteger, ThinnyChibiMark) {
+    ThinnyChibiMarkNone = 0,
+    /// A bubble with three dots that light one after the other.
+    ThinnyChibiMarkThink,
+    /// A bubble with three bars that change height.
+    ThinnyChibiMarkSpeak,
+    /// A bubble with a question that hops.
+    ThinnyChibiMarkAsk,
+    /// A bubble with an exclamation that blinks.
+    ThinnyChibiMarkError,
+    /// Three letters of sleep that come one after the other.
+    ThinnyChibiMarkSleep,
+};
+
+/// What a mood shows in the packs: the sheet that plays, how fast (a share of the rate of the
+/// sheet), how long it waits before it plays again when it plays once (0: it holds its last frame),
+/// and the mark drawn over it. The sheet of rest and the sheet of a move loop; the three others
+/// play once.
+typedef struct {
+    ThinnyChibiSheetRole role;
+    CGFloat rate;
+    NSTimeInterval replay;
+    ThinnyChibiMark mark;
+} ThinnyChibiState;
+
+/// The state of a mood; that of rest for a mood the table does not know.
+FOUNDATION_EXPORT ThinnyChibiState ThinnyChibiStateFor(NSString *mood);
+/// The mark a chibi wears in a mood: that of its pack, or the letters of sleep alone when it is
+/// drawn in code.
+FOUNDATION_EXPORT ThinnyChibiMark ThinnyChibiMarkFor(NSString *chibi, NSString *mood);
+/// The centre of the marks of a chibi of the packs in the square of 128 points, on the upper right of
+/// its head: where the page draws them (it has no badge and no dot), and where the letters of sleep
+/// go on the desktop too.
+FOUNDATION_EXPORT CGPoint ThinnyChibiMarkAnchor(NSString *chibi);
+/// Where a bubble sits on the desktop: above the head, centred on the foot. The corner of the badge
+/// and the first dot of the sessions stay free there, whatever runs.
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkAbove;
+/// The centre of a mark of a chibi in the view of the desktop: a bubble (a thought, a word, a
+/// question, an exclamation) above the head, the letters of sleep at ThinnyChibiMarkAnchor.
+FOUNDATION_EXPORT CGPoint ThinnyChibiMarkSeat(NSString *chibi, ThinnyChibiMark mark);
+
+/// The frame of the sheet of a mood that a chibi of the packs shows.
+typedef struct {
+    /// The part whose sheet plays.
+    ThinnyChibiSheetRole role;
+    NSInteger frame;
+    CGFloat scale;
+} ThinnyChibiStateFrame;
+
+/// The frame a chibi of the packs shows `since` the mood began (or since the clip that led to it
+/// ended), `now` on the same clock: its sheet from its first frame, looping, playing again after
+/// its wait, or holding its last frame. The scale of that sheet is reached from `from`, the size
+/// shown just before, over the motion of the console.
+FOUNDATION_EXPORT ThinnyChibiStateFrame ThinnyChibiStateFrameAt(NSString *chibi,
+                                                              NSString *mood,
+                                                              NSTimeInterval since,
+                                                              NSTimeInterval now,
+                                                              CGFloat from);
+
+/// What a mark shows at a moment, around its centre.
+typedef struct {
+    /// The three dots of a thought: their ink, 0 to 1.
+    CGFloat dots[3];
+    /// How many bars there are, and their height in points.
+    NSInteger barCount;
+    CGFloat bars[3];
+    /// How high the sign is lifted: the question hops.
+    CGFloat lift;
+    /// Whether the bubble and its sign are shown at all: the exclamation blinks.
+    BOOL shown;
+    /// How many letters there are, and for each its centre, its size and its ink.
+    NSInteger letterCount;
+    struct {
+        CGFloat x;
+        CGFloat y;
+        CGFloat size;
+        CGFloat alpha;
+    } letters[3];
+} ThinnyChibiMarkFrame;
+
+/// The length of one move of a mark, in seconds.
+FOUNDATION_EXPORT const NSTimeInterval ThinnyChibiMarkMove;
+/// What a mark draws `seconds` into the mood. Every move lasts ThinnyChibiMarkMove and rests between
+/// two. A negative time is the mark at rest, whole, for Reduce Motion.
+FOUNDATION_EXPORT ThinnyChibiMarkFrame ThinnyChibiMarkFrameAt(ThinnyChibiMark mark, NSTimeInterval seconds);
+
+/// The geometry of the marks, around the centre of the marks of a chibi, in points counted from
+/// that centre, y up. The page holds the same numbers (AVATAR_MARK, in @thinnytt/shared).
+FOUNDATION_EXPORT const CGSize ThinnyChibiMarkBubble;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkBubbleStroke;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkTailFrom;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkTailTo;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkTailTip;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkTrail[2];
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkTrailRadius[2];
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkTrailStroke;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkDotSpan;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkDotRadius;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkBarSpan;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkBarWidth;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkBarLeast;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkBarMost;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkAskArc;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkAskRadius;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkAskFrom;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkAskTo;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkAskStem;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkAskDot;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSignRadius;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSignStroke;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkErrorStem[2];
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkErrorDot;
+FOUNDATION_EXPORT const CGPoint ThinnyChibiMarkSleepSeats[3];
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSleepSize;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSleepGrow;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSleepWidth;
+FOUNDATION_EXPORT const CGFloat ThinnyChibiMarkSleepStroke;
 
 #pragma mark - The tone of the pack
 

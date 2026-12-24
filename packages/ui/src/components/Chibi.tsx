@@ -11,21 +11,30 @@ import React, {
 } from "react";
 import {
   AVATAR_BLINK_SECONDS,
+  AVATAR_MARK,
   AVATAR_REST_POSE,
-  AVATAR_SHEETS,
-  AVATAR_SHEET_FOR_CLIP,
   avatarClipSeconds,
   avatarEventBetween,
   avatarIdleClip,
+  avatarMarkAnchor,
+  avatarMarkFrame,
+  avatarMarkOf,
   avatarPoseHidesFace,
+  avatarSheet,
   avatarSheetCellRect,
+  avatarSheetForClip,
   avatarSheetFrame,
+  avatarSheetRole,
   avatarSheetScaleAt,
   avatarSpec,
+  avatarStateFrame,
+  avatarStateOf,
   gesturePose,
   normalizeAvatarId,
   type AvatarCounts,
   type AvatarId,
+  type AvatarMark,
+  type AvatarMarkFrame,
   type AvatarPose,
   type GestureFace,
   type SlimeMood,
@@ -46,8 +55,14 @@ import { useChibiLife } from "../chibiLife";
 import { prefersReducedMotion } from "../motion";
 import { chibiMoodClass } from "../chibiMood";
 
-/** Where the sheets of the pack live: a folder of the interface, read like its other files. */
-export const CHIBI_SHEETS_DIR = "chibis/sprout";
+/**
+ * Where a sheet of a pack lives: a folder of the interface named after the chibi, read like its
+ * other files (`chibis/<id>/<file>-<sheet>.png`).
+ */
+export const chibiSheetHref = (id: AvatarId, sheet: string): string => {
+  const spec = avatarSpec(id);
+  return `chibis/${spec.id}/${spec.pack?.file ?? "slime"}-${sheet}.png`;
+};
 
 /** Thirty frames a second while something moves, as the shell draws; nothing between. */
 const FRAME_MS = 1000 / 30;
@@ -329,21 +344,25 @@ const DrawnFigure: React.FC<{
   );
 };
 
-/** The Slime Pousse: a frame of its sheet, recoloured in the tones of the mood as the shell recolours it. */
+/**
+ * A chibi drawn from images: a frame of its sheet, recoloured in the tones of the mood as the shell
+ * recolours it. It stands outside the group the page turns over, where an image lies upright.
+ */
 const SheetFigure: React.FC<{
+  id: AvatarId;
   sheet: string;
   frame: number;
   scale: number | undefined;
   mood: SlimeMood;
   listening: boolean;
   ids: string;
-}> = ({ sheet, frame, scale, mood, listening, ids }) => {
-  const entry = AVATAR_SHEETS.find((candidate) => candidate.sheet === sheet) ?? AVATAR_SHEETS[0]!;
+}> = ({ id, sheet, frame, scale, mood, listening, ids }) => {
+  const entry = avatarSheet(id, sheet);
   const [cellWidth, cellHeight] = entry.cell;
   const rows = Math.ceil(entry.frames / entry.perRow);
   const column = frame % entry.perRow;
   const row = Math.floor(frame / entry.perRow);
-  const cell = avatarSheetCellRect(sheet, scale);
+  const cell = avatarSheetCellRect(id, entry.sheet, scale);
   const token = slimeToneToken(mood, listening);
   // The weights are read again when the theme changes: a tone may wear another value on it.
   const theme = globalThis.document?.documentElement.getAttribute("data-theme") ?? "";
@@ -381,10 +400,12 @@ const SheetFigure: React.FC<{
         <feComposite in="lower" in2="ivory-layer" operator="arithmetic" k1={0} k2={1} k3={1} k4={0} result="tinted" />
         <feComposite in="tinted" in2="SourceAlpha" operator="in" />
       </filter>
-      {/* In the square turned over, the cell keeps the place the shell gives it: its bottom edge counts from the bottom. */}
+      {/* The cell stands where the shell puts it, in the coordinates of the page: the square of the
+          shell counts its points from the bottom, and an image read here stands upright. Turned over
+          with the figures drawn in code, it would lie on its head. */}
       <svg
         x={n(cell.x)}
-        y={n(cell.y)}
+        y={n(128 - cell.y - cell.height)}
         width={n(cell.width)}
         height={n(cell.height)}
         viewBox={`${n(column * cellWidth)} ${n(row * cellHeight)} ${cellWidth} ${cellHeight}`}
@@ -392,7 +413,7 @@ const SheetFigure: React.FC<{
         overflow="hidden"
       >
         <image
-          href={`${CHIBI_SHEETS_DIR}/slime-${sheet}.png`}
+          href={chibiSheetHref(id, entry.sheet)}
           x={0}
           y={0}
           width={cellWidth * entry.perRow}
@@ -400,6 +421,108 @@ const SheetFigure: React.FC<{
           filter={`url(#${filterId})`}
         />
       </svg>
+    </g>
+  );
+};
+
+const IVORY = "var(--slime-ivory)";
+const INK = "var(--slime-ink)";
+
+/** A point of the bubble, at an angle in degrees counted from its centre, y up. */
+const onBubble = (x: number, y: number, degrees: number): [number, number] => {
+  const radians = (degrees * Math.PI) / 180;
+  return [x + AVATAR_MARK.bubble.rx * Math.cos(radians), y + AVATAR_MARK.bubble.ry * Math.sin(radians)];
+};
+
+/** A Z of sleep, as three strokes: the top bar, the slant, the bottom bar. */
+const letterZ = (x: number, y: number, size: number): string => {
+  const half = (size * AVATAR_MARK.sleep.width) / 2;
+  return `M${n(x - half)} ${n(y + size / 2)}L${n(x + half)} ${n(y + size / 2)}L${n(x - half)} ${n(y - size / 2)}L${n(x + half)} ${n(y - size / 2)}`;
+};
+
+const STROKE = { fill: "none", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+/**
+ * What a chibi drawn from images wears over its sprite to say its state, on the upper right of its
+ * head: a bubble of ivory closed by ink, with the trailing circles of a thought or the tail of a
+ * word, and what it holds; or the letters of sleep, each on a halo of ivory. The same drawing as
+ * ThinnyChibiDrawMark of the shell.
+ */
+export const Mark: React.FC<{ mark: AvatarMark; frame: AvatarMarkFrame; anchor: readonly [number, number] }> = ({ mark, frame, anchor }) => {
+  if (mark === "none" || !frame.shown) return null;
+  const [x, bottom] = anchor;
+  const y = bottom + frame.lift;
+  const { bubble, tail, trail } = AVATAR_MARK;
+  const edge = { fill: IVORY, stroke: INK, strokeWidth: bubble.stroke, strokeLinejoin: "round" } as const;
+  if (mark === "sleep") {
+    return (
+      <g data-mark="sleep">
+        {frame.letters.map(
+          (letter, index) =>
+            letter.alpha > 0.01 && (
+              <g key={index} opacity={n(letter.alpha)}>
+                {/* A halo of ivory under the letter: it reads on a surface of any theme. */}
+                <path d={letterZ(x + letter.x, bottom + letter.y, letter.size)} {...STROKE} stroke={IVORY} strokeWidth={n(letter.size * AVATAR_MARK.sleep.stroke + 2.4)} />
+                <path d={letterZ(x + letter.x, bottom + letter.y, letter.size)} {...STROKE} stroke={INK} strokeWidth={n(letter.size * AVATAR_MARK.sleep.stroke)} />
+              </g>
+            ),
+        )}
+      </g>
+    );
+  }
+  // The bubble and the tail of a word are one outline: from one side of the tail, round the bubble, to its tip.
+  const [fromX, fromY] = onBubble(x, y, tail.from);
+  const [toX, toY] = onBubble(x, y, tail.to);
+  const [tipX, tipY] = tail.tip;
+  const { ask, error } = AVATAR_MARK;
+  const [arcX, arcY, arcRadius] = ask.arc;
+  return (
+    <g data-mark={mark}>
+      {mark === "think" ? (
+        <>
+          <ellipse cx={hundredth(x)} cy={hundredth(y)} rx={bubble.rx} ry={bubble.ry} {...edge} />
+          {/* The circles that trail from a thought towards the head. */}
+          {trail.map((seat, index) => (
+            <circle key={index} cx={hundredth(x + seat.x)} cy={hundredth(y + seat.y)} r={seat.r} {...edge} strokeWidth={AVATAR_MARK.trailStroke} />
+          ))}
+        </>
+      ) : (
+        <path d={`M${n(fromX)} ${n(fromY)}A${n(bubble.rx)} ${n(bubble.ry)} 0 1 1 ${n(toX)} ${n(toY)}L${n(x + tipX)} ${n(y + tipY)}Z`} {...edge} />
+      )}
+      {mark === "think" &&
+        frame.dots.map((dot, index) => (
+          <circle key={index} cx={hundredth(x + (index - 1) * AVATAR_MARK.dots.span)} cy={hundredth(y)} r={AVATAR_MARK.dots.radius} fill={INK} opacity={n(dot)} />
+        ))}
+      {mark === "speak" &&
+        frame.bars.map((height, index) => (
+          <rect
+            key={index}
+            x={hundredth(x + (index - 1) * AVATAR_MARK.bars.span - AVATAR_MARK.bars.width / 2)}
+            y={hundredth(y - height / 2)}
+            width={AVATAR_MARK.bars.width}
+            height={n(height)}
+            rx={1.2}
+            fill={INK}
+          />
+        ))}
+      {mark === "ask" && (
+        <>
+          {/* The hook: an arc over the top and down the right side, curling back to the stem. */}
+          <path
+            d={`M${n(x + arcX + arcRadius * Math.cos((ask.from * Math.PI) / 180))} ${n(y + arcY + arcRadius * Math.sin((ask.from * Math.PI) / 180))}A${n(arcRadius)} ${n(arcRadius)} 0 1 0 ${n(x + arcX + arcRadius * Math.cos((ask.to * Math.PI) / 180))} ${n(y + arcY + arcRadius * Math.sin((ask.to * Math.PI) / 180))}L${n(x + ask.stem[0])} ${n(y + ask.stem[1])}`}
+            {...STROKE}
+            stroke={INK}
+            strokeWidth={ask.stroke}
+          />
+          <circle cx={hundredth(x + ask.dot[0])} cy={hundredth(y + ask.dot[1])} r={ask.radius} fill={INK} />
+        </>
+      )}
+      {mark === "error" && (
+        <>
+          <path d={`M${n(x + error.stem[0][0])} ${n(y + error.stem[0][1])}L${n(x + error.stem[1][0])} ${n(y + error.stem[1][1])}`} {...STROKE} stroke={INK} strokeWidth={error.stroke} />
+          <circle cx={hundredth(x + error.dot[0])} cy={hundredth(y + error.dot[1])} r={error.radius} fill={INK} />
+        </>
+      )}
     </g>
   );
 };
@@ -438,42 +561,81 @@ export interface ChibiFrame {
   phase: number;
   /** How much wider the body is at this frame: it breathes while it works. */
   breathe: number;
-  /** The pack alone: the sheet it shows, the frame of that sheet, and its scale. */
+  /** A chibi drawn from images: the sheet it shows, the frame of that sheet, and its scale. */
   sheet: string;
   frame: number;
   scale: number | undefined;
+  /** What is drawn over the figure to say its state, and how many seconds into the mood (-1: whole and still). */
+  mark: AvatarMark;
+  markAt: number;
 }
 
-const REST_FRAME: ChibiFrame = { pose: AVATAR_REST_POSE, phase: 0, breathe: 0, sheet: "idle", frame: 0, scale: undefined };
+const REST_FRAME: ChibiFrame = { pose: AVATAR_REST_POSE, phase: 0, breathe: 0, sheet: "idle", frame: 0, scale: undefined, mark: "none", markAt: -1 };
 
 /**
- * What a chibi shows at a moment: the frame of its clip while one plays, its puddle in standby,
- * the idle frames of the pack while it works, the breath of a body that works. Still otherwise.
- * A function of the moment, so a test and a sheet of samples can read any frame of a clip.
+ * What a chibi shows at a moment. A chibi drawn from images plays the sheet of its mood from the
+ * moment the mood began (`since`, on the clock of `now`), looping, playing again or holding its
+ * last frame as its state says, and taking the size of that sheet from `from`, the size shown
+ * just before; while a clip plays, it shows the clip, its sheet taking its size the same way. A
+ * chibi drawn in code shows the frame of its clip, the breath of a body that works, and still
+ * otherwise. Under Reduce Motion nothing moves: the first frame of rest, the last of the end in
+ * standby, the marks whole. A function of the moment, so a test and a sheet of samples can read
+ * any frame.
  */
-export function chibiFrameOf(id: AvatarId, mood: SlimeMood, playing: Playing | null, now: number, reduced: boolean): ChibiFrame {
+export function chibiFrameOf(id: AvatarId, mood: SlimeMood, playing: Playing | null, now: number, reduced: boolean, since = now, from?: number): ChibiFrame {
   const spec = avatarSpec(id);
   const phase = ((now % 1_000_000) / 1000) * PHASE_PER_SECOND;
   const busy = mood === "working" || mood === "thinking" || mood === "speaking";
+  const mark = avatarMarkOf(id, mood);
   if (playing) {
     const seconds = avatarClipSeconds(id, playing.clip);
     const elapsed = (now - playing.startedAt) / 1000;
     if (elapsed < seconds) {
       if (!spec.sheets) return { ...REST_FRAME, phase, pose: gesturePose(playing.clip, elapsed) };
-      const sheet = AVATAR_SHEET_FOR_CLIP[playing.clip] ?? "idle";
-      return { ...REST_FRAME, phase, sheet, scale: avatarSheetScaleAt(sheet, elapsed, seconds), frame: avatarSheetFrame(sheet, elapsed, false) };
+      const sheet = avatarSheetForClip(id, playing.clip) || avatarSheetRole(id, "rest");
+      return { ...REST_FRAME, phase, sheet, scale: avatarSheetScaleAt(id, sheet, elapsed, from), frame: avatarSheetFrame(id, sheet, elapsed, false) };
     }
   }
+  const into = Math.max(0, (now - since) / 1000);
   if (spec.sheets) {
-    if (mood === "standby") {
-      // In standby the pack melts to a puddle: the last frame of its last sheet.
-      return { ...REST_FRAME, sheet: "death", frame: AVATAR_SHEETS.find((entry) => entry.sheet === "death")!.frames - 1 };
+    if (reduced) {
+      // Under Reduce Motion the pack rests on a frame: the puddle of its end in standby, its rest otherwise.
+      if (mood !== "standby") return { ...REST_FRAME, mark, markAt: -1 };
+      const end = avatarSheetRole(id, "end");
+      return { ...REST_FRAME, mark, markAt: -1, sheet: end, frame: avatarSheet(id, end).frames - 1 };
     }
-    if (!restMood(mood) && !reduced) return { ...REST_FRAME, phase, frame: avatarSheetFrame("idle", now / 1000, true) };
-    return { ...REST_FRAME, phase };
+    const state = avatarStateFrame(id, mood, since, now, from);
+    return { ...REST_FRAME, phase, sheet: state.sheet, frame: state.frame, scale: state.scale, mark, markAt: into };
   }
-  return { ...REST_FRAME, phase, breathe: busy && !reduced ? Math.sin(phase) * 1.6 : 0 };
+  return { ...REST_FRAME, phase, breathe: busy && !reduced ? Math.sin(phase) * 1.6 : 0, mark, markAt: reduced ? -1 : into };
 }
+
+/**
+ * Whether a clip of a chibi drawn from images is the first run of the sheet of a mood: the sheet of
+ * a work is that of its hop, of a failure that of its hurt, of standby that of its sleep. The mood
+ * goes on playing it when the clip ends, instead of starting it again. The same rule as the shell
+ * (SlimeCanvasView, clipEndedAt).
+ */
+export const clipLeadsMood = (id: AvatarId, clip: string, mood: SlimeMood): boolean => {
+  const sheet = avatarSheetForClip(id, clip);
+  return sheet !== "" && sheet === avatarSheetRole(id, avatarStateOf(mood).sheet);
+};
+
+/** What tells two frames of a chibi drawn from images apart: the page is not drawn again while it holds. */
+const frameKey = (frame: ChibiFrame): string => {
+  if (frame.mark === "none") return `${frame.sheet}|${frame.frame}|${n(frame.scale ?? 0)}`;
+  const mark = avatarMarkFrame(frame.mark, frame.markAt);
+  return [
+    frame.sheet,
+    frame.frame,
+    n(frame.scale ?? 0),
+    mark.shown ? 1 : 0,
+    n(mark.lift),
+    mark.dots.map(n).join(","),
+    mark.bars.map(n).join(","),
+    mark.letters.map((letter) => n(letter.alpha)).join(","),
+  ].join("|");
+};
 
 export interface ChibiStillProps {
   avatar: AvatarId;
@@ -522,12 +684,16 @@ export const ChibiStill: React.FC<ChibiStillProps> = ({
       focusable="false"
       overflow="visible"
     >
-      <g transform="translate(0 128) scale(1 -1)">
-        {paths ? (
+      {paths ? (
+        <g transform="translate(0 128) scale(1 -1)">
           <DrawnFigure paths={paths} paint={paint} pose={frame.pose} mood={mood} blink={blink} phase={frame.phase} hears={listening} ids={ids} />
-        ) : (
-          <SheetFigure sheet={frame.sheet} frame={frame.frame} scale={frame.scale} mood={mood} listening={listening} ids={ids} />
-        )}
+        </g>
+      ) : (
+        <SheetFigure id={id} sheet={frame.sheet} frame={frame.frame} scale={frame.scale} mood={mood} listening={listening} ids={ids} />
+      )}
+      {/* Over the figure, in the turned-over square: what says its state when its face cannot. */}
+      <g transform="translate(0 128) scale(1 -1)">
+        <Mark mark={frame.mark} frame={avatarMarkFrame(frame.mark, frame.markAt)} anchor={avatarMarkAnchor(id)} />
       </g>
     </svg>
   );
@@ -585,10 +751,11 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
 }) => {
   const spec = avatarSpec(id);
   const reduced = prefersReducedMotion();
-  // A chibi told what to play reads nothing around it: it joins neither the clock nor the events.
+  // A chibi told what to play reads nothing around it: no event, no clip of its own. It blinks with
+  // the others all the same, so that the preview of the settings looks alive.
   const controlled = clip !== undefined;
   const lives = live && !controlled;
-  const life = useChibiLife(lives);
+  const life = useChibiLife(lives || controlled);
   const [now, setNow] = useState(nowMs);
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [blinkAt, setBlinkAt] = useState<number | null>(null);
@@ -630,14 +797,14 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
 
   // Left at rest, it plays a clip of its own when the clock of the console calls for one.
   useEffect(() => {
-    if (life.idleAt === null || seenIdle.current === life.idleAt) return;
+    if (!lives || life.idleAt === null || seenIdle.current === life.idleAt) return;
     seenIdle.current = life.idleAt;
     if (reduced || playingRef.current !== null || !restMood(mood) || listening) return;
     const idle = avatarIdleClip(id, lastIdle.current);
     if (!idle) return;
     lastIdle.current = idle;
     setPlaying({ clip: idle, startedAt: life.idleAt });
-  }, [life, mood, listening, id, reduced]);
+  }, [life, mood, listening, id, reduced, lives]);
 
   // The eyes close and open again with every chibi of the console.
   useEffect(() => {
@@ -651,8 +818,29 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
   const clipRunning = playing !== null && clipElapsed < clipSeconds;
   const blinkRunning = blinkAt !== null && now - blinkAt < AVATAR_BLINK_SECONDS * 1000;
   const busy = mood === "working" || mood === "thinking" || mood === "speaking";
-  const animating = !reduced && (clipRunning || blinkRunning || busy || (spec.sheets && !restMood(mood)));
-  // A loop of frames, open only while something moves: a clip, a blink, a mouth, the sheets of the pack.
+  const shown = clipRunning ? playing : null;
+  // The sheet of a mood starts from its first frame when the mood begins, or when a clip ends if that
+  // is later, at the size shown just before: a chibi never passes from one sheet or one size to another at once.
+  // A clip of the sheet of the mood is the first run of that sheet: the mood goes on playing it when
+  // the clip ends, and the clock of the mood is that of the clip.
+  const scaleShown = useRef<number | undefined>(undefined);
+  const led = useRef(false);
+  const start = useRef<{ mood: SlimeMood; at: number; from: number | undefined; clip: boolean }>({ mood, at: nowMs(), from: undefined, clip: false });
+  if (shown) led.current = clipLeadsMood(id, shown.clip, mood);
+  if (start.current.clip && !shown) {
+    if (led.current) start.current.clip = false;
+    else start.current = { mood, at: nowMs(), from: scaleShown.current, clip: false };
+  }
+  if (start.current.mood !== mood) start.current = { mood, at: nowMs(), from: scaleShown.current, clip: shown !== null };
+  start.current.clip = shown !== null;
+  // What the loop of frames reads between two draws.
+  const context = useRef({ mood, playing: shown, key: "" });
+  context.current.mood = mood;
+  context.current.playing = shown;
+  // A chibi drawn from images always moves: its sheet loops, plays again, or its mark moves. The letters of sleep move too.
+  const steps = spec.sheets || avatarMarkOf(id, mood) !== "none";
+  const animating = !reduced && (clipRunning || blinkRunning || busy || steps);
+  // A loop of frames, open only while something moves: a clip, a blink, a mouth, the sheet of a pack.
   useEffect(() => {
     if (!animating) return;
     const view = globalThis.window;
@@ -663,11 +851,19 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
       frame = view.requestAnimationFrame(tick);
       if (time - painted < FRAME_MS) return;
       painted = time;
-      setNow(time);
-    };
-    frame = view.requestAnimationFrame(tick);
-    return () => view.cancelAnimationFrame(frame);
-  }, [animating]);
+        // The page is not drawn again while the picture holds: a sheet shows a new image at its own rate, a mark moves in steps.
+        // A blink has no part in that picture: it is drawn while it runs.
+        if (spec.sheets || (avatarMarkOf(id, mood) !== "none" && !blinkRunning)) {
+          const { at, from } = start.current;
+          const key = frameKey(chibiFrameOf(id, context.current.mood, context.current.playing, time, false, at, from));
+          if (key === context.current.key) return;
+          context.current.key = key;
+        }
+        setNow(time);
+      };
+      frame = view.requestAnimationFrame(tick);
+      return () => view.cancelAnimationFrame(frame);
+    }, [animating, id, spec.sheets, mood]);
 
   // The end of a clip and of a blink end their state, so the figure rests.
   useEffect(() => {
@@ -680,7 +876,9 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
 
   // The lids close and open again over one blink.
   const blink = blinkRunning && blinkAt !== null ? Math.sin(Math.min(1, Math.max(0, (now - blinkAt) / (AVATAR_BLINK_SECONDS * 1000))) * Math.PI) : 0;
-  const frame = chibiFrameOf(id, mood, clipRunning ? playing : null, now, reduced);
+  const frame = chibiFrameOf(id, mood, shown, now, reduced, start.current.at, start.current.from);
+  scaleShown.current = frame.scale;
+  context.current.key = frameKey(frame);
 
   return (
     <ChibiStill
