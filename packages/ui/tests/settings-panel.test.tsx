@@ -122,6 +122,7 @@ describe("the settings page", () => {
   test("is a view with one page per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
+      // A column of pages, as T3 Code and Paseo have theirs: not a row of tabs.
       expect(column(html).match(/<button /g)).toHaveLength(SETTINGS_TABS.length);
       if (tab === "marketplace") {
         expect(html.match(/<form class="mk-actions"/g)).toHaveLength(2);
@@ -139,6 +140,7 @@ describe("the settings page", () => {
     expect(english).toContain('aria-label="Settings pages"');
     for (const word of [
       "General",
+      "Readiness",
       "Appearance",
       "Voice",
       "Notifications",

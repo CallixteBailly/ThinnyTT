@@ -35,6 +35,8 @@ suite("native voice recogniser requests", () => {
         "AVFoundation",
         "-framework",
         "Speech",
+        "-framework",
+        "Carbon",
         "-I",
         join(SRC, "src"),
         "-o",

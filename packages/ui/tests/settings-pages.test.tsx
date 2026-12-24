@@ -93,6 +93,8 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
   // Général, Apparence and Projets show no row of their own here: their words are read below,
   // and the rows of Projets need a project (settings-projects.test.tsx).
   general: [],
+  // The page of readiness claims nothing before the daemon answered: the report arrives later.
+  readiness: [],
   appearance: [],
   voice: ['id="set-tts"', 'id="set-auto-speak"', 'id="set-always-on-mic"', 'id="set-wake-word"'],
   notifications: [

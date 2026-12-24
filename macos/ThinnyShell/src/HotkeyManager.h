@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)registerOptionSpaceHotkey;
 - (void)unregisterHotkey;
+// YES while the Option+Space hotkey is registered: what the readiness of the shell reports (D7).
+- (BOOL)isRegistered;
 
 @end
 

@@ -68,6 +68,8 @@ import {
   type SubagentSummary,
   type StreamChannel,
   type ThinnySettings,
+  type DeciderVerdictDto,
+  type VoiceClockName,
   type WorkStage,
 } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "./adapters/acp-client";
@@ -90,6 +92,7 @@ import { ZCodeAdapter } from "./adapters/zcode";
 import { readBuildStamp, type BuildStamp } from "./build-stamp";
 import { COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
+import { Decider, type DeciderKind } from "./decider";
 import { HookRunner, type HookContext } from "./hooks";
 import { commandDraft } from "./automations";
 import { stoppedSubtitle } from "./computer-use-guard";
@@ -125,6 +128,8 @@ import {
   type GitStatusInfo,
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
+import { VoiceClockRecorder } from "./voice-clocks";
+import { ReadinessService } from "./readiness";
 import { AWAKE_BEAT_MS, AwakeWatch, readMacPower, type PowerProbe } from "./machine-awake";
 import {
   buildRecoveryOrder,
@@ -186,6 +191,9 @@ import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-repo
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
 const PROGRESS_THROTTLE_MS = 500;
+
+/** The marker a Computer Use approval carries in place of a session of an agent (D16). */
+const COMPUTER_USE_APPROVAL_SESSION = "computer-use";
 /** How many sessions per agent each discovery asks about by id, the most recent first. */
 const DISCOVERY_REREAD_MAX = 200;
 /** How many native ids the backfill of the parents asks about at once. */
@@ -278,6 +286,17 @@ export interface OrchestratorOptions {
   skillBase?: SkillBase;
   /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
   turnIdleTimeoutMs?: number;
+  /**
+   * The folder of the files of the voice clocks (D4). Defaults to the runs of the home the
+   * process holds: a daemon of a test gives a folder of its own and never writes the home.
+   */
+  voiceRunsDir?: string;
+  /**
+   * The file of the readiness report (D7). Defaults to readiness.json in the .thinnytt folder of
+   * the home the process holds; null writes nothing (a test). A daemon of a test gives a file of
+   * its own and never writes the home.
+   */
+  readinessFilePath?: string | null;
   /** For a test: what the hardware answers of the lid and the power. The real Mac is asked otherwise. */
   powerProbe?: PowerProbe;
   /** What the app in service was built from. Read beside the binary when not given. */
@@ -375,6 +394,23 @@ export class ThinnyOrchestrator {
   public readonly db: ThinnyDatabase;
   public readonly marketplace: MarketplaceService;
   public readonly computerUse: ComputerUseService;
+  /** The clocks of the voice (D4): one JSONL file by request, the percentiles of the folder. */
+  public readonly voiceClocks: VoiceClockRecorder;
+  /** The readiness of the Mac (D7): the eight checks, the shell posts, the helper probes. */
+  public readonly readiness: ReadinessService;
+  /** The four questions of the decider (D15): around the steps and before a turn of the voice. */
+  public readonly decider: Decider;
+  /**
+   * The lane the decider asks its questions on: the server sets it once Jarvis exists. Without
+   * it (a test, a deterministic assistant) every verdict of the decider is local.
+   */
+  public deciderAsker: ((kind: DeciderKind, facts: string) => Promise<string | null>) | null = null;
+  /**
+   * What tells the readiness whether an assistant lane is configured: the server sets it once
+   * Jarvis exists. Null in a test without Jarvis, and then only the providers that need no key
+   * count as configured.
+   */
+  public assistantConfiguredProbe: (() => boolean) | null = null;
   /** Creates, changes and runs the scheduled tasks. */
   public readonly hooks: HookRunner;
   public readonly schedules: ScheduleRunner;
@@ -475,6 +511,13 @@ export class ThinnyOrchestrator {
     // The model that writes a profile is the one the daemon gives; it may come after this build.
     this.specialists.designer = (order, candidates) =>
       this.specialistDesigner ? this.specialistDesigner(order, candidates) : Promise.resolve(null);
+    // D15: the decider is built before Computer Use so the service can ask it around the steps.
+    // The lane of the assistant is attached later, when the server creates Jarvis; until then,
+    // and for a deterministic assistant, every verdict is local.
+    this.decider = new Decider({
+      getMode: () => this.db.getSettings().deciderMode ?? "model",
+      askModel: (kind, facts) => (this.deciderAsker ? this.deciderAsker(kind, facts) : Promise.resolve(null)),
+    });
     this.computerUse =
       options.computerUse ??
       new ComputerUseService({
@@ -483,10 +526,48 @@ export class ThinnyOrchestrator {
           return {
             enabled: s.computerUseEnabled,
             requireApproval: s.computerUseRequireApproval,
+            mode: s.computerUseMode ?? "live",
           };
         },
+        // D7: before an acting run, the readiness asks the helper again (bounded below).
+        onActingRunStart: () => this.refreshReadinessSoon(),
+        // D12: the marks are drawn by the shell, through the event `computer_use.ink`.
+        onInk: (event) => this.emit({ type: "computer_use.ink", payload: event }),
+        // D4, D11: the clocks `pointer` and `action` of the voice request that is acting.
+        onClock: (clock, at) => {
+          if (this.activeVoiceRequestId) this.stampVoiceClock(this.activeVoiceRequestId, clock, at);
+        },
+        // D15, D16: the four questions around the steps, and the agreement of the owner on a
+        // step judged risky, through the same approval card as a tool of an agent.
+        decider: this.decider,
+        confirm: (ask) => this.confirmRiskyStep(ask),
       });
     this.computerUse.onStep((step) => this.recordComputerUseStep(step));
+    this.voiceClocks = new VoiceClockRecorder({
+      dir: options.voiceRunsDir ?? join(process.env.HOME || homedir(), ".thinnytt", "runs"),
+    });
+    this.readiness = new ReadinessService({
+      getSettings: () => this.db.getSettings(),
+      // The helper is asked through the same runner Computer Use uses; the service guards the
+      // cadence (at most once a minute, never while Computer Use is off).
+      probeHelper: async () => {
+        const status = await this.computerUse.getStatus();
+        if (status.helperPath === null || status.available !== true) return null;
+        return { accessibility: status.accessibility, screenRecording: status.screenRecording };
+      },
+      helperInstalled: () => this.computerUse.resolvedHelperPath() !== null,
+      assistantConfigured: () => {
+        const provider = this.db.getSettings().jarvisProvider;
+        // A provider that needs no key is configured on its own.
+        if (provider === "deterministic" || provider === "local-cli") return true;
+        return this.assistantConfiguredProbe ? this.assistantConfiguredProbe() : false;
+      },
+      now: options.now,
+      filePath:
+        options.readinessFilePath === undefined
+          ? join(process.env.HOME || homedir(), ".thinnytt", "readiness.json")
+          : (options.readinessFilePath ?? undefined),
+    });
 
     const defaults: Record<AgentType, AgentAdapter> = {
       claude: new ClaudeAdapter({
@@ -571,6 +652,22 @@ export class ThinnyOrchestrator {
       } catch {
         // Isolate listener failures
       }
+    }
+  }
+
+  /**
+   * D7: the readiness is asked again before a voice request and before a Computer Use run, but
+   * the request never waits past 300 ms and a failure of the refresh never fails it.
+   */
+  public async refreshReadinessSoon(): Promise<void> {
+    const timeout = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 300);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.readiness.refresh(), timeout]);
+    } catch {
+      // The readiness never blocks a request.
     }
   }
 
@@ -838,6 +935,23 @@ export class ThinnyOrchestrator {
     this.voiceState = state;
     this.voiceSubtitle = subtitle;
     return this.emitSlimeState();
+  }
+
+  /** Stamps one of the six clocks of a voice request (D4). The shell sends `feedback`; the
+   * daemon stamps the others, and Task 6 stamps `pointer` and `action` for Computer Use. */
+  public stampVoiceClock(requestId: string, clock: VoiceClockName, at?: number): void {
+    this.voiceClocks.stamp(requestId, clock, at);
+  }
+
+  /**
+   * The id of the voice request that committed and may still be acting (D4, D11): Jarvis sets it
+   * at the commit and clears it when the request ends, so the clocks of Computer Use land in the
+   * file of that request.
+   */
+  private activeVoiceRequestId: string | null = null;
+
+  public setActiveVoiceRequestId(requestId: string | null): void {
+    this.activeVoiceRequestId = requestId;
   }
 
   // Projects
@@ -3377,6 +3491,25 @@ export class ThinnyOrchestrator {
   }
 
   // Approvals
+
+  /**
+   * D16: the agreement of the owner on a step of Computer Use that the decider judged risky.
+   * The request is the same kind as the one a tool of an agent creates: `createApproval` makes
+   * the card, the console answers it through the resolve route, and the step waits for the
+   * decision. The approval names no session of an agent: it carries the marker "computer-use",
+   * and the card shows the title and the judgment of the decider.
+   */
+  private async confirmRiskyStep(ask: { title: string; detail: string; risk: DeciderVerdictDto }): Promise<boolean> {
+    const { decisionPromise } = this.createApproval({
+      sessionId: COMPUTER_USE_APPROVAL_SESSION,
+      agentType: this.db.getSettings().defaultAgent,
+      toolName: "computer_use",
+      description: ask.detail,
+      payload: { title: ask.title, risk: ask.risk },
+    });
+    const decision = await decisionPromise;
+    return decision === "allow";
+  }
 
   public createApproval(input: {
     sessionId: string;

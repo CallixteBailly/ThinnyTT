@@ -82,6 +82,10 @@ static OSStatus ThinnyCarbonHotKeyHandler(EventHandlerCallRef nextHandler, Event
     }
 }
 
+- (BOOL)isRegistered {
+    return _hotKeyRef != NULL;
+}
+
 - (void)handleCarbonHotkey {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.onHotkeyPressed) {

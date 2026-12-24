@@ -70,6 +70,7 @@ import { useProjectServers } from "./useProjectServers";
 import { NewSessionPanel } from "./components/NewSessionPanel";
 import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
 import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
+import { setReadinessReport } from "./components/settings/ReadinessPane";
 import { SessionPage, type GoalAction } from "./components/SessionPage";
 import { SimpleWorkspace, type SimpleSection } from "./components/SimpleWorkspace";
 import { AvatarProvider } from "./components/Chibi";
@@ -512,6 +513,10 @@ export const App: React.FC = () => {
             break;
           case "settings.updated":
             setSettings(event.payload);
+            break;
+          case "readiness.updated":
+            // The report of readiness goes to the store the page, the notice and the dot read.
+            setReadinessReport(event.payload);
             break;
           case "computer_use.step":
             setComputerUseSteps((prev) => {
@@ -1537,6 +1542,7 @@ export const App: React.FC = () => {
             setSimpleSection(nextSection);
           }}
           onChangeMode={handleChangeExperienceMode}
+          onOpenSettingsTab={openSettingsOn}
           onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
           onSendJarvis={handleSendJarvisMessage}
           onDecideProposal={handleDecideProposal}
@@ -1609,6 +1615,7 @@ export const App: React.FC = () => {
           }
           onSelectSettings={() => showCentreView("settings")}
           settingsActive={selectedView === "settings"}
+          onOpenSettingsTab={openSettingsOn}
           onSelectJarvis={() => showCentreView("jarvis")}
           jarvisActive={selectedView === "jarvis"}
           onSelectSchedules={() => showCentreView("schedules")}

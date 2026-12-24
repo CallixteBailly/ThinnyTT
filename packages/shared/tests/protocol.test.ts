@@ -18,8 +18,10 @@ import {
   type HarnessTool,
   type JarvisMission,
   type OrderBlockName,
+  type ReadinessReport,
   type SubagentDefinition,
   type ScheduleRun,
+  type ServerEvent,
   type SessionRecord,
   type SessionGoalInput,
   type SlimeRoutineItem,
@@ -304,6 +306,34 @@ describe("assistant name", () => {
   });
 });
 
+describe("the contract of the guide, the clocks and the decider", () => {
+  test("the default settings run Computer Use live and the decider on the model", () => {
+    expect(DEFAULT_SETTINGS.computerUseMode).toBe("live");
+    expect(DEFAULT_SETTINGS.deciderMode).toBe("model");
+  });
+
+  test("the server events of the round are part of the union", () => {
+    const report: ReadinessReport = {
+      checkedAt: "2026-12-24T08:00:00.000Z",
+      ok: true,
+      checks: [
+        {
+          id: "accessibility",
+          state: "ok",
+          fix: { kind: "system_settings", url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" },
+        },
+      ],
+      shell: true,
+    };
+    // A type-level test: the union accepts the three new events with their payloads.
+    const events: ServerEvent[] = [
+      { type: "voice.shortcut", payload: { requestId: "r1", kind: "scroll_down", ok: true, at: 1 } },
+      { type: "computer_use.ink", payload: { shapes: [], ttlMs: 0, clearAll: true } },
+      { type: "readiness.updated", payload: report },
+    ];
+    expect(events.map((event) => event.type)).toEqual(["voice.shortcut", "computer_use.ink", "readiness.updated"]);
+  });
+});
 
 test("the protocol carries subagent definitions and order blocks", () => {
   const now = new Date().toISOString();
@@ -314,7 +344,6 @@ test("the protocol carries subagent definitions and order blocks", () => {
   const block: OrderBlockName = "subagent";
   expect(JSON.parse(JSON.stringify({ definition, block }))).toEqual({ definition, block });
 });
-
 
 test("objective limits are part of the shared contract", () => {
   const draft: SessionGoalInput = { objective: "Check records", verifyCommand: "fixture-check", maxCostUsd: 1, maxMinutes: 15 };

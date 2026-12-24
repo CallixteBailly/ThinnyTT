@@ -16,10 +16,17 @@ import type {
   ComputerUseActionResult,
   ComputerUseBatchRequest,
   ComputerUseBatchResult,
+  ComputerUseGuideInk,
   ComputerUseHandoverKind,
+  ComputerUseInkEvent,
+  ComputerUseInkShape,
+  ComputerUseMode,
+  ComputerUsePoint,
+  ComputerUseRect,
   ComputerUseStatus,
   ComputerUseStepEvent,
   ComputerUseStopReason,
+  DeciderVerdictDto,
 } from "@thinnytt/shared";
 import {
   changedCells,
@@ -30,6 +37,7 @@ import {
   stopsWhenNothingChanged,
   TakeoverWatch,
 } from "./computer-use-guard";
+import { DECIDER_DONE_WAIT_MS, localVerdict, signatureToText, type Decider, type DeciderContext } from "./decider";
 
 export type ComputerUseRunner = (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
@@ -95,6 +103,176 @@ const ALLOWED_SUBCOMMANDS = new Set<string>([
   "activity",
   "screen-signature",
 ]);
+
+/** One display frame, in points of the screen with a top-left origin (D12). */
+export interface ComputerUseDisplay {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The life of a guide mark (D12), of a label and of a highlight. */
+const GUIDE_TTL_MS = 8000;
+const GUIDE_LONG_TTL_MS = 10000;
+/** The target marker sent before a click in live (D11). */
+const TARGET_MARKER_TTL_MS = 900;
+/** The ring of a simulated click in dry_run, with its label (D11). */
+const DRY_RUN_RING_TTL_MS = 2500;
+/** The words of a guide label (D12). */
+const LABEL_MAX_CHARS = 60;
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+const containsPoint = (display: ComputerUseDisplay, x: number, y: number): boolean =>
+  x >= display.x && x < display.x + display.width && y >= display.y && y < display.y + display.height;
+
+const holdsRect = (display: ComputerUseDisplay, rect: ComputerUseRect): boolean =>
+  rect.x + rect.width > display.x &&
+  rect.x < display.x + display.width &&
+  rect.y + rect.height > display.y &&
+  rect.y < display.y + display.height;
+
+const pointOutsideDisplays = (x: number, y: number, displays: ComputerUseDisplay[]): boolean =>
+  !displays.some((display) => containsPoint(display, x, y));
+
+const rectOutsideDisplays = (rect: ComputerUseRect, displays: ComputerUseDisplay[]): boolean =>
+  !displays.some((display) => holdsRect(display, rect));
+
+/** D12: a mark is clipped to the display it falls on. */
+function clipRect(rect: ComputerUseRect, display: ComputerUseDisplay): ComputerUseRect {
+  const x = Math.max(display.x, rect.x);
+  const y = Math.max(display.y, rect.y);
+  const right = Math.min(display.x + display.width, rect.x + rect.width);
+  const bottom = Math.min(display.y + display.height, rect.y + rect.height);
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+}
+
+/** Why a guide action is refused: an error for the model, and a stable reason for the caller. */
+export interface GuideInkError {
+  error: string;
+  reason: string;
+}
+
+/**
+ * D12: the ink event of a guide action, a pure function of the request and of the frames of the
+ * displays. The rect of a circle or of a highlight is given to the shell as it is: the margin of
+ * the ellipse around it is part of the geometry the shell draws. The tail of an arrow defaults to
+ * the tip moved 140 points down and 120 to the left, when that point still sits on a display.
+ */
+export function guideInkEvent(
+  req: ComputerUseActionRequest,
+  displays: ComputerUseDisplay[],
+): ComputerUseInkEvent | GuideInkError {
+  const ink = req.ink;
+  if (!ink) {
+    return { error: "ink is required for a guide action (point, circle, highlight, arrow, label or clear)", reason: "ink_required" };
+  }
+  if (ink === "clear") {
+    return { shapes: [], ttlMs: 0, clearAll: true };
+  }
+  const shape = guideShape(req, ink, displays);
+  if ("error" in shape) return shape;
+  return {
+    shapes: [shape],
+    ttlMs: ink === "label" || ink === "highlight" ? GUIDE_LONG_TTL_MS : GUIDE_TTL_MS,
+    clearAll: false,
+  };
+}
+
+/** The shape of one guide mark, or the refusal that says why the mark cannot be drawn. */
+function guideShape(
+  req: ComputerUseActionRequest,
+  ink: Exclude<ComputerUseGuideInk, "clear">,
+  displays: ComputerUseDisplay[],
+): ComputerUseInkShape | GuideInkError {
+  const outside = { error: "The mark is outside the displays.", reason: "outside_displays" };
+  if (ink === "point") {
+    if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) {
+      return { error: "x and y are required for a point", reason: "point_coordinates_required" };
+    }
+    if (pointOutsideDisplays(req.x, req.y, displays)) return outside;
+    return { id: crypto.randomUUID(), kind: "point", tip: { x: Math.round(req.x), y: Math.round(req.y) } };
+  }
+  if (ink === "arrow") {
+    if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) {
+      return { error: "x and y are required for an arrow", reason: "arrow_tip_required" };
+    }
+    if (pointOutsideDisplays(req.x, req.y, displays)) return outside;
+    const tip: ComputerUsePoint = { x: Math.round(req.x), y: Math.round(req.y) };
+    const tail =
+      isFiniteNumber(req.fromX) && isFiniteNumber(req.fromY)
+        ? { x: Math.round(req.fromX), y: Math.round(req.fromY) }
+        : defaultArrowTail(tip, displays);
+    return { id: crypto.randomUUID(), kind: "arrow", tip, tail };
+  }
+  if (ink === "label") {
+    const clean = (req.caption ?? "").replace(/\0/g, "");
+    if (clean.trim().length === 0) {
+      return { error: "caption is required for a label", reason: "caption_required" };
+    }
+    if (clean.length > LABEL_MAX_CHARS) {
+      return { error: "The text of a label is 60 characters at most.", reason: "caption_too_long" };
+    }
+    const text = clean.slice(0, LABEL_MAX_CHARS);
+    const rect = isFiniteRect(req.rect)
+      ? req.rect
+      : isFiniteNumber(req.x) && isFiniteNumber(req.y)
+        ? { x: req.x, y: req.y, width: 0, height: 0 }
+        : null;
+    if (!rect) {
+      return { error: "rect or x and y are required for a label", reason: "label_position_required" };
+    }
+    if (rectOutsideDisplays(rect, displays)) return outside;
+    const clipped = clipToDisplays(rect, displays);
+    return { id: crypto.randomUUID(), kind: "label", rect: clipped, text };
+  }
+  // circle and highlight frame a rect.
+  if (!isFiniteRect(req.rect)) {
+    return { error: `rect is required for a ${ink}`, reason: "rect_required" };
+  }
+  if (rectOutsideDisplays(req.rect, displays)) return outside;
+  return { id: crypto.randomUUID(), kind: ink, rect: clipToDisplays(req.rect, displays) };
+}
+
+const isFiniteRect = (rect: ComputerUseRect | undefined): rect is ComputerUseRect =>
+  !!rect && isFiniteNumber(rect.x) && isFiniteNumber(rect.y) && isFiniteNumber(rect.width) && isFiniteNumber(rect.height);
+
+/** The mark is clipped to the display that holds the biggest part of it. */
+function clipToDisplays(rect: ComputerUseRect, displays: ComputerUseDisplay[]): ComputerUseRect {
+  const holder =
+    displays.find((display) => holdsRect(display, rect)) ??
+    displays.find((display) => containsPoint(display, rect.x, rect.y));
+  return holder ? clipRect(rect, holder) : rect;
+}
+
+/** The tail of an arrow that carries none: 140 points down and 120 to the left, clamped into
+ * the display that holds the tip when the natural point falls outside every display. */
+function defaultArrowTail(tip: ComputerUsePoint, displays: ComputerUseDisplay[]): ComputerUsePoint {
+  const wanted = { x: tip.x - 120, y: tip.y + 140 };
+  if (displays.some((display) => containsPoint(display, wanted.x, wanted.y))) return wanted;
+  const holder = displays.find((display) => containsPoint(display, tip.x, tip.y));
+  if (!holder) return wanted;
+  return {
+    x: Math.max(holder.x, Math.min(holder.x + holder.width - 1, wanted.x)),
+    y: Math.max(holder.y, Math.min(holder.y + holder.height - 1, wanted.y)),
+  };
+}
+
+/**
+ * D11: the target marker sent right before a click in live, drawn by the shell from the kind
+ * `target`: a ring of 28 points and a cross at the point, kept 900 ms. The event erases the
+ * guide marks, since this acting action is the next one after them. Null for a click that
+ * carries no point yet (a click by element): the clock is stamped all the same.
+ */
+function targetMarker(req: ComputerUseActionRequest): ComputerUseInkEvent | null {
+  if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return null;
+  return {
+    shapes: [{ id: crypto.randomUUID(), kind: "target", tip: { x: Math.round(req.x), y: Math.round(req.y) } }],
+    ttlMs: TARGET_MARKER_TTL_MS,
+    clearAll: true,
+  };
+}
 
 export function resolveCuaHelperPath(): string | null {
   const candidates = [
@@ -174,6 +352,10 @@ function describeAction(req: ComputerUseActionRequest): { label: string; detail?
       return { label: `Touche ${req.combo ?? ""}` };
     case "scroll":
       return { label: `Defilement (${req.dx ?? 0}, ${req.dy ?? -3})` };
+    case "guide":
+      if (req.ink === "clear") return { label: "Marques effacees" };
+      if (req.ink === "label" && req.caption) return { label: `Montre : ${sanitizeShortArg(req.caption, 48)}` };
+      return { label: `Montre (${req.ink ?? "mark"})` };
     case "wait":
       return { label: `Pause ${Math.max(0, Math.min(10_000, Math.round(req.delayMs ?? 300)))} ms` };
     case "screenshot":
@@ -252,12 +434,51 @@ function execHelperFile(
   });
 }
 
+/**
+ * D16: the context of the question `risky` for one acting step, read from the request alone.
+ * A click carries the name it looks for, a type the kind of the field it targets and whether
+ * Return would be pressed after.
+ */
+function riskyContextOf(req: ComputerUseActionRequest): DeciderContext {
+  const isClickByElement = req.action === "click_element";
+  const targetName = isClickByElement ? (req.query ?? req.role ?? null) : null;
+  const targetRole = isClickByElement ? (req.role ?? null) : null;
+  const fieldType = req.action === "type" ? ("text_field" as const) : null;
+  const lineBreak = req.action === "type" && req.pressEnter === true;
+  return { kind: "risky", action: req.action, targetName, targetRole, fieldType, lineBreak };
+}
+
+/**
+ * One turn of the event loop: every microtask that a settled answer of the decider scheduled
+ * runs before it fires, while a slow answer of the model (real input and output) cannot have
+ * arrived. The verdict of `risky` is awaited at most until the step is ready: in time, its
+ * verdict gates the step; late, the step runs and the answer is kept with it.
+ */
+function nextTick(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 0);
+    timer.unref?.();
+  });
+}
+
 export class ComputerUseService {
   private readonly getHelperPath: () => string | null;
-  private readonly getConfig: () => { enabled: boolean; requireApproval: boolean };
+  private readonly getConfig: () => { enabled: boolean; requireApproval: boolean; mode?: ComputerUseMode };
   private readonly customRunner?: ComputerUseRunner;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly nowFn: () => number;
+  /** D7: the readiness refresh asked before an acting run; bounded and swallowed by the caller. */
+  private readonly onActingRunStart: (() => Promise<void>) | null;
+  /** D12: what the service asks the shell to draw; the orchestrator turns it into the event. */
+  private readonly onInk?: (event: ComputerUseInkEvent) => void;
+  /** D4, D11: the clocks `pointer` and `action` of the voice request that is acting. */
+  private readonly onClock?: (clock: "pointer" | "action", at: number) => void;
+  /** D15: the four questions asked around the steps; null in the tests that read the raw service. */
+  private readonly decider?: Decider;
+  /** D16: what asks the owner before a step the decider judged risky; true when he allows. */
+  private readonly confirm?: (ask: { title: string; detail: string; risk: DeciderVerdictDto }) => Promise<boolean>;
+  /** The frame of the main display, from the last answer of the helper that carried it (D12). */
+  private lastDisplay: ComputerUseDisplay | null = null;
   /**
    * The batches in progress, each with its own cancel token, keyed by the id `executeBatch` gave
    * it (D12). One flag for the whole instance lost a stop: batch B starting before A read the
@@ -268,18 +489,36 @@ export class ComputerUseService {
   private stepListeners = new Set<(event: ComputerUseStepEvent) => void>();
 
   constructor(options: {
-    getConfig: () => { enabled: boolean; requireApproval: boolean };
+    getConfig: () => { enabled: boolean; requireApproval: boolean; mode?: ComputerUseMode };
     getHelperPath?: () => string | null;
     runner?: ComputerUseRunner;
     onStep?: (event: ComputerUseStepEvent) => void;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
+    /**
+     * D7: called before an acting run (a mutating action alone, a batch holding one) so the
+     * readiness asks the helper again. The caller bounds it and swallows its failures.
+     */
+    onActingRunStart?: () => Promise<void>;
+    /** D12: called when the service asks the shell to draw or erase a mark. */
+    onInk?: (event: ComputerUseInkEvent) => void;
+    /** D4, D11: called when the pointer acts (the marker) or when an acting action ran. */
+    onClock?: (clock: "pointer" | "action", at: number) => void;
+    /** D15: the decider asked `risky` before each acting step in live, and `done` at the end of a batch. */
+    decider?: Decider;
+    /** D16: awaited before a risky step when the switch of the owner asks it; false refuses the step. */
+    confirm?: (ask: { title: string; detail: string; risk: DeciderVerdictDto }) => Promise<boolean>;
   }) {
     this.getConfig = options.getConfig;
     this.getHelperPath = options.getHelperPath ?? resolveCuaHelperPath;
     this.customRunner = options.runner;
     this.sleepFn = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.nowFn = options.now ?? Date.now;
+    this.onActingRunStart = options.onActingRunStart ?? null;
+    this.onInk = options.onInk;
+    this.onClock = options.onClock;
+    this.decider = options.decider;
+    this.confirm = options.confirm;
     if (options.onStep) {
       this.stepListeners.add(options.onStep);
     }
@@ -304,6 +543,64 @@ export class ComputerUseService {
 
   public isMutatingAction(action: ComputerUseActionName): boolean {
     return MUTATING_ACTIONS.has(action);
+  }
+
+  /** The mode of Computer Use (D10): live while the settings say nothing. */
+  private mode(): ComputerUseMode {
+    return this.getConfig().mode ?? "live";
+  }
+
+  /**
+   * The frames of the displays the marks are drawn in (D12): from the last answer of the helper
+   * that carried the size of its screen, or one display of 1440 x 900 at the origin.
+   */
+  private displays(): ComputerUseDisplay[] {
+    return [this.lastDisplay ?? { x: 0, y: 0, width: 1440, height: 900 }];
+  }
+
+  /** Keeps the frame of the main display when an answer of the helper carries it. */
+  private noteDisplay(raw: Record<string, unknown>): void {
+    const width = Number(raw.screenWidth);
+    const height = Number(raw.screenHeight);
+    if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+      this.lastDisplay = { x: 0, y: 0, width, height };
+    }
+  }
+
+  /** The path of the helper as this service resolves it, or null when none: the readiness check
+   * `helper` reads it (D7). A custom runner stands for an installed helper. */
+  public resolvedHelperPath(): string | null {
+    return this.customRunner ? "mock://thinny-cua" : this.getHelperPath();
+  }
+
+  /** The readiness refresh before an acting run; a failure here never fails the run. */
+  private async noteActingRunStart(): Promise<void> {
+    if (!this.onActingRunStart) return;
+    try {
+      await this.onActingRunStart();
+    } catch {
+      // The readiness never blocks a run (D7).
+    }
+  }
+
+  /**
+   * D16: when the switch of the owner asks it, a step the decider judged risky (true, with a
+   * confidence of 0.6 or more) waits for his agreement. A denial, or an approval flow that
+   * fails, refuses the step: the gate fails safe.
+   */
+  private async gateRisk(req: ComputerUseActionRequest, risk: DeciderVerdictDto): Promise<boolean> {
+    if (this.getConfig().requireApproval !== true) return true;
+    if (risk.answer !== true || risk.confidence < 0.6) return true;
+    if (!this.confirm) return true;
+    try {
+      return await this.confirm({
+        title: `Computer Use : ${describeAction(req).label}`,
+        detail: "L'action est jugee risquee (envoi, suppression, paiement, identifiant) : elle attend ton accord.",
+        risk,
+      });
+    } catch {
+      return false;
+    }
   }
 
   /** Asks every batch in progress to stop; true when one was running (D12). */
@@ -335,7 +632,10 @@ export class ComputerUseService {
     if (this.customRunner) {
       const res = await this.customRunner(argv);
       const parsed = this.parseJson(res.stdout);
-      if (parsed) return parsed;
+      if (parsed) {
+        this.noteDisplay(parsed);
+        return parsed;
+      }
       return { ok: false, error: res.stderr.trim() || `Helper exited with code ${res.exitCode}` };
     }
 
@@ -346,7 +646,10 @@ export class ComputerUseService {
 
     const res = await execHelperFile(helper, argv, 15_000);
     const parsed = this.parseJson(res.stdout);
-    if (parsed) return parsed;
+    if (parsed) {
+      this.noteDisplay(parsed);
+      return parsed;
+    }
     return {
       ok: false,
       error: res.stderr.trim() || `thinny-cua exited with code ${res.exitCode}`,
@@ -424,6 +727,11 @@ export class ComputerUseService {
       silent?: boolean;
       /** A step of a composite tool (`runCommand`): the screen response is not for it (D10). */
       internal?: boolean;
+      /** D16: the signature of the screen at the end of the previous step of the batch, from the
+       * second step on. Null when that step took none; absent outside a batch with a decider. */
+      prevAfterSignature?: string | null;
+      /** D16: the signatures this step takes, given back to the batch for the next `stale`. */
+      signatures?: { before?: string | null; after?: string | null };
     },
   ): Promise<ComputerUseActionResult> {
     const startedAtMs = this.nowFn();
@@ -431,6 +739,11 @@ export class ComputerUseService {
     const stepId = crypto.randomUUID();
     const desc = describeAction(req);
     const shouldEmit = !meta?.silent && req.action !== "status";
+
+    // D7: before an acting action alone, the readiness asks the helper again.
+    if (this.isMutatingAction(req.action)) {
+      await this.noteActingRunStart();
+    }
 
     const emitUpdate = (patch: Partial<ComputerUseStepEvent>) => {
       if (!shouldEmit) return;
@@ -457,10 +770,69 @@ export class ComputerUseService {
 
     emitUpdate({ status: "running" });
 
+    // D10, D11, D12: the mode decides before anything is posted. The guide action builds its
+    // event and never reaches the helper; in guide an acting action is refused; in dry_run it is
+    // simulated, with its read-only parts (the search of an element) still answered by the
+    // helper; in live a click sends its target marker first, and the action does not wait for it.
+    const mode = this.mode();
+    if (req.action === "guide") {
+      const event = guideInkEvent(req, this.displays());
+      if ("error" in event) {
+        const durationMs = this.nowFn() - startedAtMs;
+        emitUpdate({ status: "error", error: event.error, durationMs });
+        return { ok: false, action: "guide", refused: true, error: event.error, reason: event.reason, durationMs, stepId, mode };
+      }
+      this.onInk?.(event);
+      const durationMs = this.nowFn() - startedAtMs;
+      emitUpdate({
+        status: "ok",
+        durationMs,
+        detail: req.ink === "clear" ? "Marques effacees" : `Montre : ${req.ink ?? ""}`.trim(),
+      });
+      return { ok: true, action: "guide", data: event, durationMs, stepId, mode };
+    }
+    if (mode !== "live" && MUTATING_ACTIONS.has(req.action)) {
+      if (mode === "guide") {
+        const durationMs = this.nowFn() - startedAtMs;
+        emitUpdate({ status: "error", error: "guide_mode", durationMs });
+        return {
+          ok: false,
+          action: req.action,
+          refused: true,
+          error: "guide_mode",
+          reason: "guide_mode",
+          durationMs,
+          stepId,
+          mode,
+        };
+      }
+      return this.simulate(req, mode, { startedAtMs, stepId, emitUpdate });
+    }
+    if (mode === "live" && (req.action === "click" || req.action === "click_element")) {
+      const marker = targetMarker(req);
+      if (marker) this.onInk?.(marker);
+      this.onClock?.("pointer", Date.now());
+    }
+
     const cfg = this.getConfig();
     if (this.isMutatingAction(req.action) && !cfg.enabled) {
       return fail("Computer Use is disabled in Settings");
     }
+
+    // D16, D17: the judgment `risky` starts before the preparation of the step, so nothing waits
+    // when the answer comes in time. The fast path answers false locally with no call of the
+    // model; a late answer is kept with the step, after it ran. Nothing is asked in guide and in
+    // dry_run: the mode gates above returned already.
+    const riskBox: { verdict: DeciderVerdictDto | null } = { verdict: null };
+    const riskPending =
+      mode === "live" && this.decider && this.isMutatingAction(req.action)
+        ? this.decider.ask(riskyContextOf(req)).then(
+            (early) => {
+              riskBox.verdict = early;
+            },
+            () => {},
+          )
+        : null;
 
     if (req.action === "wait") {
       const ms = Math.max(0, Math.min(10_000, Math.round(Number(req.delayMs ?? 300))));
@@ -552,6 +924,8 @@ export class ComputerUseService {
         if (typeof req.clicks === "number" && Number.isFinite(req.clicks) && req.clicks >= 2) {
           extraArgs.push("--clicks", String(Math.min(3, Math.floor(req.clicks))));
         }
+        // D18: auto presses the element through Accessibility first, mouse clicks as before.
+        extraArgs.push("--press", req.press === "mouse" ? "mouse" : "auto");
         break;
       }
       case "screenshot": {
@@ -674,60 +1048,308 @@ export class ComputerUseService {
     if (shouldLookAtScreen(req) && !meta?.internal) {
       screenBefore = decodeScreenSignature(await this.runHelper("screen-signature"));
     }
+    if (screenBefore && meta?.signatures) {
+      meta.signatures.before = signatureToText(screenBefore);
+    }
+
+    // D16: `stale`, from the second step of a batch, local only, from the two signatures the
+    // screen response already takes: no extra call. True, the screen moved too much since the
+    // end of the previous step: the batch stops here and the model looks at the screen again.
+    if (screenBefore && this.decider && meta && meta.prevAfterSignature !== undefined) {
+      const stale = localVerdict({ kind: "stale", before: meta.prevAfterSignature, after: signatureToText(screenBefore) }, this.nowFn);
+      if (stale.answer === true) {
+        const durationMs = this.nowFn() - startedAtMs;
+        const error =
+          "Stopped before this step: the screen changed too much since the previous step. " +
+          "Look at the screen again (computer_screenshot or computer_read_ui) before going on.";
+        emitUpdate({ status: "error", error, durationMs, stopped: "stale", ...(riskBox.verdict ? { risk: riskBox.verdict } : {}) });
+        void riskPending?.catch(() => {});
+        return {
+          ok: false,
+          action: req.action,
+          error,
+          stopped: "stale",
+          durationMs,
+          stepId,
+          ...(riskBox.verdict ? { risk: riskBox.verdict } : {}),
+        };
+      }
+    }
+
+    // D16: the verdict that arrived while the step was prepared gates the step: when the switch
+    // of the owner asks it, the step waits for his agreement; a denial refuses the step. One
+    // turn of the event loop lets an answer that is already there (the local paths) settle,
+    // without waiting for a slow model.
+    if (riskPending) {
+      await nextTick();
+      if (riskBox.verdict) {
+        const granted = await this.gateRisk(req, riskBox.verdict);
+        if (!granted) {
+          const durationMs = this.nowFn() - startedAtMs;
+          const error = "The owner refused this step (owner_denied). Ask what to change instead of trying it again.";
+          emitUpdate({ status: "error", error, durationMs, risk: riskBox.verdict });
+          return {
+            ok: false,
+            action: req.action,
+            refused: true,
+            reason: "owner_denied",
+            error,
+            durationMs,
+            stepId,
+            risk: riskBox.verdict,
+            mode,
+          };
+        }
+      }
+    }
 
     const raw = await this.runHelper(subcommand, extraArgs);
     const durationMs = this.nowFn() - startedAtMs;
+
+    // D16: the verdict that arrives while the step runs is awaited now and kept with the step:
+    // the step itself never waited for it.
+    if (riskPending && !riskBox.verdict) {
+      await riskPending;
+    }
+    const risk = riskBox.verdict;
+    const withRisk = { ...(risk ? { risk } : {}) };
 
     // D8: the helper stops typing when the owner moves the pointer. That is the owner taking the
     // pointer back, inside a batch and outside one.
     if (req.action === "type" && raw.interrupted === true) {
       const typedCount = typeof raw.typed === "number" && Number.isFinite(raw.typed) ? Math.max(0, Math.floor(raw.typed)) : 0;
       const ownerError = `Typing stopped after ${typedCount} characters: the owner moved the pointer. Look at the screen again before going on.`;
-      emitUpdate({ status: "error", error: ownerError, durationMs, stopped: "owner", handover: "pointer" });
-      return { ok: false, action: req.action, error: ownerError, durationMs, stepId, stopped: "owner", handover: "pointer" };
+      emitUpdate({ status: "error", error: ownerError, durationMs, stopped: "owner", handover: "pointer", ...withRisk });
+      return { ok: false, action: req.action, error: ownerError, durationMs, stepId, stopped: "owner", handover: "pointer", ...withRisk };
     }
 
     if (raw.ok === true) {
       const summary = summarizeResult(req.action, raw);
-      const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId };
+      const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId, ...withRisk };
+      // D18: what the press did travels with the result. The fields of the helper stay in the
+      // data the model reads; an uncertain press is said plainly there, so the model looks at
+      // the screen instead of pressing the same element again.
+      if (raw.pressedBy === "accessibility" || raw.pressedBy === "mouse") result.pressedBy = raw.pressedBy;
+      if (raw.verified === true || raw.verified === false || raw.verified === null) result.verified = raw.verified;
+      if (raw.uncertain === true) {
+        raw.note =
+          "The press may have run even though it could not be verified: look at the screen before trying again.";
+      }
+      // D4: an acting action the helper acknowledged stamps the clock `action` of the voice
+      // request that is acting.
+      if (mode === "live" && this.isMutatingAction(req.action)) {
+        this.onClock?.("action", Date.now());
+      }
       if (screenBefore) {
-        const visibleChange = await this.visibleChangeAfter(screenBefore);
-        if (visibleChange !== undefined) {
-          raw.visibleChange = visibleChange;
-          if (!visibleChange) {
+        const after = await this.screenSignatureAfter(screenBefore);
+        if (meta?.signatures) meta.signatures.after = after.signature;
+        if (after.changed !== undefined) {
+          raw.visibleChange = after.changed;
+          // D18: an uncertain press keeps its own warning; the note about a screen that did not
+          // change would deny the very thing the model must check.
+          if (!after.changed && raw.uncertain !== true) {
             raw.note = "The screen did not change after this action.";
           }
-          result.visibleChange = visibleChange;
+          result.visibleChange = after.changed;
         }
       }
-      emitUpdate({ status: "ok", durationMs, detail: summary ?? desc.detail });
+      emitUpdate({ status: "ok", durationMs, detail: summary ?? desc.detail, ...withRisk });
       return result;
     }
     const errMsg = String(raw.error ?? "Computer Use action failed");
-    emitUpdate({ status: "error", error: errMsg, durationMs });
+    emitUpdate({ status: "error", error: errMsg, durationMs, ...withRisk });
     return {
       ok: false,
       action: req.action,
       error: errMsg,
       durationMs,
       stepId,
+      ...withRisk,
     };
+  }
+
+  /**
+   * D10: an acting action in dry_run posts nothing. A click answers the rect it would have
+   * touched (the ring of 28 around the point, or the rect of the element found through the
+   * read-only search), a text says how many characters and whether Return would be pressed, the
+   * rest says its combination or its amounts. The ring of a click carries the label "Essai" and
+   * its emission is the clock `pointer` (D11).
+   */
+  private async simulate(
+    req: ComputerUseActionRequest,
+    mode: ComputerUseMode,
+    ctx: {
+      startedAtMs: number;
+      stepId: string;
+      emitUpdate: (patch: Partial<ComputerUseStepEvent>) => void;
+    },
+  ): Promise<ComputerUseActionResult> {
+    const done = (summary: string, target: ComputerUseRect | ComputerUsePoint | null): ComputerUseActionResult => {
+      const durationMs = this.nowFn() - ctx.startedAtMs;
+      ctx.emitUpdate({ status: "ok", durationMs, detail: summary });
+      return {
+        ok: true,
+        action: req.action,
+        simulated: true,
+        target,
+        summary,
+        data: { ok: true, simulated: true, target, summary },
+        durationMs,
+        stepId: ctx.stepId,
+        mode,
+      };
+    };
+    const failed = (error: string): ComputerUseActionResult => {
+      const durationMs = this.nowFn() - ctx.startedAtMs;
+      ctx.emitUpdate({ status: "error", error, durationMs });
+      return { ok: false, action: req.action, error, durationMs, stepId: ctx.stepId, mode };
+    };
+
+    if (req.action === "click") {
+      if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return failed("x and y coordinates are required");
+      const point = { x: Math.round(req.x), y: Math.round(req.y) };
+      return this.simulatedClick(
+        req,
+        { x: point.x - 14, y: point.y - 14, width: 28, height: 28 },
+        `Would click (${point.x}, ${point.y}) (dry run)`,
+        ctx,
+        mode,
+      );
+    }
+    if (req.action === "click_element") {
+      const rect = await this.findElementRect(req);
+      if (!rect) return failed("No element matches");
+      return this.simulatedClick(req, rect, `Would click "${(req.query ?? req.role ?? "element").slice(0, 48)}" (dry run)`, ctx, mode);
+    }
+
+    switch (req.action) {
+      case "type": {
+        const text = typeof req.text === "string" ? req.text : "";
+        if (text.trim().length === 0) return failed("text is required");
+        const chars = text.length;
+        const summary = `Would type ${chars} characters${req.pressEnter === true ? " and press Return" : ""} (dry run)`;
+        return done(summary, null);
+      }
+      case "key": {
+        const combo = req.combo ?? "";
+        return done(`Would press ${combo} (dry run)`, null);
+      }
+      case "scroll": {
+        const dy = isFiniteNumber(req.dy) ? req.dy : -3;
+        const dx = isFiniteNumber(req.dx) ? req.dx : 0;
+        return done(`Would scroll ${dy} lines down and ${dx} to the right (dry run)`, null);
+      }
+      case "open_app": {
+        return done(`Would open ${req.app ?? "application"} (dry run)`, null);
+      }
+      case "open_url": {
+        return done(`Would open ${req.url ?? ""} in the browser (dry run)`, null);
+      }
+      case "move": {
+        if (!isFiniteNumber(req.x) || !isFiniteNumber(req.y)) return failed("x and y coordinates are required");
+        return done(`Would move the pointer to (${Math.round(req.x)}, ${Math.round(req.y)}) (dry run)`, {
+          x: Math.round(req.x),
+          y: Math.round(req.y),
+        });
+      }
+      default:
+        // A mutating action the simulation does not know is refused rather than run.
+        return failed("This action is not simulated in dry run");
+    }
+  }
+
+  /**
+   * D11: the dry-run answer of a click: the ring of the target with the label "Essai", kept
+   * 2.5 s, and the clock `pointer`.
+   */
+  private simulatedClick(
+    req: ComputerUseActionRequest,
+    target: ComputerUseRect,
+    summary: string,
+    ctx: {
+      startedAtMs: number;
+      stepId: string;
+      emitUpdate: (patch: Partial<ComputerUseStepEvent>) => void;
+    },
+    mode: ComputerUseMode,
+  ): ComputerUseActionResult {
+    this.onInk?.({
+      shapes: [
+        { id: crypto.randomUUID(), kind: "ring", rect: target },
+        {
+          id: crypto.randomUUID(),
+          kind: "label",
+          rect: { x: target.x, y: Math.max(0, target.y - 28), width: 60, height: 24 },
+          text: "Essai",
+        },
+      ],
+      ttlMs: DRY_RUN_RING_TTL_MS,
+      clearAll: false,
+    });
+    this.onClock?.("pointer", Date.now());
+    const durationMs = this.nowFn() - ctx.startedAtMs;
+    ctx.emitUpdate({ status: "ok", durationMs, detail: summary });
+    return {
+      ok: true,
+      action: req.action,
+      simulated: true,
+      target,
+      summary,
+      data: { ok: true, simulated: true, target, summary },
+      durationMs,
+      stepId: ctx.stepId,
+      mode,
+    };
+  }
+
+  /**
+   * D10: in dry_run a click by element is not posted, but the element is looked up through the
+   * read-only search, so the answer carries the rect the click would have touched.
+   */
+  private async findElementRect(req: ComputerUseActionRequest): Promise<ComputerUseRect | null> {
+    const extraArgs: string[] = [];
+    if (req.app) extraArgs.push("--app", sanitizeShortArg(req.app, 120));
+    if (typeof req.pid === "number" && Number.isFinite(req.pid) && req.pid > 0) {
+      extraArgs.push("--pid", String(Math.floor(req.pid)));
+    }
+    const cleanQuery = req.query ? sanitizeShortArg(req.query, 120) : "";
+    const cleanRole = req.role ? sanitizeShortArg(req.role, 60) : "";
+    if (cleanQuery) extraArgs.push("--query", cleanQuery);
+    if (cleanRole) extraArgs.push("--role", cleanRole);
+    extraArgs.push("--max-depth", "12", "--max-nodes", "100");
+    const raw = await this.runHelper("find-elements", extraArgs);
+    if (raw.ok !== true || !Array.isArray(raw.elements)) return null;
+    const elements = raw.elements as Array<Record<string, unknown>>;
+    const asked = isFiniteNumber(req.index) && req.index >= 0 ? Math.floor(req.index) : 0;
+    const picked = elements[asked] ?? elements[0];
+    if (!picked) return null;
+    const rect = {
+      x: Number(picked.x),
+      y: Number(picked.y),
+      width: Number(picked.width),
+      height: Number(picked.height),
+    };
+    return isFiniteRect(rect) ? rect : null;
   }
 
   /**
    * D10: the signature 250 ms after the action and, when no cell moved, one 450 ms later. True
    * when a cell moved, false when none did, undefined when a capture could not be read (the flag
-   * then stays absent).
+   * then stays absent). The signature of the screen as it ended comes with it: the batch reads
+   * it for the question `stale` of the next step (D16).
    */
-  private async visibleChangeAfter(before: Uint8Array): Promise<boolean | undefined> {
+  private async screenSignatureAfter(
+    before: Uint8Array,
+  ): Promise<{ changed: boolean | undefined; signature: string | null }> {
     await this.sleepFn(250);
     let after = decodeScreenSignature(await this.runHelper("screen-signature"));
-    if (!after) return undefined;
-    if (changedCells(before, after) > 0) return true;
+    if (!after) return { changed: undefined, signature: null };
+    const firstSignature = signatureToText(after);
+    if (changedCells(before, after) > 0) return { changed: true, signature: firstSignature };
     await this.sleepFn(450);
     after = decodeScreenSignature(await this.runHelper("screen-signature"));
-    if (!after) return undefined;
-    return changedCells(before, after) > 0;
+    if (!after) return { changed: undefined, signature: firstSignature };
+    return { changed: changedCells(before, after) > 0, signature: signatureToText(after) };
   }
 
   public async executeBatch(req: ComputerUseBatchRequest): Promise<ComputerUseBatchResult> {
@@ -735,10 +1357,12 @@ export class ComputerUseService {
     const startedAt = this.nowFn();
     const steps = Array.isArray(req.steps) ? req.steps.slice(0, 40) : [];
     const stopOnError = req.stopOnError !== false;
+    // D19: the default wait between two steps went from 120 ms to 60 ms; the clamp stays.
     const defaultDelayMs =
       typeof req.defaultDelayMs === "number" && Number.isFinite(req.defaultDelayMs)
         ? Math.max(0, Math.min(3000, Math.round(req.defaultDelayMs)))
-        : 120;
+        : 60;
+    const mode = this.mode();
 
     if (steps.length === 0) {
       return {
@@ -762,6 +1386,14 @@ export class ComputerUseService {
     let stopped: ComputerUseStopReason | null = null;
     const watch = new TakeoverWatch({ now: this.nowFn });
     let watchStarted = false;
+    // D16: the signature of the screen at the end of the last acting step that took one; the
+    // question `stale` of the next step compares it with its own capture, with no extra call.
+    let prevAfterSignature: string | null = null;
+
+    // D7: a batch that holds an acting action asks the readiness once, before its first step.
+    if (steps.some((step) => this.isMutatingAction(step.action))) {
+      await this.noteActingRunStart();
+    }
 
     // The token of this batch, in the map from the synchronous start to the finally: a stop asked
     // of the service marks it, whatever other batches come and go meanwhile.
@@ -778,7 +1410,16 @@ export class ComputerUseService {
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i]!;
         const position = `${i + 1}/${steps.length}`;
-        const meta = { batchId, stepIndex: i + 1, stepTotal: steps.length };
+        const signatures: { before?: string | null; after?: string | null } = {};
+        const meta = {
+          batchId,
+          stepIndex: i + 1,
+          stepTotal: steps.length,
+          // D16: from the second step on, the batch hands the previous after-signature over for
+          // the local question `stale`, and the step gives its own signatures back.
+          ...(this.decider && i >= 1 ? { prevAfterSignature } : {}),
+          ...(this.decider ? { signatures } : {}),
+        };
 
         // D12: the owner asked to stop; the step does not run.
         if (token.cancelled) {
@@ -816,11 +1457,18 @@ export class ComputerUseService {
 
         const res = await this.executeAction(step, meta);
         results.push(res);
+        if (signatures.after !== undefined) {
+          prevAfterSignature = signatures.after ?? null;
+        }
         if (res.ok) {
           completed++;
-          const kind = inputKindOf(step);
-          if (kind) watch.agentInput(kind, this.nowFn());
-          this.watchPointerAfter(step, res, watch);
+          // A simulated step (dry_run) touched nothing: it left no input and no pointer behind,
+          // so it feeds the watch nothing (D10).
+          if (!res.simulated) {
+            const kind = inputKindOf(step);
+            if (kind) watch.agentInput(kind, this.nowFn());
+            this.watchPointerAfter(step, res, watch);
+          }
           // D10, R17: in a batch, an action that should change the screen and changed nothing
           // stops the run. The text names the step that changed nothing; the extra result stays
           // attached to the step that did not run.
@@ -858,6 +1506,27 @@ export class ComputerUseService {
       this.activeBatches.delete(batchId);
     }
 
+    // D16, D17: `done`, once, at the end of a batch of two acting steps that ran or more; a
+    // batch that stopped before its end is not judged. The result waits for the answer at most
+    // 900 ms and carries it, null past the wait. Nothing is asked without a decider, and in
+    // guide and dry_run the refused and simulated steps are not acting steps.
+    const actingResults = results.filter(
+      (res) => this.isMutatingAction(res.action) && res.refused !== true && res.simulated !== true,
+    );
+    const doneSteps = actingResults.map((res) => ({
+      acting: true,
+      visibleChange: res.visibleChange === true ? true : res.visibleChange === false ? false : null,
+    }));
+    let done: DeciderVerdictDto | null | undefined;
+    if (this.decider && !stopped && doneSteps.length >= 2) {
+      const ask = this.decider.ask({ kind: "done", steps: doneSteps });
+      const wait = new Promise<null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), DECIDER_DONE_WAIT_MS);
+        timer.unref?.();
+      });
+      done = await Promise.race([ask, wait]);
+    }
+
     return {
       ok: completed === steps.length,
       batchId,
@@ -866,7 +1535,10 @@ export class ComputerUseService {
       durationMs: this.nowFn() - startedAt,
       results,
       error: firstError,
+      mode,
+      ...(this.decider ? { riskySteps: results.filter((res) => res.risk?.answer === true).length } : {}),
       ...(stopped ? { stopped } : {}),
+      ...(done !== undefined ? { done } : {}),
     };
   }
 

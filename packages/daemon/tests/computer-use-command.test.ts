@@ -356,3 +356,75 @@ describe("the command tool of the assistant", () => {
     ).toBe("confirm");
   });
 });
+
+describe("the guide tool of the assistant", () => {
+  test("the assistant draws a mark with computer_guide, and nothing reaches macOS", async () => {
+    const calls: string[][] = [];
+    const service = new ComputerUseService({
+      getConfig: () => ({ enabled: true, requireApproval: false, mode: "guide" }),
+      runner: async (args) => {
+        calls.push(args);
+        return out({ ok: true });
+      },
+    });
+    const jarvis = await start(service);
+    const res = await jarvis.executeTool("computer_guide", {
+      ink: "circle",
+      rect: { x: 10, y: 10, width: 100, height: 50 },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.action.ok).toBe(true);
+    // A mark is drawn by the shell: the helper never runs for it.
+    expect(calls).toEqual([]);
+  });
+
+  test("computer_click_element carries press to the helper, and an uncertain press is said", async () => {
+    const calls: string[][] = [];
+    const service = new ComputerUseService({
+      getConfig: () => ({ enabled: true, requireApproval: false }),
+      runner: async (args) => {
+        calls.push(args);
+        const sub = args[0] ?? "";
+        if (sub === "activity") {
+          return out({
+            ok: true,
+            pointer: { x: 1, y: 1 },
+            sinceKeyDown: 38000,
+            sinceLeftMouseDown: 38000,
+            sinceRightMouseDown: 38000,
+            sinceScrollWheel: 38000,
+          });
+        }
+        if (sub === "screen-signature") {
+          return out({ ok: true, columns: 64, rows: 36, cells: Buffer.alloc(64 * 36).toString("base64") });
+        }
+        if (sub === "click-element") {
+          return out({
+            ok: true,
+            app: "Notes",
+            x: 120,
+            y: 80,
+            matched: { title: "Envoyer" },
+            totalMatches: 1,
+            pressedBy: "mouse",
+            verified: false,
+            uncertain: true,
+            rect: { x: 100, y: 60, width: 40, height: 20 },
+          });
+        }
+        return out({ ok: true });
+      },
+    });
+    const jarvis = await start(service);
+    const res = await jarvis.executeTool("computer_click_element", { query: "Envoyer", press: "mouse" });
+    const call = calls.find((entry) => entry[0] === "click-element");
+    expect(call).toContain("--press");
+    expect(call).toContain("mouse");
+    expect(res.ok).toBe(true);
+    // What the model reads keeps the fields of the helper and the warning about the press.
+    const result = res.result as Record<string, unknown>;
+    expect(result.pressedBy).toBe("mouse");
+    expect(result.verified).toBe(false);
+    expect(String(result.note)).toContain("may have run");
+  });
+});

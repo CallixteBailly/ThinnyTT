@@ -353,6 +353,80 @@ describe("the nine seconds on a mounted line", () => {
   });
 });
 
+describe("the mode and the judgment on a mounted live line", () => {
+  test("a step in dry run or in guide says its mode, a step in live says nothing", async () => {
+    await withLive(async (root, container) => {
+      root.render(
+        createElement(LiveLine, {
+          ...baseProps,
+          computerUseSteps: [
+            step({ id: "s1", status: "running", batchId: "b1", mode: "dry_run", label: "Descend", updatedAt: ago(1000) }),
+            step({ id: "s2", status: "ok", batchId: "b1", mode: "guide", label: "Montre", updatedAt: ago(900) }),
+          ],
+        }),
+      );
+      await sleep(30);
+      const html = container.innerHTML;
+      expect(html.includes("Essai")).toBe(true);
+      expect(html.includes("Guide")).toBe(true);
+
+      root.render(
+        createElement(LiveLine, {
+          ...baseProps,
+          computerUseSteps: [
+            step({ id: "s1", status: "running", batchId: "b1", mode: "live", label: "Descend", updatedAt: ago(1000) }),
+          ],
+        }),
+      );
+      await sleep(30);
+      const live = container.innerHTML;
+      expect(live.includes("Essai")).toBe(false);
+      expect(live.includes("Guide")).toBe(false);
+    });
+  });
+
+  test("a step judged risky wears the pill beside its label", async () => {
+    await withLive(async (root, container) => {
+      root.render(
+        createElement(LiveLine, {
+          ...baseProps,
+          computerUseSteps: [
+            step({
+              id: "s1",
+              status: "running",
+              batchId: "b1",
+              label: "Envoie",
+              risk: { kind: "risky", answer: true, confidence: 0.9, reason: "sends an email", backend: "local", ms: 3 },
+              updatedAt: ago(1000),
+            }),
+          ],
+        }),
+      );
+      await sleep(30);
+      const html = container.innerHTML;
+      expect(html.includes('class="risk-pill"')).toBe(true);
+      expect(html.includes(">risqué</span>")).toBe(true);
+      expect(html.indexOf("Envoie")).toBeLessThan(html.indexOf(">risqué</span>"));
+    });
+  });
+
+  test("a batch stopped by a plan that no longer matches says so", async () => {
+    await withLive(async (root, container) => {
+      const stale = step({
+        id: "s1",
+        status: "error",
+        batchId: "b1",
+        stopped: "stale",
+        durationMs: 8,
+      });
+      root.render(createElement(LiveLine, { ...baseProps, computerUseSteps: [stale], now: Date.parse(NOW) + 1000 }));
+      await sleep(30);
+      const html = container.innerHTML;
+      expect(html.includes("Le plan ne correspond plus à l'écran : j'ai arrêté.")).toBe(true);
+    });
+  });
+});
+
 describe("the stop button of a mounted line", () => {
   test("a refused answer draws a short line with role status", async () => {
     const original = api.cancelComputerUse;

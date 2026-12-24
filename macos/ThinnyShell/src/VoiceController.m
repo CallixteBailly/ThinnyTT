@@ -1,9 +1,11 @@
 #import "VoiceController.h"
 #import "DaemonBridge.h"
+#import "HotkeyManager.h"
 #import "ThinnyModels.h"
 #import "VoiceLog.h"
 #import "WakePhrase.h"
 #import <AVFoundation/AVFoundation.h>
+#import <Carbon/Carbon.h>
 #import <Speech/Speech.h>
 #import <math.h>
 
@@ -25,6 +27,14 @@ typedef NS_ENUM(NSInteger, ThinnyListenKind) {
 
 // Seconds of silence after speech that end an order.
 static const NSTimeInterval SILENCE_COMMIT = 1.8;
+// A request begun by the key ends at this much silence: the owner holds or taps the key to
+// pace it, so it can be shorter (D1). The wake word and the always-on microphone keep
+// SILENCE_COMMIT: a person may think between two sentences.
+static const NSTimeInterval SILENCE_COMMIT_TAP = 1.2;
+// A key still down this long (ms) past the press is a hold, not a tap (D1).
+static const uint64_t HOTKEY_HOLD_WINDOW_MS = 300;
+// The physical state of the key is read this often (s) from the press (D1).
+static const NSTimeInterval KEY_POLL_INTERVAL = 0.03;
 // A hotkey, button or web capture gives up after this much time without speech.
 static const NSTimeInterval ONE_SHOT_WINDOW = 12.0;
 // After a wake, the order has this long to begin.
@@ -47,6 +57,22 @@ static const NSTimeInterval SELF_TEST_TIMEOUT = 8.0;
 // dispatch_after counts nanoseconds: a delay in seconds has to be converted, or it fires at once.
 static dispatch_time_t AfterSeconds(NSTimeInterval seconds) {
     return dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC));
+}
+
+// Epoch milliseconds (Unix): the unit the daemon keeps the voice clocks in (D3, D4).
+static uint64_t ThinnyEpochMs(void) {
+    return (uint64_t)([[NSDate date] timeIntervalSince1970] * 1000.0);
+}
+
+// How the state of the Space key is read (D1): the HID system state in production. The tests
+// replace this with a block through setKeyStateProvider, so a probe never touches the keyboard.
+static BOOL (^keyStateProvider)(void) = nil;
+
+static BOOL SpaceKeyDown(void) {
+    if (keyStateProvider) {
+        return keyStateProvider();
+    }
+    return CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_Space) != 0;
 }
 
 // The words of a short text without case or punctuation: what is left of a name once spoken.
@@ -240,6 +266,29 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 @property (nonatomic, strong, nullable) NSTimer *silenceTimer;
 @property (nonatomic, assign) BOOL didCommitCurrentSession;
 
+// The request being taken (D3): its id, when it began and ended, how it was started, and the
+// sequence of its partial transcripts. The meta outlives the capture: a cloud transcription
+// lands after the microphone closed and still carries it, so only a new request replaces it.
+@property (nonatomic, copy, nullable) NSString *requestId;
+@property (nonatomic, assign) uint64_t startedAtMs;
+@property (nonatomic, assign) uint64_t speechEndedAtMs;
+@property (nonatomic, assign) uint64_t committedAtMs;
+@property (nonatomic, copy, nullable) NSString *startedBy;
+@property (nonatomic, assign) NSInteger partialSeq;
+@property (nonatomic, assign) BOOL feedbackClockSent;
+@property (nonatomic, copy, readwrite, nullable) NSDictionary *lastRequestMeta;
+
+// The tap and the hold (D1): a request begun with the key watches the physical state of Space.
+// hotkeyPressPending is set at the press and consumed by beginCapture, which runs after the
+// permissions (async): a press that never opened keeps nothing behind it.
+@property (nonatomic, assign) BOOL hotkeyPressPending;
+@property (nonatomic, assign) BOOL hotkeyRequest;
+@property (nonatomic, assign) BOOL holdDecided;
+@property (nonatomic, assign) BOOL isHold;
+@property (nonatomic, assign) uint64_t pressDownAtMs;
+@property (nonatomic, assign) NSInteger keyPollCount;
+@property (nonatomic, strong, nullable) NSTimer *keyPollTimer;
+
 // The self test waits for the wake it provokes.
 @property (nonatomic, assign) BOOL selfTestActive;
 @property (nonatomic, assign) BOOL selfTestWoke;
@@ -278,12 +327,28 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     [self stopSpeaking];
 }
 
++ (void)setKeyStateProvider:(nullable BOOL (^)(void))provider {
+    keyStateProvider = [provider copy];
+}
+
 - (void)updateState:(NSString *)newState {
     if ([self.state isEqualToString:newState]) {
         return;
     }
+    BOOL leftListening = [self.state isEqualToString:@"listening"] && ![newState isEqualToString:@"listening"];
     self.state = newState;
     ThinnyVoiceLog(@"state %@", newState);
+    if (leftListening && !self.feedbackClockSent && self.requestId.length > 0) {
+        // The first visible change for this request (D4): the Slime left listening, and only
+        // the shell sees the Slime. Once by request, whatever ended it.
+        self.feedbackClockSent = YES;
+        NSString *requestId = self.requestId;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([self.delegate respondsToSelector:@selector(voiceController:didClock:requestId:)]) {
+                [self.delegate voiceController:self didClock:@"feedback" requestId:requestId];
+            }
+        });
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         if ([self.delegate respondsToSelector:@selector(voiceController:didChangeState:)]) {
             [self.delegate voiceController:self didChangeState:newState];
@@ -339,11 +404,13 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
             return;
         }
         if (!micOK) {
+            strongSelf.hotkeyPressPending = NO;
             [strongSelf emitError:errorMessage ?: ThinnyT(ThinnyTextMicDenied)];
             return;
         }
         BOOL useCloud = [strongSelf.voiceMode isEqualToString:@"cloud"];
         if (!useCloud && !speechOK) {
+            strongSelf.hotkeyPressPending = NO;
             [strongSelf emitError:errorMessage ?: ThinnyT(ThinnyTextSpeechDenied)];
             return;
         }
@@ -398,6 +465,24 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 - (void)beginCapture:(ThinnyCaptureKind)kind window:(NSTimeInterval)window {
     [self teardownAudioPipeline];
 
+    // A request begun with the key is marked here: the capture runs after the permissions
+    // (async), so the press left a pending mark. A capture of another kind consumes the mark
+    // without using it (D1).
+    BOOL fromHotkey = self.hotkeyPressPending;
+    self.hotkeyPressPending = NO;
+    if (fromHotkey && kind == ThinnyCaptureOneShot) {
+        self.hotkeyRequest = YES;
+    }
+    NSString *origin = nil;
+    if (fromHotkey && kind == ThinnyCaptureOneShot) {
+        origin = @"hotkey_tap";
+    } else if (kind == ThinnyCaptureFollowUp) {
+        origin = @"wake_word";
+    } else if (kind == ThinnyCaptureOpen) {
+        origin = @"always_on";
+    }
+    [self beginRequestMetaWithStartedBy:origin];
+
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     self.latestTranscript = @"";
     self.detectedSpeechAudio = NO;
@@ -419,9 +504,173 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 
     [self updateState:@"listening"];
     [self startSilenceTimer];
+    if (fromHotkey && kind == ThinnyCaptureOneShot) {
+        [self startKeyStatePoll];
+    }
     if (!cloud) {
         [self startOrderRecognition];
     }
+}
+
+#pragma mark - Tap and hold (D1)
+
+// A new request begins (D3): its id and its start time, and how it was started. The meta of
+// the previous request stays until here, so a cloud transcription that lands after the
+// microphone closed still carries its own request.
+- (void)beginRequestMetaWithStartedBy:(nullable NSString *)startedBy {
+    self.requestId = [[NSUUID UUID] UUIDString];
+    self.startedAtMs = ThinnyEpochMs();
+    self.speechEndedAtMs = 0;
+    self.committedAtMs = 0;
+    self.startedBy = startedBy ?: @"";
+    self.partialSeq = 0;
+    self.feedbackClockSent = NO;
+    self.lastRequestMeta = nil;
+}
+
+// What the daemon keeps of a request (D3). Every field is optional on the wire: the ones that
+// do not apply stay out, wakeWord says whether the wake phrase opened this request.
+- (NSDictionary *)requestMetaWithStt:(NSString *)stt {
+    NSMutableDictionary *meta = [NSMutableDictionary dictionary];
+    if (self.requestId.length > 0) {
+        meta[@"requestId"] = self.requestId;
+    }
+    if (self.startedAtMs > 0) {
+        meta[@"startedAt"] = @(self.startedAtMs);
+    }
+    if (self.speechEndedAtMs > 0) {
+        meta[@"speechEndedAt"] = @(self.speechEndedAtMs);
+    }
+    if (self.committedAtMs > 0) {
+        meta[@"committedAt"] = @(self.committedAtMs);
+    }
+    if (self.startedBy.length > 0) {
+        meta[@"startedBy"] = self.startedBy;
+    }
+    if (stt.length > 0) {
+        meta[@"stt"] = stt;
+    }
+    meta[@"wakeWord"] = [self.startedBy isEqualToString:@"wake_word"] ? @YES : @NO;
+    return meta;
+}
+
+// The hotkey begins an order (D1). With no request open, the listening starts the way
+// startListening does and the physical state of the Space key is watched from the press: a
+// release under 300 ms was a tap, a key still down at 300 ms is a hold. A press while a
+// request is open is the echo of the press that began it before its first 300 ms; after, it
+// commits at once, as the toggle did.
+- (void)beginHotkeyRequest {
+    if ([self.state isEqualToString:@"listening"]) {
+        if (self.hotkeyRequest && self.pressDownAtMs > 0) {
+            uint64_t elapsedMs = ThinnyEpochMs() - self.pressDownAtMs;
+            if (elapsedMs < HOTKEY_HOLD_WINDOW_MS) {
+                ThinnyVoiceLog(@"hotkey echo ignored (%llu ms)", (unsigned long long)elapsedMs);
+                return;
+            }
+        }
+        [self stopListeningAndCommit:YES];
+        return;
+    }
+    self.hotkeyPressPending = YES;
+    self.pressDownAtMs = ThinnyEpochMs();
+    [self startListening];
+}
+
+// The state of the key is read from the press and every 30 ms. The first readings say up: the
+// state cannot be read, or the keyboard reports nothing, and the request is a tap, the poll
+// stops, nothing is lost. A key still down past 300 ms is a hold: the silence never commits
+// again, the release alone ends the request.
+- (void)startKeyStatePoll {
+    if (self.keyPollTimer) {
+        return;
+    }
+    self.keyPollCount = 0;
+    NSTimer *timer = [NSTimer timerWithTimeInterval:KEY_POLL_INTERVAL
+                                             target:self
+                                           selector:@selector(readKeyState)
+                                           userInfo:nil
+                                            repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    self.keyPollTimer = timer;
+}
+
+- (void)stopKeyStatePoll {
+    if (self.keyPollTimer) {
+        [self.keyPollTimer invalidate];
+        self.keyPollTimer = nil;
+    }
+}
+
+- (void)readKeyState {
+    if (!self.hotkeyRequest || ![self.state isEqualToString:@"listening"]) {
+        [self stopKeyStatePoll];
+        return;
+    }
+    BOOL down = SpaceKeyDown();
+    uint64_t elapsedMs = ThinnyEpochMs() - self.pressDownAtMs;
+    if (self.holdDecided) {
+        if (self.isHold && !down) {
+            // The release of a hold ends the request at once (D1).
+            ThinnyVoiceLog(@"hotkey hold released");
+            [self stopKeyStatePoll];
+            [self stopListeningAndCommit:YES];
+        }
+        return;
+    }
+    self.keyPollCount += 1;
+    if (down) {
+        if (elapsedMs >= HOTKEY_HOLD_WINDOW_MS) {
+            ThinnyVoiceLog(@"hotkey hold (%llu ms)", (unsigned long long)elapsedMs);
+            self.isHold = YES;
+            self.holdDecided = YES;
+            self.startedBy = @"hotkey_hold";
+        }
+        return;
+    }
+    // The key reads up.
+    if (self.keyPollCount <= 3) {
+        // The first three readings say up: the state cannot be read, or the keyboard reports
+        // nothing. The request is a tap and the poll stops.
+        if (self.keyPollCount >= 3) {
+            ThinnyVoiceLog(@"hotkey key state never reads down, treated as a tap");
+            self.holdDecided = YES;
+            [self stopKeyStatePoll];
+        }
+        return;
+    }
+    if (elapsedMs < HOTKEY_HOLD_WINDOW_MS) {
+        // A tap: the request goes on, the poll has nothing more to watch.
+        ThinnyVoiceLog(@"hotkey tap (%llu ms)", (unsigned long long)elapsedMs);
+        self.holdDecided = YES;
+        [self stopKeyStatePoll];
+        return;
+    }
+    // Up past 300 ms without a down reading at a 300 ms tick: the release of a hold that beat
+    // its own tick. The request ends now.
+    self.isHold = YES;
+    self.holdDecided = YES;
+    self.startedBy = @"hotkey_hold";
+    ThinnyVoiceLog(@"hotkey hold released (%llu ms)", (unsigned long long)elapsedMs);
+    [self stopKeyStatePoll];
+    [self stopListeningAndCommit:YES];
+}
+
+#pragma mark - Readiness of the shell (D7)
+
+// What this process alone can answer. The microphone and the recognition from their
+// authorization status, the hotkey from its manager, the wake word from the setting the
+// delegate keeps here. The daemon completes the report with what the helper and its own
+// settings say.
+- (NSDictionary *)readiness {
+    AVAuthorizationStatus mic = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    SFSpeechRecognizerAuthorizationStatus speech = [SFSpeechRecognizer authorizationStatus];
+    BOOL hotkey = self.hotkeyManager ? [self.hotkeyManager isRegistered] : NO;
+    return @{
+        @"microphone": @(mic == AVAuthorizationStatusAuthorized),
+        @"speechRecognition": @(speech == SFSpeechRecognizerAuthorizationStatusAuthorized),
+        @"hotkey": @(hotkey),
+        @"wakeWord": @(self.wakeWordEnabled),
+    };
 }
 
 // Opens the microphone for the wake phrase, dropping whatever capture was going on.
@@ -680,6 +929,12 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
                 if ([self.delegate respondsToSelector:@selector(voiceController:didPartialTranscript:)]) {
                     [self.delegate voiceController:self didPartialTranscript:text];
                 }
+                // The partial with the request it belongs to (D2): the daemon matches the
+                // shortcuts while the order is still being spoken. The sequence starts at 1.
+                self.partialSeq += 1;
+                if ([self.delegate respondsToSelector:@selector(voiceController:didPartialTranscript:requestId:seq:)]) {
+                    [self.delegate voiceController:self didPartialTranscript:text requestId:self.requestId seq:self.partialSeq];
+                }
             }
             if (final && [self.state isEqualToString:@"listening"]) {
                 [self stopListeningAndCommit:YES];
@@ -797,6 +1052,9 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     NSArray<AVAudioPCMBuffer *> *kept = [self preRollBuffers];
     [self playWakeChime];
     [self teardownRecognition];
+
+    // A request begun by the wake phrase (D3), opened with the audio kept just before it.
+    [self beginRequestMetaWithStartedBy:@"wake_word"];
 
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     self.captureKind = ThinnyCaptureFollowUp;
@@ -961,9 +1219,15 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     if (![self.state isEqualToString:@"listening"]) {
         return;
     }
-    if (self.detectedSpeechAudio && (now - self.lastSpeechActivityTime) >= SILENCE_COMMIT) {
-        [self stopListeningAndCommit:YES];
-        return;
+    if (self.isHold) {
+        // The key is held (D1): the release alone ends the request. The window that gives up
+        // when nothing was said stays.
+    } else {
+        NSTimeInterval silence = self.hotkeyRequest ? SILENCE_COMMIT_TAP : SILENCE_COMMIT;
+        if (self.detectedSpeechAudio && (now - self.lastSpeechActivityTime) >= silence) {
+            [self stopListeningAndCommit:YES];
+            return;
+        }
     }
     if (self.detectedSpeechAudio || self.captureDeadline <= 0 || now < self.captureDeadline) {
         return;
@@ -994,6 +1258,10 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 }
 
 - (void)teardownAudioPipeline {
+    [self stopKeyStatePoll];
+    self.hotkeyRequest = NO;
+    self.holdDecided = NO;
+    self.isHold = NO;
     if (self.silenceTimer) {
         [self.silenceTimer invalidate];
         self.silenceTimer = nil;
@@ -1037,6 +1305,15 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
         self.recordedPCM = nil;
     });
 
+    // The meta of the request, fixed here (D3): the last voiced sample, the end, and whether
+    // the recording goes to the daemon for its transcription. lastSpeechActivityTime is kept
+    // in reference time: the epoch of 1970 is added for the wire.
+    double speechEndedAt = self.detectedSpeechAudio ? self.lastSpeechActivityTime + NSTimeIntervalSince1970 : 0.0;
+    self.speechEndedAtMs = speechEndedAt > 0.0 ? (uint64_t)(speechEndedAt * 1000.0) : 0;
+    self.committedAtMs = ThinnyEpochMs();
+    BOOL goesToCloud = useCloud && self.daemonBridge && pcmSnapshot.length > 1600;
+    self.lastRequestMeta = [self requestMetaWithStt:(goesToCloud ? @"cloud" : @"local")];
+
     [self teardownAudioPipeline];
 
     if ([self.delegate respondsToSelector:@selector(voiceController:didUpdateAudioLevel:)]) {
@@ -1049,10 +1326,11 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
         return;
     }
 
-    if (useCloud && self.daemonBridge && pcmSnapshot.length > 1600) {
+    if (goesToCloud) {
         NSData *wav = [self buildWAVDataFromPCM:pcmSnapshot sampleRate:sampleRateSnapshot];
         __weak typeof(self) weakSelf = self;
-        [self.daemonBridge transcribeCloudAudio:wav language:self.language completion:^(NSString * _Nullable transcript, NSError * _Nullable error) {
+        NSDictionary *meta = self.lastRequestMeta;
+        [self.daemonBridge transcribeCloudAudio:wav language:self.language meta:meta completion:^(NSString * _Nullable transcript, NSError * _Nullable error) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) {
                 return;

@@ -48,6 +48,8 @@ import { CopyButton } from "./chat/MessageActions";
 import { formatClock } from "./chat/transcript";
 import { LiveLine } from "./LiveLine";
 import { InlineApprovalCard, ProposalCard } from "./ProposalCard";
+import { ReadinessNotice } from "./settings/ReadinessPane";
+import type { SettingsTab } from "./settings/settingsNav";
 import { TaskChip, TaskStack, taskChipState } from "./TaskStack";
 import { formatUsd } from "./UsagePanel";
 
@@ -81,6 +83,8 @@ export interface SimpleWorkspaceProps {
   sessionContent: React.ReactNode;
   onChangeSection: (section: SimpleSection) => void;
   onChangeMode: (mode: ExperienceMode) => void;
+  /** Opens a page of the settings (the notice of readiness and its fixes go through it). */
+  onOpenSettingsTab?: (tab: SettingsTab) => void;
   /** Whether the Expert is open. While it is closed, the Simple draws neither its switch nor its Expert button. */
   expertModeAvailable?: boolean;
   onToggleLanguage: (lang: UiLang) => void;
@@ -126,6 +130,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   sessionContent,
   onChangeSection,
   onChangeMode,
+  onOpenSettingsTab,
   expertModeAvailable = EXPERT_MODE_AVAILABLE,
   onToggleLanguage,
   onSendJarvis,
@@ -303,6 +308,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   return (
     <div className="nod-shell">
       {banner}
+      <ReadinessNotice lang={lang} onOpenSettingsTab={onOpenSettingsTab} />
 
       <div className={`nod-layout${sidebarCollapsed ? " is-collapsed" : ""}`}>
         {!sidebarCollapsed && (

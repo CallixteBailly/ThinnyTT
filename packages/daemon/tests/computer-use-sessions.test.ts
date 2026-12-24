@@ -63,10 +63,10 @@ function fakeService() {
 }
 
 describe("Computer Use tools shared by Jarvis and the agents", () => {
-  test("lists fourteen tools whose names map to the actions they stand for", () => {
+  test("lists fifteen tools whose names map to the actions they stand for", () => {
     const tools = computerUseToolSchemas();
-    expect(tools).toHaveLength(14);
-    expect(new Set(tools.map((tool) => tool.name)).size).toBe(14);
+    expect(tools).toHaveLength(15);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(15);
     for (const tool of tools) {
       expect(tool.input_schema.type).toBe("object");
       expect(tool.description.length).toBeGreaterThan(10);
@@ -342,7 +342,7 @@ describe("MCP server of the daemon", () => {
     const listed = (await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/list" }, socket)) as {
       result: { tools: Array<Record<string, unknown>> };
     };
-    expect(listed.result.tools).toHaveLength(18);
+    expect(listed.result.tools).toHaveLength(19);
     for (const tool of listed.result.tools) {
       expect(tool.inputSchema).toMatchObject({ type: "object" });
       expect(tool).not.toHaveProperty("input_schema");
