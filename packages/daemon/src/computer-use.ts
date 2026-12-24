@@ -26,6 +26,7 @@ import type {
   ComputerUseStatus,
   ComputerUseStepEvent,
   ComputerUseStopReason,
+  DeciderVerdictDto,
 } from "@thinnytt/shared";
 import {
   changedCells,
@@ -36,6 +37,7 @@ import {
   stopsWhenNothingChanged,
   TakeoverWatch,
 } from "./computer-use-guard";
+import { DECIDER_DONE_WAIT_MS, localVerdict, signatureToText, type Decider, type DeciderContext } from "./decider";
 
 export type ComputerUseRunner = (args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
@@ -432,6 +434,33 @@ function execHelperFile(
   });
 }
 
+/**
+ * D16: the context of the question `risky` for one acting step, read from the request alone.
+ * A click carries the name it looks for, a type the kind of the field it targets and whether
+ * Return would be pressed after.
+ */
+function riskyContextOf(req: ComputerUseActionRequest): DeciderContext {
+  const isClickByElement = req.action === "click_element";
+  const targetName = isClickByElement ? (req.query ?? req.role ?? null) : null;
+  const targetRole = isClickByElement ? (req.role ?? null) : null;
+  const fieldType = req.action === "type" ? ("text_field" as const) : null;
+  const lineBreak = req.action === "type" && req.pressEnter === true;
+  return { kind: "risky", action: req.action, targetName, targetRole, fieldType, lineBreak };
+}
+
+/**
+ * One turn of the event loop: every microtask that a settled answer of the decider scheduled
+ * runs before it fires, while a slow answer of the model (real input and output) cannot have
+ * arrived. The verdict of `risky` is awaited at most until the step is ready: in time, its
+ * verdict gates the step; late, the step runs and the answer is kept with it.
+ */
+function nextTick(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 0);
+    timer.unref?.();
+  });
+}
+
 export class ComputerUseService {
   private readonly getHelperPath: () => string | null;
   private readonly getConfig: () => { enabled: boolean; requireApproval: boolean; mode?: ComputerUseMode };
@@ -444,6 +473,10 @@ export class ComputerUseService {
   private readonly onInk?: (event: ComputerUseInkEvent) => void;
   /** D4, D11: the clocks `pointer` and `action` of the voice request that is acting. */
   private readonly onClock?: (clock: "pointer" | "action", at: number) => void;
+  /** D15: the four questions asked around the steps; null in the tests that read the raw service. */
+  private readonly decider?: Decider;
+  /** D16: what asks the owner before a step the decider judged risky; true when he allows. */
+  private readonly confirm?: (ask: { title: string; detail: string; risk: DeciderVerdictDto }) => Promise<boolean>;
   /** The frame of the main display, from the last answer of the helper that carried it (D12). */
   private lastDisplay: ComputerUseDisplay | null = null;
   /**
@@ -471,6 +504,10 @@ export class ComputerUseService {
     onInk?: (event: ComputerUseInkEvent) => void;
     /** D4, D11: called when the pointer acts (the marker) or when an acting action ran. */
     onClock?: (clock: "pointer" | "action", at: number) => void;
+    /** D15: the decider asked `risky` before each acting step in live, and `done` at the end of a batch. */
+    decider?: Decider;
+    /** D16: awaited before a risky step when the switch of the owner asks it; false refuses the step. */
+    confirm?: (ask: { title: string; detail: string; risk: DeciderVerdictDto }) => Promise<boolean>;
   }) {
     this.getConfig = options.getConfig;
     this.getHelperPath = options.getHelperPath ?? resolveCuaHelperPath;
@@ -480,6 +517,8 @@ export class ComputerUseService {
     this.onActingRunStart = options.onActingRunStart ?? null;
     this.onInk = options.onInk;
     this.onClock = options.onClock;
+    this.decider = options.decider;
+    this.confirm = options.confirm;
     if (options.onStep) {
       this.stepListeners.add(options.onStep);
     }
@@ -541,6 +580,26 @@ export class ComputerUseService {
       await this.onActingRunStart();
     } catch {
       // The readiness never blocks a run (D7).
+    }
+  }
+
+  /**
+   * D16: when the switch of the owner asks it, a step the decider judged risky (true, with a
+   * confidence of 0.6 or more) waits for his agreement. A denial, or an approval flow that
+   * fails, refuses the step: the gate fails safe.
+   */
+  private async gateRisk(req: ComputerUseActionRequest, risk: DeciderVerdictDto): Promise<boolean> {
+    if (this.getConfig().requireApproval !== true) return true;
+    if (risk.answer !== true || risk.confidence < 0.6) return true;
+    if (!this.confirm) return true;
+    try {
+      return await this.confirm({
+        title: `Computer Use : ${describeAction(req).label}`,
+        detail: "L'action est jugee risquee (envoi, suppression, paiement, identifiant) : elle attend ton accord.",
+        risk,
+      });
+    } catch {
+      return false;
     }
   }
 
@@ -668,6 +727,11 @@ export class ComputerUseService {
       silent?: boolean;
       /** A step of a composite tool (`runCommand`): the screen response is not for it (D10). */
       internal?: boolean;
+      /** D16: the signature of the screen at the end of the previous step of the batch, from the
+       * second step on. Null when that step took none; absent outside a batch with a decider. */
+      prevAfterSignature?: string | null;
+      /** D16: the signatures this step takes, given back to the batch for the next `stale`. */
+      signatures?: { before?: string | null; after?: string | null };
     },
   ): Promise<ComputerUseActionResult> {
     const startedAtMs = this.nowFn();
@@ -754,6 +818,21 @@ export class ComputerUseService {
     if (this.isMutatingAction(req.action) && !cfg.enabled) {
       return fail("Computer Use is disabled in Settings");
     }
+
+    // D16, D17: the judgment `risky` starts before the preparation of the step, so nothing waits
+    // when the answer comes in time. The fast path answers false locally with no call of the
+    // model; a late answer is kept with the step, after it ran. Nothing is asked in guide and in
+    // dry_run: the mode gates above returned already.
+    const riskBox: { verdict: DeciderVerdictDto | null } = { verdict: null };
+    const riskPending =
+      mode === "live" && this.decider && this.isMutatingAction(req.action)
+        ? this.decider.ask(riskyContextOf(req)).then(
+            (early) => {
+              riskBox.verdict = early;
+            },
+            () => {},
+          )
+        : null;
 
     if (req.action === "wait") {
       const ms = Math.max(0, Math.min(10_000, Math.round(Number(req.delayMs ?? 300))));
@@ -969,22 +1048,84 @@ export class ComputerUseService {
     if (shouldLookAtScreen(req) && !meta?.internal) {
       screenBefore = decodeScreenSignature(await this.runHelper("screen-signature"));
     }
+    if (screenBefore && meta?.signatures) {
+      meta.signatures.before = signatureToText(screenBefore);
+    }
+
+    // D16: `stale`, from the second step of a batch, local only, from the two signatures the
+    // screen response already takes: no extra call. True, the screen moved too much since the
+    // end of the previous step: the batch stops here and the model looks at the screen again.
+    if (screenBefore && this.decider && meta && meta.prevAfterSignature !== undefined) {
+      const stale = localVerdict({ kind: "stale", before: meta.prevAfterSignature, after: signatureToText(screenBefore) }, this.nowFn);
+      if (stale.answer === true) {
+        const durationMs = this.nowFn() - startedAtMs;
+        const error =
+          "Stopped before this step: the screen changed too much since the previous step. " +
+          "Look at the screen again (computer_screenshot or computer_read_ui) before going on.";
+        emitUpdate({ status: "error", error, durationMs, stopped: "stale", ...(riskBox.verdict ? { risk: riskBox.verdict } : {}) });
+        void riskPending?.catch(() => {});
+        return {
+          ok: false,
+          action: req.action,
+          error,
+          stopped: "stale",
+          durationMs,
+          stepId,
+          ...(riskBox.verdict ? { risk: riskBox.verdict } : {}),
+        };
+      }
+    }
+
+    // D16: the verdict that arrived while the step was prepared gates the step: when the switch
+    // of the owner asks it, the step waits for his agreement; a denial refuses the step. One
+    // turn of the event loop lets an answer that is already there (the local paths) settle,
+    // without waiting for a slow model.
+    if (riskPending) {
+      await nextTick();
+      if (riskBox.verdict) {
+        const granted = await this.gateRisk(req, riskBox.verdict);
+        if (!granted) {
+          const durationMs = this.nowFn() - startedAtMs;
+          const error = "The owner refused this step (owner_denied). Ask what to change instead of trying it again.";
+          emitUpdate({ status: "error", error, durationMs, risk: riskBox.verdict });
+          return {
+            ok: false,
+            action: req.action,
+            refused: true,
+            reason: "owner_denied",
+            error,
+            durationMs,
+            stepId,
+            risk: riskBox.verdict,
+            mode,
+          };
+        }
+      }
+    }
 
     const raw = await this.runHelper(subcommand, extraArgs);
     const durationMs = this.nowFn() - startedAtMs;
+
+    // D16: the verdict that arrives while the step runs is awaited now and kept with the step:
+    // the step itself never waited for it.
+    if (riskPending && !riskBox.verdict) {
+      await riskPending;
+    }
+    const risk = riskBox.verdict;
+    const withRisk = { ...(risk ? { risk } : {}) };
 
     // D8: the helper stops typing when the owner moves the pointer. That is the owner taking the
     // pointer back, inside a batch and outside one.
     if (req.action === "type" && raw.interrupted === true) {
       const typedCount = typeof raw.typed === "number" && Number.isFinite(raw.typed) ? Math.max(0, Math.floor(raw.typed)) : 0;
       const ownerError = `Typing stopped after ${typedCount} characters: the owner moved the pointer. Look at the screen again before going on.`;
-      emitUpdate({ status: "error", error: ownerError, durationMs, stopped: "owner", handover: "pointer" });
-      return { ok: false, action: req.action, error: ownerError, durationMs, stepId, stopped: "owner", handover: "pointer" };
+      emitUpdate({ status: "error", error: ownerError, durationMs, stopped: "owner", handover: "pointer", ...withRisk });
+      return { ok: false, action: req.action, error: ownerError, durationMs, stepId, stopped: "owner", handover: "pointer", ...withRisk };
     }
 
     if (raw.ok === true) {
       const summary = summarizeResult(req.action, raw);
-      const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId };
+      const result: ComputerUseActionResult = { ok: true, action: req.action, data: raw, durationMs, stepId, ...withRisk };
       // D18: what the press did travels with the result. The fields of the helper stay in the
       // data the model reads; an uncertain press is said plainly there, so the model looks at
       // the screen instead of pressing the same element again.
@@ -1000,28 +1141,30 @@ export class ComputerUseService {
         this.onClock?.("action", Date.now());
       }
       if (screenBefore) {
-        const visibleChange = await this.visibleChangeAfter(screenBefore);
-        if (visibleChange !== undefined) {
-          raw.visibleChange = visibleChange;
+        const after = await this.screenSignatureAfter(screenBefore);
+        if (meta?.signatures) meta.signatures.after = after.signature;
+        if (after.changed !== undefined) {
+          raw.visibleChange = after.changed;
           // D18: an uncertain press keeps its own warning; the note about a screen that did not
           // change would deny the very thing the model must check.
-          if (!visibleChange && raw.uncertain !== true) {
+          if (!after.changed && raw.uncertain !== true) {
             raw.note = "The screen did not change after this action.";
           }
-          result.visibleChange = visibleChange;
+          result.visibleChange = after.changed;
         }
       }
-      emitUpdate({ status: "ok", durationMs, detail: summary ?? desc.detail });
+      emitUpdate({ status: "ok", durationMs, detail: summary ?? desc.detail, ...withRisk });
       return result;
     }
     const errMsg = String(raw.error ?? "Computer Use action failed");
-    emitUpdate({ status: "error", error: errMsg, durationMs });
+    emitUpdate({ status: "error", error: errMsg, durationMs, ...withRisk });
     return {
       ok: false,
       action: req.action,
       error: errMsg,
       durationMs,
       stepId,
+      ...withRisk,
     };
   }
 
@@ -1192,17 +1335,21 @@ export class ComputerUseService {
   /**
    * D10: the signature 250 ms after the action and, when no cell moved, one 450 ms later. True
    * when a cell moved, false when none did, undefined when a capture could not be read (the flag
-   * then stays absent).
+   * then stays absent). The signature of the screen as it ended comes with it: the batch reads
+   * it for the question `stale` of the next step (D16).
    */
-  private async visibleChangeAfter(before: Uint8Array): Promise<boolean | undefined> {
+  private async screenSignatureAfter(
+    before: Uint8Array,
+  ): Promise<{ changed: boolean | undefined; signature: string | null }> {
     await this.sleepFn(250);
     let after = decodeScreenSignature(await this.runHelper("screen-signature"));
-    if (!after) return undefined;
-    if (changedCells(before, after) > 0) return true;
+    if (!after) return { changed: undefined, signature: null };
+    const firstSignature = signatureToText(after);
+    if (changedCells(before, after) > 0) return { changed: true, signature: firstSignature };
     await this.sleepFn(450);
     after = decodeScreenSignature(await this.runHelper("screen-signature"));
-    if (!after) return undefined;
-    return changedCells(before, after) > 0;
+    if (!after) return { changed: undefined, signature: firstSignature };
+    return { changed: changedCells(before, after) > 0, signature: signatureToText(after) };
   }
 
   public async executeBatch(req: ComputerUseBatchRequest): Promise<ComputerUseBatchResult> {
@@ -1239,6 +1386,9 @@ export class ComputerUseService {
     let stopped: ComputerUseStopReason | null = null;
     const watch = new TakeoverWatch({ now: this.nowFn });
     let watchStarted = false;
+    // D16: the signature of the screen at the end of the last acting step that took one; the
+    // question `stale` of the next step compares it with its own capture, with no extra call.
+    let prevAfterSignature: string | null = null;
 
     // D7: a batch that holds an acting action asks the readiness once, before its first step.
     if (steps.some((step) => this.isMutatingAction(step.action))) {
@@ -1260,7 +1410,16 @@ export class ComputerUseService {
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i]!;
         const position = `${i + 1}/${steps.length}`;
-        const meta = { batchId, stepIndex: i + 1, stepTotal: steps.length };
+        const signatures: { before?: string | null; after?: string | null } = {};
+        const meta = {
+          batchId,
+          stepIndex: i + 1,
+          stepTotal: steps.length,
+          // D16: from the second step on, the batch hands the previous after-signature over for
+          // the local question `stale`, and the step gives its own signatures back.
+          ...(this.decider && i >= 1 ? { prevAfterSignature } : {}),
+          ...(this.decider ? { signatures } : {}),
+        };
 
         // D12: the owner asked to stop; the step does not run.
         if (token.cancelled) {
@@ -1298,6 +1457,9 @@ export class ComputerUseService {
 
         const res = await this.executeAction(step, meta);
         results.push(res);
+        if (signatures.after !== undefined) {
+          prevAfterSignature = signatures.after ?? null;
+        }
         if (res.ok) {
           completed++;
           // A simulated step (dry_run) touched nothing: it left no input and no pointer behind,
@@ -1344,6 +1506,27 @@ export class ComputerUseService {
       this.activeBatches.delete(batchId);
     }
 
+    // D16, D17: `done`, once, at the end of a batch of two acting steps that ran or more; a
+    // batch that stopped before its end is not judged. The result waits for the answer at most
+    // 900 ms and carries it, null past the wait. Nothing is asked without a decider, and in
+    // guide and dry_run the refused and simulated steps are not acting steps.
+    const actingResults = results.filter(
+      (res) => this.isMutatingAction(res.action) && res.refused !== true && res.simulated !== true,
+    );
+    const doneSteps = actingResults.map((res) => ({
+      acting: true,
+      visibleChange: res.visibleChange === true ? true : res.visibleChange === false ? false : null,
+    }));
+    let done: DeciderVerdictDto | null | undefined;
+    if (this.decider && !stopped && doneSteps.length >= 2) {
+      const ask = this.decider.ask({ kind: "done", steps: doneSteps });
+      const wait = new Promise<null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), DECIDER_DONE_WAIT_MS);
+        timer.unref?.();
+      });
+      done = await Promise.race([ask, wait]);
+    }
+
     return {
       ok: completed === steps.length,
       batchId,
@@ -1353,7 +1536,9 @@ export class ComputerUseService {
       results,
       error: firstError,
       mode,
+      ...(this.decider ? { riskySteps: results.filter((res) => res.risk?.answer === true).length } : {}),
       ...(stopped ? { stopped } : {}),
+      ...(done !== undefined ? { done } : {}),
     };
   }
 

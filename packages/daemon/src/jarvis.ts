@@ -1,8 +1,11 @@
 import {
   countActions,
+  isGuideOrder,
   isSessionVisibleInSlime,
   matchLocalCommand,
   normalizeRuleCategory,
+  readinessSentence,
+  readinessSettingsUrl,
   type AgentType,
   type JarvisActionResult,
   type JarvisMessage,
@@ -13,6 +16,7 @@ import {
   type MissionStep,
   type PendingProposal,
   type ProjectRecord,
+  type ReadinessCheckId,
   type ResolvedLanguage,
   type ScheduleRecord,
   type ScheduleTiming,
@@ -101,6 +105,8 @@ import {
   type SpecialistDesign,
 } from "./specialist-design";
 import { ToolLoopGuard } from "./tool-loop-guard";
+import { DECIDER_MODEL_PROMPT, type DeciderKind } from "./decider";
+import { permissionProblemOf } from "./readiness";
 import { SpokenReplies } from "./voice-echo";
 import { LiveShortcutTracker } from "./voice-shortcuts-live";
 import { VOICE_REQUEST_ID_PATTERN } from "./voice-clocks";
@@ -231,6 +237,27 @@ const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function refused(toolName: string, error: string) {
   return { ok: false, result: { error }, action: { tool: toolName, ok: false, summary: error } };
 }
+
+/** D13: what the prompt of a "montre moi" turn says: guide, and do not act. */
+export const GUIDE_TURN_PROMPT =
+  "Guide the owner: show where the thing is with computer_guide. " +
+  "Do not act: clicks, typing and keys are refused for this turn.";
+
+/** D13: the Computer Use tools a guide turn refuses: everything that acts on the Mac. */
+const GUIDE_TURN_REFUSED_TOOLS = new Set<string>([
+  "computer_open_url",
+  "computer_open_app",
+  "computer_click",
+  "computer_click_element",
+  "computer_type",
+  "computer_key",
+  "computer_scroll",
+  "computer_batch",
+  "computer_run_command",
+]);
+
+/** The budget of tokens of one question of the decider (D15): the answer is one JSON object. */
+const DECIDER_MAX_TOKENS = 80;
 
 /** The order that asks for a day to be prepared, alone in the message ("prépare", "prepare my day"). */
 const PREPARE_REQUEST =
@@ -583,6 +610,15 @@ export class JarvisSupervisor {
   private readonly liveTrackers = new Map<string, LiveTrackerEntry>();
   /** The voice request this turn carries, for the clocks of D4. Null outside a voice request with an id. */
   private voiceRun: VoiceRunState | null = null;
+  /** D13: true while the turn of a "montre moi" runs: the acting tools of Computer Use refuse. */
+  private guideTurn = false;
+  /** D8: the permission a Computer Use tool of this turn found missing, when one did. */
+  private turnPermissionProblem: ReadinessCheckId | null = null;
+
+  /** True while the turn of a "montre moi" runs (D13). */
+  public get guideTurnActive(): boolean {
+    return this.guideTurn;
+  }
 
   constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
@@ -733,8 +769,20 @@ export class JarvisSupervisor {
 
   public async handleMessage(input: JarvisInput): Promise<JarvisReply> {
     const settings = this.orchestrator.db.getSettings();
+    // D13: a "montre moi" runs its turn in guide, even in live: Jarvis is told to guide and the
+    // acting tools of Computer Use are refused for that turn alone. The flag lives for the
+    // request, whatever path it takes.
+    this.guideTurn = isGuideOrder(input.text);
     // Each message counts its tool calls from zero.
     this.loopGuard.reset();
+    try {
+      return await this.handleMessageInner(input, settings);
+    } finally {
+      this.guideTurn = false;
+    }
+  }
+
+  private async handleMessageInner(input: JarvisInput, settings: ThinnySettings): Promise<JarvisReply> {
     // D7: before a voice request the readiness asks the helper again, bounded to 300 ms; a
     // failure of the refresh never fails the request.
     if (input.source === "voice") {
@@ -826,6 +874,38 @@ export class JarvisSupervisor {
           }
         }
       }
+      // D16: an order that began without the wake word and without the key is judged first: not
+      // for him, the request ends here without a turn and no model is called, and its summary of
+      // clocks counts it as ignored. Only a shell that sends the meta of the request is judged:
+      // an older shell sends no `voice` field at all and is still served by a turn, whatever it
+      // says (the round keeps the wire compatible in both directions).
+      if (
+        input.source === "voice" &&
+        input.voice !== undefined &&
+        input.voice.wakeWord !== true &&
+        input.voice.startedBy !== "hotkey_tap" &&
+        input.voice.startedBy !== "hotkey_hold"
+      ) {
+        const forMe = await this.orchestrator.decider.ask({ kind: "for_me", text: input.text, wakeWord: false, hotkey: false });
+        if (forMe.answer === false) {
+          const text = language === "en" ? "I don't think that was for me." : "Je ne crois pas que c'etait pour moi.";
+          const reply = this.finalizeReply({
+            language,
+            source: input.source,
+            replyText: text,
+            speechText: text,
+            actions: [],
+            missionId: null,
+            quiet: input.quiet,
+          });
+          if (this.voiceRun) {
+            this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "done", this.now());
+            this.voiceRunEnd("turn", undefined, true);
+          }
+          return reply;
+        }
+      }
+
       // From here the request always ends with a turn: the clocks say so.
       if (this.voiceRun) this.voiceRun.isTurn = true;
       return await this.runTurn(input, language, settings);
@@ -848,6 +928,8 @@ export class JarvisSupervisor {
     // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
     // the question stays the one of that request.
     if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
+    // D8: the permission this turn found missing, read again for every order.
+    this.turnPermissionProblem = null;
 
     // Read before the message is stored, so the history holds what came before it. What nothing
     // said again for ninety days goes first: it is neither recalled nor sent to the model.
@@ -965,29 +1047,56 @@ export class JarvisSupervisor {
             excerpt: input.text,
           });
         }
-        return finish({
-          language,
-          source: input.source,
-          replyText: llmReply.replyText,
-          speechText: llmReply.speechText,
-          actions: llmReply.actions,
-          missionId: null,
-        });
+        return finish(
+          this.withPermissionProblem({
+            language,
+            source: input.source,
+            replyText: llmReply.replyText,
+            speechText: llmReply.speechText,
+            actions: llmReply.actions,
+            missionId: null,
+          }),
+        );
       }
 
       // Deterministic FR/EN command router (zero API keys required)
       const routed = await this.routeDeterministic(input.text, language);
-      return finish({
-        language,
-        source: input.source,
-        replyText: routed.replyText,
-        speechText: routed.speechText,
-        actions: routed.actions,
-        missionId: routed.missionId ?? null,
-      });
+      return finish(
+        this.withPermissionProblem({
+          language,
+          source: input.source,
+          replyText: routed.replyText,
+          speechText: routed.speechText,
+          actions: routed.actions,
+          missionId: routed.missionId ?? null,
+        }),
+      );
     } finally {
       this.orchestrator.setVoiceState("idle");
     }
+  }
+
+  /**
+   * D8: the reply of a turn that met a missing permission gains the sentence that says what and
+   * where, and the action that draws the button of the page of System Settings.
+   */
+  private withPermissionProblem(draft: ReplyDraft): ReplyDraft {
+    const problem = this.turnPermissionProblem;
+    if (!problem) return draft;
+    const lang: "fr" | "en" = draft.language === "en" ? "en" : "fr";
+    const sentence = readinessSentence(problem, lang);
+    const action: JarvisActionResult = {
+      tool: "open_settings",
+      ok: true,
+      summary: lang === "en" ? "Open Settings" : "Ouvrir Réglages",
+      target: problem,
+    };
+    return {
+      ...draft,
+      replyText: `${draft.replyText}\n${sentence}`.trim(),
+      speechText: `${draft.speechText} ${sentence}`.trim(),
+      actions: [...draft.actions, action],
+    };
   }
 
   /** The runner of the spoken shortcuts, built on the first order. */
@@ -1199,9 +1308,10 @@ export class JarvisSupervisor {
 
   /**
    * Closes the clocks of the voice request: the summary of kind shortcut or turn (D4). Once and
-   * only once by request; the exits before the turn call it with their own kind.
+   * only once by request; the exits before the turn call it with their own kind. An order the
+   * decider dropped as not for him ends with ignored true (D16).
    */
-  private voiceRunEnd(kind: "shortcut" | "turn", shortcutKind?: string): void {
+  private voiceRunEnd(kind: "shortcut" | "turn", shortcutKind?: string, ignored?: boolean): void {
     const run = this.voiceRun;
     if (!run) return;
     this.voiceRun = null;
@@ -1215,6 +1325,7 @@ export class JarvisSupervisor {
       orderChars: run.orderChars,
       model: run.model,
       ok: run.ok,
+      ...(ignored ? { ignored: true } : {}),
     });
   }
 
@@ -1707,6 +1818,35 @@ export class JarvisSupervisor {
     return lent ?? refused(toolName, "Unknown tool");
   }
 
+  /**
+   * D8: remembers the permission a Computer Use tool of this turn found missing, read from the
+   * text of its error. The reply of the turn then says what and where.
+   */
+  private notePermissionProblem(errorText: string): void {
+    if (!errorText) return;
+    const problem = permissionProblemOf(errorText);
+    if (problem) this.turnPermissionProblem = problem;
+  }
+
+  /**
+   * D8: the fact the model reads on a Computer Use answer that failed: when the error names a
+   * permission, the fact names it in English with the page of System Settings that grants it.
+   */
+  private permissionNote(result: unknown): unknown {
+    if (result && typeof result === "object" && "error" in result) {
+      const errorText = String((result as { error?: unknown }).error ?? "");
+      const problem = permissionProblemOf(errorText);
+      if (problem) {
+        const url = readinessSettingsUrl(problem);
+        return {
+          ...(result as Record<string, unknown>),
+          note: `The macOS permission ${problem.replace("_", " ")} is missing for ThinnyTT${url ? `: its System Settings page is ${url}` : ""}.`,
+        };
+      }
+    }
+    return result;
+  }
+
   // Tool Registry
 
   public async executeTool(
@@ -1725,6 +1865,16 @@ export class JarvisSupervisor {
           action: { tool: toolName, ok: false, summary: verdict.reason },
         };
       }
+    }
+    // D13: a "montre moi" turn guides. The acting tools of Computer Use are refused for that
+    // turn alone; the read-only ones (read the screen, find elements, guide marks) still run.
+    if (this.guideTurn && GUIDE_TURN_REFUSED_TOOLS.has(toolName)) {
+      const error = "Guide mode: this turn shows where the thing is, it does not act (guide_mode).";
+      return {
+        ok: false,
+        result: { refused: true, reason: "guide_mode", error },
+        action: { tool: toolName, ok: false, summary: error },
+      };
     }
     // Policy lives in the server, not only the prompt: owner rules are enforced deterministically.
     const rules = this.orchestrator.db.listRules();
@@ -2077,9 +2227,10 @@ export class JarvisSupervisor {
 
         case "computer_status": {
           const status = await this.orchestrator.computerUse.getStatus();
+          if (!status.available) this.notePermissionProblem(status.error ?? "");
           return {
             ok: status.available,
-            result: status,
+            result: this.permissionNote(status),
             action: {
               tool: toolName,
               ok: status.available,
@@ -2091,10 +2242,11 @@ export class JarvisSupervisor {
         case "computer_batch": {
           const req = computerBatchFromTool(args);
           const res = await this.orchestrator.computerUse.executeBatch(req);
+          if (!res.ok) this.notePermissionProblem(res.error ?? "");
           return {
             ok: res.ok,
             // The steps that could not be read are named, so the model sees where it went wrong.
-            result: req.dropped.length > 0 ? { ...res, dropped: req.dropped } : res,
+            result: req.dropped.length > 0 ? { ...res, dropped: req.dropped } : this.permissionNote(res),
             action: {
               tool: toolName,
               ok: res.ok,
@@ -2127,9 +2279,10 @@ export class JarvisSupervisor {
             };
           }
           const res = await this.orchestrator.computerUse.executeAction(req);
+          if (!res.ok) this.notePermissionProblem(res.error ?? "");
           return {
             ok: res.ok,
-            result: res.ok ? res.data : { error: res.error },
+            result: res.ok ? res.data : this.permissionNote({ error: res.error }),
             action: {
               tool: toolName,
               ok: res.ok,
@@ -4290,8 +4443,11 @@ export class JarvisSupervisor {
     ];
   }
 
-  /** The prompt of a request: its stable part first, so a provider that caches by prefix reuses it. */
-  private buildSystemPrompt(language: ResolvedLanguage, facts: readonly string[]): string {
+  /**
+   * The prompt of a request: its stable part first, so a provider that caches by prefix reuses
+   * it. Public for the tests of the guide turn: the sentence it gains is the one the plan pins.
+   */
+  public buildSystemPrompt(language: ResolvedLanguage, facts: readonly string[]): string {
     const sections: string[] = [buildStablePrompt(this.assistantName(), language, facts)];
     const settings = this.orchestrator.db.getSettings();
     const activeRules = this.orchestrator.db.listRules().filter((r) => r.enabled);
@@ -4328,6 +4484,10 @@ export class JarvisSupervisor {
       sections.push(
         `Waiting for a yes from the user: ${pending.what} (id: ${pending.id}). Do not run it before the user agrees.`,
       );
+    }
+    // D13: the turn of a "montre moi" guides, even in live: the acting tools refuse themselves.
+    if (this.guideTurn) {
+      sections.push(GUIDE_TURN_PROMPT);
     }
     return sections.join("\n\n");
   }
@@ -4762,6 +4922,15 @@ export class JarvisSupervisor {
    */
   public askModelText(system: string, user: string, maxTokens: number): Promise<string | null> {
     return this.askModel(system, user, maxTokens);
+  }
+
+  /**
+   * The lane of the decider (D15): one question of the decider, asked on the route of the chat
+   * without tools, 80 tokens at most. Null when no model is configured or the request failed:
+   * the decider then keeps its local answer.
+   */
+  public askDecider(kind: DeciderKind, facts: string): Promise<string | null> {
+    return this.askModel(DECIDER_MODEL_PROMPT, `[${kind}] ${facts}`, DECIDER_MAX_TOKENS);
   }
 
   /**

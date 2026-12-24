@@ -58,6 +58,7 @@ import {
   type SubagentSummary,
   type StreamChannel,
   type ThinnySettings,
+  type DeciderVerdictDto,
   type VoiceClockName,
   type WorkStage,
 } from "@thinnytt/shared";
@@ -81,6 +82,7 @@ import { ZCodeAdapter } from "./adapters/zcode";
 import { readBuildStamp, type BuildStamp } from "./build-stamp";
 import { COMPUTER_USE_NOTE } from "./computer-use-brief";
 import { ComputerUseService } from "./computer-use";
+import { Decider, type DeciderKind } from "./decider";
 import { stoppedSubtitle } from "./computer-use-guard";
 import { parseCommand, SESSION_COMMANDS } from "./commands";
 import { getDefaultDbPath, holdsOnlyImportedMessages, ThinnyDatabase, type SessionListFilters, type UpsertDiscoveredSessionInput } from "./db";
@@ -163,6 +165,9 @@ import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-repo
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
 const PROGRESS_THROTTLE_MS = 500;
+
+/** The marker a Computer Use approval carries in place of a session of an agent (D16). */
+const COMPUTER_USE_APPROVAL_SESSION = "computer-use";
 /** How many sessions per agent each discovery asks about by id, the most recent first. */
 const DISCOVERY_REREAD_MAX = 200;
 /** How many native ids the backfill of the parents asks about at once. */
@@ -361,6 +366,13 @@ export class ThinnyOrchestrator {
   public readonly voiceClocks: VoiceClockRecorder;
   /** The readiness of the Mac (D7): the eight checks, the shell posts, the helper probes. */
   public readonly readiness: ReadinessService;
+  /** The four questions of the decider (D15): around the steps and before a turn of the voice. */
+  public readonly decider: Decider;
+  /**
+   * The lane the decider asks its questions on: the server sets it once Jarvis exists. Without
+   * it (a test, a deterministic assistant) every verdict of the decider is local.
+   */
+  public deciderAsker: ((kind: DeciderKind, facts: string) => Promise<string | null>) | null = null;
   /**
    * What tells the readiness whether an assistant lane is configured: the server sets it once
    * Jarvis exists. Null in a test without Jarvis, and then only the providers that need no key
@@ -456,6 +468,13 @@ export class ThinnyOrchestrator {
     // The model that writes a profile is the one the daemon gives; it may come after this build.
     this.specialists.designer = (order, candidates) =>
       this.specialistDesigner ? this.specialistDesigner(order, candidates) : Promise.resolve(null);
+    // D15: the decider is built before Computer Use so the service can ask it around the steps.
+    // The lane of the assistant is attached later, when the server creates Jarvis; until then,
+    // and for a deterministic assistant, every verdict is local.
+    this.decider = new Decider({
+      getMode: () => this.db.getSettings().deciderMode ?? "model",
+      askModel: (kind, facts) => (this.deciderAsker ? this.deciderAsker(kind, facts) : Promise.resolve(null)),
+    });
     this.computerUse =
       options.computerUse ??
       new ComputerUseService({
@@ -475,6 +494,10 @@ export class ThinnyOrchestrator {
         onClock: (clock, at) => {
           if (this.activeVoiceRequestId) this.stampVoiceClock(this.activeVoiceRequestId, clock, at);
         },
+        // D15, D16: the four questions around the steps, and the agreement of the owner on a
+        // step judged risky, through the same approval card as a tool of an agent.
+        decider: this.decider,
+        confirm: (ask) => this.confirmRiskyStep(ask),
       });
     this.computerUse.onStep((step) => this.recordComputerUseStep(step));
     this.voiceClocks = new VoiceClockRecorder({
@@ -3205,6 +3228,25 @@ export class ThinnyOrchestrator {
   }
 
   // Approvals
+
+  /**
+   * D16: the agreement of the owner on a step of Computer Use that the decider judged risky.
+   * The request is the same kind as the one a tool of an agent creates: `createApproval` makes
+   * the card, the console answers it through the resolve route, and the step waits for the
+   * decision. The approval names no session of an agent: it carries the marker "computer-use",
+   * and the card shows the title and the judgment of the decider.
+   */
+  private async confirmRiskyStep(ask: { title: string; detail: string; risk: DeciderVerdictDto }): Promise<boolean> {
+    const { decisionPromise } = this.createApproval({
+      sessionId: COMPUTER_USE_APPROVAL_SESSION,
+      agentType: this.db.getSettings().defaultAgent,
+      toolName: "computer_use",
+      description: ask.detail,
+      payload: { title: ask.title, risk: ask.risk },
+    });
+    const decision = await decisionPromise;
+    return decision === "allow";
+  }
 
   public createApproval(input: {
     sessionId: string;

@@ -375,6 +375,8 @@ export async function createDaemonServer(
     orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
     // The same model writes the profile of a specialist the first time an order needs one.
     orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+    // D15: the decider asks its questions on the lane of the assistant too, without tools.
+    orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
   }
   // The model of the assistant also reads the turns that end in a project, for the memory of that project.
   if (!options.jarvis) {
