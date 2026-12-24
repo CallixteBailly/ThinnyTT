@@ -38,15 +38,16 @@ function buttons(html: string): string[] {
 }
 
 describe("the column of the settings", () => {
-  test("holds sixteen pages in four groups, in the order the reader comes to them", () => {
+  test("holds seventeen pages in four groups, in the order the reader comes to them", () => {
     expect(SETTINGS_GROUPS.map((group) => [group.id, [...group.pages]])).toEqual([
-      ["preferences", ["general", "appearance", "voice", "notifications"]],
+      ["preferences", ["general", "readiness", "appearance", "voice", "notifications"]],
       ["agents", ["providers", "assistant", "agents", "skills", "inventory", "projects"]],
       ["connections", ["plugins", "mac", "browser", "vault", "devices"]],
       ["more", ["usage"]],
     ]);
     expect([...SETTINGS_TABS]).toEqual([
       "general",
+      "readiness",
       "appearance",
       "voice",
       "notifications",
@@ -69,6 +70,7 @@ describe("the column of the settings", () => {
     const french = column();
     expect(french.match(/<span>[^<]+<\/span>/g)).toEqual([
       "<span>Général</span>",
+      "<span>Préparation</span>",
       "<span>Apparence</span>",
       "<span>Voix</span>",
       "<span>Notifications</span>",
@@ -99,6 +101,7 @@ describe("the column of the settings", () => {
     const english = column("", "en");
     expect(english.match(/<span>[^<]+<\/span>/g)).toEqual([
       "<span>General</span>",
+      "<span>Readiness</span>",
       "<span>Appearance</span>",
       "<span>Voice</span>",
       "<span>Notifications</span>",
@@ -138,7 +141,7 @@ describe("the column of the settings", () => {
         `<button id="settings-tab-${tab}" type="button" class="settings-tab is-on" aria-current="page" tabindex="0">`,
       );
       expect(html.match(/tabindex="0"/g)).toHaveLength(1);
-      expect(html.match(/tabindex="-1"/g)).toHaveLength(15);
+      expect(html.match(/tabindex="-1"/g)).toHaveLength(16);
       // A page that waits for nothing says nothing: no dot, no tooltip.
       expect(html).not.toContain('class="dot');
       expect(html).not.toContain("title=");
@@ -189,7 +192,9 @@ describe("the search of the settings", () => {
     expect(tabs("budget")).toEqual(["usage"]);
     expect(tabs("coffre")).toEqual(["vault"]);
     expect(tabs("linear")).toEqual(["plugins"]);
-    expect(tabs("wake")).toEqual(["voice"]);
+    // The wake word is asked on the page of the voice, and the readiness page holds the check
+    // of the way to talk: both answer, in the order of the column.
+    expect(tabs("wake")).toEqual(["readiness", "voice"]);
     expect(tabs("compactage")).toEqual(["agents"]);
     expect(tabs("plugins")).toEqual(["plugins", "inventory"]);
     expect(tabs("devices")).toEqual(["devices"]);

@@ -34,6 +34,9 @@ const dict = {
     archive: "Archiver",
     reopen: "R\u00e9ouvrir",
     open: "Ouvrir",
+    // Préparation : la notice des deux consoles et le bouton de ses problèmes
+    readinessOpenSettings: "Ouvrir Réglages",
+    readinessSee: "Voir",
     cancelTurn: "Interrompre",
     diff: "Diff",
     dashboard: "Tableau de bord",
@@ -1324,6 +1327,9 @@ const dict = {
     archive: "Archive",
     reopen: "Reopen",
     open: "Open",
+    // Readiness: the notice of both consoles and the button of its problems
+    readinessOpenSettings: "Open Settings",
+    readinessSee: "See",
     cancelTurn: "Cancel",
     diff: "Diff",
     dashboard: "Dashboard",

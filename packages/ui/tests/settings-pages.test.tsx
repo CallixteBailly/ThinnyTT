@@ -89,6 +89,8 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
   // Général, Apparence and Projets show no row of their own here: their words are read below,
   // and the rows of Projets need a project (settings-projects.test.tsx).
   general: [],
+  // The page of readiness claims nothing before the daemon answered: the report arrives later.
+  readiness: [],
   appearance: [],
   voice: ['id="set-tts"', 'id="set-auto-speak"', 'id="set-always-on-mic"', 'id="set-wake-word"'],
   notifications: [
@@ -147,23 +149,23 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
 const EVERY_ROW = Object.values(OWN_ROWS).flat();
 
 describe("the pages of the settings", () => {
-  test("are sixteen, in a view that has no box with a save button", () => {
+  test("are seventeen, in a view that has no box with a save button", () => {
     for (const tab of PAGES) {
       const html = render(tab);
       expect(html).not.toContain("<form");
       expect(html).not.toContain('type="submit"');
       expect(html).not.toContain("modal");
-      expect(html.match(/class="settings-pane"/g)).toHaveLength(16);
+      expect(html.match(/class="settings-pane"/g)).toHaveLength(17);
     }
   });
 
-  test("open one, and keep the fifteen others hidden and empty until they are opened", () => {
+  test("open one, and keep the sixteen others hidden and empty until they are opened", () => {
     for (const tab of PAGES) {
       const html = render(tab);
       expect(html).toContain(
         `<section id="settings-pane-${tab}" aria-labelledby="settings-tab-${tab}" class="settings-pane">`,
       );
-      expect(html.match(/ hidden=""/g)).toHaveLength(15);
+      expect(html.match(/ hidden=""/g)).toHaveLength(16);
     }
   });
 
