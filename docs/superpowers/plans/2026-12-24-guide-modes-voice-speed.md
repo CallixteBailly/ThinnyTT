@@ -609,6 +609,11 @@ export class LiveShortcutTracker {
   onFinal(text: string, at: number): FinalDecision {
     this.pending = null;
     let remainder = normalizeSpokenOrder(text);
+    // The first run wins (ruling R19): a final that is a whole phrase of the table and begins
+    // with a phrase already run gives no run and nothing to the model.
+    if (matchLocalCommand(remainder) && this.ranPhrases.some((p) => remainder === p || remainder.startsWith(p + " "))) {
+      return { remainder: "" };
+    }
     let changed = true;
     while (changed) {
       changed = false;
@@ -882,7 +887,7 @@ The probe answers these lines:
 
 | stdin | stdout expected |
 | --- | --- |
-| `frame point x=100 y=200 w=800 h=600` | `frame=84,174,32,32` (a dot of 10 with its halo, centred) |
+| `frame point x=100 y=200 w=800 h=600` | `frame=84,184,32,32` (a dot of 10 with its halo, centred) |
 | `frame point x=-50 y=200 w=800 h=600` | `frame=null` |
 | `frame circle x=100 y=100 w=200 h=80` | `frame=92,92,216,96` (8 of margin) |
 | `frame circle x=780 y=580 w=200 h=80` (crosses the edge of a display of 800 x 600) | `frame=772,572,28,28` (clipped) |
@@ -924,9 +929,9 @@ Run: `cd tests && bun test --timeout 20000 native-ink.test.ts && bun test --time
 - Consumes: the flag `--press mouse` (default `auto`).
 - Produces: `click-element` answers `{ ok, pressedBy: "accessibility" | "mouse", verified: true | false | null, rect: { x, y, width, height }, ... }`; `find-elements` answers, for each element, `x`, `y`, `width`, `height` beside its fields of today.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing tests**
 
-In `tests/native-cua.test.ts`: a window of the probe with a button whose title is "Press me" and a counter of its clicks; `click-element --role button --query "Press me"` makes the counter go to one and answers `pressedBy: "accessibility"`; the same with `--press mouse` answers `pressedBy: "mouse"` and the counter goes to two; `find-elements` gives the button a rect whose width is greater than 0 and inside the frame of the window.
+`tests/native-cua.test.ts` never spawns a command that acts on the screen (its tripwire keeps `click-element` out), so the proof is by pure static functions of `main.m`, called through the probe that includes it: `ThinnyClickUsePress(pressFlag, clicks, targetIsFrontmost, hasPressAction)` (yes only with `auto`, one click, the frontmost application and a press action; no for two clicks, another application, no press action, or `mouse`), `ThinnyClickPressedBy`, `ThinnyElementRect`, `ThinnyClickResult`, the entry of `find-elements` with its rect, and the threshold of `verified`. The real press is proven by the first real use after the deployment.
 
 - [ ] **Step 2: Run and see it fail**
 
@@ -934,7 +939,7 @@ Run: `cd tests && bun test --timeout 20000 native-cua.test.ts`. Expected: FAIL (
 
 - [ ] **Step 3: Implement**
 
-In `click-element`, once the element is found: unless `--press mouse`, read `AXUIElementCopyActionNames`; when it holds `kAXPressAction`, call `AXUIElementPerformAction` and, when it returns `AXErrorSuccess`, answer `pressedBy: "accessibility"` without activating the application and without moving the pointer. `verified` compares the miniature of the screen taken before the press and 250 ms after (the code of `screen-signature`, 64 x 36); without ScreenCaptureKit it is `null`. When the element has no press action or the call fails, the path of today (`performClickAtPoint`) answers `pressedBy: "mouse"`.
+In `click-element`, once the element is found: the press path is taken only with `--press auto` (the default), one click, the frontmost application (a press never activates the app, so a following `type` or `key` would go elsewhere: ruling R22) and a `kAXPressAction` on the element. Then `AXUIElementPerformAction` answers `pressedBy: "accessibility"` without moving the pointer. `verified` compares the miniature of the screen taken before the press and 250 ms after (the code of `screen-signature`, 64 x 36), counts a change only past 0.5 % of the cells, and is `null` without Screen Recording (then there is no wait). `kAXErrorCannotComplete` answers `uncertain: true` and never falls back (the action would run twice). In every other case the path of today (`performClickAtPoint`, after activation) answers `pressedBy: "mouse"`.
 
 - [ ] **Step 4: Run and see it pass**
 
@@ -1211,6 +1216,8 @@ Run: `cd tests && bun test --timeout 20000 native-voice-hold.test.ts`. Expected:
 - `- (void)postShellReadiness:(NSDictionary *)readiness;` posts `/api/shell/readiness` and ignores a 404 (an older daemon).
 
 `AppDelegate`: `handleVoiceToggle` calls `beginHotkeyRequest`; the readiness is posted at the start, when the app comes back to the front, after each voice request and every 60 s.
+
+`MainWindowController`, beside the action `openExternal` (ruling R20): the action `{ action: "openSettingsPage", check }` opens the page of System Settings of one of the four ids (`accessibility`, `screen_recording`, `microphone`, `speech_recognition`), each mapped to one exact address; anything else is ignored. The console never builds the address.
 
 - [ ] **Step 4: Run and see it pass**
 
