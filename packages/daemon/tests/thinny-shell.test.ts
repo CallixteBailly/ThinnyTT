@@ -169,7 +169,7 @@ describe("bash", () => {
       const decision = askTool.decide({ command: "git push origin main" }, makeCtx());
       expect(decision.decision).toBe("ask");
       expect(decision.reason).toBe(
-        "Asks to run: git push origin main. Why: Asks: \"git push\" publishes outside the project."
+        "Asks to run: git push origin main. Why: \"git push\" publishes outside the project."
       );
     });
 
@@ -187,11 +187,11 @@ describe("bash", () => {
       // Without the list: a plain file of the home, safe.
       const bare = askTool.decide({ command }, makeCtx());
       expect(bare.decision).toBe("run");
-      // With the list: a file of secrets, and the refusal of a run unapproved.
+      // With the list: a file of agent credentials, and the refusal of a run unapproved.
       const decision = wiredTool.decide({ command }, makeCtx());
       expect(decision.decision).toBe("ask");
       expect(decision.reason).toContain(`Asks to run: ${command}`);
-      expect(decision.reason).toContain("file of secrets");
+      expect(decision.reason).toContain("file of agent credentials");
     });
   });
 
@@ -199,7 +199,7 @@ describe("bash", () => {
     const command = `cat ${join(home, ".zcode", "v2", "config.json")}`;
     const result = await wiredTool.run({ command }, makeCtx(), false);
     expect(result.ok).toBe(false);
-    expect(result.output).toMatch(/file of secrets/);
+    expect(result.output).toMatch(/file of agent credentials/);
     expect(result.output).not.toContain("Exit code:");
   });
 
@@ -211,14 +211,14 @@ describe("bash", () => {
     const decision = settingsTool.decide({ command }, makeCtx());
     expect(decision.decision).toBe("ask");
     expect(decision.reason).toContain("Asks to run:");
-    expect(decision.reason).toContain("file of secrets");
+    expect(decision.reason).toContain("file of agent credentials");
   });
 
   test("a cat of the settings file of another tool runs nothing unapproved", async () => {
     const command = `cat ${join(home, ".claude", "settings.json")}`;
     const result = await settingsTool.run({ command }, makeCtx(), false);
     expect(result.ok).toBe(false);
-    expect(result.output).toMatch(/file of secrets/);
+    expect(result.output).toMatch(/file of agent credentials/);
     expect(result.output).not.toContain("Exit code:");
   });
 
@@ -261,10 +261,10 @@ describe("bash", () => {
   });
 
   test("a command that reads a link to a file of secrets refuses at run time, approved or not", async () => {
-    // Ruling P4-e, rule 5: the run-time gate refuses what the classifier only
-    // asks: the read through the link would give the file without a question.
+    // Moved to deny by P4-s: decide runs the link gate, which refuses the
+    // read through the link with no approval possible.
     const decision = askTool.decide({ command: "cat leak.json" }, makeCtx());
-    expect(decision.decision).toBe("ask");
+    expect(decision.decision).toBe("deny");
     const refused = await askTool.run({ command: "cat leak.json" }, makeCtx(), true);
     expect(refused.ok).toBe(false);
     expect(refused.output).toContain("is a link to a file of secrets");
@@ -288,9 +288,10 @@ describe("bash", () => {
   // -------------------------------------------------------------------------
 
   test("cat * in a folder that holds a file of secrets refuses, approved or not", async () => {
-    // The pure classifier is blind: the word * names nothing in particular.
+    // Moved to deny by P4-s: decide runs the run-time gate, whose expansion
+    // really holds credentials.json (the pure layer alone is blind).
     const decision = askTool.decide({ command: "cat *" }, makeCtx());
-    expect(decision.decision).toBe("run");
+    expect(decision.decision).toBe("deny");
     const refused = await askTool.run({ command: "cat *" }, makeCtx(), true);
     expect(refused.ok).toBe(false);
     expect(refused.output).toContain("names a file of secrets");
@@ -342,8 +343,10 @@ describe("bash", () => {
     // disk, so the read of the file it really reaches refuses, approval or
     // not: the model named a pattern, never the file.
     writeFileSync(join(workspace, ".env"), "SECRET=1\n");
+    // Moved to deny by P4-s: decide runs the run-time gate on the word, whose
+    // expansion really holds .env; the pure layer alone asked.
     const decision = askTool.decide({ command: "cat .en?" }, makeCtx());
-    expect(decision.decision).toBe("ask");
+    expect(decision.decision).toBe("deny");
     const refused = await askTool.run({ command: "cat .en?" }, makeCtx(), true);
     expect(refused.ok).toBe(false);
     expect(refused.output).toContain("names a file of secrets");
@@ -433,5 +436,140 @@ describe("bash", () => {
     const result = await askTool.run({ command: "cat \\*" }, makeCtx(), true);
     expect(result.ok).toBe(false);
     expect(result.output).not.toContain("names a file of secrets");
+  });
+});
+
+// -------------------------------------------------------------------------
+// Fix round 3, at run time.
+// -------------------------------------------------------------------------
+
+describe("at run time, the patterns and the variables", () => {
+  function projectCtx(folder: string): AgentToolContext {
+    return { ...makeCtx(), cwd: folder };
+  }
+
+  test("find -exec cat over a quoted pattern that names a secret refuses (P4-o)", async () => {
+    for (const approved of [true, false]) {
+      const result = await askTool.run(
+        { command: "find . -name 'leak*' -exec cat {} +" },
+        projectCtx(workspace),
+        approved,
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("names a file of secrets");
+      expect(result.output).toContain("daemon.json");
+      expect(result.output).not.toContain("test-key-not-a-secret");
+      expect(result.output).not.toContain("Exit code:");
+    }
+  });
+
+  test("grep --include over a quoted pattern that names a secret refuses (P4-o)", async () => {
+    for (const approved of [true, false]) {
+      const result = await askTool.run(
+        { command: "grep -r --include='leak*' token ." },
+        projectCtx(workspace),
+        approved,
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("names a file of secrets");
+    }
+  });
+
+  test("an everyday quoted pattern that names no secret still runs", async () => {
+    mkdirSync(join(workspace, "src"), { recursive: true });
+    writeFileSync(join(workspace, "src", "a.ts"), "export const a = 1;\n");
+    const result = await askTool.run(
+      { command: "find src -name '*.ts' -exec cat {} +" },
+      projectCtx(workspace),
+      false,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("export const a = 1;");
+  });
+
+  test("a variable built by the command is read as its literal (P4-p)", async () => {
+    for (const approved of [true, false]) {
+      const result = await askTool.run(
+        { command: "X=leak && cat $X.*" },
+        projectCtx(workspace),
+        approved,
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("names a file of secrets");
+      expect(result.output).toContain("daemon.json");
+      expect(result.output).not.toContain("test-key-not-a-secret");
+    }
+  });
+
+  test("a variable whose value names nothing runs, and a list-only program keeps its verdict", async () => {
+    writeFileSync(join(workspace, "1"), "harmless\n");
+    const ran = await askTool.run({ command: "X=1 && cat $X" }, projectCtx(workspace), true);
+    expect(ran.ok).toBe(true);
+    expect(ran.output).toContain("harmless");
+    const listed = await askTool.run({ command: "X=leak && ls $X.*" }, projectCtx(workspace), true);
+    expect(listed.ok).toBe(true);
+  });
+
+  test("a word whose variable is unknown asks when the program reads, and lifts approved", async () => {
+    const unapproved = await askTool.run({ command: "cat $UNKNOWN/*.json" }, projectCtx(workspace), false);
+    expect(unapproved.ok).toBe(false);
+    expect(unapproved.output).toContain("could not be read");
+    const approved = await askTool.run({ command: "cat $UNKNOWN/*.json" }, projectCtx(workspace), true);
+    expect(approved.output).not.toContain("names a file of secrets");
+  });
+});
+
+// -------------------------------------------------------------------------
+// Fix round 4, part C, at run time.
+// -------------------------------------------------------------------------
+
+describe("P4-w and P4-x at run time", () => {
+  function projectCtx(folder: string): AgentToolContext {
+    return { ...makeCtx(), cwd: folder };
+  }
+
+  test("a variable in the pattern of find is substituted before the gate", async () => {
+    for (const approved of [true, false]) {
+      for (const command of [
+        'P=leak* && find . -name "$P" -exec cat {} +',
+        "P=leak* && find . -name $P -exec cat {} +",
+        "P=leak && find . -name '$P*' -exec cat {} +",
+      ]) {
+        const result = await askTool.run({ command }, projectCtx(workspace), approved);
+        expect(result.ok).toBe(false);
+        expect(result.output).toContain("names a file of secrets");
+        expect(result.output).not.toContain("test-key-not-a-secret");
+        expect(result.output).not.toContain("Exit code:");
+      }
+    }
+  });
+
+  test("a pattern variable that names nothing still runs", async () => {
+    mkdirSync(join(workspace, "src"), { recursive: true });
+    writeFileSync(join(workspace, "src", "a.ts"), "export const a = 1;\n");
+    const result = await askTool.run(
+      { command: 'P=a.ts && find src -name "$P" -exec cat {} +' },
+      projectCtx(workspace),
+      false,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("export const a = 1;");
+  });
+
+  test("an assignment whose value holds a substitution counts as unknown", async () => {
+    const unapproved = await askTool.run(
+      { command: "X=$(pwd) && cat $X/leak.*" },
+      projectCtx(workspace),
+      false,
+    );
+    expect(unapproved.ok).toBe(false);
+    expect(unapproved.output).toContain("could not be read");
+    const braces = await askTool.run(
+      { command: "X=$(pwd) && cat ${X}/leak.*" },
+      projectCtx(workspace),
+      false,
+    );
+    expect(braces.ok).toBe(false);
+    expect(braces.output).toContain("could not be read");
   });
 });

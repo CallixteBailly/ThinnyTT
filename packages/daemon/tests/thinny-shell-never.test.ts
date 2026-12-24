@@ -166,3 +166,140 @@ describe("the tool of shell under thinnyApprovals never (P2-z)", () => {
     expect(card?.toolStatus).toBe("failed");
   });
 });
+
+// -------------------------------------------------------------------------
+// Ruling P4-s: decide runs the run-time gates too, so a gate that asks
+// raises the true card and an approval lifts it; run keeps its own checks.
+// -------------------------------------------------------------------------
+
+describe("the run-time gates in decide (P4-s)", () => {
+  test("under ask, a variable that is not known raises the true card", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({
+      approvals: "ask",
+      command: "cat $UNKNOWN/leak.json",
+      project,
+      parent,
+      sessions,
+      outside,
+      answer: "allow",
+    });
+    // One card, with the reason of the variable.
+    expect(result.approvals).toHaveLength(1);
+    expect(result.approvals[0]?.description).toContain("could not be read");
+    // The word "Asks:" of the gate is cut like the one of the classifier: the
+    // card says "Why:" already.
+    expect(result.approvals[0]?.description).toBe(
+      "Asks to run: cat $UNKNOWN/leak.json. Why: the word \"$UNKNOWN/leak.json\" holds a variable (\"UNKNOWN\") that could not be read, and cat would act on what it names."
+    );
+    // Allowed, the command runs: the shell answers, no gate refusal.
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolOutput ?? "").not.toContain("names a file of secrets");
+    expect(card?.toolOutput ?? "").not.toContain("the owner did not approve this call");
+  });
+
+  test("under ask, a refused card keeps the command from running", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({
+      approvals: "ask",
+      command: "cat $UNKNOWN/leak.json",
+      project,
+      parent,
+      sessions,
+      outside,
+      answer: "deny",
+    });
+    expect(result.approvals).toHaveLength(1);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    // The refusal of the owner is the only refusal: the call never ran.
+    expect(card?.toolOutput ?? "").toContain("Refused by the owner");
+    expect(card?.toolOutput ?? "").not.toContain("names a file of secrets");
+  });
+
+  test("under never, the ask of the gate lifts like any ask (P2-r)", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({
+      approvals: "never",
+      command: "cat $UNKNOWN/leak.json",
+      project,
+      parent,
+      sessions,
+      outside,
+    });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolOutput ?? "").toContain("Exit code");
+    expect(card?.toolOutput ?? "").not.toContain("Refused");
+  });
+
+  test("a gate that refuses is a deny in decide: no card under any setting", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    // The link of the project that leads to a file of secrets of the test home.
+    mkdirSync(join(parent, ".thinnytt"), { recursive: true });
+    writeFileSync(join(parent, ".thinnytt", "daemon.json"), "{}");
+    symlinkSync(join(parent, ".thinnytt", "daemon.json"), join(project, "leak.json"));
+    for (const approvals of ["ask", "never"] as const) {
+      const result = await runTurn({
+        approvals,
+        command: "cat leak.*",
+        project,
+        parent,
+        sessions,
+        outside,
+      });
+      expect(result.approvals).toHaveLength(0);
+      const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+      expect(card?.toolOutput ?? "").toContain("names a file of secrets");
+    }
+  });
+});
+
+// -------------------------------------------------------------------------
+// Ruling P4-ac after its second re-review: a pipe feeds the whole body of a
+// compound, a group or a subshell on its right. The proof of the reviewer, run
+// through the real loop and the real tool of shell.
+// -------------------------------------------------------------------------
+
+describe("a pipe that feeds the body of a compound (P4-ac)", () => {
+  // The first line feeds `read`; the second reaches node, which runs it as code.
+  const PROOF = "printf 'a\\nconsole.log(\"PIPED-LOOP-PROOF\")\\n' | while read l; do node; done";
+
+  test("under ask, the code a loop hands to an interpreter raises one card, and a refusal keeps it from running", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({ approvals: "ask", command: PROOF, project, parent, sessions, outside, answer: "deny" });
+    expect(result.approvals).toHaveLength(1);
+    expect(result.approvals[0]?.description).toContain('"node" reads its code from the standard input');
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("failed");
+    expect(card?.toolOutput ?? "").not.toContain("PIPED-LOOP-PROOF");
+  });
+
+  test("allowed, the command runs and the second line is code to node", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({ approvals: "ask", command: PROOF, project, parent, sessions, outside, answer: "allow" });
+    expect(result.approvals).toHaveLength(1);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolOutput ?? "").toContain("PIPED-LOOP-PROOF");
+  });
+
+  test("under never, the same command runs on its own: it is a question, not a refusal (P2-r)", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({ approvals: "never", command: PROOF, project, parent, sessions, outside });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolOutput ?? "").toContain("PIPED-LOOP-PROOF");
+  });
+});
+
+// -------------------------------------------------------------------------
+// Ruling P4-ad: a redirect to the null device writes nowhere.
+// -------------------------------------------------------------------------
+
+describe("the null device in a redirect (P4-ad)", () => {
+  test("under ask, silencing a command with /dev/null raises no card", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const result = await runTurn({ approvals: "ask", command: "ls >/dev/null 2>&1", project, parent, sessions, outside });
+    expect(result.approvals).toHaveLength(0);
+    expect(result.ok).toBe(true);
+  });
+});

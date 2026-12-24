@@ -379,7 +379,7 @@ export const SETTINGS_STRINGS = {
     builtinApprovalsAsk: "Me demander",
     builtinApprovalsNever: "Ne jamais demander (les refus restent)",
     builtinApprovalsDesc:
-      "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé.",
+      "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé. Un script du projet (make, npm test) tourne tel quel.",
     builtinModelLabel: "Modèle de l'agent intégré",
     builtinModelDesc: "Le modèle de l'assistant",
     agentProgramLabel: "Programme de {agent}",
@@ -855,7 +855,8 @@ export const SETTINGS_STRINGS = {
     builtinApprovalsLabel: "Before it leaves the project",
     builtinApprovalsAsk: "Ask me",
     builtinApprovalsNever: "Never ask (refusals stay)",
-    builtinApprovalsDesc: "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run.",
+    builtinApprovalsDesc:
+      "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run. A script of the project (make, npm test) runs as it is.",
     builtinModelLabel: "Model of the built-in agent",
     builtinModelDesc: "The model of the assistant",
     agentProgramLabel: "Program of {agent}",

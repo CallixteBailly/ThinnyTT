@@ -309,12 +309,26 @@ function bashTool(envSource: Record<string, string | undefined>, credentialFiles
       if (!command.ok) return { decision: "deny", reason: command.why };
       const verdict = classifyCommand(command.value, ctx.cwd, ctx.home, credentialFiles);
       if (verdict.decision === "deny") return { decision: "deny", reason: verdict.reason };
-      if (verdict.decision === "ask") {
+      // Ruling P4-s: the run-time gates are functions of the command and of
+      // the listing of the folder, and decide runs them too: a refusal is a
+      // deny, a question raises the true card and an approval lifts it. `run`
+      // keeps its own checks for what can change between the two calls.
+      const link = runtimeLinkRefusal(command.value, ctx.cwd, ctx.home, credentialFiles);
+      if (link !== null) return { decision: "deny", reason: link };
+      const wildcard = runtimeWildcardGate(command.value, ctx.cwd, ctx.home, credentialFiles);
+      if (wildcard !== null && wildcard.decision === "refuse") {
+        return { decision: "deny", reason: wildcard.reason };
+      }
+      const gateAsks = wildcard !== null && wildcard.decision === "ask";
+      if (verdict.decision === "ask" || gateAsks) {
         // Ruling P2-x: the owner sees what would run before the why. The whole command, cut
-        // to 400 characters, then the reason of the classifier as today.
+        // to 400 characters, then the reason: the gate's when the gate is the one that
+        // asks, the reason of the classifier otherwise. Both come without their word
+        // "Asks:" (the card says "Why:" already).
+        const reason = (gateAsks ? wildcard.reason : verdict.reason).replace(/^Asks: /, "");
         const shown =
           command.value.length > 400 ? `${command.value.slice(0, 400)}...` : command.value;
-        const description = `Asks to run: ${shown}. Why: ${verdict.reason}`;
+        const description = `Asks to run: ${shown}. Why: ${reason}`;
         // Ruling P2-z: decide answers ask always, the shape the tools of files
         // have. The loop applies P2-r: under the setting "never" it runs the
         // call on its own with approved = true, and no card is raised.
