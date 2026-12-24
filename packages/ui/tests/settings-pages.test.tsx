@@ -221,8 +221,8 @@ describe("what each page holds", () => {
     expect(appearance).toContain("Thème en clair");
     expect(appearance).toContain("Thème en sombre");
     expect(appearance).not.toContain("Langue");
-    // Nine themes and six chibis, each chosen by a radio.
-    expect(appearance.match(/role="radio"/g)).toHaveLength(15);
+    // Nine themes and ten chibis, each chosen by a radio.
+    expect(appearance.match(/role="radio"/g)).toHaveLength(19);
   });
 
   test("Notifications holds Telegram and WhatsApp, and leaves Outlook to Plugins", () => {

@@ -8,11 +8,13 @@ import {
   type AvatarId,
   type ColorScheme,
   type ConsoleTheme,
+  type SlimeMood,
 } from "@thinnytt/shared";
-import { useLang } from "../../i18n";
+import { useLang, useT } from "../../i18n";
 import type { SettingsStringKey } from "../../settingsStrings";
 import { CONSOLE_THEME_LIST, SCHEMES, appearanceOf } from "../../theme";
 import { consoleThemeName } from "../../themeNames";
+import { CHIBI_STATES, chibiMoodKey } from "../../chibiMood";
 import { Chibi } from "../Chibi";
 import { SettingGroup, SettingRow, useSettings, useStr } from "./primitives";
 
@@ -194,14 +196,17 @@ const ChibiGallery: React.FC<{ value: AvatarId; onPick: (avatar: AvatarId) => vo
 };
 
 /**
- * The chibi chosen, at the size of a stamp, and a button a clip: a click plays the clip here. The
- * same clips play on the desktop from the menu of the chibi, and answer what happens there. The
- * buttons stand under the description, the figure alone on the track of the row.
+ * The chibi chosen, at the size of a stamp: a button a state, which shows the chibi as it is in
+ * that state, and a button a clip, which plays that gesture here. The same play on the desktop,
+ * from the menu of the chibi and on their own as things happen. The buttons stand under the
+ * description, the figure alone on the track of the row.
  */
 const ChibiPreview: React.FC<{ avatar: AvatarId }> = ({ avatar }) => {
   const s = useStr();
   const lang = useLang();
+  const t = useT();
   const { clips } = avatarSpec(avatar);
+  const [shown, setShown] = useState<SlimeMood>("idle");
   // The clip asked for and a count of asks: the count changes at each click, so one clip can be
   // asked again as soon as it ended.
   const [asked, setAsked] = useState<{ clip: string; count: number } | null>(null);
@@ -211,20 +216,36 @@ const ChibiPreview: React.FC<{ avatar: AvatarId }> = ({ avatar }) => {
       description={s("chibiAnimationsDesc")}
       wide
       foot={
-        <div className="chibi-clips" role="group" aria-label={s("chibiAnimationsLabel")}>
-          {clips.map((clip) => (
-            <button key={clip} type="button" className="btn btn-sm" onClick={() => setAsked({ clip, count: (asked?.count ?? 0) + 1 })}>
-              {avatarClipName(clip, lang)}
-            </button>
-          ))}
+        <div className="chibi-play">
+          <div className="seg chibi-states" role="group" aria-label={s("chibiStatesLabel")}>
+            {CHIBI_STATES.map((mood) => (
+              <button
+                key={mood}
+                type="button"
+                className={`seg-btn${shown === mood ? " is-on" : ""}`}
+                aria-pressed={shown === mood}
+                onClick={() => setShown(mood)}
+              >
+                {t(chibiMoodKey[mood])}
+              </button>
+            ))}
+          </div>
+          <div className="chibi-clips" role="group" aria-label={s("chibiAnimationsLabel")}>
+            {clips.map((clip) => (
+              <button key={clip} type="button" className="btn btn-sm" onClick={() => setAsked({ clip, count: (asked?.count ?? 0) + 1 })}>
+                {avatarClipName(clip, lang, avatar)}
+              </button>
+            ))}
+          </div>
         </div>
       }
     >
       <Chibi
         avatar={avatar}
-        mood="idle"
+        mood={shown}
         size={88}
         label={avatarName(avatar, lang)}
+        live
         clip={asked?.clip ?? null}
         play={asked?.count ?? 0}
         onClipEnd={() => setAsked(null)}

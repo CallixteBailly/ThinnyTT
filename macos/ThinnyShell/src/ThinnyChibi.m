@@ -39,18 +39,25 @@ NSArray<ThinnyChibiInfo *> *ThinnyChibiAll(void) {
     static NSArray<ThinnyChibiInfo *> *all = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSMutableArray<ThinnyChibiInfo *> *list = [NSMutableArray array];
-        // The Slime first: it is the default.
-        for (NSString *identifier in @[@"slime", @"cat", @"robot", @"ghost", @"bunny"]) {
-            [list addObject:ThinnyChibiMake(identifier, NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(),
-                                            ThinnyChibiGestureEvents())];
-        }
-        // The pack of SpriteCanvas (CC0): its five sheets answer the same events.
-        [list addObject:ThinnyChibiMake(@"sprout", YES, @[@"rest", @"hop", @"leap", @"hurt", @"sleep"], @[@"rest", @"hop"],
-                                        @{ @"work": @"hop", @"done": @"leap", @"failed": @"hurt", @"approval": @"hop",
-                                           @"listening": @"rest" })];
-        // The order of the shared package: the two slimes, then the four drawn in code.
-        all = @[list[0], list[5], list[1], list[2], list[3], list[4]];
+        NSArray<NSString *> *packClips = @[@"rest", @"hop", @"leap", @"hurt", @"sleep"];
+        NSArray<NSString *> *packIdle = @[@"rest", @"hop"];
+        NSDictionary<NSString *, NSString *> *packEvents = @{
+            @"work": @"hop", @"done": @"leap", @"failed": @"hurt", @"approval": @"hop", @"listening": @"rest",
+        };
+        ThinnyChibiInfo *slime = ThinnyChibiMake(@"slime", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
+        // The five packs of SpriteCanvas (CC0): their five sheets answer the same events.
+        ThinnyChibiInfo *sprout = ThinnyChibiMake(@"sprout", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *mushroom = ThinnyChibiMake(@"mushroom", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *king = ThinnyChibiMake(@"king", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *mech = ThinnyChibiMake(@"mech", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *golem = ThinnyChibiMake(@"golem", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *cat = ThinnyChibiMake(@"cat", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
+        ThinnyChibiInfo *robot = ThinnyChibiMake(@"robot", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
+        ThinnyChibiInfo *ghost = ThinnyChibiMake(@"ghost", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
+        ThinnyChibiInfo *bunny = ThinnyChibiMake(@"bunny", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
+        // The order of the shared package: the Slime first (it is the default), the five packs, then
+        // the four others drawn in code.
+        all = @[ slime, sprout, mushroom, king, mech, golem, cat, robot, ghost, bunny ];
     });
     return all;
 }
@@ -81,6 +88,10 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ThinnyChibiNames(void) {
     return @{
         @"slime": @[ @"Slime", @"Slime" ],
         @"sprout": @[ @"Slime Pousse", @"Sprout Slime" ],
+        @"mushroom": @[ @"Champignon", @"Mushroom" ],
+        @"king": @[ @"Slime Roi", @"King Slime" ],
+        @"mech": @[ @"M\u00e9cha", @"Mech" ],
+        @"golem": @[ @"Golem", @"Golem" ],
         @"cat": @[ @"Chat", @"Cat" ],
         @"robot": @[ @"Robot", @"Robot" ],
         @"ghost": @[ @"Fant\u00f4me", @"Ghost" ],
@@ -101,7 +112,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ThinnyChibiClipWords(voi
         @"stretch": @[ @"S'\u00e9tire", @"Stretch" ],
         @"turn": @[ @"Tourne", @"Turn" ],
         @"bounce": @[ @"Rebond", @"Bounce" ],
-        // The sheets of the pack.
+        // The sheets of the packs, by their part.
         @"rest": @[ @"Repos", @"Rest" ],
         @"leap": @[ @"Bond", @"Leap" ],
         @"hurt": @[ @"Blessure", @"Hurt" ],
@@ -109,12 +120,33 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ThinnyChibiClipWords(voi
     };
 }
 
+// The words of the clips of the packs whose sheets say more than a hop; the others read the table above.
+static NSDictionary<NSString *, NSDictionary<NSString *, NSArray<NSString *> *> *> *ThinnyChibiPackClipWords(void) {
+    return @{
+        @"mushroom": @{ @"hop": @[ @"Trot", @"Trot" ], @"leap": @[ @"Attaque", @"Attack" ] },
+        @"king": @{ @"hop": @[ @"Bond", @"Hop" ], @"leap": @[ @"Fente", @"Split" ], @"hurt": @[ @"Tape", @"Slam" ] },
+        @"mech": @{
+            @"hop": @[ @"Marche", @"March" ],
+            @"leap": @[ @"Tir", @"Shot" ],
+            @"hurt": @[ @"Surchauffe", @"Overheat" ],
+            @"sleep": @[ @"Extinction", @"Shutdown" ],
+        },
+        @"golem": @{ @"hop": @[ @"Marche", @"Walk" ], @"leap": @[ @"Attaque", @"Attack" ] },
+    };
+}
+
 NSString *ThinnyChibiName(NSString *identifier) {
     return ThinnyChibiWordIn(ThinnyChibiNames(), ThinnyChibiIdentifier(identifier), ThinnyChibiIdentifier(identifier));
 }
 
-NSString *ThinnyChibiClipName(NSString *clip) {
-    return ThinnyChibiWordIn(ThinnyChibiClipWords(), clip, clip);
+NSString *ThinnyChibiClipName(NSString *chibi, NSString *clip) {
+    NSDictionary *own = ThinnyChibiPackClipWords()[ThinnyChibiIdentifier(chibi)];
+    NSArray<NSString *> *words = own[clip ?: @""] ?: ThinnyChibiClipWords()[clip ?: @""];
+    // A clip without a name of its own is named by its identifier.
+    if (words.count < 2) {
+        return clip;
+    }
+    return [ThinnyInterfaceLanguage() isEqualToString:@"en"] ? words[1] : words[0];
 }
 
 NSString *ThinnyChibiWord(void) {
@@ -340,6 +372,9 @@ ThinnyChibiPose ThinnyChibiRest(void) {
     return (ThinnyChibiPose){0, 0, 1, 1, 0, 0, 0, 0, ThinnyChibiFaceMood};
 }
 
+// The curve of the console, cubic-bezier(0.2, 0, 0, 1): the time of the point whose x is t, read on y.
+static CGFloat ThinnyChibiEase(CGFloat t);
+
 NSTimeInterval ThinnyChibiClipDuration(NSString *chibi, NSString *clip) {
     ThinnyChibiInfo *info = ThinnyChibiInfoFor(chibi);
     if (![info.clips containsObject:clip ?: @""]) {
@@ -348,7 +383,7 @@ NSTimeInterval ThinnyChibiClipDuration(NSString *chibi, NSString *clip) {
     // A clip of the pack lasts as long as its sheet, even when a gesture drawn in code has the same
     // name (the hop of the pack walks, the hop of the others jumps).
     if (info.sheets) {
-        ThinnyChibiSheetInfo sheet = ThinnyChibiSheetInfoFor(ThinnyChibiSheetForClip(clip) ?: @"");
+        ThinnyChibiSheetInfo sheet = ThinnyChibiSheetInfoFor(info.identifier, ThinnyChibiSheetForClip(info.identifier, clip) ?: @"");
         return sheet.frames / sheet.fps;
     }
     const ThinnyGesture *gesture = ThinnyGestureFor(clip);
@@ -356,11 +391,18 @@ NSTimeInterval ThinnyChibiClipDuration(NSString *chibi, NSString *clip) {
 }
 
 // The curve of the console, cubic-bezier(0.2, 0, 0, 1): the time of the point whose x is t, read on y.
+// Forty halvings, as the page halves (consoleEase): past them the ends come out exact to the double,
+// and a size read here is the size read there.
 static CGFloat ThinnyChibiEase(CGFloat t) {
-    t = MIN(1.0, MAX(0.0, t));
+    if (t <= 0.0) {
+        return 0.0;
+    }
+    if (t >= 1.0) {
+        return 1.0;
+    }
     CGFloat low = 0.0;
     CGFloat high = 1.0;
-    for (NSInteger step = 0; step < 18; step += 1) {
+    for (NSInteger step = 0; step < 40; step += 1) {
         CGFloat u = (low + high) / 2.0;
         CGFloat x = 0.6 * u * (1.0 - u) * (1.0 - u) + u * u * u;
         if (x < t) {
@@ -426,112 +468,246 @@ BOOL ThinnyChibiPoseHidesFace(ThinnyChibiPose pose) {
 
 #pragma mark - Sheets
 
-// The pack of SpriteCanvas (https://spritecanvas.com/free-sprite-sheets/), published under CC0 1.0:
-// a green slime with a leaf, facing left, five sheets of cells of 178 x 164 pixels, eight on a row,
-// the foot of the character at 104, 153 in its cell. The files live with the interface of the console
-// (packages/ui/public/chibis/sprout), which the bundle carries once for the two.
-static const CGFloat kSheetCellWidth = 178.0;
-static const CGFloat kSheetCellHeight = 164.0;
+// The packs of SpriteCanvas (https://spritecanvas.com/free-sprite-sheets/), published under CC0 1.0:
+// five characters painted the same way, five sheets each (a rest, a move, an attack, a pain, an
+// end), eight cells on a row. The files live with the interface of the console
+// (packages/ui/public/chibis/<id>/<file>-<sheet>.png), which the bundle carries once for the two.
+// The page holds the same table (PACKS, in @thinnytt/shared), and a test reads that the two agree.
 static const NSInteger kSheetPerRow = 8;
-static const CGPoint kSheetPivot = {104.0, 153.0};
 
 // The foot of the drawn Slime: the base of its body, two points under its centre.
 const CGPoint ThinnyChibiSheetFoot = {64.0, 36.0};
-// The scale of each sheet in the view, in points a pixel: the largest at which every frame of the
-// sheet stands inside the frame the console draws around a figure (24 to 112 across, 30 to 114 up,
-// of the square, the foot on ThinnyChibiSheetFoot), so that the Slime Pousse fills its place in the
-// window as the chibis drawn in code do. The sheets where the slime jumps or lunges are drawn
-// smaller than the others, and reached through a zoom (ThinnyChibiSheetScaleAt). The page holds the
-// same rates (AVATAR_SHEETS, in @thinnytt/shared), and a test reads that the two agree.
-static const CGFloat kSheetScaleCalm = 0.65;
-static const CGFloat kSheetScaleJump = 0.52;
-// The length of that zoom, at the start of a clip and at its end.
+// The length of the zoom that reaches the scale of a sheet, at the start of a clip, at its end, and
+// at the start of a mood.
 static const NSTimeInterval kSheetZoom = 0.15;
 
-static CGFloat ThinnyChibiEase(CGFloat t);
-
-NSArray<NSString *> *ThinnyChibiSheets(void) {
-    return @[@"idle", @"walk", @"attack", @"hurt", @"death"];
+static NSDictionary *SheetEntry(NSString *name, NSInteger frames, CGFloat fps,
+                                CGFloat cellWidth, CGFloat cellHeight, CGFloat pivotX, CGFloat pivotY, CGFloat scale) {
+    return @{
+        @"name": name,
+        @"frames": @(frames),
+        @"fps": @(fps),
+        @"cell": [NSValue valueWithSize:CGSizeMake(cellWidth, cellHeight)],
+        @"pivot": [NSValue valueWithPoint:CGPointMake(pivotX, pivotY)],
+        @"scale": @(scale),
+    };
 }
 
-ThinnyChibiSheetInfo ThinnyChibiSheetInfoFor(NSString *sheet) {
-    ThinnyChibiSheetInfo info = {0, 0, CGSizeMake(kSheetCellWidth, kSheetCellHeight), kSheetPerRow, CGSizeZero, kSheetPivot, kSheetScaleCalm};
-    if ([sheet isEqualToString:@"idle"]) {
-        info.frames = 35;
-        info.fps = 8;
-    } else if ([sheet isEqualToString:@"walk"]) {
-        info.frames = 12;
-        info.fps = 12;
-        info.scale = kSheetScaleJump;
-    } else if ([sheet isEqualToString:@"attack"]) {
-        info.frames = 21;
-        info.fps = 16;
-        info.scale = kSheetScaleJump;
-    } else if ([sheet isEqualToString:@"hurt"]) {
-        info.frames = 8;
-        info.fps = 16;
-    } else if ([sheet isEqualToString:@"death"]) {
-        info.frames = 21;
-        info.fps = 14;
+static NSArray<NSDictionary *> *SlimePousseSheets(void) {
+    // The Slime Pousse: a slime with a leaf, facing left, cells of 178 x 164.
+    return @[
+        SheetEntry(@"idle", 35, 8, 178, 164, 104, 153, 0.65),
+        SheetEntry(@"walk", 12, 12, 178, 164, 104, 153, 0.52),
+        SheetEntry(@"attack", 21, 16, 178, 164, 104, 153, 0.52),
+        SheetEntry(@"hurt", 8, 16, 178, 164, 104, 153, 0.65),
+        SheetEntry(@"death", 21, 14, 178, 164, 104, 153, 0.65),
+    ];
+}
+
+static NSArray<NSDictionary *> *MushroomSheets(void) {
+    // The Mushroom: a grumpy red cap, facing left, cells of 221 x 156. Its cap falls to the right
+    // when it ends: that sheet is drawn smaller, and it wilts away.
+    return @[
+        SheetEntry(@"idle", 21, 5, 221, 156, 102, 143, 0.55),
+        SheetEntry(@"walk", 12, 12, 221, 156, 102, 143, 0.55),
+        SheetEntry(@"attack", 19, 16, 221, 156, 102, 143, 0.55),
+        SheetEntry(@"hurt", 11, 18, 221, 156, 102, 143, 0.55),
+        SheetEntry(@"death", 17, 16, 221, 156, 102, 143, 0.42),
+    ];
+}
+
+static NSArray<NSDictionary *> *KingSheets(void) {
+    // The King Slime: an emerald slime with a crown and an angry face, cells of 256 x 256.
+    return @[
+        SheetEntry(@"idle", 10, 8, 256, 256, 128, 224, 0.32),
+        SheetEntry(@"hop", 8, 12, 256, 256, 128, 224, 0.32),
+        SheetEntry(@"split", 8, 12, 256, 256, 128, 224, 0.32),
+        SheetEntry(@"slam", 10, 14, 256, 256, 128, 224, 0.32),
+        SheetEntry(@"death", 10, 12, 256, 256, 128, 224, 0.32),
+    ];
+}
+
+static NSArray<NSDictionary *> *MechSheets(void) {
+    // The Mech: a scout mech in yellow and black, facing right, cells of 256 x 256.
+    return @[
+        SheetEntry(@"idle", 10, 8, 256, 256, 128, 224, 0.39),
+        SheetEntry(@"march", 8, 10, 256, 256, 128, 224, 0.38),
+        SheetEntry(@"laser", 10, 14, 256, 256, 128, 224, 0.38),
+        SheetEntry(@"overheat", 8, 12, 256, 256, 128, 224, 0.39),
+        SheetEntry(@"shutdown", 10, 12, 256, 256, 128, 224, 0.38),
+    ];
+}
+
+static NSArray<NSDictionary *> *GolemSheets(void) {
+    // The Golem: mossy stone around an amber core, cells of 288 x 301. Its fall spreads to the left:
+    // that sheet is drawn smaller, and its rubble stays inside the frame of the console.
+    return @[
+        SheetEntry(@"idle", 21, 5, 288, 301, 149, 271, 0.35),
+        SheetEntry(@"walk", 20, 10, 288, 301, 149, 271, 0.31),
+        SheetEntry(@"attack", 28, 15, 288, 301, 149, 271, 0.25),
+        SheetEntry(@"hurt", 8, 15, 288, 301, 149, 271, 0.33),
+        SheetEntry(@"death", 24, 15, 288, 301, 149, 271, 0.27),
+    ];
+}
+
+// The table of the packs: the first word of their files, their five sheets in the order of the parts
+// (a rest, a move, an attack, a pain, an end), the name each part plays, and the centre of their mark
+// in the square of 128 points, on the upper right of the head and clear of the face. The scale of
+// each sheet is the largest round rate that keeps every frame inside the frame the console draws
+// around a figure (24 to 112 across, 30 to 114 up, the foot on ThinnyChibiSheetFoot), read on the
+// pixels of the sheets: the sheet of the attack alone may pass that frame. The sheets where a
+// character jumps are drawn smaller than the others, and reached through a zoom.
+static NSDictionary *PackTable(void) {
+    static NSDictionary *table = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        table = @{
+            @"sprout": @{
+                @"file": @"slime",
+                @"sheets": SlimePousseSheets(),
+                @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(88.0, 104.0)],
+            },
+            @"mushroom": @{
+                @"file": @"mushroom",
+                @"sheets": MushroomSheets(),
+                @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(90.0, 106.0)],
+            },
+            @"king": @{
+                @"file": @"slime-boss",
+                @"sheets": KingSheets(),
+                @"roles": @[ @"idle", @"hop", @"split", @"slam", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(92.0, 106.0)],
+            },
+            @"mech": @{
+                @"file": @"mech-bot",
+                @"sheets": MechSheets(),
+                @"roles": @[ @"idle", @"march", @"laser", @"overheat", @"shutdown" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(98.0, 107.0)],
+            },
+            @"golem": @{
+                @"file": @"golem",
+                @"sheets": GolemSheets(),
+                @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(92.0, 107.0)],
+            },
+        };
+    });
+    return table;
+}
+
+static NSDictionary *PackOf(NSString *identifier) {
+    return PackTable()[ThinnyChibiIdentifier(identifier)] ?: @{};
+}
+
+static NSArray<NSDictionary *> *SheetsOf(NSString *identifier) {
+    return PackOf(identifier)[@"sheets"] ?: @[];
+}
+
+/// The first word of the files of the pack of a chibi; empty for a chibi drawn in code.
+NSString *ThinnyChibiPackFile(NSString *identifier) {
+    return PackOf(identifier)[@"file"] ?: @"";
+}
+
+NSArray<NSString *> *ThinnyChibiSheets(NSString *identifier) {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSDictionary *entry in SheetsOf(identifier)) {
+        [names addObject:entry[@"name"]];
     }
+    return names;
+}
+
+static NSDictionary *SheetEntryOf(NSString *identifier, NSString *sheet) {
+    NSArray<NSDictionary *> *sheets = SheetsOf(identifier);
+    NSDictionary *found = nil;
+    for (NSDictionary *entry in sheets) {
+        if ([entry[@"name"] isEqualToString:sheet ?: @""]) {
+            found = entry;
+            break;
+        }
+    }
+    // A sheet a chibi does not have is its first one.
+    return found ?: sheets.firstObject;
+}
+
+ThinnyChibiSheetInfo ThinnyChibiSheetInfoFor(NSString *identifier, NSString *sheet) {
+    ThinnyChibiSheetInfo info = {0, 0, CGSizeZero, kSheetPerRow, CGSizeZero, CGPointZero, 0.0};
+    NSDictionary *entry = SheetEntryOf(identifier, sheet);
+    if (!entry) {
+        return info;
+    }
+    info.frames = [entry[@"frames"] integerValue];
+    info.fps = [entry[@"fps"] doubleValue];
+    info.cell = [entry[@"cell"] sizeValue];
+    info.pivot = [entry[@"pivot"] pointValue];
+    info.scale = [entry[@"scale"] doubleValue];
     NSInteger columns = MIN(info.frames, kSheetPerRow);
     NSInteger rows = (NSInteger)ceil((CGFloat)MAX(1, info.frames) / (CGFloat)kSheetPerRow);
-    info.sheet = CGSizeMake(columns * kSheetCellWidth, rows * kSheetCellHeight);
+    info.sheet = CGSizeMake(columns * info.cell.width, rows * info.cell.height);
     return info;
 }
 
-NSString *ThinnyChibiSheetForClip(NSString *clip) {
-    NSDictionary<NSString *, NSString *> *sheets = @{
-        @"rest": @"idle", @"hop": @"walk", @"leap": @"attack", @"hurt": @"hurt", @"sleep": @"death",
-    };
-    return sheets[clip ?: @""];
+// The part each clip of the packs plays, in the order of the sheets.
+NSString *ThinnyChibiSheetOfRole(NSString *identifier, ThinnyChibiSheetRole role) {
+    NSArray<NSString *> *roles = PackOf(identifier)[@"roles"];
+    NSInteger index = (NSInteger)role;
+    return (index >= 0 && index < (NSInteger)roles.count) ? roles[index] : @"";
 }
 
-CGRect ThinnyChibiSheetFrameRect(NSString *sheet, NSInteger index) {
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
+NSString *ThinnyChibiSheetForClip(NSString *identifier, NSString *clip) {
+    NSDictionary *roles = @{
+        @"rest": @(ThinnyChibiSheetRoleRest), @"hop": @(ThinnyChibiSheetRoleMove), @"leap": @(ThinnyChibiSheetRoleAct),
+        @"hurt": @(ThinnyChibiSheetRolePain), @"sleep": @(ThinnyChibiSheetRoleEnd),
+    };
+    NSNumber *role = roles[clip ?: @""];
+    if (!role || !ThinnyChibiInfoFor(identifier).sheets) {
+        return nil;
+    }
+    NSString *sheet = ThinnyChibiSheetOfRole(identifier, (ThinnyChibiSheetRole)role.integerValue);
+    return sheet.length > 0 ? sheet : nil;
+}
+
+CGRect ThinnyChibiSheetFrameRect(NSString *identifier, NSString *sheet, NSInteger index) {
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(identifier, sheet);
     NSInteger frame = MAX((NSInteger)0, MIN(info.frames - 1, index));
-    return CGRectMake((frame % kSheetPerRow) * kSheetCellWidth, (frame / kSheetPerRow) * kSheetCellHeight,
-                      kSheetCellWidth, kSheetCellHeight);
+    return CGRectMake((frame % kSheetPerRow) * info.cell.width, (frame / kSheetPerRow) * info.cell.height,
+                      info.cell.width, info.cell.height);
 }
 
 // Where every frame of a sheet is drawn in the view of 128 points: one place for all of them, the
 // foot of the character on ThinnyChibiSheetFoot. A frame carries there the pixels of its rectangle
 // in its sheet.
-CGRect ThinnyChibiSheetCellRectInViewAt(NSString *sheet, CGFloat scale) {
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
+CGRect ThinnyChibiSheetCellRectInViewAt(NSString *identifier, NSString *sheet, CGFloat scale) {
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(identifier, sheet);
     return CGRectMake(ThinnyChibiSheetFoot.x - info.pivot.x * scale,
                       ThinnyChibiSheetFoot.y - (info.cell.height - info.pivot.y) * scale,
                       info.cell.width * scale,
                       info.cell.height * scale);
 }
 
-CGRect ThinnyChibiSheetCellRectInView(NSString *sheet) {
-    return ThinnyChibiSheetCellRectInViewAt(sheet, ThinnyChibiSheetInfoFor(sheet).scale);
+CGRect ThinnyChibiSheetCellRectInView(NSString *identifier, NSString *sheet) {
+    return ThinnyChibiSheetCellRectInViewAt(identifier, sheet, ThinnyChibiSheetInfoFor(identifier, sheet).scale);
 }
 
-CGFloat ThinnyChibiRestScale(void) {
-    return ThinnyChibiSheetInfoFor(@"idle").scale;
+CGFloat ThinnyChibiRestScale(NSString *identifier) {
+    return ThinnyChibiSheetInfoFor(identifier, ThinnyChibiSheetOfRole(identifier, ThinnyChibiSheetRoleRest)).scale;
 }
 
-CGFloat ThinnyChibiSheetScaleAt(NSString *sheet, NSTimeInterval elapsed, NSTimeInterval duration) {
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
-    CGFloat rest = ThinnyChibiRestScale();
-    if (info.scale == rest || duration <= 0) {
-        return info.scale > 0 ? info.scale : rest;
-    }
-    // The sheet's scale is reached from the scale of rest over the first moments of the clip, and
-    // left the same way over the last ones.
-    CGFloat place = 1.0;
-    if (elapsed < kSheetZoom) {
-        place = ThinnyChibiEase((CGFloat)(elapsed / kSheetZoom));
-    } else if (duration - elapsed < kSheetZoom) {
-        place = ThinnyChibiEase((CGFloat)(MAX(0.0, duration - elapsed) / kSheetZoom));
-    }
-    return rest + (info.scale - rest) * place;
+// The scale of a sheet reached from `from`, the size shown just before, over the motion of the
+// console, and held after: the reading of a clip or of a mood that begins.
+static CGFloat SheetScaleFrom(NSString *identifier, NSString *sheet, CGFloat from, NSTimeInterval elapsed) {
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(identifier, sheet);
+    CGFloat place = elapsed >= kSheetZoom ? 1.0 : ThinnyChibiEase((CGFloat)(MAX(0.0, elapsed) / kSheetZoom));
+    return info.scale + (from - info.scale) * (1.0 - place);
 }
 
-NSInteger ThinnyChibiSheetFrame(NSString *sheet, NSTimeInterval elapsed, BOOL loop) {
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
+CGFloat ThinnyChibiSheetScaleAt(NSString *identifier, NSString *sheet, NSTimeInterval elapsed, CGFloat from) {
+    return SheetScaleFrom(identifier, sheet, from, elapsed);
+}
+
+NSInteger ThinnyChibiSheetFrame(NSString *identifier, NSString *sheet, NSTimeInterval elapsed, BOOL loop) {
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(identifier, sheet);
     if (info.frames <= 0 || elapsed < 0) {
         return 0;
     }
@@ -540,6 +716,201 @@ NSInteger ThinnyChibiSheetFrame(NSString *sheet, NSTimeInterval elapsed, BOOL lo
         return MIN(info.frames - 1, frame);
     }
     return frame % info.frames;
+}
+
+CGPoint ThinnyChibiMarkAnchor(NSString *identifier) {
+    NSValue *mark = PackOf(identifier)[@"mark"];
+    return mark ? mark.pointValue : CGPointMake(88.0, 104.0);
+}
+
+// Above the head, between the first dot of the sessions (117 degrees on the orbit: its right edge at
+// 47) and the badge of the top right corner (its ring from 84), under the top of the square: a bubble
+// of 12 by 7 with its stroke, lifted by the hop of the question, ends at 126.4.
+const CGPoint ThinnyChibiMarkAbove = {66.0, 117.0};
+
+CGPoint ThinnyChibiMarkSeat(NSString *identifier, ThinnyChibiMark mark) {
+    // Standby has no session running: nothing sits at the upper right of the head then.
+    return mark == ThinnyChibiMarkSleep ? ThinnyChibiMarkAnchor(identifier) : ThinnyChibiMarkAbove;
+}
+
+#pragma mark - The states
+
+static ThinnyChibiState const kChibiStates[] = {
+    /* idle */ { ThinnyChibiSheetRoleRest, 1.0, 0.0, ThinnyChibiMarkNone },
+    /* working */ { ThinnyChibiSheetRoleMove, 1.0, 0.0, ThinnyChibiMarkNone },
+    /* thinking */ { ThinnyChibiSheetRoleRest, 0.5, 0.0, ThinnyChibiMarkThink },
+    /* speaking */ { ThinnyChibiSheetRoleRest, 1.0, 0.0, ThinnyChibiMarkSpeak },
+    /* needs_approval */ { ThinnyChibiSheetRoleRest, 1.0, 0.0, ThinnyChibiMarkAsk },
+    /* error */ { ThinnyChibiSheetRolePain, 1.0, 1.4, ThinnyChibiMarkError },
+    /* standby */ { ThinnyChibiSheetRoleEnd, 1.0, 0.0, ThinnyChibiMarkSleep },
+    /* listening */ { ThinnyChibiSheetRoleRest, 1.0, 0.0, ThinnyChibiMarkNone },
+};
+
+ThinnyChibiState ThinnyChibiStateFor(NSString *mood) {
+    NSArray<NSString *> *moods = @[ @"idle", @"working", @"thinking", @"speaking", @"needs_approval", @"error", @"standby", @"listening" ];
+    NSUInteger index = [moods indexOfObject:mood ?: @""];
+    return index == NSNotFound ? kChibiStates[0] : kChibiStates[index];
+}
+
+ThinnyChibiMark ThinnyChibiMarkFor(NSString *identifier, NSString *mood) {
+    ThinnyChibiMark mark = ThinnyChibiStateFor(mood).mark;
+    // A chibi drawn in code says its state with its face: only the letters of sleep are drawn over it.
+    if (!ThinnyChibiInfoFor(identifier).sheets && mark != ThinnyChibiMarkSleep) {
+        return ThinnyChibiMarkNone;
+    }
+    return mark;
+}
+
+// The frame a chibi of the packs shows `since` the mood began, or since the clip that led to it
+// ended: the sheet of its state from its first frame, looping, playing again after its wait, or
+// holding its last frame. The scale of that sheet is reached from `from` over the first moments, and
+// kept when the sheet plays again.
+ThinnyChibiStateFrame ThinnyChibiStateFrameAt(NSString *identifier, NSString *mood, NSTimeInterval since, NSTimeInterval now, CGFloat from) {
+    ThinnyChibiState state = ThinnyChibiStateFor(mood);
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(identifier, ThinnyChibiSheetOfRole(identifier, state.role));
+    NSTimeInterval elapsed = MAX(0.0, now - since);
+    CGFloat fps = info.fps * state.rate;
+    NSTimeInterval played = fps > 0 ? (NSTimeInterval)info.frames / fps : 0;
+    BOOL looping = state.role == ThinnyChibiSheetRoleRest || state.role == ThinnyChibiSheetRoleMove;
+    ThinnyChibiStateFrame frame = { ThinnyChibiSheetRoleRest, info.frames > 0 ? info.frames - 1 : 0, info.scale };
+    if (looping) {
+        frame.frame = (NSInteger)floor(elapsed * fps) % info.frames;
+    } else if (state.replay > 0) {
+        NSTimeInterval at = fmod(elapsed, played + state.replay);
+        frame.frame = at < played ? (NSInteger)floor(at * fps) % info.frames : info.frames - 1;
+    } else {
+        frame.frame = MIN(info.frames - 1, (NSInteger)floor(elapsed * fps));
+    }
+    frame.role = state.role;
+    frame.scale = SheetScaleFrom(identifier, ThinnyChibiSheetOfRole(identifier, state.role), from, elapsed);
+    return frame;
+}
+
+#pragma mark - The marks
+
+// The geometry of the marks, around the centre each pack gives them, in points counted from that
+// centre, y up. The page holds the same numbers (AVATAR_MARK, in @thinnytt/shared).
+const CGSize ThinnyChibiMarkBubble = {12.0, 7.0};
+const CGFloat ThinnyChibiMarkBubbleStroke = 1.5;
+const CGFloat ThinnyChibiMarkTailFrom = 250.0;
+const CGFloat ThinnyChibiMarkTailTo = 195.0;
+const CGPoint ThinnyChibiMarkTailTip = {-14.0, -11.0};
+const CGPoint ThinnyChibiMarkTrail[2] = {{-10.5, -8.0}, {-14.5, -12.5}};
+const CGFloat ThinnyChibiMarkTrailRadius[2] = {2.3, 1.4};
+const CGFloat ThinnyChibiMarkTrailStroke = 1.3;
+const CGFloat ThinnyChibiMarkDotSpan = 5.5;
+const CGFloat ThinnyChibiMarkDotRadius = 1.8;
+const CGFloat ThinnyChibiMarkBarSpan = 4.8;
+const CGFloat ThinnyChibiMarkBarWidth = 2.4;
+const CGFloat ThinnyChibiMarkBarLeast = 3.0;
+const CGFloat ThinnyChibiMarkBarMost = 9.0;
+const CGPoint ThinnyChibiMarkAskArc = {-0.3, 1.9};
+const CGFloat ThinnyChibiMarkAskRadius = 2.7;
+const CGFloat ThinnyChibiMarkAskFrom = 165.0;
+const CGFloat ThinnyChibiMarkAskTo = -75.0;
+const CGPoint ThinnyChibiMarkAskStem = {-0.4, -2.3};
+const CGPoint ThinnyChibiMarkAskDot = {-0.5, -4.9};
+const CGFloat ThinnyChibiMarkSignRadius = 1.15;
+const CGFloat ThinnyChibiMarkSignStroke = 1.9;
+const CGPoint ThinnyChibiMarkErrorStem[2] = {{0.0, 3.6}, {0.0, -1.8}};
+const CGPoint ThinnyChibiMarkErrorDot = {0.0, -4.8};
+const CGPoint ThinnyChibiMarkSleepSeats[3] = {{-10.0, -8.0}, {-1.5, -2.0}, {7.0, 4.0}};
+const CGFloat ThinnyChibiMarkSleepSize = 3.2;
+const CGFloat ThinnyChibiMarkSleepGrow = 1.2;
+const CGFloat ThinnyChibiMarkSleepWidth = 0.62;
+const CGFloat ThinnyChibiMarkSleepStroke = 0.36;
+// The length of one move of a mark, and the laps on which the signs rest between two.
+const NSTimeInterval ThinnyChibiMarkMove = 0.15;
+static const NSTimeInterval kSpeakStep = 0.3;
+static const NSTimeInterval kThinkLap = 1.4;
+static const NSTimeInterval kAskLap = 1.4;
+static const NSTimeInterval kSleepLap = 1.9;
+// The heights of the three bars of a word, as a share of their range: one line a step.
+static const CGFloat kSpeakSteps[8][3] = {
+    {0.9, 0.3, 0.6}, {0.4, 0.8, 0.3}, {0.7, 0.3, 0.9}, {0.3, 0.6, 0.5},
+    {0.8, 0.9, 0.2}, {0.5, 0.2, 0.8}, {1.0, 0.5, 0.4}, {0.2, 0.7, 1.0},
+};
+
+// A move of a mark `seconds` in: 0 before it starts, 1 once it is over, the curve of the console between.
+static CGFloat MarkMoved(NSTimeInterval seconds) {
+    return ThinnyChibiEase((CGFloat)(seconds / ThinnyChibiMarkMove));
+}
+
+ThinnyChibiMarkFrame ThinnyChibiMarkFrameAt(ThinnyChibiMark mark, NSTimeInterval seconds) {
+    ThinnyChibiMarkFrame frame = {0};
+    if (mark == ThinnyChibiMarkNone) {
+        return frame;
+    }
+    if (seconds < 0) {
+        // The mark at rest, whole, for Reduce Motion.
+        frame.shown = YES;
+        if (mark == ThinnyChibiMarkThink) {
+            for (NSInteger index = 0; index < 3; index += 1) {
+                frame.dots[index] = 1.0;
+            }
+        } else if (mark == ThinnyChibiMarkSpeak) {
+            static const CGFloat shares[3] = {0.8, 0.4, 0.65};
+            frame.barCount = 3;
+            for (NSInteger index = 0; index < 3; index += 1) {
+                frame.bars[index] = ThinnyChibiMarkBarLeast + (ThinnyChibiMarkBarMost - ThinnyChibiMarkBarLeast) * shares[index];
+            }
+        } else if (mark == ThinnyChibiMarkSleep) {
+            frame.letterCount = 3;
+            for (NSInteger index = 0; index < 3; index += 1) {
+                frame.letters[index].x = ThinnyChibiMarkSleepSeats[index].x;
+                frame.letters[index].y = ThinnyChibiMarkSleepSeats[index].y;
+                frame.letters[index].size = ThinnyChibiMarkSleepSize + ThinnyChibiMarkSleepGrow * index;
+                frame.letters[index].alpha = 1.0;
+            }
+        }
+        return frame;
+    }
+    NSTimeInterval at = seconds;
+    if (mark == ThinnyChibiMarkThink) {
+        NSTimeInterval lap = fmod(at, kThinkLap);
+        frame.shown = YES;
+        for (NSInteger index = 0; index < 3; index += 1) {
+            CGFloat lit = MarkMoved(lap - 0.2 * index) * (1.0 - MarkMoved(lap - 1.0));
+            frame.dots[index] = 0.2 + 0.8 * lit;
+        }
+        return frame;
+    }
+    if (mark == ThinnyChibiMarkSpeak) {
+        frame.shown = YES;
+        frame.barCount = 3;
+        for (NSInteger index = 0; index < 3; index += 1) {
+            NSTimeInterval local = MAX(0.0, at - 0.1 * index);
+            NSInteger step = (NSInteger)floor(local / kSpeakStep);
+            NSInteger count = sizeof(kSpeakSteps) / sizeof(kSpeakSteps[0]);
+            CGFloat from = kSpeakSteps[step % count][index];
+            CGFloat to = kSpeakSteps[(step + 1) % count][index];
+            frame.bars[index] = ThinnyChibiMarkBarLeast +
+                                (ThinnyChibiMarkBarMost - ThinnyChibiMarkBarLeast) * (from + (to - from) * MarkMoved(fmod(local, kSpeakStep)));
+        }
+        return frame;
+    }
+    if (mark == ThinnyChibiMarkAsk) {
+        NSTimeInterval lap = fmod(at, kAskLap);
+        frame.shown = YES;
+        frame.lift = lap < ThinnyChibiMarkMove ? 1.6 * (CGFloat)sin(M_PI * lap / ThinnyChibiMarkMove) : 0.0;
+        return frame;
+    }
+    if (mark == ThinnyChibiMarkError) {
+        frame.shown = ((NSInteger)floor(at * 2) % 2) == 0;
+        return frame;
+    }
+    // The letters of sleep.
+    NSTimeInterval lap = fmod(at, kSleepLap);
+    frame.shown = YES;
+    frame.letterCount = 3;
+    for (NSInteger index = 0; index < 3; index += 1) {
+        CGFloat seen = MarkMoved(lap - 0.25 * index) * (1.0 - MarkMoved(lap - 1.5));
+        frame.letters[index].x = ThinnyChibiMarkSleepSeats[index].x;
+        frame.letters[index].y = ThinnyChibiMarkSleepSeats[index].y;
+        frame.letters[index].size = ThinnyChibiMarkSleepSize + ThinnyChibiMarkSleepGrow * index;
+        frame.letters[index].alpha = seen;
+    }
+    return frame;
 }
 
 #pragma mark - The tone of the pack

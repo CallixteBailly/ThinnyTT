@@ -529,7 +529,7 @@
     self.menuLanguage = language;
     self.chibiMenuItem.title = ThinnyChibiWord();
     self.animationMenuItem.title = ThinnyChibiAnimationWord();
-    self.chibiMenuItem.submenu = ThinnyChibiChooseMenu(avatar, self, @selector(menuChooseChibi:), ThinnyChibiPack.sharedPack);
+    self.chibiMenuItem.submenu = ThinnyChibiChooseMenu(avatar, self, @selector(menuChooseChibi:));
     self.animationMenuItem.submenu = ThinnyChibiClipMenu(avatar, self, @selector(menuPlayClip:));
 }
 

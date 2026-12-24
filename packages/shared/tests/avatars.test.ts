@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import {
   AVATARS,
   AVATAR_BLINK_SECONDS,
@@ -7,9 +8,12 @@ import {
   AVATAR_IDS,
   AVATAR_IDLE_SOONEST,
   AVATAR_IDLE_SPREAD,
+  AVATAR_MARK,
+  AVATAR_MARK_MOVE,
   AVATAR_NAMES,
   AVATAR_REST_POSE,
-  AVATAR_SHEETS,
+  AVATAR_STATES,
+  AVATAR_ZOOM_SECONDS,
   CLIP_NAMES,
   DEFAULT_SETTINGS,
   GESTURE_FACES,
@@ -19,13 +23,22 @@ import {
   avatarClipSeconds,
   avatarEventBetween,
   avatarIdleClip,
+  avatarMarkAnchor,
+  avatarMarkFrame,
+  avatarMarkOf,
   avatarName,
   avatarPoseHidesFace,
   avatarRestScale,
+  avatarSheet,
   avatarSheetCellRect,
+  avatarSheetForClip,
   avatarSheetFrame,
+  avatarSheetRole,
   avatarSheetScaleAt,
+  avatarSheets,
   avatarSpec,
+  avatarStateFrame,
+  avatarStateOf,
   consoleEase,
   gesturePose,
   normalizeAvatarId,
@@ -33,6 +46,7 @@ import {
   type AvatarEvent,
   type GestureClip,
   type GestureKey,
+  type SlimeMood,
 } from "../src/index";
 
 const EVENTS: readonly AvatarEvent[] = ["work", "done", "failed", "approval", "listening"];
@@ -44,6 +58,10 @@ const CURLY_APOSTROPHE = String.fromCharCode(0x2019);
 const atRest = (key: GestureKey) => CHANNELS.every((channel) => nearly(key[channel], channel === "sx" || channel === "sy" ? 1 : 0));
 const samePose = (a: GestureKey, b: GestureKey) => CHANNELS.every((channel) => nearly(a[channel], b[channel]));
 const GESTURES = Object.keys(GESTURE_SECONDS) as GestureClip[];
+const SPRITES = AVATARS.filter((avatar) => avatar.sheets);
+const MOODS: readonly SlimeMood[] = ["idle", "working", "thinking", "speaking", "needs_approval", "error", "standby", "listening"];
+/** The state of a mood read `seconds` after it began. */
+const stateAt = (id: string, mood: SlimeMood, seconds: number) => avatarStateFrame(id, mood, 0, seconds * 1000);
 
 describe("the chibis", () => {
   test("the Slime is the default, and the first of the list", () => {
@@ -94,13 +112,34 @@ describe("the chibis", () => {
     }
   });
 
-  test("the pack published under CC0 keeps its five sheets, and rests with two of them", () => {
-    const sprout = avatarSpec("sprout");
-    expect(sprout.sheets).toBe(true);
-    expect(sprout.clips).toEqual(["rest", "hop", "leap", "hurt", "sleep"]);
-    expect(sprout.idle).toEqual(["rest", "hop"]);
-    expect(sprout.events).toEqual({ work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" });
-    expect(AVATARS.filter((avatar) => avatar.sheets).length).toBe(1);
+  test("the five packs published under CC0 keep five sheets each, and rest with two of them", () => {
+    expect(SPRITES.map((avatar) => avatar.id)).toEqual(["sprout", "mushroom", "king", "mech", "golem"]);
+    for (const avatar of SPRITES) {
+      expect(avatar.clips, avatar.id).toEqual(["rest", "hop", "leap", "hurt", "sleep"]);
+      expect(avatar.idle, avatar.id).toEqual(["rest", "hop"]);
+      expect(avatar.events, avatar.id).toEqual({ work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" });
+      const pack = avatar.pack!;
+      expect(pack.sheets, avatar.id).toHaveLength(5);
+      // Each sheet is a file of its folder, and each part one of its sheets.
+      const names = new Set(pack.sheets.map((entry) => entry.sheet));
+      for (const entry of pack.sheets) {
+        expect(existsSync(new URL(`../../ui/public/chibis/${avatar.id}/${pack.file}-${entry.sheet}.png`, import.meta.url)), `${avatar.id} ${entry.sheet}`).toBe(true);
+      }
+      for (const role of ["rest", "move", "act", "pain", "end"] as const) {
+        expect(names.has(avatarSheetRole(avatar.id, role)), `${avatar.id} ${role}`).toBe(true);
+      }
+      expect(avatarSheets(avatar.id)).toBe(pack.sheets);
+      expect(avatarSheetForClip(avatar.id, "rest")).toBe(pack.roles.rest);
+      expect(avatarSheetForClip(avatar.id, "hop")).toBe(pack.roles.move);
+      expect(avatarSheetForClip(avatar.id, "leap")).toBe(pack.roles.act);
+      expect(avatarSheetForClip(avatar.id, "hurt")).toBe(pack.roles.pain);
+      expect(avatarSheetForClip(avatar.id, "sleep")).toBe(pack.roles.end);
+      expect(avatarSheetForClip(avatar.id, "cheer")).toBe("");
+    }
+    // A chibi drawn in code has no sheet and no folder.
+    expect(avatarSheets("cat")).toEqual([]);
+    expect(avatarSheetRole("cat", "rest")).toBe("");
+    expect(avatarSheetForClip("cat", "hop")).toBe("");
   });
 
   test("a gesture starts and ends at rest, and none of its moves lasts more than 200 ms", () => {
@@ -166,34 +205,70 @@ describe("the chibis", () => {
     expect(avatarClipSeconds("cat", "leap")).toBe(0);
     expect(avatarClipSeconds("slime", "hop ")).toBe(0);
     expect(avatarClipSeconds("dragon", "hop")).toBe(0.84);
+    // The other packs read their own sheets.
+    expect(avatarClipSeconds("mushroom", "rest")).toBe(21 / 5);
+    expect(avatarClipSeconds("king", "leap")).toBe(8 / 12);
+    expect(avatarClipSeconds("mech", "hop")).toBe(8 / 10);
+    expect(avatarClipSeconds("golem", "sleep")).toBe(24 / 15);
+    expect(avatarClipSeconds("mech", "cheer")).toBe(0);
   });
 
-  test("the sheets where the slime jumps are drawn smaller than the rest, and reached through a zoom", () => {
-    expect(AVATAR_SHEETS.map((entry) => entry.sheet)).toEqual(["idle", "walk", "attack", "hurt", "death"]);
-    for (const entry of AVATAR_SHEETS) {
-      expect(entry.scale, entry.sheet).toBeGreaterThan(0.5);
-      expect(entry.scale, entry.sheet).toBeLessThanOrEqual(0.72);
-    }
-    expect(avatarRestScale()).toBe(0.65);
-    expect(avatarSheetScaleAt("walk", 0, 1)).toBeCloseTo(0.65, 9);
-    expect(avatarSheetScaleAt("walk", 0.075, 1)).toBeLessThan(0.6);
-    expect(avatarSheetScaleAt("walk", 0.5, 1)).toBeCloseTo(0.52, 9);
-    expect(avatarSheetScaleAt("walk", 1, 1)).toBeCloseTo(0.65, 9);
-    expect(avatarSheetScaleAt("idle", 2, 4.375)).toBeCloseTo(0.65, 9);
-    expect(avatarSheetScaleAt("later", 0, 1)).toBeCloseTo(0.65, 9);
-  });
-
-  test("the foot of the pack stands where the drawn chibis stand, whatever the scale", () => {
-    const [footX, footY] = [64, 36];
-    for (const entry of AVATAR_SHEETS) {
-      for (const scale of [entry.scale, 0.66]) {
-        const cell = avatarSheetCellRect(entry.sheet, scale);
-        expect(cell.x + entry.pivot[0] * scale, entry.sheet).toBeCloseTo(footX, 6);
-        // The pivot is counted from the top of the cell, the view from its bottom.
-        expect(cell.y + cell.height - entry.pivot[1] * scale, entry.sheet).toBeCloseTo(footY, 6);
-        expect(cell.width).toBeCloseTo(entry.cell[0] * scale, 6);
+  test("the sheets where a pack jumps are drawn smaller than the rest, and a sheet takes its size from the one shown before", () => {
+    for (const avatar of SPRITES) {
+      const sheets = avatarSheets(avatar.id);
+      expect(sheets.map((entry) => entry.sheet), avatar.id).toEqual(avatar.pack!.sheets.map((entry) => entry.sheet));
+      for (const entry of sheets) {
+        expect(entry.frames, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(8);
+        expect(entry.fps, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(5);
+        expect(entry.perRow, `${avatar.id} ${entry.sheet}`).toBe(8);
+        // Small enough to stand inside the frame of the console, large enough to be seen.
+        expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeGreaterThan(0.2);
+        expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeLessThanOrEqual(0.72);
       }
-      expect(avatarSheetCellRect(entry.sheet).width).toBeCloseTo(avatarSheetCellRect(entry.sheet, entry.scale).width, 6);
+      expect(avatarRestScale(avatar.id)).toBe(avatarSheet(avatar.id, avatarSheetRole(avatar.id, "rest")).scale);
+      const move = avatarSheetRole(avatar.id, "move");
+      const rest = avatarRestScale(avatar.id);
+      const own = avatarSheet(avatar.id, move).scale;
+      // From the size of rest when nothing was shown: that size at the start, the size of the sheet
+      // at the end of the zoom, and it holds there.
+      expect(avatarSheetScaleAt(avatar.id, move, 0), avatar.id).toBeCloseTo(rest, 9);
+      if (own !== rest) {
+        expect(avatarSheetScaleAt(avatar.id, move, 0.075), avatar.id).toBeGreaterThan(Math.min(own, rest));
+        expect(avatarSheetScaleAt(avatar.id, move, 0.075), avatar.id).toBeLessThan(Math.max(own, rest));
+      }
+      expect(avatarSheetScaleAt(avatar.id, move, AVATAR_ZOOM_SECONDS), avatar.id).toBeCloseTo(own, 9);
+      expect(avatarSheetScaleAt(avatar.id, move, 5), avatar.id).toBeCloseTo(own, 9);
+      // From the size of another sheet: that size gives way to it, and nothing pops in between.
+      expect(avatarSheetScaleAt(avatar.id, move, 0, 0.4), avatar.id).toBeCloseTo(0.4, 9);
+      if (own !== 0.4) {
+        expect(avatarSheetScaleAt(avatar.id, move, 0.075, 0.4), avatar.id).toBeGreaterThan(Math.min(own, 0.4));
+        expect(avatarSheetScaleAt(avatar.id, move, 0.075, 0.4), avatar.id).toBeLessThan(Math.max(own, 0.4));
+      }
+      expect(avatarSheetScaleAt(avatar.id, move, 1, 0.4), avatar.id).toBeCloseTo(own, 9);
+      // A sheet a chibi does not have is its first one, at the size of rest.
+      expect(avatarSheetScaleAt(avatar.id, "later", 1), avatar.id).toBeCloseTo(rest, 9);
+    }
+    // The Slime Pousse jumps at 0.52 from a rest at 0.65, and keeps that size as long as it jumps.
+    expect(avatarRestScale("sprout")).toBe(0.65);
+    expect(avatarSheetScaleAt("sprout", "walk", 0.5)).toBeCloseTo(0.52, 9);
+    expect(avatarSheetScaleAt("sprout", "walk", 0.9)).toBeCloseTo(0.52, 9);
+    expect(avatarSheetScaleAt("sprout", "idle", 2)).toBeCloseTo(0.65, 9);
+  });
+
+  test("the foot of every pack stands where the drawn chibis stand, whatever the scale", () => {
+    const [footX, footY] = [64, 36];
+    for (const avatar of SPRITES) {
+      for (const entry of avatar.pack!.sheets) {
+        for (const scale of [entry.scale, 0.66]) {
+          const cell = avatarSheetCellRect(avatar.id, entry.sheet, scale);
+          expect(cell.x + entry.pivot[0] * scale, `${avatar.id} ${entry.sheet}`).toBeCloseTo(footX, 6);
+          // The pivot is counted from the top of the cell, the view from its bottom.
+          expect(cell.y + cell.height - entry.pivot[1] * scale, `${avatar.id} ${entry.sheet}`).toBeCloseTo(footY, 6);
+          expect(cell.width).toBeCloseTo(entry.cell[0] * scale, 6);
+          expect(cell.height).toBeCloseTo(entry.cell[1] * scale, 6);
+        }
+        expect(avatarSheetCellRect(avatar.id, entry.sheet).width).toBeCloseTo(avatarSheetCellRect(avatar.id, entry.sheet, entry.scale).width, 6);
+      }
     }
   });
 
@@ -241,21 +316,209 @@ describe("the chibis", () => {
   });
 
   test("the frame of a sheet passes at the rate of the sheet: a loop starts again, a clip holds its last", () => {
-    for (const entry of AVATAR_SHEETS) {
-      const lap = entry.frames / entry.fps;
-      expect(avatarSheetFrame(entry.sheet, 0, true), entry.sheet).toBe(0);
-      expect(avatarSheetFrame(entry.sheet, -1, false), entry.sheet).toBe(0);
-      expect(avatarSheetFrame(entry.sheet, 0.5 / entry.fps, true), entry.sheet).toBe(0);
-      expect(avatarSheetFrame(entry.sheet, 1.5 / entry.fps, true), entry.sheet).toBe(1);
-      expect(avatarSheetFrame(entry.sheet, lap - 0.5 / entry.fps, false), entry.sheet).toBe(entry.frames - 1);
-      // A whole lap brings the first frame again to a loop, and leaves the last to a clip.
-      expect(avatarSheetFrame(entry.sheet, lap, true), entry.sheet).toBe(0);
-      expect(avatarSheetFrame(entry.sheet, lap, false), entry.sheet).toBe(entry.frames - 1);
-      expect(avatarSheetFrame(entry.sheet, 3 * lap, true), entry.sheet).toBe(0);
-      expect(avatarSheetFrame(entry.sheet, 99, false), entry.sheet).toBe(entry.frames - 1);
+    for (const avatar of SPRITES) {
+      for (const entry of avatar.pack!.sheets) {
+        const lap = entry.frames / entry.fps;
+        expect(avatarSheetFrame(avatar.id, entry.sheet, 0, true), entry.sheet).toBe(0);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, -1, false), entry.sheet).toBe(0);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, 0.5 / entry.fps, true), entry.sheet).toBe(0);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, 1.5 / entry.fps, true), entry.sheet).toBe(1);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, lap - 0.5 / entry.fps, false), entry.sheet).toBe(entry.frames - 1);
+        // A whole lap brings the first frame again to a loop, and leaves the last to a clip.
+        expect(avatarSheetFrame(avatar.id, entry.sheet, lap, true), entry.sheet).toBe(0);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, lap, false), entry.sheet).toBe(entry.frames - 1);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, 3 * lap, true), entry.sheet).toBe(0);
+        expect(avatarSheetFrame(avatar.id, entry.sheet, 99, false), entry.sheet).toBe(entry.frames - 1);
+      }
+      // A sheet a chibi does not have is its first one.
+      expect(avatarSheetFrame(avatar.id, "later", 3, false), avatar.id).toBe(avatarSheetFrame(avatar.id, avatar.pack!.sheets[0]!.sheet, 3, false));
     }
-    expect(avatarSheetFrame("later", 3, true)).toBe(0);
-    expect(avatarSheetFrame("", 3, false)).toBe(0);
+    expect(avatarSheetFrame("cat", "idle", 3, true)).toBe(0);
+    expect(avatarSheetFrame("slime", "", 3, false)).toBe(0);
+  });
+
+  test("every mood has its state: a sheet, a rate, and what is drawn over it", () => {
+    expect(Object.keys(AVATAR_STATES).sort()).toEqual([...MOODS].sort());
+    expect(AVATAR_STATES.idle).toEqual({ sheet: "rest", rate: 1, replay: 0, mark: "none" });
+    expect(AVATAR_STATES.working).toEqual({ sheet: "move", rate: 1, replay: 0, mark: "none" });
+    expect(AVATAR_STATES.thinking).toEqual({ sheet: "rest", rate: 0.5, replay: 0, mark: "think" });
+    expect(AVATAR_STATES.speaking).toEqual({ sheet: "rest", rate: 1, replay: 0, mark: "speak" });
+    expect(AVATAR_STATES.needs_approval).toEqual({ sheet: "rest", rate: 1, replay: 0, mark: "ask" });
+    expect(AVATAR_STATES.error).toEqual({ sheet: "pain", rate: 1, replay: 1.4, mark: "error" });
+    expect(AVATAR_STATES.standby).toEqual({ sheet: "end", rate: 1, replay: 0, mark: "sleep" });
+    expect(AVATAR_STATES.listening).toEqual({ sheet: "rest", rate: 1, replay: 0, mark: "none" });
+    for (const mood of MOODS) {
+      expect(avatarStateOf(mood)).toBe(AVATAR_STATES[mood]);
+      for (const avatar of SPRITES) {
+        expect(avatarMarkOf(avatar.id, mood), `${avatar.id} ${mood}`).toBe(AVATAR_STATES[mood].mark);
+      }
+      // A chibi drawn in code says its state with its face: only the letters of sleep are drawn over it.
+      expect(avatarMarkOf("slime", mood)).toBe(mood === "standby" ? "sleep" : "none");
+      expect(avatarMarkOf("bunny", mood)).toBe(mood === "standby" ? "sleep" : "none");
+    }
+    expect(avatarStateOf("later" as SlimeMood)).toBe(AVATAR_STATES.idle);
+  });
+
+  test("in a mood that rests or works the sheet of the state loops from its first frame; thinking reads it at half its rate", () => {
+    for (const avatar of SPRITES) {
+      for (const mood of ["idle", "working", "speaking", "needs_approval", "listening"] as const) {
+        const name = avatarSheetRole(avatar.id, avatarStateOf(mood).sheet);
+        const entry = avatarSheet(avatar.id, name);
+        // The mood begins at the size of rest and reaches the size of its sheet over the motion of the console.
+        expect(stateAt(avatar.id, mood, 0), `${avatar.id} ${mood}`).toEqual({ sheet: name, frame: 0, scale: avatarRestScale(avatar.id) });
+        expect(stateAt(avatar.id, mood, 1).scale, `${avatar.id} ${mood}`).toBe(entry.scale);
+        expect(stateAt(avatar.id, mood, 0.5 / entry.fps).frame, `${avatar.id} ${mood}`).toBe(0);
+        expect(stateAt(avatar.id, mood, 1.5 / entry.fps).frame, `${avatar.id} ${mood}`).toBe(1);
+        expect(stateAt(avatar.id, mood, (entry.frames + 0.5) / entry.fps).frame, `${avatar.id} ${mood}`).toBe(0);
+        expect(stateAt(avatar.id, mood, 400).frame, `${avatar.id} ${mood} far on`).toBeGreaterThanOrEqual(0);
+        expect(stateAt(avatar.id, mood, 400).frame, `${avatar.id} ${mood} far on`).toBeLessThan(entry.frames);
+      }
+      const think = avatarSheet(avatar.id, avatarSheetRole(avatar.id, "rest"));
+      expect(stateAt(avatar.id, "thinking", 0).frame).toBe(0);
+      expect(stateAt(avatar.id, "thinking", 1.9 / think.fps).frame).toBe(0);
+      expect(stateAt(avatar.id, "thinking", 2.1 / think.fps).frame).toBe(1);
+      // The sheet of a move is the sheet of its hop.
+      expect(stateAt(avatar.id, "working", 0).sheet).toBe(avatarSheetForClip(avatar.id, "hop"));
+    }
+    // A mood that began before the clock is read from its first frame.
+    expect(avatarStateFrame("sprout", "idle", 5000, 1000).frame).toBe(0);
+  });
+
+  test("a sheet drawn at another size than the one shown before is reached over the motion of the console, never at once", () => {
+    // From the size of rest when nothing tells the size shown before.
+    expect(stateAt("sprout", "working", 0).scale).toBe(0.65);
+    expect(stateAt("sprout", "working", 0.075).scale).toBeGreaterThan(0.52);
+    expect(stateAt("sprout", "working", 0.075).scale).toBeLessThan(0.65);
+    expect(stateAt("sprout", "working", 0.15).scale).toBe(0.52);
+    // From the size it showed: a hop that ends small leads to a rest that grows back.
+    const rest = (seconds: number) => avatarStateFrame("sprout", "idle", 0, seconds * 1000, 0.52).scale;
+    expect(rest(0)).toBe(0.52);
+    expect(rest(0.075)).toBeGreaterThan(0.52);
+    expect(rest(0.075)).toBeLessThan(0.65);
+    expect(rest(0.15)).toBe(0.65);
+    expect(rest(40)).toBe(0.65);
+    // A sheet that plays again keeps the size it reached.
+    const hurt = avatarSheet("golem", "hurt").scale;
+    const again = (seconds: number) => avatarStateFrame("golem", "error", 0, seconds * 1000, 0.31).scale;
+    expect(again(0)).toBe(0.31);
+    expect(again(0.15)).toBe(hurt);
+    expect(again(10)).toBe(hurt);
+  });
+
+  test("an error plays its sheet once, holds it, then plays it again; standby plays its sheet once and keeps its last frame", () => {
+    for (const avatar of SPRITES) {
+      const pain = avatarSheet(avatar.id, avatarSheetRole(avatar.id, "pain"));
+      const played = pain.frames / pain.fps;
+      expect(stateAt(avatar.id, "error", 0).frame).toBe(0);
+      expect(stateAt(avatar.id, "error", played - 0.01).frame).toBe(pain.frames - 1);
+      expect(stateAt(avatar.id, "error", played + 0.5).frame).toBe(pain.frames - 1);
+      expect(stateAt(avatar.id, "error", played + 1.39).frame).toBe(pain.frames - 1);
+      // After its wait of 1.4 seconds the sheet starts again.
+      expect(stateAt(avatar.id, "error", played + 1.41).frame).toBe(0);
+      expect(stateAt(avatar.id, "error", played + 1.4 + 1.5 / pain.fps).frame).toBe(1);
+      expect(stateAt(avatar.id, "error", 60).frame).toBeGreaterThanOrEqual(0);
+
+      const end = avatarSheet(avatar.id, avatarSheetRole(avatar.id, "end"));
+      expect(stateAt(avatar.id, "standby", 0).frame).toBe(0);
+      expect(stateAt(avatar.id, "standby", 0.5 / end.fps).frame).toBe(0);
+      expect(stateAt(avatar.id, "standby", (end.frames - 0.5) / end.fps).frame).toBe(end.frames - 1);
+      expect(stateAt(avatar.id, "standby", 400)).toEqual({ sheet: end.sheet, frame: end.frames - 1, scale: end.scale });
+    }
+  });
+
+  test("the marks move in steps of 150 ms and rest between two, and stand inside the frame of every pack", () => {
+    const move = AVATAR_MARK_MOVE;
+    expect(move).toBeLessThanOrEqual(0.2);
+    const near = (values: readonly number[], expected: readonly number[]) => {
+      expect(values.length).toBe(expected.length);
+      values.forEach((value, index) => expect(value, String(value)).toBeCloseTo(expected[index]!, 9));
+    };
+    const { least, most } = AVATAR_MARK.bars;
+    const height = (share: number) => least + (most - least) * share;
+
+    // A thought: three faint dots, lit one after the other a fifth of a second apart, out together after a second.
+    expect(avatarMarkFrame("think", 0).dots).toEqual([0.2, 0.2, 0.2]);
+    expect(avatarMarkFrame("think", move / 2).dots[0]).toBeGreaterThan(0.8);
+    near(avatarMarkFrame("think", move).dots, [1, 0.2, 0.2]);
+    near(avatarMarkFrame("think", 0.2 + move).dots, [1, 1, 0.2]);
+    near(avatarMarkFrame("think", 0.4 + move).dots, [1, 1, 1]);
+    near(avatarMarkFrame("think", 0.95).dots, [1, 1, 1]);
+    near(avatarMarkFrame("think", 1 + move).dots, [0.2, 0.2, 0.2]);
+    expect(avatarMarkFrame("think", 1.39).dots).toEqual([0.2, 0.2, 0.2]);
+    expect(avatarMarkFrame("think", 1.4).dots).toEqual([0.2, 0.2, 0.2]);
+    expect(avatarMarkFrame("think", 1.4 + move).dots[0]).toBeCloseTo(1, 9);
+
+    // A word: three bars, each reaching a new height in a move, holding it, a tenth of a second after the one before.
+    expect(avatarMarkFrame("speak", 0).bars).toEqual([height(0.9), height(0.3), height(0.6)]);
+    expect(avatarMarkFrame("speak", move).bars[0]).toBeCloseTo(height(0.4), 9);
+    expect(avatarMarkFrame("speak", 0.1 + move).bars[1]).toBeCloseTo(height(0.8), 9);
+    expect(avatarMarkFrame("speak", 0.2 + move).bars[2]).toBeCloseTo(height(0.3), 9);
+    for (let index = 0; index < 3; index += 1) {
+      for (let step = 0; step < 8; step += 1) {
+        const at = index * 0.1 + step * 0.3;
+        const held = avatarMarkFrame("speak", at + move).bars[index]!;
+        expect(held).toBeGreaterThanOrEqual(least);
+        expect(held).toBeLessThanOrEqual(most);
+        // Still through the rest of its step, then somewhere else at the next one.
+        expect(avatarMarkFrame("speak", at + 0.29).bars[index]).toBe(held);
+        const next = avatarMarkFrame("speak", at + 0.3 + move).bars[index]!;
+        expect(Math.abs(next - held), `bar ${index} step ${step}`).toBeGreaterThan(0.5);
+      }
+    }
+
+    // A question that hops once in a lap of 1.4 seconds, and stands still the rest of it.
+    expect(avatarMarkFrame("ask", 0).lift).toBe(0);
+    expect(avatarMarkFrame("ask", move / 2).lift).toBeCloseTo(1.6, 9);
+    expect(avatarMarkFrame("ask", move).lift).toBe(0);
+    expect(avatarMarkFrame("ask", 0.8).lift).toBe(0);
+    expect(avatarMarkFrame("ask", 1.4 + move / 2).lift).toBeCloseTo(1.6, 9);
+
+    // An exclamation that blinks twice a second.
+    expect(avatarMarkFrame("error", 0).shown).toBe(true);
+    expect(avatarMarkFrame("error", 0.49).shown).toBe(true);
+    expect(avatarMarkFrame("error", 0.51).shown).toBe(false);
+    expect(avatarMarkFrame("error", 0.99).shown).toBe(false);
+    expect(avatarMarkFrame("error", 1).shown).toBe(true);
+
+    // Sleep: three letters seated apart, each one whole a quarter of a second after the one before, all gone after 1.5 s.
+    const { seats, size, grow } = AVATAR_MARK.sleep;
+    const ink = (seconds: number) => avatarMarkFrame("sleep", seconds).letters.map((letter) => letter.alpha);
+    expect(ink(0)).toEqual([0, 0, 0]);
+    near(ink(move), [1, 0, 0]);
+    near(ink(0.25 + move), [1, 1, 0]);
+    near(ink(0.5 + move), [1, 1, 1]);
+    near(ink(1.5 + move), [0, 0, 0]);
+    const letters = avatarMarkFrame("sleep", 1).letters;
+    letters.forEach((letter, index) => {
+      expect([letter.x, letter.y]).toEqual([...seats[index]!]);
+      expect(letter.size).toBe(size + grow * index);
+    });
+
+    // Nothing over a mood that has no mark.
+    expect(avatarMarkFrame("none", 3)).toEqual({ dots: [0, 0, 0], bars: [], lift: 0, shown: false, letters: [] });
+
+    // Under Reduce Motion every sign is whole and still.
+    expect(avatarMarkFrame("think", -1).dots).toEqual([1, 1, 1]);
+    for (const held of avatarMarkFrame("speak", -1).bars) expect(held).toBeGreaterThanOrEqual(least);
+    for (const held of avatarMarkFrame("speak", -1).bars) expect(held).toBeLessThanOrEqual(most);
+    expect(avatarMarkFrame("ask", -1)).toMatchObject({ lift: 0, shown: true });
+    expect(avatarMarkFrame("error", -1).shown).toBe(true);
+    expect(avatarMarkFrame("sleep", -1).letters.map((letter) => letter.alpha)).toEqual([1, 1, 1]);
+    expect(avatarMarkFrame("none", -1).shown).toBe(false);
+
+    // The bubble and the letters of every pack stand on the upper right, inside the frame of the console.
+    for (const avatar of SPRITES) {
+      const [x, y] = avatarMarkAnchor(avatar.id);
+      expect(x - AVATAR_MARK.bubble.rx, avatar.id).toBeGreaterThan(64);
+      expect(x + AVATAR_MARK.bubble.rx, avatar.id).toBeLessThanOrEqual(112);
+      expect(y - AVATAR_MARK.bubble.ry, avatar.id).toBeGreaterThan(64);
+      expect(y + AVATAR_MARK.bubble.ry, avatar.id).toBeLessThanOrEqual(114);
+      for (const letter of avatarMarkFrame("sleep", -1).letters) {
+        expect(x + letter.x + (letter.size * AVATAR_MARK.sleep.width) / 2, avatar.id).toBeLessThanOrEqual(112);
+        expect(y + letter.y + letter.size / 2, avatar.id).toBeLessThanOrEqual(114);
+      }
+    }
+    expect(avatarMarkAnchor("cat")).toEqual([88, 104]);
   });
 
   test("between two states the chibi reads a failure first, then a decision asked, the end of a work, a work that starts", () => {
@@ -317,8 +580,30 @@ describe("the chibis", () => {
         expect(name, name).not.toContain(CURLY_APOSTROPHE);
       }
     }
-    expect(AVATARS.map((avatar) => avatarName(avatar.id, "fr"))).toEqual(["Slime", "Slime Pousse", "Chat", "Robot", "Fantôme", "Lapin"]);
-    expect(AVATARS.map((avatar) => avatarName(avatar.id, "en"))).toEqual(["Slime", "Sprout Slime", "Cat", "Robot", "Ghost", "Bunny"]);
+    expect(AVATARS.map((avatar) => avatarName(avatar.id, "fr"))).toEqual([
+      "Slime",
+      "Slime Pousse",
+      "Champignon",
+      "Slime Roi",
+      "Mécha",
+      "Golem",
+      "Chat",
+      "Robot",
+      "Fantôme",
+      "Lapin",
+    ]);
+    expect(AVATARS.map((avatar) => avatarName(avatar.id, "en"))).toEqual([
+      "Slime",
+      "Sprout Slime",
+      "Mushroom",
+      "King Slime",
+      "Mech",
+      "Golem",
+      "Cat",
+      "Robot",
+      "Ghost",
+      "Bunny",
+    ]);
     expect(avatarName("dragon", "en")).toBe("Slime");
     expect(avatarName(undefined, "fr")).toBe("Slime");
     expect(avatarClipName("stretch", "fr")).toBe("S'étire");
@@ -327,6 +612,27 @@ describe("the chibis", () => {
     expect(avatarClipName("later", "fr")).toBe("later");
     expect(avatarClipName("constructor", "fr")).toBe("constructor");
     expect(avatarClipName("toString", "en")).toBe("toString");
+    // A pack names its clips after its own sheets, when its sheets say more than a hop.
+    expect(avatarClipName("hop", "fr", "mech")).toBe("Marche");
+    expect(avatarClipName("leap", "en", "king")).toBe("Split");
+    expect(avatarClipName("hurt", "fr", "king")).toBe("Tape");
+    expect(avatarClipName("sleep", "en", "mech")).toBe("Shutdown");
+    expect(avatarClipName("hop", "fr", "mushroom")).toBe("Trot");
+    expect(avatarClipName("leap", "fr", "golem")).toBe("Attaque");
+    // The Slime Pousse and the chibis drawn in code read the common words.
+    expect(avatarClipName("hop", "fr", "sprout")).toBe(avatarClipName("hop", "fr"));
+    expect(avatarClipName("sleep", "en", "golem")).toBe(avatarClipName("sleep", "en"));
+    expect(avatarClipName("hop", "fr", "cat")).toBe(avatarClipName("hop", "fr"));
+    for (const lang of ["fr", "en"] as const) {
+      for (const avatar of SPRITES) {
+        for (const clip of avatar.clips) {
+          const name = avatarClipName(clip, lang, avatar.id);
+          expect(name.length, `${avatar.id} ${clip}`).toBeGreaterThan(0);
+          expect(name).not.toContain(EM_DASH);
+          expect(name).not.toContain(CURLY_APOSTROPHE);
+        }
+      }
+    }
   });
 
   test("the chibi blinks briefly and often, and stirs seldom while it rests", () => {

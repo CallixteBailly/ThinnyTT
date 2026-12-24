@@ -654,11 +654,13 @@ void ThinnyChibiArtDrawStood(CGContextRef ctx,
     CGContextRestoreGState(ctx);
 }
 
-void ThinnyChibiArtDrawFigure(CGContextRef ctx, NSString *chibi, NSString *mood, ThinnySlimeTone tone, ThinnyChibiPack *pack) {
+void ThinnyChibiArtDrawFigure(CGContextRef ctx, NSString *chibi, NSString *mood, ThinnySlimeTone tone) {
     NSString *identifier = ThinnyChibiIdentifier(chibi);
     ThinnyChibiInfo *info = ThinnyChibiInfoFor(identifier);
-    if (info.sheets && pack && [pack frameCountOfSheet:@"idle"] > 0) {
-        [pack drawSheet:@"idle" frame:0 inContext:ctx tone:tone];
+    ThinnyChibiPack *pack = [ThinnyChibiPack packForIdentifier:identifier];
+    NSString *rest = ThinnyChibiSheetOfRole(identifier, ThinnyChibiSheetRoleRest);
+    if (info.sheets && [pack frameCountOfSheet:rest] > 0) {
+        [pack drawSheet:rest frame:0 inContext:ctx tone:tone];
         return;
     }
     ThinnyChibiShape *shape = [[ThinnyChibiShape alloc] initWithChibi:(info.sheets ? @"slime" : identifier)
@@ -670,7 +672,7 @@ void ThinnyChibiArtDrawFigure(CGContextRef ctx, NSString *chibi, NSString *mood,
 
 // An image of `points` on each side, sharp on a Retina screen, with a chibi drawn in the square of
 // 128 points: the whole square, or framed on the figure for a small image.
-static NSImage *ArtImage(NSString *chibi, NSString *mood, CGFloat points, BOOL framed, ThinnyChibiPack *pack) {
+static NSImage *ArtImage(NSString *chibi, NSString *mood, CGFloat points, BOOL framed) {
     ThinnySlimeTone tone = ThinnySlimeLookForMood(mood).body;
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(points, points)];
     for (NSNumber *scale in @[@1, @2]) {
@@ -703,24 +705,24 @@ static NSImage *ArtImage(NSString *chibi, NSString *mood, CGFloat points, BOOL f
         } else {
             CGContextScaleCTM(ctx, side / ThinnyChibiSquare, side / ThinnyChibiSquare);
         }
-        ThinnyChibiArtDrawFigure(ctx, chibi, mood, tone, pack);
+        ThinnyChibiArtDrawFigure(ctx, chibi, mood, tone);
         [NSGraphicsContext restoreGraphicsState];
         [image addRepresentation:rep];
     }
     return image;
 }
 
-NSImage *ThinnyChibiArtImage(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack *pack) {
-    return ArtImage(chibi, mood, points, NO, pack);
+NSImage *ThinnyChibiArtImage(NSString *chibi, NSString *mood, CGFloat points) {
+    return ArtImage(chibi, mood, points, NO);
 }
 
-NSImage *ThinnyChibiArtThumbnail(NSString *chibi, NSString *mood, CGFloat points, ThinnyChibiPack *pack) {
-    return ArtImage(chibi, mood, points, YES, pack);
+NSImage *ThinnyChibiArtThumbnail(NSString *chibi, NSString *mood, CGFloat points) {
+    return ArtImage(chibi, mood, points, YES);
 }
 
 #pragma mark - The menus of the chibi
 
-NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id target, SEL action, ThinnyChibiPack *pack) {
+NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id target, SEL action) {
     NSString *current = ThinnyChibiIdentifier(chosen);
     NSMenu *menu = [[NSMenu alloc] initWithTitle:ThinnyChibiWord()];
     for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
@@ -730,7 +732,7 @@ NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id target, SEL action, ThinnyChi
         item.representedObject = info.identifier;
         // A line of a menu shows either its figure or its mark: the chosen chibi wears the mark.
         item.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
-        item.image = selected ? nil : ThinnyChibiArtThumbnail(info.identifier, @"idle", 20.0, pack);
+        item.image = selected ? nil : ThinnyChibiArtThumbnail(info.identifier, @"idle", 20.0);
         [menu addItem:item];
     }
     return menu;
@@ -739,12 +741,154 @@ NSMenu *ThinnyChibiChooseMenu(NSString *chosen, id target, SEL action, ThinnyChi
 NSMenu *ThinnyChibiClipMenu(NSString *chibi, id target, SEL action) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:ThinnyChibiAnimationWord()];
     for (NSString *clip in ThinnyChibiInfoFor(chibi).clips) {
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:ThinnyChibiClipName(clip) action:action keyEquivalent:@""];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:ThinnyChibiClipName(chibi, clip) action:action keyEquivalent:@""];
         item.target = target;
         item.representedObject = clip;
         [menu addItem:item];
     }
     return menu;
+}
+
+#pragma mark - The marks
+
+// A line of a colour, closed where it turns: the caller leaves the colour of the context alone.
+static void ArtStrokeColour(CGContextRef ctx, CGPathRef path, NSColor *color, CGFloat lineWidth) {
+    CGContextSaveGState(ctx);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+    CGContextAddPath(ctx, path);
+    CGContextSetStrokeColorWithColor(ctx, color.CGColor);
+    CGContextSetLineWidth(ctx, lineWidth);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+static CGFloat ArtRadians(CGFloat degrees) {
+    return (CGFloat)(degrees * M_PI / 180.0);
+}
+
+// A Z of sleep as one line: its top bar, its slant, its bottom bar. The caller releases the path.
+static CGPathRef ArtCreateLetterZ(CGPoint centre, CGFloat size) {
+    CGFloat half = size * ThinnyChibiMarkSleepWidth / 2.0;
+    CGFloat top = centre.y + size / 2.0;
+    CGFloat bottom = centre.y - size / 2.0;
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, NULL, centre.x - half, top);
+    CGPathAddLineToPoint(path, NULL, centre.x + half, top);
+    CGPathAddLineToPoint(path, NULL, centre.x - half, bottom);
+    CGPathAddLineToPoint(path, NULL, centre.x + half, bottom);
+    return path;
+}
+
+// A bubble of a word and its tail as one outline: from one side of the tail, round the bubble, to
+// its tip. The caller releases the path.
+static CGPathRef ArtCreateBubbleWithTail(CGPoint centre) {
+    // The arc is a unit circle, stretched to the bubble and moved to its centre.
+    CGAffineTransform place = CGAffineTransformMake(ThinnyChibiMarkBubble.width, 0.0, 0.0, ThinnyChibiMarkBubble.height, centre.x, centre.y);
+    CGFloat from = ArtRadians(ThinnyChibiMarkTailFrom);
+    CGFloat to = ArtRadians(ThinnyChibiMarkTailTo);
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, &place, (CGFloat)cos(from), (CGFloat)sin(from));
+    // The long way round: the angles grow from the one to the other and a whole turn more.
+    CGPathAddArc(path, &place, 0.0, 0.0, 1.0, from, to + 2.0 * (CGFloat)M_PI, NO);
+    CGPathAddLineToPoint(path, NULL, centre.x + ThinnyChibiMarkTailTip.x, centre.y + ThinnyChibiMarkTailTip.y);
+    CGPathCloseSubpath(path);
+    return path;
+}
+
+void ThinnyChibiArtDrawMark(CGContextRef ctx, ThinnyChibiMark mark, ThinnyChibiMarkFrame frame, CGPoint anchor) {
+    if (mark == ThinnyChibiMarkNone || !frame.shown) {
+        return;
+    }
+    CGContextSaveGState(ctx);
+    NSColor *ink = ArtInk();
+    NSColor *ivory = ArtIvory();
+    CGFloat rx = ThinnyChibiMarkBubble.width;
+    CGFloat ry = ThinnyChibiMarkBubble.height;
+
+    if (mark == ThinnyChibiMarkSleep) {
+        // The letters sit on the anchor itself; they do not hop.
+        for (NSInteger index = 0; index < frame.letterCount; index += 1) {
+            // A letter not yet come, or gone, is not drawn at all.
+            if (frame.letters[index].alpha <= 0.01) {
+                continue;
+            }
+            CGPathRef letter = ArtCreateLetterZ(CGPointMake(anchor.x + frame.letters[index].x, anchor.y + frame.letters[index].y),
+                                                frame.letters[index].size);
+            CGContextSetAlpha(ctx, frame.letters[index].alpha);
+            // A halo of ivory under the letter: it reads on a surface of any theme.
+            ArtStrokeColour(ctx, letter, ivory, frame.letters[index].size * ThinnyChibiMarkSleepStroke + 2.4);
+            ArtStrokeColour(ctx, letter, ink, frame.letters[index].size * ThinnyChibiMarkSleepStroke);
+            CGPathRelease(letter);
+        }
+        CGContextRestoreGState(ctx);
+        return;
+    }
+
+    CGPoint centre = CGPointMake(anchor.x, anchor.y + frame.lift);
+    if (mark == ThinnyChibiMarkThink) {
+        CGPathRef bubble = CGPathCreateWithEllipseInRect(CGRectMake(centre.x - rx, centre.y - ry, 2.0 * rx, 2.0 * ry), NULL);
+        ArtFillOutlined(ctx, bubble, ivory, ThinnyChibiMarkBubbleStroke);
+        CGPathRelease(bubble);
+        // The circles that trail from a thought towards the head.
+        for (NSInteger index = 0; index < 2; index += 1) {
+            CGFloat radius = ThinnyChibiMarkTrailRadius[index];
+            CGPoint seat = ThinnyChibiMarkTrail[index];
+            CGPathRef circle = CGPathCreateWithEllipseInRect(CGRectMake(centre.x + seat.x - radius, centre.y + seat.y - radius, 2.0 * radius, 2.0 * radius), NULL);
+            ArtFillOutlined(ctx, circle, ivory, ThinnyChibiMarkTrailStroke);
+            CGPathRelease(circle);
+        }
+        // The dots light one after the other and go out together.
+        for (NSInteger index = 0; index < 3; index += 1) {
+            CGContextSaveGState(ctx);
+            CGContextSetAlpha(ctx, frame.dots[index]);
+            CGContextSetFillColorWithColor(ctx, ink.CGColor);
+            CGFloat radius = ThinnyChibiMarkDotRadius;
+            CGFloat dotX = centre.x + (index - 1) * ThinnyChibiMarkDotSpan;
+            CGContextFillEllipseInRect(ctx, CGRectMake(dotX - radius, centre.y - radius, 2.0 * radius, 2.0 * radius));
+            CGContextRestoreGState(ctx);
+        }
+    } else {
+        CGPathRef bubble = ArtCreateBubbleWithTail(centre);
+        ArtFillOutlined(ctx, bubble, ivory, ThinnyChibiMarkBubbleStroke);
+        CGPathRelease(bubble);
+    }
+
+    if (mark == ThinnyChibiMarkSpeak) {
+        CGContextSetFillColorWithColor(ctx, ink.CGColor);
+        for (NSInteger index = 0; index < frame.barCount; index += 1) {
+            CGFloat height = frame.bars[index];
+            CGFloat barX = centre.x + (index - 1) * ThinnyChibiMarkBarSpan - ThinnyChibiMarkBarWidth / 2.0;
+            CGPathRef bar = CGPathCreateWithRoundedRect(CGRectMake(barX, centre.y - height / 2.0, ThinnyChibiMarkBarWidth, height), 1.2, 1.2, NULL);
+            ArtFill(ctx, bar, ink);
+            CGPathRelease(bar);
+        }
+    } else if (mark == ThinnyChibiMarkAsk) {
+        // The hook: an arc over the top and down the right side, curling back to the stem.
+        CGFloat radius = ThinnyChibiMarkAskRadius;
+        CGFloat from = ArtRadians(ThinnyChibiMarkAskFrom);
+        CGFloat to = ArtRadians(ThinnyChibiMarkAskTo);
+        CGPoint arc = CGPointMake(centre.x + ThinnyChibiMarkAskArc.x, centre.y + ThinnyChibiMarkAskArc.y);
+        CGMutablePathRef hook = CGPathCreateMutable();
+        CGPathMoveToPoint(hook, NULL, arc.x + radius * (CGFloat)cos(from), arc.y + radius * (CGFloat)sin(from));
+        CGPathAddArc(hook, NULL, arc.x, arc.y, radius, from, to, YES);
+        CGPathAddLineToPoint(hook, NULL, centre.x + ThinnyChibiMarkAskStem.x, centre.y + ThinnyChibiMarkAskStem.y);
+        ArtStrokeColour(ctx, hook, ink, ThinnyChibiMarkSignStroke);
+        CGPathRelease(hook);
+        CGContextSetFillColorWithColor(ctx, ink.CGColor);
+        CGFloat dotRadius = ThinnyChibiMarkSignRadius;
+        CGContextFillEllipseInRect(ctx, CGRectMake(centre.x + ThinnyChibiMarkAskDot.x - dotRadius, centre.y + ThinnyChibiMarkAskDot.y - dotRadius, 2.0 * dotRadius, 2.0 * dotRadius));
+    } else if (mark == ThinnyChibiMarkError) {
+        CGMutablePathRef stem = CGPathCreateMutable();
+        CGPathMoveToPoint(stem, NULL, centre.x + ThinnyChibiMarkErrorStem[0].x, centre.y + ThinnyChibiMarkErrorStem[0].y);
+        CGPathAddLineToPoint(stem, NULL, centre.x + ThinnyChibiMarkErrorStem[1].x, centre.y + ThinnyChibiMarkErrorStem[1].y);
+        ArtStrokeColour(ctx, stem, ink, ThinnyChibiMarkSignStroke);
+        CGPathRelease(stem);
+        CGContextSetFillColorWithColor(ctx, ink.CGColor);
+        CGFloat dotRadius = ThinnyChibiMarkSignRadius;
+        CGContextFillEllipseInRect(ctx, CGRectMake(centre.x + ThinnyChibiMarkErrorDot.x - dotRadius, centre.y + ThinnyChibiMarkErrorDot.y - dotRadius, 2.0 * dotRadius, 2.0 * dotRadius));
+    }
+    CGContextRestoreGState(ctx);
 }
 
 #pragma mark - The pack
@@ -768,37 +912,71 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
 }
 @end
 
+// The packs read from the bundle, a chibi each: read once, shared by all who draw it.
+static NSMutableDictionary<NSString *, id> *PackRegistry(void) {
+    static NSMutableDictionary<NSString *, id> *registry;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        registry = [NSMutableDictionary dictionary];
+    });
+    return registry;
+}
+
 @implementation ThinnyChibiPack {
+    NSString *_identifier;
+    // The first word of the files of the pack.
+    NSString *_file;
     NSString *_folder;
     NSMutableDictionary<NSString *, ThinnyChibiSheetPixels *> *_loaded;
     NSMutableSet<NSString *> *_missing;
-    // The frame recoloured, written again at each draw.
+    // The frame recoloured, written again at each draw; its size is that of the largest cell drawn.
     uint8_t *_cell;
+    size_t _cellSize;
 }
 
-+ (nullable NSString *)bundledFolder {
-    NSString *folder = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui/chibis/sprout"];
-    BOOL hasSheets = [[NSFileManager defaultManager] fileExistsAtPath:[folder stringByAppendingPathComponent:@"slime-idle.png"]];
-    return hasSheets ? folder : nil;
++ (nullable NSString *)bundledFolderForIdentifier:(NSString *)chibi {
+    NSString *identifier = ThinnyChibiIdentifier(chibi);
+    NSString *file = ThinnyChibiPackFile(identifier);
+    if (file.length == 0) {
+        return nil;
+    }
+    NSString *folder = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:[NSString stringWithFormat:@"ui/chibis/%@", identifier]];
+    NSString *rest = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@.png", file, ThinnyChibiSheetOfRole(identifier, ThinnyChibiSheetRoleRest)]];
+    return [[NSFileManager defaultManager] fileExistsAtPath:rest] ? folder : nil;
 }
 
-+ (instancetype)sharedPack {
-    static ThinnyChibiPack *pack;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *folder = [self bundledFolder];
-        pack = folder ? [[ThinnyChibiPack alloc] initWithFolder:folder] : nil;
-    });
-    return pack;
++ (nullable instancetype)packForIdentifier:(NSString *)chibi {
+    NSString *identifier = ThinnyChibiIdentifier(chibi);
+    if (!ThinnyChibiInfoFor(identifier).sheets || ThinnyChibiPackFile(identifier).length == 0) {
+        return nil;
+    }
+    @synchronized (PackRegistry()) {
+        ThinnyChibiPack *pack = PackRegistry()[identifier];
+        if (![pack isKindOfClass:[ThinnyChibiPack class]]) {
+            NSString *folder = [self bundledFolderForIdentifier:identifier];
+            // A folder without its sheets is not looked for again at each frame: the lack is remembered.
+            pack = folder ? [[ThinnyChibiPack alloc] initWithIdentifier:identifier folder:folder] : nil;
+            PackRegistry()[identifier] = pack ? : [NSNull null];
+        }
+        return [pack isKindOfClass:[ThinnyChibiPack class]] ? pack : nil;
+    }
 }
 
-- (nullable instancetype)initWithFolder:(NSString *)folder {
++ (void)registerPack:(ThinnyChibiPack *)pack {
+    @synchronized (PackRegistry()) {
+        PackRegistry()[pack.identifier] = pack;
+    }
+}
+
+- (nullable instancetype)initWithIdentifier:(NSString *)identifier folder:(NSString *)folder {
     self = [super init];
     if (self) {
+        _identifier = [ThinnyChibiIdentifier(identifier) copy];
+        _file = ThinnyChibiPackFile(_identifier);
         _folder = [folder copy];
         _loaded = [NSMutableDictionary dictionary];
         _missing = [NSMutableSet set];
-        if ([self frameCountOfSheet:@"idle"] == 0) {
+        if ([self frameCountOfSheet:ThinnyChibiSheetOfRole(_identifier, ThinnyChibiSheetRoleRest)] == 0) {
             return nil;
         }
     }
@@ -810,10 +988,10 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
 }
 
 - (void)loadSheet:(NSString *)sheet {
-    if (_loaded[sheet] || [_missing containsObject:sheet]) {
+    if (_file.length == 0 || _loaded[sheet] || [_missing containsObject:sheet]) {
         return;
     }
-    NSString *path = [_folder stringByAppendingPathComponent:[NSString stringWithFormat:@"slime-%@.png", sheet]];
+    NSString *path = [_folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@.png", _file, sheet]];
     ThinnyChibiSheetPixels *pixels = nil;
     NSImageRep *loaded = [NSImageRep imageRepWithContentsOfFile:path];
     // A PNG comes as a bitmap; anything else is not a sheet of the pack.
@@ -849,7 +1027,7 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
 }
 
 - (NSInteger)frameCountOfSheet:(NSString *)sheet {
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(_identifier, sheet);
     ThinnyChibiSheetPixels *pixels = [self sheet:sheet];
     if (!pixels || info.frames <= 0 || pixels.size.width != info.sheet.width || pixels.size.height != info.sheet.height) {
         return 0;
@@ -862,8 +1040,8 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
         return CGRectNull;
     }
     ThinnyChibiSheetPixels *pixels = [self sheet:sheet];
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
-    CGRect frame = ThinnyChibiSheetFrameRect(sheet, index);
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(_identifier, sheet);
+    CGRect frame = ThinnyChibiSheetFrameRect(_identifier, sheet, index);
     NSInteger minX = INT_MAX, minY = INT_MAX, maxX = -1, maxY = -1;
     NSInteger stride = (NSInteger)pixels.size.width * 4;
     for (NSInteger row = 0; row < (NSInteger)info.cell.height; row += 1) {
@@ -885,7 +1063,7 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
 }
 
 - (void)drawSheet:(NSString *)sheet frame:(NSInteger)index inContext:(CGContextRef)ctx tone:(ThinnySlimeTone)tone {
-    [self drawSheet:sheet frame:index scale:ThinnyChibiSheetInfoFor(sheet).scale inContext:ctx tone:tone];
+    [self drawSheet:sheet frame:index scale:ThinnyChibiSheetInfoFor(_identifier, sheet).scale inContext:ctx tone:tone];
 }
 
 - (void)drawSheet:(NSString *)sheet frame:(NSInteger)index scale:(CGFloat)scale inContext:(CGContextRef)ctx tone:(ThinnySlimeTone)tone {
@@ -893,13 +1071,17 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
         return;
     }
     ThinnyChibiSheetPixels *pixels = [self sheet:sheet];
-    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(sheet);
-    CGRect frame = ThinnyChibiSheetFrameRect(sheet, index);
+    ThinnyChibiSheetInfo info = ThinnyChibiSheetInfoFor(_identifier, sheet);
+    CGRect frame = ThinnyChibiSheetFrameRect(_identifier, sheet, index);
     NSInteger width = (NSInteger)info.cell.width;
     NSInteger height = (NSInteger)info.cell.height;
     NSInteger stride = (NSInteger)pixels.size.width * 4;
-    if (!_cell) {
-        _cell = malloc((size_t)(width * height * 4));
+    // The cells differ from a sheet to the other: the buffer grows to the largest one drawn.
+    size_t cellSize = (size_t)(width * height * 4);
+    if (!_cell || _cellSize < cellSize) {
+        free(_cell);
+        _cell = malloc(cellSize);
+        _cellSize = _cell ? cellSize : 0;
     }
     if (!_cell) {
         return;
@@ -933,7 +1115,7 @@ CGPathRef ThinnyChibiArtCreatePackRing(void) {
     if (image) {
         CGContextSaveGState(ctx);
         CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-        CGContextDrawImage(ctx, ThinnyChibiSheetCellRectInViewAt(sheet, scale), image);
+        CGContextDrawImage(ctx, ThinnyChibiSheetCellRectInViewAt(_identifier, sheet, scale), image);
         CGContextRestoreGState(ctx);
         CGImageRelease(image);
     }

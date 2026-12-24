@@ -74,13 +74,15 @@ This filtering stays active when Computer Use is disabled, and the transcript re
 
 ## The chibi
 
-The chibi floats on your desktop and carries the state of your open sessions: its colour follows what runs, waits or fails, and a click on it opens the quick view. Six are available: Slime (the default), Sprout Slime, Cat, Robot, Ghost and Bunny.
+The chibi floats on your desktop and carries the state of your open sessions: its colour follows what runs, waits or fails, and a click on it opens the quick view. Ten are available: Slime (the default), Sprout Slime, Mushroom, King Slime, Mech, Golem, Cat, Robot, Ghost and Bunny.
 
 Choose one in Settings > Appearance, in the `Chibi` menu of the ThinnyTT icon in the menu bar, or in the menu that opens with a right click on the chibi. The desktop and the console follow the change at once.
 
-Each chibi has its animations. The five chibis drawn in code share ten gestures: Hop, Cheer, Shake, Startle, Nod, Wiggle, Look around, Stretch, Turn and Bounce. Sprout Slime has five clips read from its sprite sheets: Rest, Hop, Leap, Hurt and Sleep. The chibi of the desktop plays one on its own when a session starts working, when the last running session ends, when a session fails, when a decision waits for you and when the microphone opens. At rest, it blinks and plays an idle gesture from time to time. To watch one, use the `Animation` menu, or the buttons under the preview in Settings > Appearance.
+Five of them are sprite packs painted in one style (Sprout Slime, Mushroom, King Slime, Mech and Golem), and each has its own animation for each of the eight states. At rest it lives on its sheet of rest. At work it walks, hops or marches. Thinking, it shows a bubble of thought; speaking, a bubble with bars; when a decision waits for you, a bubble with a question mark. On a failure it plays its sheet of pain under an exclamation mark, again and again until the session leaves its error. In standby it melts, wilts or shuts down, and three letters Z rise from it. While it listens, the ring of the microphone surrounds it. The console draws the same sheets and the same marks.
 
-With Reduce Motion turned on in macOS, the chibi changes colour and face only. The sprites of the Sprout Slime are by SpriteCanvas, under the CC0 licence (`packages/ui/public/chibis/sprout/LICENSE.txt`).
+The five chibis drawn in code (Slime, Cat, Robot, Ghost and Bunny) say their state with their colour and their face, and show the letters Z in standby. They share ten gestures: Hop, Cheer, Shake, Startle, Nod, Wiggle, Look around, Stretch, Turn and Bounce. A sprite pack has five clips read from its sheets: Rest, and four named after its own sheets (Hop, Leap, Hurt and Sleep for the Sprout Slime; March, Shot, Overheat and Shutdown for the Mech). The chibi of the desktop plays one on its own when a session starts working, when the last running session ends, when a session fails, when a decision waits for you and when the microphone opens. At rest, it blinks and plays an idle gesture from time to time. To watch one, use the `Animation` menu or the buttons under the preview in Settings > Appearance; the `States` buttons beside them show the chibi in each of the eight states.
+
+With Reduce Motion turned on in macOS, a chibi changes colour and face only, and a sprite pack holds the first frame of its sheet (the last one in standby). The sprites of the five packs are by SpriteCanvas, under the CC0 licence (`packages/ui/public/chibis/<name>/LICENSE.txt`).
 
 ## Skills
 
