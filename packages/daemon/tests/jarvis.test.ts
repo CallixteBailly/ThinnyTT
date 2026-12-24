@@ -1005,3 +1005,26 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
     });
   });
 });
+
+describe("the tools the assistant proposes", () => {
+  test("the delegate tool offers the agents the daemon holds that are not read-only", async () => {
+    const db = new ThinnyDatabase(":memory:");
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: { thinny: new MockAdapter("thinny"), claude: new MockAdapter("claude"), codex: new MockAdapter("codex") },
+    });
+    await orchestrator.init();
+    const jarvis = new JarvisSupervisor(orchestrator);
+    // getToolSchemas is private: the pin reads the same list the model is given.
+    const schemas = (jarvis as unknown as {
+      getToolSchemas(): Array<{ name: string; input_schema: { properties?: { agentType?: { enum?: string[] } } } }>;
+    }).getToolSchemas();
+    const delegate = schemas.find((tool) => tool.name === "delegate");
+    // The built-in agent is proposed, codex (read from its store alone) is not: the same walk
+    // the run-time validation reads, never a second list written by hand.
+    expect(delegate?.input_schema.properties?.agentType?.enum).toContain("thinny");
+    expect(delegate?.input_schema.properties?.agentType?.enum).toContain("claude");
+    expect(delegate?.input_schema.properties?.agentType?.enum).not.toContain("codex");
+  });
+});

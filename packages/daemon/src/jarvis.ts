@@ -1607,7 +1607,7 @@ export class JarvisSupervisor {
         if (project.error) return refused(toolName, project.error);
         args = { ...args, projectId: project.id };
       }
-      const automation = prepareAutomationTool(this.orchestrator.db, toolName, args);
+      const automation = prepareAutomationTool(this.orchestrator.db, toolName, args, this.orchestrator.unattendedAgents());
       if (automation) {
         const { title, what } = automation;
         if (what && automation.args && !options?.skipConfirmPolicy) {
@@ -3982,7 +3982,9 @@ export class JarvisSupervisor {
             name: { type: "string" },
             task: { type: "string" },
             project: { type: "string" },
-            agentType: { type: "string", enum: ["claude", "zcode", "hermes", "acp"] },
+            // The agents a delegation may take: the same walk the validation at run time reads
+            // (the agents the daemon holds, less the read-only ones). Never a list written here.
+            agentType: { type: "string", enum: this.orchestrator.agentTypes().filter((type) => !isReadOnlyAgent(type)) },
           },
           required: ["name", "task"],
         },

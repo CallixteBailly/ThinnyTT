@@ -31,7 +31,9 @@ function findByName<T extends { id: string; name: string }>(items: T[], key: unk
 }
 
 /** Proposals capture the normalized values, including the exact ID of a deletion. */
-export function prepareAutomationTool(db: ThinnyDatabase, tool: string, args: Record<string, unknown>) {
+export function prepareAutomationTool(
+  db: ThinnyDatabase, tool: string, args: Record<string, unknown>, unattendedAgents: readonly string[],
+) {
   const store = db.automations;
   switch (tool) {
     case "list_commands":
@@ -39,7 +41,7 @@ export function prepareAutomationTool(db: ThinnyDatabase, tool: string, args: Re
     case "list_hooks":
       return { title: "Hooks", run: () => store.hooks() };
     case "create_hook": {
-      const row = hookDraft(db, args, "voice");
+      const row = hookDraft(db, args, "voice", undefined, unattendedAgents);
       const action = row.action;
       const title = `Save hook "${row.name}" on ${row.event}`;
       const what = action.kind === "order" || action.kind === "command"
@@ -47,7 +49,7 @@ export function prepareAutomationTool(db: ThinnyDatabase, tool: string, args: Re
       return { title, what, args: { ...row }, run: () => ({ hook: store.saveHook(row) }) };
     }
     case "create_command": {
-      const row = commandDraft(db, args, "voice");
+      const row = commandDraft(db, args, "voice", undefined, unattendedAgents);
       const title = "Save /" + row.name;
       return { title, what: title + "\n" + row.template, args: { ...row },
         run: () => ({ command: store.saveCommand(row) }) };
