@@ -508,7 +508,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       send({ jsonrpc: "2.0", method: "notifications/initialized" });
       const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      expect(tools.filter(tool => String(tool.name).startsWith("computer_"))).toHaveLength(14);
+      expect(tools.filter(tool => String(tool.name).startsWith("computer_"))).toHaveLength(15);
       expect(tools.filter(tool => String(tool.name).startsWith("thinny_")).map(tool => tool.name).sort()).toEqual([
         "thinny_install_skill", "thinny_save_command", "thinny_save_skill", "thinny_save_subagent",
       ]);
