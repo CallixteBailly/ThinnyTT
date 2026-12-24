@@ -33,7 +33,7 @@ export * from "./branches";
 export * from "./actions";
 
 /** What is put around an order before the agent reads it. */
-export type OrderBlockName = "specialist" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note" | "business-logic" | "schema";
+export type OrderBlockName = "specialist" | "subagent" | "skills" | "instructions" | "memory" | "computer-use" | "order" | "recap-note" | "business-logic" | "schema";
 
 /** One block of the prompt of an order: its name, the side of the order it stands on, and its size. */
 export interface OrderBlock {
@@ -122,6 +122,862 @@ export type SlimeMood =
   | "thinking"
   | "speaking"
   | "standby";
+
+/**
+ * The chibi that floats on the desktop and stands in the window. `slime` is the Slime of the app
+ * and the default, drawn in code with the Cat, the Robot, the Ghost and the Bunny. The others are
+ * drawn from sprite sheets published under CC0 by SpriteCanvas, in one painted style: the Slime
+ * Pousse, the Champignon, the Slime Roi, the Mécha and the Golem.
+ */
+export const AVATAR_IDS = ["slime", "sprout", "mushroom", "king", "mech", "golem", "cat", "robot", "ghost", "bunny"] as const;
+export type AvatarId = (typeof AVATAR_IDS)[number];
+/** The chibis drawn from image sheets. */
+export type SpriteAvatarId = "sprout" | "mushroom" | "king" | "mech" | "golem";
+/** The chibis drawn in code. */
+export type DrawnAvatarId = Exclude<AvatarId, SpriteAvatarId>;
+
+/** Normalizes an unknown chibi back to the Slime. */
+export function normalizeAvatarId(value: unknown): AvatarId {
+  return (AVATAR_IDS as readonly unknown[]).includes(value) ? (value as AvatarId) : "slime";
+}
+
+/**
+ * The gestures a chibi drawn in code can play. Each is a short sequence of moves of 200 ms at the
+ * most that starts from rest and comes back to it, so one can follow or cut another. Their length
+ * in seconds, for the console: the shell holds the same table (ThinnyChibi.m) and a test reads
+ * that the two agree.
+ */
+export const GESTURE_SECONDS = {
+  hop: 0.84,
+  cheer: 0.96,
+  shake: 0.6,
+  startle: 0.56,
+  nod: 0.56,
+  wiggle: 0.8,
+  peek: 1.04,
+  stretch: 0.96,
+  turn: 0.8,
+  bounce: 0.64,
+} as const;
+export type GestureClip = keyof typeof GESTURE_SECONDS;
+
+/** What happens around the chibi and makes it answer with one of its clips. */
+export type AvatarEvent = "work" | "done" | "failed" | "approval" | "listening";
+
+export interface AvatarSpec {
+  readonly id: AvatarId;
+  /** Its animations, in the order the gallery and the menu of the desktop list them. */
+  readonly clips: readonly string[];
+  /** Those it plays on its own, from time to time, while it rests. */
+  readonly idle: readonly string[];
+  /** The clip that answers each event. */
+  readonly events: Readonly<Record<AvatarEvent, string>>;
+  /** True when the chibi is drawn from image sheets rather than in code. */
+  readonly sheets: boolean;
+  /** Its sheets, when it is drawn from images. */
+  readonly pack?: AvatarPack;
+}
+
+/**
+ * One sheet of a pack of sprites: its frames, their rate, the cell they share, the foot of the
+ * character in its cell (in pixels), and its scale in the square of 128 points (in points a pixel):
+ * the largest round rate at which every frame stands inside the frame the console draws around a
+ * figure (24 to 112 across, 30 to 114 up, the foot on AVATAR_SHEET_FOOT), so that a chibi drawn
+ * from images fills its place in the window as the chibis drawn in code do. The sheet of its attack
+ * alone may pass the frame. A sheet drawn at another rate than the rest is reached through a zoom
+ * (avatarSheetScaleAt). The shell holds the same tables (ThinnyChibi.m) and the same readings.
+ */
+export interface AvatarSheet {
+  /** The name of the sheet in its pack, and of its file after the dash. */
+  readonly sheet: string;
+  readonly frames: number;
+  readonly fps: number;
+  readonly cell: readonly [number, number];
+  /** The frames on a row of the sheet. */
+  readonly perRow: number;
+  readonly pivot: readonly [number, number];
+  readonly scale: number;
+}
+
+/** The part a sheet plays for a chibi drawn from images. */
+export type AvatarSheetRole = "rest" | "move" | "act" | "pain" | "end";
+
+/** The sheets of a chibi drawn from images. */
+export interface AvatarPack {
+  /** The first word of the file of each sheet, `<file>-<sheet>.png`; they live in `chibis/<id>/`. */
+  readonly file: string;
+  /** Five sheets, in the order of the clips: rest, hop, leap, hurt, sleep. */
+  readonly sheets: readonly AvatarSheet[];
+  /** The sheet that plays each part. */
+  readonly roles: Readonly<Record<AvatarSheetRole, string>>;
+  /** The centre of the mark of the chibi in the square of 128 points, on the upper right of its head, clear of its face. */
+  readonly mark: readonly [number, number];
+}
+
+const sheet = (name: string, frames: number, fps: number, cell: readonly [number, number], pivot: readonly [number, number], scale: number): AvatarSheet =>
+  ({ sheet: name, frames, fps, cell, perRow: 8, pivot, scale });
+
+const SLIME_CELL: readonly [number, number] = [178, 164];
+const SLIME_FOOT: readonly [number, number] = [104, 153];
+const WIDE_CELL: readonly [number, number] = [256, 256];
+const WIDE_FOOT: readonly [number, number] = [128, 224];
+const MUSHROOM_CELL: readonly [number, number] = [221, 156];
+const MUSHROOM_FOOT: readonly [number, number] = [102, 143];
+const GOLEM_CELL: readonly [number, number] = [288, 301];
+const GOLEM_FOOT: readonly [number, number] = [149, 271];
+
+/**
+ * The five packs, read on 2026-12-24. The scale of each sheet was read on its own frames, as the
+ * largest round rate that keeps every one of them inside the frame of the console.
+ */
+const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
+  sprout: {
+    file: "slime",
+    sheets: [
+      sheet("idle", 35, 8, SLIME_CELL, SLIME_FOOT, 0.65),
+      sheet("walk", 12, 12, SLIME_CELL, SLIME_FOOT, 0.52),
+      sheet("attack", 21, 16, SLIME_CELL, SLIME_FOOT, 0.52),
+      sheet("hurt", 8, 16, SLIME_CELL, SLIME_FOOT, 0.65),
+      sheet("death", 21, 14, SLIME_CELL, SLIME_FOOT, 0.65),
+    ],
+    roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
+    mark: [88, 104],
+  },
+  mushroom: {
+    file: "mushroom",
+    sheets: [
+      sheet("idle", 21, 5, MUSHROOM_CELL, MUSHROOM_FOOT, 0.55),
+      sheet("walk", 12, 12, MUSHROOM_CELL, MUSHROOM_FOOT, 0.55),
+      sheet("attack", 19, 16, MUSHROOM_CELL, MUSHROOM_FOOT, 0.55),
+      sheet("hurt", 11, 18, MUSHROOM_CELL, MUSHROOM_FOOT, 0.55),
+      // Its cap falls to the right: the sheet of its end is drawn smaller, and it wilts away.
+      sheet("death", 17, 16, MUSHROOM_CELL, MUSHROOM_FOOT, 0.42),
+    ],
+    roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
+    mark: [90, 106],
+  },
+  king: {
+    file: "slime-boss",
+    sheets: [
+      sheet("idle", 10, 8, WIDE_CELL, WIDE_FOOT, 0.32),
+      sheet("hop", 8, 12, WIDE_CELL, WIDE_FOOT, 0.32),
+      sheet("split", 8, 12, WIDE_CELL, WIDE_FOOT, 0.32),
+      sheet("slam", 10, 14, WIDE_CELL, WIDE_FOOT, 0.32),
+      sheet("death", 10, 12, WIDE_CELL, WIDE_FOOT, 0.32),
+    ],
+    roles: { rest: "idle", move: "hop", act: "split", pain: "slam", end: "death" },
+    mark: [92, 106],
+  },
+  mech: {
+    file: "mech-bot",
+    sheets: [
+      sheet("idle", 10, 8, WIDE_CELL, WIDE_FOOT, 0.39),
+      sheet("march", 8, 10, WIDE_CELL, WIDE_FOOT, 0.38),
+      sheet("laser", 10, 14, WIDE_CELL, WIDE_FOOT, 0.38),
+      sheet("overheat", 8, 12, WIDE_CELL, WIDE_FOOT, 0.39),
+      sheet("shutdown", 10, 12, WIDE_CELL, WIDE_FOOT, 0.38),
+    ],
+    roles: { rest: "idle", move: "march", act: "laser", pain: "overheat", end: "shutdown" },
+    mark: [98, 107],
+  },
+  golem: {
+    file: "golem",
+    sheets: [
+      sheet("idle", 21, 5, GOLEM_CELL, GOLEM_FOOT, 0.35),
+      sheet("walk", 20, 10, GOLEM_CELL, GOLEM_FOOT, 0.31),
+      sheet("attack", 28, 15, GOLEM_CELL, GOLEM_FOOT, 0.25),
+      sheet("hurt", 8, 15, GOLEM_CELL, GOLEM_FOOT, 0.33),
+      // Its fall spreads to the left: drawn smaller, its rubble stays inside the frame of the console.
+      sheet("death", 24, 15, GOLEM_CELL, GOLEM_FOOT, 0.27),
+    ],
+    roles: { rest: "idle", move: "walk", act: "attack", pain: "hurt", end: "death" },
+    mark: [92, 107],
+  },
+};
+
+/** The clips of a chibi drawn from images: a sheet each, in the order of its pack. */
+const PACK_CLIPS: readonly string[] = ["rest", "hop", "leap", "hurt", "sleep"];
+
+function spriteAvatar(id: SpriteAvatarId): AvatarSpec {
+  return {
+    id,
+    clips: PACK_CLIPS,
+    idle: ["rest", "hop"],
+    events: { work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" },
+    sheets: true,
+    pack: PACKS[id],
+  };
+}
+
+const GESTURES: readonly GestureClip[] = ["hop", "cheer", "shake", "startle", "nod", "wiggle", "peek", "stretch", "turn", "bounce"];
+const GESTURE_EVENTS: Readonly<Record<AvatarEvent, GestureClip>> = {
+  work: "hop",
+  done: "cheer",
+  failed: "shake",
+  approval: "startle",
+  listening: "nod",
+};
+const GESTURE_IDLE: readonly GestureClip[] = ["wiggle", "peek", "stretch", "turn", "bounce"];
+
+function drawnAvatar(id: AvatarId): AvatarSpec {
+  return { id, clips: GESTURES, idle: GESTURE_IDLE, events: GESTURE_EVENTS, sheets: false };
+}
+
+/** Every chibi, the default first, then those drawn from images, then those drawn in code. The shell holds the same registry (ThinnyChibi.m). */
+export const AVATARS: readonly AvatarSpec[] = [
+  drawnAvatar("slime"),
+  spriteAvatar("sprout"),
+  spriteAvatar("mushroom"),
+  spriteAvatar("king"),
+  spriteAvatar("mech"),
+  spriteAvatar("golem"),
+  drawnAvatar("cat"),
+  drawnAvatar("robot"),
+  drawnAvatar("ghost"),
+  drawnAvatar("bunny"),
+];
+
+export function avatarSpec(id: unknown): AvatarSpec {
+  return AVATARS.find((avatar) => avatar.id === id) ?? AVATARS[0]!;
+}
+
+/**
+ * One key of a gesture drawn in code: the moment of the clip, as a share of its length, and the pose
+ * held there. Between two keys every value follows the curve of the console. Up is positive for `dy`;
+ * the scales are about the line the body stands on; `sway` carries the parts that follow the body
+ * (the ears, the tail, the antenna, the hem), from -1 to 1. The same tables as ThinnyChibi.m of the
+ * shell: a test reads that the two agree, key by key.
+ */
+export interface GestureKey {
+  readonly t: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly rotate: number;
+  readonly sway: number;
+  /** 0 for an open eye, 1 for a closed one. */
+  readonly lid: number;
+  /** -1 to 1: the eyes turn left or right. */
+  readonly look: number;
+}
+
+/** The face a gesture asks for over the face of the mood. */
+export type GestureFace = "mood" | "happy" | "wide" | "squint";
+
+const key = (t: number, dx: number, dy: number, sx: number, sy: number, rotate: number, sway: number, lid: number, look: number): GestureKey => ({
+  t, dx, dy, sx, sy, rotate, sway, lid, look,
+});
+
+/** The keys of each gesture, by increasing time. The first and the last are at rest. */
+export const GESTURE_KEYS: Readonly<Record<GestureClip, readonly GestureKey[]>> = {
+  hop: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.14, 0, 0, 1.12, 0.86, 0, -0.85, 0, 0), // it crouches
+    key(0.36, 0, 8, 0.92, 1.06, 0, 1, 0, 0), // it rises, drawn out
+    key(0.57, 0, 9, 1, 1.01, 0, 0.4, 0, 0), // the top of the jump
+    key(0.74, 0, 0, 1.16, 0.84, 0, -0.75, 0, 0), // it lands, wide and low
+    key(0.93, 0, 0, 0.96, 1.04, 0, 0.3, 0, 0), // it springs back
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  cheer: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.1, 0, 0, 1.1, 0.88, 0, -0.75, 0, 0),
+    key(0.27, 0, 8, 0.93, 1.06, -6, 0.9, 0, 0),
+    key(0.44, 0, 0, 1.12, 0.88, 0, -0.6, 0, 0),
+    key(0.56, 0, 0, 0.96, 1.05, 0, 0.5, 0, 0),
+    key(0.71, 0, 6, 0.96, 1.07, 6, 0.75, 0, 0), // a second jump, to the other side
+    key(0.88, 0, 0, 1.1, 0.9, 0, -0.5, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  shake: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.12, -5, 0, 0.97, 1.03, -6, 0.6, 0, 0),
+    key(0.28, 5, 0, 0.97, 1.03, 6, -0.6, 0, 0),
+    key(0.44, -4, 0, 0.97, 1.03, -5, 0.5, 0, 0),
+    key(0.6, 4, 0, 0.97, 1.03, 4, -0.5, 0, 0),
+    key(0.76, -2, 0, 0.99, 1.01, -2, 0.25, 0, 0),
+    key(0.88, 1, 0, 1, 1, 1, -0.1, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  startle: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.14, 0, 0, 1.14, 0.84, 0, -1, 0, 0),
+    key(0.43, 0, 10, 0.9, 1.04, 0, 1, 0, 0), // higher than a hop: it jumps
+    key(0.71, 0, 0, 1.18, 0.82, 0, -0.85, 0, 0),
+    key(0.86, 0, 0, 0.96, 1.04, 0, 0.4, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  nod: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.18, 0, -2, 1.06, 0.94, 0, 0.5, 0, 0), // it dips forward
+    key(0.36, 0, 1, 0.98, 1.02, 0, -0.35, 0, 0),
+    key(0.54, 0, -2, 1.06, 0.94, 0, 0.5, 0, 0),
+    key(0.75, 0, 0, 0.98, 1.02, 0, -0.25, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  wiggle: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.16, 0, 0, 1, 1, -9, -1, 0, 0),
+    key(0.38, 0, 0, 1, 1, 9, 1, 0, 0),
+    key(0.6, 0, 0, 1, 1, -7, -0.75, 0, 0),
+    key(0.8, 0, 0, 1, 1, 5, 0.55, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  peek: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.12, -1, 0, 1, 1, -5, -0.5, 0, -1), // it looks to its left
+    key(0.42, -1, 0, 1, 1, -5, -0.5, 0, -1),
+    key(0.56, 1, 0, 1, 1, 5, 0.5, 0, 1), // then to its right
+    key(0.9, 1, 0, 1, 1, 5, 0.5, 0, 1),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  stretch: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.16, 0, 0, 1.1, 0.9, 0, -0.75, 0.2, 0),
+    key(0.31, 0, 2, 0.99, 1.02, 0, 0, 0.6, 0),
+    key(0.46, 0, 3, 0.9, 1.12, 0, 0.85, 1, 0), // drawn out, eyes shut
+    key(0.66, 0, 3, 0.92, 1.1, 0, 0.6, 1, 0),
+    key(0.84, 0, 0, 1.06, 0.95, 0, -0.35, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  turn: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.12, 0, 0, 0.86, 1.03, -5, -0.5, 0, 0),
+    key(0.25, 0, 0, 0.72, 1.05, -10, -0.85, 0, 0),
+    key(0.37, 0, 0, 0.38, 1.07, -5, -0.45, 0, 0),
+    key(0.5, 0, 0, 0.06, 1.08, 0, 0, 0, 0), // seen edge-on: it has turned
+    key(0.62, 0, 0, 0.38, 1.07, 5, 0.45, 0, 0),
+    key(0.75, 0, 0, 0.72, 1.05, 10, 0.85, 0, 0),
+    key(0.87, 0, 0, 0.86, 1.03, 5, 0.5, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+  bounce: [
+    key(0, 0, 0, 1, 1, 0, 0, 0, 0),
+    key(0.12, 0, 0, 1.08, 0.9, 0, -0.6, 0, 0),
+    key(0.3, 0, 5, 0.96, 1.05, 0, 0.5, 0, 0), // each bounce is lower
+    key(0.42, 0, 0, 1.08, 0.9, 0, -0.5, 0, 0),
+    key(0.56, 0, 3, 0.98, 1.03, 0, 0.35, 0, 0),
+    key(0.66, 0, 0, 1.06, 0.93, 0, -0.35, 0, 0),
+    key(0.78, 0, 1.5, 1, 1.01, 0, 0.2, 0, 0),
+    key(0.88, 0, 0, 1.03, 0.97, 0, -0.1, 0, 0),
+    key(1, 0, 0, 1, 1, 0, 0, 0, 0),
+  ],
+};
+
+export const GESTURE_FACES: Readonly<Record<GestureClip, GestureFace>> = {
+  hop: "mood",
+  cheer: "happy",
+  shake: "squint",
+  startle: "wide",
+  nod: "mood",
+  wiggle: "mood",
+  peek: "mood",
+  stretch: "mood",
+  turn: "mood",
+  bounce: "mood",
+};
+
+/**
+ * One sheet of the CC0 pack: its frames, their rate, the cell they share, the foot of the character
+ * in its cell (in pixels), and its scale in the square of 128 points (in points a pixel): the
+ * largest at which every frame of the sheet stands inside the square. The sheets where the slime
+ * jumps or lunges are drawn smaller than the others. The shell holds the same table (ThinnyChibi.m).
+ */
+export interface AvatarSheet {
+  readonly sheet: string;
+  readonly frames: number;
+  readonly fps: number;
+  readonly cell: readonly [number, number];
+  readonly perRow: number;
+  readonly pivot: readonly [number, number];
+  readonly scale: number;
+}
+
+/** Where the foot of the character stands in the square of 128 points. */
+export const AVATAR_SHEET_FOOT: readonly [number, number] = [64, 36];
+
+/** The length of the zoom that carries a sheet from the size shown before it to its own. */
+export const AVATAR_ZOOM_SECONDS = 0.15;
+
+/** The sheets of a chibi drawn from images; empty for a chibi drawn in code. */
+export function avatarSheets(id: unknown): readonly AvatarSheet[] {
+  return avatarSpec(id).pack?.sheets ?? [];
+}
+
+/** One sheet of a chibi, by its name in its pack; the first of them when the name is not one of its sheets. */
+export function avatarSheet(id: unknown, sheet: string): AvatarSheet {
+  const sheets = avatarSheets(id);
+  return sheets.find((entry) => entry.sheet === sheet) ?? sheets[0]!;
+}
+
+/** The sheet of a chibi that plays a part; empty for a chibi drawn in code. */
+export function avatarSheetRole(id: unknown, role: AvatarSheetRole): string {
+  return avatarSpec(id).pack?.roles[role] ?? "";
+}
+
+/** The scale of rest of a chibi drawn from images: that of the sheet it rests on. */
+export function avatarRestScale(id: unknown): number {
+  return avatarSheet(id, avatarSheetRole(id, "rest")).scale;
+}
+
+/**
+ * The curve of the console, cubic-bezier(0.2, 0, 0, 1): the time of the point whose x is `t`, read
+ * on y. Clamped to [0, 1].
+ */
+export function consoleEase(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  // Forty halvings: past them the ends come out exact to the double, a pose at rest the pose at rest.
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 40; step += 1) {
+    const u = (low + high) / 2;
+    const at = 0.6 * u * (1 - u) * (1 - u) + u * u * u;
+    if (at < x) low = u;
+    else high = u;
+  }
+  const u = (low + high) / 2;
+  return 3 * (1 - u) * u * u + u * u * u;
+}
+
+// The size a sheet takes from the size shown just before it, over the motion of the console.
+const scaleReached = (id: unknown, own: number, shown: number | undefined, elapsed: number): number => {
+  const origin = shown ?? avatarRestScale(id);
+  const place = consoleEase(Math.min(1, Math.max(0, elapsed) / AVATAR_ZOOM_SECONDS));
+  return own + (origin - own) * (1 - place);
+};
+
+/**
+ * The scale of a sheet `elapsed` seconds after it began while `from` was shown (a clip, or the sheet
+ * of a mood that begins; the size of rest when omitted): the size shown gives way to the size of the
+ * sheet over the motion of the console, then holds. The sheets where a character jumps are drawn
+ * smaller than the rest, so a chibi never passes from one size to another at once. The same reading
+ * as ThinnyChibiSheetScaleAt of the shell.
+ */
+export function avatarSheetScaleAt(id: unknown, sheet: string, elapsed: number, from?: number): number {
+  return scaleReached(id, avatarSheet(id, sheet).scale, from, elapsed);
+}
+
+/**
+ * Where a frame of a sheet is drawn in the square of 128 points, origin at the bottom left corner:
+ * the sheet at `scale` (its own by default), the foot of the character on AVATAR_SHEET_FOOT.
+ */
+export function avatarSheetCellRect(id: unknown, sheet: string, scale?: number): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+  const entry = avatarSheet(id, sheet);
+  const [cellWidth, cellHeight] = entry.cell;
+  const [pivotX, pivotY] = entry.pivot;
+  const at = scale ?? entry.scale;
+  return {
+    x: AVATAR_SHEET_FOOT[0] - pivotX * at,
+    y: AVATAR_SHEET_FOOT[1] - (cellHeight - pivotY) * at,
+    width: cellWidth * at,
+    height: cellHeight * at,
+  };
+}
+
+/** The part each clip of a chibi drawn from images plays. */
+const CLIP_ROLE: Readonly<Record<string, AvatarSheetRole>> = { rest: "rest", hop: "move", leap: "act", hurt: "pain", sleep: "end" };
+
+/** The sheet a clip of a chibi drawn from images plays; empty for any other chibi. */
+export function avatarSheetForClip(id: unknown, clip: string): string {
+  const role = Object.hasOwn(CLIP_ROLE, clip) ? CLIP_ROLE[clip] : undefined;
+  return role ? avatarSheetRole(id, role) : "";
+}
+
+/** How long a clip of a chibi lasts, in seconds; 0 for a clip it does not have. */
+export function avatarClipSeconds(id: unknown, clip: string): number {
+  const avatar = avatarSpec(id);
+  if (!avatar.clips.includes(clip)) return 0;
+  if (avatar.sheets) {
+    const entry = avatarSheet(id, avatarSheetForClip(avatar.id, clip));
+    return entry.frames / entry.fps;
+  }
+  return clip in GESTURE_SECONDS ? GESTURE_SECONDS[clip as GestureClip] : 0;
+}
+
+/** The names of the chibis in the two languages of the interface. The shell holds the same (ThinnyChibi.m). */
+export const AVATAR_NAMES: Readonly<Record<AvatarId, { readonly fr: string; readonly en: string }>> = {
+  slime: { fr: "Slime", en: "Slime" },
+  sprout: { fr: "Slime Pousse", en: "Sprout Slime" },
+  mushroom: { fr: "Champignon", en: "Mushroom" },
+  king: { fr: "Slime Roi", en: "King Slime" },
+  mech: { fr: "Mécha", en: "Mech" },
+  golem: { fr: "Golem", en: "Golem" },
+  cat: { fr: "Chat", en: "Cat" },
+  robot: { fr: "Robot", en: "Robot" },
+  ghost: { fr: "Fantôme", en: "Ghost" },
+  bunny: { fr: "Lapin", en: "Bunny" },
+};
+
+/** The names of the clips, by their identifier, in the two languages of the interface. */
+export const CLIP_NAMES: Readonly<Record<string, { readonly fr: string; readonly en: string }>> = {
+  hop: { fr: "Saut", en: "Hop" },
+  cheer: { fr: "Joie", en: "Cheer" },
+  shake: { fr: "Tremble", en: "Shake" },
+  startle: { fr: "Sursaut", en: "Startle" },
+  nod: { fr: "Acquiesce", en: "Nod" },
+  wiggle: { fr: "Ondule", en: "Wiggle" },
+  peek: { fr: "Regarde autour", en: "Look around" },
+  stretch: { fr: "S'étire", en: "Stretch" },
+  turn: { fr: "Tourne", en: "Turn" },
+  bounce: { fr: "Rebond", en: "Bounce" },
+  rest: { fr: "Repos", en: "Rest" },
+  leap: { fr: "Bond", en: "Leap" },
+  hurt: { fr: "Blessure", en: "Hurt" },
+  sleep: { fr: "Sommeil", en: "Sleep" },
+};
+
+export function avatarName(id: unknown, lang: ResolvedLanguage): string {
+  const entry = AVATAR_NAMES[normalizeAvatarId(id)];
+  return lang === "en" ? entry.en : entry.fr;
+}
+
+/** The words of the clips of the packs whose sheets have a name of their own; the others read CLIP_NAMES. */
+const PACK_CLIP_NAMES: Readonly<Record<string, Readonly<Record<string, { readonly fr: string; readonly en: string }>>>> = {
+  mushroom: { hop: { fr: "Trot", en: "Trot" }, leap: { fr: "Attaque", en: "Attack" } },
+  king: { hop: { fr: "Bond", en: "Hop" }, leap: { fr: "Fente", en: "Split" }, hurt: { fr: "Tape", en: "Slam" } },
+  mech: {
+    hop: { fr: "Marche", en: "March" },
+    leap: { fr: "Tir", en: "Shot" },
+    hurt: { fr: "Surchauffe", en: "Overheat" },
+    sleep: { fr: "Extinction", en: "Shutdown" },
+  },
+  golem: { hop: { fr: "Marche", en: "Walk" }, leap: { fr: "Attaque", en: "Attack" } },
+};
+
+/** The name of a clip in a language; those of its own pack when `id` is given. */
+export function avatarClipName(clip: string, lang: ResolvedLanguage, id?: unknown): string {
+  const own = id === undefined ? undefined : PACK_CLIP_NAMES[avatarSpec(id).id]?.[clip];
+  const entry = own ?? (Object.hasOwn(CLIP_NAMES, clip) ? CLIP_NAMES[clip] : undefined);
+  if (!entry) return clip;
+  return lang === "en" ? entry.en : entry.fr;
+}
+
+/** Where a chibi drawn in code stands for one frame: the values of a key of GESTURE_KEYS, and the face it asks for. */
+export interface AvatarPose {
+  readonly dx: number;
+  readonly dy: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly rotate: number;
+  readonly sway: number;
+  readonly lid: number;
+  readonly look: number;
+  readonly face: GestureFace;
+}
+
+export const AVATAR_REST_POSE: AvatarPose = { dx: 0, dy: 0, sx: 1, sy: 1, rotate: 0, sway: 0, lid: 0, look: 0, face: "mood" };
+
+/**
+ * The pose of a gesture `elapsed` seconds in: between two keys every value follows the curve of the
+ * console. Before the start and after the end the chibi rests. The same reading as
+ * ThinnyChibiGesturePose of the shell.
+ */
+export function gesturePose(clip: string, elapsed: number): AvatarPose {
+  const keys = clip in GESTURE_KEYS ? GESTURE_KEYS[clip as GestureClip] : undefined;
+  const seconds = clip in GESTURE_SECONDS ? GESTURE_SECONDS[clip as GestureClip] : 0;
+  if (!keys || elapsed <= 0 || elapsed >= seconds) return AVATAR_REST_POSE;
+  const moment = elapsed / seconds;
+  let from = keys[0]!;
+  let to = keys[keys.length - 1]!;
+  for (let index = 1; index < keys.length; index += 1) {
+    if (keys[index]!.t >= moment) {
+      from = keys[index - 1]!;
+      to = keys[index]!;
+      break;
+    }
+  }
+  const span = to.t - from.t;
+  const place = span > 0.00001 ? consoleEase((moment - from.t) / span) : 1;
+  const between = (start: number, end: number) => start + (end - start) * place;
+  return {
+    dx: between(from.dx, to.dx),
+    dy: between(from.dy, to.dy),
+    sx: between(from.sx, to.sx),
+    sy: between(from.sy, to.sy),
+    rotate: between(from.rotate, to.rotate),
+    sway: between(from.sway, to.sway),
+    lid: between(from.lid, to.lid),
+    look: between(from.look, to.look),
+    face: GESTURE_FACES[clip as GestureClip],
+  };
+}
+
+/** True when a body seen edge-on hides its face. */
+export function avatarPoseHidesFace(pose: AvatarPose): boolean {
+  return pose.sx < 0.35;
+}
+
+/**
+ * The frame of a sheet to show `elapsed` seconds into a clip: the frames pass at the rate of the
+ * sheet, and the clip holds its last frame; a loop starts again. The same reading as
+ * ThinnyChibiSheetFrame of the shell.
+ */
+export function avatarSheetFrame(id: unknown, sheet: string, elapsed: number, looping: boolean): number {
+  const entry = avatarSheet(id, sheet);
+  if (avatarSheets(id).length === 0 || elapsed < 0) return 0;
+  const frame = Math.floor(elapsed * entry.fps);
+  return looping ? frame % entry.frames : Math.min(entry.frames - 1, frame);
+}
+
+/** What is drawn over the sprite of a chibi to say its state. A chibi drawn in code says most of it with its face. */
+export type AvatarMark = "none" | "think" | "speak" | "ask" | "error" | "sleep";
+
+/**
+ * What a chibi drawn from images shows in each mood: the sheet that plays, how fast (a share of the
+ * rate of the sheet), how long it waits before it plays again when it plays once (0: it holds its
+ * last frame), and the mark drawn over it. The sheet of rest and the sheet of a move loop; the three
+ * others play once. The shell holds the same table (ThinnyChibi.m).
+ */
+export interface AvatarState {
+  readonly sheet: AvatarSheetRole;
+  readonly rate: number;
+  readonly replay: number;
+  readonly mark: AvatarMark;
+}
+
+export const AVATAR_STATES: Readonly<Record<SlimeMood, AvatarState>> = {
+  idle: { sheet: "rest", rate: 1, replay: 0, mark: "none" },
+  working: { sheet: "move", rate: 1, replay: 0, mark: "none" },
+  thinking: { sheet: "rest", rate: 0.5, replay: 0, mark: "think" },
+  speaking: { sheet: "rest", rate: 1, replay: 0, mark: "speak" },
+  needs_approval: { sheet: "rest", rate: 1, replay: 0, mark: "ask" },
+  error: { sheet: "pain", rate: 1, replay: 1.4, mark: "error" },
+  standby: { sheet: "end", rate: 1, replay: 0, mark: "sleep" },
+  listening: { sheet: "rest", rate: 1, replay: 0, mark: "none" },
+};
+
+/** The state a mood shows; that of rest for a mood the tables do not know. */
+export function avatarStateOf(mood: SlimeMood): AvatarState {
+  return AVATAR_STATES[mood] ?? AVATAR_STATES.idle;
+}
+
+/** The mark a chibi wears in a mood: those of its pack, or the letters of sleep alone when it is drawn in code. */
+export function avatarMarkOf(id: unknown, mood: SlimeMood): AvatarMark {
+  const mark = avatarStateOf(mood).mark;
+  return avatarSpec(id).sheets ? mark : mark === "sleep" ? "sleep" : "none";
+}
+
+/** What a chibi drawn from images shows at a moment of a mood. */
+export interface AvatarStateFrame {
+  readonly sheet: string;
+  readonly frame: number;
+  readonly scale: number;
+}
+
+/**
+ * The frame a chibi drawn from images shows `since` the mood began, `now` on the same clock (in
+ * milliseconds): its sheet from its first frame, looping, playing again after its wait, or holding
+ * its last frame. A sheet drawn at another size than `from`, the size shown just before the mood
+ * began (the size of rest when omitted), is reached over the motion of the console, so that the
+ * chibi never passes from one size to another at once. The same reading as ThinnyChibiStateFrame
+ * of the shell.
+ */
+export function avatarStateFrame(id: unknown, mood: SlimeMood, since: number, now: number, from?: number): AvatarStateFrame {
+  const state = avatarStateOf(mood);
+  const name = avatarSheetRole(id, state.sheet);
+  const entry = avatarSheet(id, name);
+  const elapsed = Math.max(0, (now - since) / 1000);
+  const fps = entry.fps * state.rate;
+  const played = entry.frames / fps;
+  const looping = state.sheet === "rest" || state.sheet === "move";
+  let at = elapsed;
+  let frame = entry.frames - 1;
+  if (looping) {
+    frame = Math.floor(elapsed * fps) % entry.frames;
+  } else if (state.replay > 0) {
+    at = elapsed % (played + state.replay);
+    frame = at < played ? Math.floor(at * fps) % entry.frames : entry.frames - 1;
+  } else {
+    frame = Math.min(entry.frames - 1, Math.floor(elapsed * fps));
+  }
+  // The zoom belongs to the first run alone: a sheet that plays again keeps the size it reached.
+  const scale = scaleReached(id, entry.scale, from, elapsed);
+  return { sheet: name, frame, scale };
+}
+
+/**
+ * The geometry of the marks, around the centre each pack gives them (AvatarPack.mark), in points
+ * counted from that centre, y up: a bubble with a tail towards the head, and what it holds. The
+ * shell holds the same numbers (ThinnyChibi.m).
+ */
+export const AVATAR_MARK = {
+  bubble: { rx: 12, ry: 7, stroke: 1.5 },
+  /** The tail of a word: the angles (in degrees, y up) where it leaves the bubble, and its tip, counted from the centre of the bubble. */
+  tail: { from: 250, to: 195, tip: [-14, -11] },
+  /** The two circles that trail from a thought towards the head: their centres from the centre of the bubble, and their radius. */
+  trail: [{ x: -10.5, y: -8, r: 2.3 }, { x: -14.5, y: -12.5, r: 1.4 }],
+  /** The outline of the two circles that trail, thinner than that of the bubble. */
+  trailStroke: 1.3,
+  /** The three dots of a thought: how far each one stands from the centre, and their radius. */
+  dots: { span: 5.5, radius: 1.8 },
+  /** The three bars of a word: how far each one stands from the centre, their width, their least and most height. */
+  bars: { span: 4.8, width: 2.4, least: 3, most: 9 },
+  /** The question mark: an arc of the circle (x, y, radius) from 165 degrees down to -75, the end of its stem, its dot. */
+  ask: { arc: [-0.3, 1.9, 2.7], from: 165, to: -75, stem: [-0.4, -2.3], dot: [-0.5, -4.9], radius: 1.15, stroke: 1.9 },
+  /** The exclamation mark: a stem and a dot. */
+  error: { stem: [[0, 3.6], [0, -1.8]], dot: [0, -4.8], radius: 1.15, stroke: 1.9 },
+  /** The letters of sleep: the centre of each one, the size of the first and how each one grows, a Z as wide as this share of its size and drawn this thick. */
+  sleep: { seats: [[-10, -8], [-1.5, -2], [7, 4]], size: 3.2, grow: 1.2, width: 0.62, stroke: 0.36 },
+} as const;
+
+/** The centre of the marks of a chibi drawn from images, in the square of 128 points. */
+export function avatarMarkAnchor(id: unknown): readonly [number, number] {
+  return avatarSpec(id).pack?.mark ?? [88, 104];
+}
+
+/** The length of one move of a mark, in seconds: the motion of the console, and the longest it allows. */
+export const AVATAR_MARK_MOVE = 0.15;
+
+/** The heights of the three bars of a word, as a share of their range: one line a step of 0.3 seconds. */
+const SPEAK_STEPS: readonly (readonly number[])[] = [
+  [0.9, 0.3, 0.6],
+  [0.4, 0.8, 0.3],
+  [0.7, 0.3, 0.9],
+  [0.3, 0.6, 0.5],
+  [0.8, 0.9, 0.2],
+  [0.5, 0.2, 0.8],
+  [1, 0.5, 0.4],
+  [0.2, 0.7, 1],
+];
+const SPEAK_STEP = 0.3;
+const THINK_LAP = 1.4;
+const ASK_LAP = 1.4;
+const SLEEP_LAP = 1.9;
+
+/** What a mark shows at a moment, around its centre. */
+export interface AvatarMarkFrame {
+  /** The three dots of a thought: their ink, 0 to 1. */
+  readonly dots: readonly number[];
+  /** The three bars of a word: their height in points. */
+  readonly bars: readonly number[];
+  /** How high the sign is lifted: the question hops. */
+  readonly lift: number;
+  /** Whether the bubble and its sign are shown at all: the exclamation blinks. */
+  readonly shown: boolean;
+  /** The letters of sleep: the centre of each one, its size and its ink, 0 to 1. */
+  readonly letters: ReadonlyArray<{ readonly x: number; readonly y: number; readonly size: number; readonly alpha: number }>;
+}
+
+const NOTHING: AvatarMarkFrame = { dots: [0, 0, 0], bars: [], lift: 0, shown: false, letters: [] };
+
+/** A move of a mark `seconds` in: 0 before it starts, 1 once it is over, the curve of the console between. */
+const moved = (seconds: number): number => consoleEase(seconds / AVATAR_MARK_MOVE);
+
+/** What a mark shows when nothing moves: every sign whole. */
+const STILL: Readonly<Record<AvatarMark, AvatarMarkFrame>> = {
+  none: NOTHING,
+  think: { ...NOTHING, dots: [1, 1, 1], shown: true },
+  speak: { ...NOTHING, bars: [0.8, 0.4, 0.65].map((share) => AVATAR_MARK.bars.least + (AVATAR_MARK.bars.most - AVATAR_MARK.bars.least) * share), shown: true },
+  ask: { ...NOTHING, shown: true },
+  error: { ...NOTHING, shown: true },
+  sleep: {
+    ...NOTHING,
+    shown: true,
+    letters: AVATAR_MARK.sleep.seats.map((seat, index) => ({ x: seat[0], y: seat[1], size: AVATAR_MARK.sleep.size + AVATAR_MARK.sleep.grow * index, alpha: 1 })),
+  },
+};
+
+/**
+ * What a mark draws `seconds` into the mood. Every move lasts AVATAR_MARK_MOVE and rests between
+ * two: the dots light one after the other and go out together, the bars change height by steps,
+ * the question hops once a lap, the exclamation blinks, the letters of sleep come one after the
+ * other. A negative time is the mark at rest, whole, for Reduce Motion. The same reading as
+ * ThinnyChibiMarkFrame of the shell.
+ */
+export function avatarMarkFrame(mark: AvatarMark, seconds: number): AvatarMarkFrame {
+  if (seconds < 0) return STILL[mark];
+  const at = seconds;
+  if (mark === "think") {
+    const lap = at % THINK_LAP;
+    return {
+      ...NOTHING,
+      shown: true,
+      dots: [0, 1, 2].map((index) => {
+        const lit = moved(lap - 0.2 * index) * (1 - moved(lap - 1));
+        return 0.2 + 0.8 * lit;
+      }),
+    };
+  }
+  if (mark === "speak") {
+    const { least, most } = AVATAR_MARK.bars;
+    const bars = [0, 1, 2].map((index) => {
+      const local = Math.max(0, at - 0.1 * index);
+      const step = Math.floor(local / SPEAK_STEP);
+      const from = SPEAK_STEPS[step % SPEAK_STEPS.length]![index]!;
+      const to = SPEAK_STEPS[(step + 1) % SPEAK_STEPS.length]![index]!;
+      return least + (most - least) * (from + (to - from) * moved(local % SPEAK_STEP));
+    });
+    return { ...NOTHING, bars, shown: true };
+  }
+  if (mark === "ask") {
+    const lap = at % ASK_LAP;
+    return { ...NOTHING, shown: true, lift: lap < AVATAR_MARK_MOVE ? 1.6 * Math.sin((Math.PI * lap) / AVATAR_MARK_MOVE) : 0 };
+  }
+  if (mark === "error") return { ...NOTHING, shown: Math.floor(at * 2) % 2 === 0 };
+  if (mark === "sleep") {
+    const { seats, size, grow } = AVATAR_MARK.sleep;
+    const lap = at % SLEEP_LAP;
+    return {
+      ...NOTHING,
+      shown: true,
+      letters: seats.map((seat, index) => {
+        const seen = moved(lap - 0.25 * index) * (1 - moved(lap - 1.5));
+        return { x: seat[0], y: seat[1], size: size + grow * index, alpha: seen };
+      }),
+    };
+  }
+  return NOTHING;
+}
+
+/** What the chibi reads of two states of the Slime to know what happened around it. */
+export interface AvatarCounts {
+  readonly runningCount: number;
+  readonly errorCount: number;
+  readonly pendingApprovalCount: number;
+  readonly activeSessions: ReadonlyArray<{ readonly status: string }>;
+}
+
+function runningOf(state: AvatarCounts): number {
+  return Math.max(state.runningCount, state.activeSessions.filter((session) => session.status === "running").length);
+}
+
+function failedOf(state: AvatarCounts): number {
+  return Math.max(state.errorCount, state.activeSessions.filter((session) => session.status === "error").length);
+}
+
+/**
+ * What happened between two states, in the order the shell reads it (ThinnyChibiEventBetween): a
+ * session that failed, then one that waits for the owner, then the end of the last work that ran,
+ * then work that starts. Null when nothing of these happened.
+ */
+export function avatarEventBetween(before: AvatarCounts | null | undefined, after: AvatarCounts | null | undefined): AvatarEvent | null {
+  if (!before || !after) return null;
+  if (failedOf(after) > failedOf(before)) return "failed";
+  if (after.pendingApprovalCount > before.pendingApprovalCount) return "approval";
+  if (runningOf(before) > 0 && runningOf(after) === 0) return "done";
+  if (runningOf(after) > runningOf(before)) return "work";
+  return null;
+}
+
+/** The clips a chibi plays on its own while it rests, as the shell does; the last one played is left out. */
+export function avatarIdleClip(id: unknown, last: string | null, pick: () => number = Math.random): string | null {
+  const avatar = avatarSpec(id);
+  const choices = avatar.idle.filter((clip) => clip !== last);
+  const pool = choices.length > 0 ? choices : avatar.idle;
+  return pool[Math.min(pool.length - 1, Math.floor(pick() * pool.length))] ?? null;
+}
+
+/** How long the eyes of the chibi stay shut in a blink, in seconds. */
+export const AVATAR_BLINK_SECONDS = 0.13;
+/** A blink comes every 3.5 to 6 seconds. */
+export const AVATAR_BLINK_SOONEST = 3.5;
+export const AVATAR_BLINK_SPREAD = 2.5;
+/** Left alone at rest, the chibi plays one of its idle clips every 14 to 30 seconds. */
+export const AVATAR_IDLE_SOONEST = 14;
+export const AVATAR_IDLE_SPREAD = 16;
 
 export type LanguageCode = "fr" | "en" | "auto";
 export type ResolvedLanguage = "fr" | "en";
@@ -331,6 +1187,7 @@ export interface SessionRecord {
   parentNativeId?: string | null;
   /** The session this one is a subagent of, once ThinnyTT knows it. Null for a main session or an orphan. */
   parentSessionId?: string | null;
+  hookDepth?: number;
   /** The definition the agent used to launch this subagent. */
   subagentType?: string | null;
   /** What the agent asked of this subagent, in its words. */
@@ -347,6 +1204,42 @@ export function isSubagent(session: Pick<SessionRecord, "parentNativeId">): bool
 }
 
 /** What the page of a session says of one of its subagents. */
+export const SUBAGENTS_INLINE_MAX = 25;
+
+export interface SubagentDefinition {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  instructions: string;
+  tools: string[];
+  model: string;
+  skills: string[];
+  source: string;
+  exported?: string[];
+  available: boolean;
+  retiredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SubagentExportTool = "claude" | "zcode";
+export type SubagentDraft = Pick<SubagentDefinition, "name"> &
+  Partial<Pick<SubagentDefinition, "description" | "instructions" | "tools" | "model" | "skills">>;
+export type SubagentPatch = Partial<SubagentDraft> & { available?: boolean };
+
+export interface SubagentExportResult {
+  subagent: SubagentDefinition;
+  exported: string[];
+  conflict: string | null;
+}
+
+export interface SubagentRemovalResult {
+  subagent: SubagentDefinition;
+  exported: string[];
+  kept: boolean;
+}
+
 export interface SubagentSummary {
   id: string;
   title: string;
@@ -793,7 +1686,20 @@ export type SessionGoalPhase = "active" | "paused" | "blocked" | "complete";
 /** A line the agent ends its reply with once the session objective is fully met. */
 export const GOAL_COMPLETION_MARKER = "OBJECTIF_ATTEINT";
 export const DEFAULT_GOAL_MAX_ROUNDS = 10;
+export const DEFAULT_GOAL_MAX_COST_USD = 5;
+export const DEFAULT_GOAL_MAX_MINUTES = 120;
 export const MAX_GOAL_ROUNDS = 50;
+
+export interface GoalLimits {
+  maxRounds?: number | null;
+  maxCostUsd?: number | null;
+  maxMinutes?: number | null;
+}
+
+export interface SessionGoalInput extends GoalLimits {
+  objective: string;
+  verifyCommand?: string | null;
+}
 
 export interface SessionGoal {
   id: string;
@@ -805,6 +1711,12 @@ export interface SessionGoal {
   /** Continuation rounds started for this objective. Human turns do not count. */
   roundsStarted: number;
   maxRounds: number;
+  verifyCommand?: string | null;
+  maxCostUsd?: number | null;
+  maxMinutes?: number | null;
+  startedAt?: string | null;
+  /** Scheduled goals pause when a turn provides no price. */
+  requiresCostTelemetry?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -830,6 +1742,97 @@ export interface SessionUsageSummary {
   costUsd: number | null;
   /** Usage of the most recent turn that reported one. */
   last: TurnUsage | null;
+}
+
+export type HookEventName =
+  | "session.started"
+  | "session.waiting"
+  | "session.completed"
+  | "session.failed"
+  | "session.silent"
+  | "schedule.missed"
+  | "schedule.done"
+  | "subagent.done";
+
+export const HOOK_EVENTS: readonly HookEventName[] = [
+  "session.started", "session.waiting", "session.completed", "session.failed",
+  "session.silent", "schedule.missed", "schedule.done", "subagent.done",
+];
+
+export interface HookConditions {
+  projectId?: string | null;
+  agentType?: AgentType | null;
+  summaryContains?: string;
+}
+
+export type HookAction =
+  | { kind: "notify"; text: string }
+  | {
+      kind: "order";
+      target: "same" | "new";
+      projectId?: string | null;
+      agentType?: AgentType | null;
+      specialistId?: string | null;
+      order: string;
+    }
+  | { kind: "command"; command: string }
+  | { kind: "note"; text: string };
+
+export interface HookRecord {
+  id: string;
+  name: string;
+  enabled: boolean;
+  event: HookEventName;
+  conditions: HookConditions;
+  action: HookAction;
+  firedCount: number;
+  lastFiredAt: string | null;
+  createdFrom: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HookFireOutcome {
+  kind: HookAction["kind"];
+  ok: boolean;
+  detail?: string;
+  sessionId?: string;
+  exitCode?: number | null;
+  output?: string;
+}
+
+export interface HookFireRecord {
+  id: string;
+  hookId: string;
+  event: HookEventName;
+  sessionId: string | null;
+  outcome: HookFireOutcome;
+  createdAt: string;
+}
+
+export interface CommandRecord {
+  id: string;
+  name: string;
+  description: string;
+  template: string;
+  projectId: string | null;
+  agentType: AgentType | null;
+  specialistId: string | null;
+  enabled: boolean;
+  usage?: string;
+  createdFrom: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HookInput = Pick<HookRecord, "name" | "event" | "action"> & Partial<Pick<HookRecord, "conditions" | "enabled">>;
+export type CommandInput = Pick<CommandRecord, "name" | "template"> &
+  Partial<Pick<CommandRecord, "description" | "projectId" | "agentType" | "specialistId" | "enabled">>;
+
+export function resolveCommand(template: string, rawArgs: string): string {
+  const words = rawArgs.trim().split(/\s+/);
+  return template.replace(/\{(args|[1-9])\}/g, (_, key: string) =>
+    key === "args" ? rawArgs : words[Number(key) - 1] ?? "");
 }
 
 export type ScheduleTiming =
@@ -868,6 +1871,7 @@ export interface ScheduleRecord {
   cwd: string | null;
   timing: ScheduleTiming;
   target: ScheduleTarget;
+  goal?: SessionGoalInput | null;
   enabled: boolean;
   /** When true, suppress external/noisy recap notifications if the run's output is unchanged. */
   onlyWhenChanged?: boolean;
@@ -1203,6 +2207,8 @@ export interface ThinnySettings {
   remoteAccessPort: number;
   voiceHotkey: string;
   slimeVisible: boolean;
+  /** The chibi that floats on the desktop and stands in the window (AVATAR_IDS). The Slime by default. */
+  avatar: AvatarId;
   // When true the microphone stays armed between orders (no hotkey needed for each command)
   alwaysOnMicrophone: boolean;
   // When true, the always-on microphone only takes an order after the wake phrase ("hello <name>")
@@ -1229,6 +2235,7 @@ export interface ThinnySettings {
    * needs, and an agent waiting for the approval of its owner is not silent. 0: never cancelled.
    */
   turnIdleTimeoutMinutes: number;
+  hooksEnabled: boolean;
   /**
    * Whether ThinnyTT runs again by itself, once, an order whose turn ended before its work was
    * done for a cause that can pass: the Mac went to sleep, the network failed, the limit of the
@@ -1248,6 +2255,9 @@ export interface ThinnySettings {
   monthlyBudgetUsd: number | null;
   /** Optional per-task cost check-in threshold in USD. Null means no check-in cap. */
   taskCheckInUsd: number | null;
+  goalMaxRounds: number;
+  goalMaxCostUsd: number;
+  goalMaxMinutes: number;
   /** When true, recurring schedules defer execution during quiet hours. */
   quietHoursEnabled: boolean;
   /** Quiet hours start time (local HH:mm). */
@@ -1288,6 +2298,8 @@ export interface ThinnySettings {
   automaticPreparation: boolean;
   /** When true, the lists of sessions show the subagents beside the main sessions. */
   subagentsInLists: boolean;
+  /** Which ThinnyTT definitions are supplied inline to supported agent sessions. */
+  subagentContextMode: "all" | "delegated";
   agentBinaries: {
     claude: string;
     zcode: string;
@@ -1781,6 +2793,8 @@ export interface SessionStreamDelta {
 }
 
 export type ServerEvent =
+  | { type: "commands.updated"; payload: null }
+  | { type: "hooks.updated"; payload: { hookId: string } }
   | { type: "snapshot"; payload: DaemonSnapshot }
   | { type: "project.updated"; payload: ProjectRecord }
   | { type: "project.deleted"; payload: { id: string } }
@@ -2475,6 +3489,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   remoteAccessPort: 47322,
   voiceHotkey: "Option+Space",
   slimeVisible: true,
+  avatar: "slime",
   alwaysOnMicrophone: false,
   wakeWordEnabled: true,
   voiceLocalCommands: true,
@@ -2483,6 +3498,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   projectMemory: true,
   autoCompactPercent: 50,
   turnIdleTimeoutMinutes: 15,
+  hooksEnabled: true,
   autoRetryFailedTurns: true,
   dashboardTheme: "simple",
   experienceMode: "simple",
@@ -2491,6 +3507,9 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   themeLight: "light",
   monthlyBudgetUsd: null,
   taskCheckInUsd: null,
+  goalMaxRounds: DEFAULT_GOAL_MAX_ROUNDS,
+  goalMaxCostUsd: DEFAULT_GOAL_MAX_COST_USD,
+  goalMaxMinutes: DEFAULT_GOAL_MAX_MINUTES,
   quietHoursEnabled: false,
   quietHoursStart: "22:00",
   quietHoursEnd: "08:00",
@@ -2509,6 +3528,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,
   subagentsInLists: false,
+  subagentContextMode: "all",
   agentBinaries: {
     claude: "claude",
     zcode: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",
@@ -2589,4 +3609,101 @@ export function localServerUrl(address: string, port: number): string {
   const onThisMachine = address === "*" || address === "0.0.0.0" || address === "127.0.0.1" || address === "::1";
   const host = onThisMachine ? "localhost" : address.includes(":") ? `[${address}]` : address;
   return `http://${host}:${port}`;
+}
+
+/** A skill skills.sh answered for a search. */
+export interface MarketplaceSkillResult {
+  /** The id skills.sh holds for its own list. */
+  id: string;
+  /** The repository that carries the skill: owner/repo. */
+  source: string;
+  skillId: string;
+  name: string;
+  installs: number;
+}
+/** How the manifest of a marketplace says a plugin is fetched. Any other form is listed as not supported. */
+export type MarketplacePluginSource =
+  | { kind: "path"; path: string }
+  | { kind: "github"; repo: string }
+  | { kind: "git-subdir"; repo: string; directory: string }
+  | { kind: "url"; url: string };
+/** A plugin listed by the manifest of a marketplace. */
+export interface MarketplacePlugin {
+  name: string;
+  description: string;
+  category: string;
+  /** Null with `unsupported` true when the form of the source is not one of the four read. */
+  source: MarketplacePluginSource | null;
+  unsupported: boolean;
+  homepage: string;
+}
+/** A marketplace of plugins the owner added, with its manifest read at a commit. */
+export interface MarketplaceRecord {
+  id: string;
+  name: string;
+  /** "owner/repo" or the https address the owner gave. */
+  source: string;
+  description: string;
+  owner: string;
+  commit: string;
+  pluginCount: number;
+  addedAt: string;
+  updatedAt: string;
+}
+/** Something the marketplace installed: a skill or a plugin, with what ThinnyTT wrote. */
+export interface InstalledExtension {
+  id: string;
+  kind: "skill" | "plugin";
+  name: string;
+  /** For a plugin: the marketplace it came from. Empty for a skill. */
+  marketplace: string;
+  /** owner/repo of a skill, the name of the marketplace of a plugin. */
+  source: string;
+  /** The folder of the repository the files came from, "" for a root. */
+  pathInRepo: string;
+  commit: string;
+  /** The folder ThinnyTT wrote on the disk. */
+  installedPath: string;
+  /** For a skill: the agent tools asked at install. For a plugin: "claude" when « Charger dans les sessions Claude Code » is on. */
+  targets: string[];
+  /** The files written, relative to `installedPath`. */
+  files: string[];
+  installedAt: string;
+  updatedAt: string;
+  removedAt: string | null;
+}
+/** What the scan states. Facts alone: no verdict but the three words of `rank`. */
+export interface MarketplaceScanResult {
+  commands: string[];
+  hosts: string[];
+  outsideWrites: string[];
+  secretReads: string[];
+  allowedTools: string | null;
+  hooks: Array<{ events: string[]; command: string }>;
+  servers: Array<{ name: string; command: string }>;
+  scripts: string[];
+  files: number;
+  bytes: number;
+  rank: "clear" | "read" | "verify";
+}
+export interface MarketplaceItemInput {
+  kind: "skill" | "plugin";
+  /** owner/repo the files come from. */
+  source: string;
+  name: string;
+  /** The folder of the repository, when the caller knows it; empty lets the read find it. */
+  pathInRepo?: string;
+  commit?: string;
+  /** For a plugin: the marketplace it came from. */
+  marketplace?: string;
+  description?: string;
+}
+export interface MarketplaceInstallInput extends MarketplaceItemInput {
+  /** The agent tools a skill is linked into, among claude, zcode, hermes. */
+  targets?: string[];
+}
+export interface MarketplaceReadItem {
+  /** The main file: the SKILL.md of a skill, the plugin manifest of a plugin (its JSON, or its description). */
+  path: string;
+  content: string;
 }

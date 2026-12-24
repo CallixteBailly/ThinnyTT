@@ -66,7 +66,8 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       await Bun.sleep(150);
     }
     expect(healthy).toBe(true);
-  });
+    // The wait above lasts a minute: the hook is given more than that, whatever the timeout of the file.
+  }, 120_000);
 
   afterAll(async () => {
     if (proc) {
@@ -507,7 +508,10 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       send({ jsonrpc: "2.0", method: "notifications/initialized" });
       const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      expect(tools).toHaveLength(14);
+      expect(tools.filter(tool => String(tool.name).startsWith("computer_"))).toHaveLength(14);
+      expect(tools.filter(tool => String(tool.name).startsWith("thinny_")).map(tool => tool.name).sort()).toEqual([
+        "thinny_install_skill", "thinny_save_command", "thinny_save_skill", "thinny_save_subagent",
+      ]);
       // The wire format of the protocol: Claude Code refuses a list whose schemas are not under `inputSchema`.
       for (const tool of tools) {
         expect(tool.inputSchema).toMatchObject({ type: "object" });

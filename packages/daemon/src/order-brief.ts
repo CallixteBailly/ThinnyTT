@@ -9,11 +9,13 @@ import { buildBusinessLogicBrief, buildDataSchemaBrief } from "./project-knowled
 import { buildProjectInstructionsBrief, buildProjectMemoryBrief } from "./project-scope";
 import { buildSkillsBrief } from "./skill-base";
 import { buildSpecialistBrief } from "./specialist-design";
+import { buildSubagentBrief, type SubagentBrief } from "./subagents";
 import { withClosingNote } from "./task-recap";
 
 export interface OrderInput {
   order: string;
   specialist: SpecialistAgent | null;
+  subagent?: SubagentBrief | null;
   skills: readonly BaseSkill[];
   missing: ReadonlyMap<string, readonly string[]>;
   /** The notes of the owner on the skills, by name. */
@@ -52,7 +54,8 @@ export function buildOrder(input: OrderInput): BuiltOrder {
   // the block of Computer Use, written last, is the first one read, and the memory, what the
   // project does, its schema, the instructions, the skills and the specialist follow it in that order.
   const steps: Array<[OrderBlock["name"], (text: string) => string]> = [
-    ["specialist", (text) => (input.specialist ? buildSpecialistBrief(input.specialist, text) : text)],
+    ["subagent", (text) => input.subagent ? buildSubagentBrief(input.subagent, text) : text],
+    ["specialist", (text) => (!input.subagent && input.specialist ? buildSpecialistBrief(input.specialist, text) : text)],
     ["skills", (text) => (input.skills.length > 0 ? buildSkillsBrief(input.skills, text, input.missing, input.skillNotes) : text)],
     ["instructions", (text) => buildProjectInstructionsBrief(input.instructions, text)],
     ["schema", (text) => buildDataSchemaBrief(input.dataSchema ?? "", text)],

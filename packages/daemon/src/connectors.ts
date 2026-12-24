@@ -608,6 +608,15 @@ export class ConnectorsService {
    * The recap of a task that just finished: on Telegram, to each allowed conversation, and on
    * WhatsApp, to the one number of the owner. How many were sent.
    */
+  async notifyText(text: string): Promise<number> {
+    if (!this.options.orchestrator.db.getSettings().telegramRecaps) return 0;
+    let sent = 0;
+    for (const chatId of this.allowedChats()) {
+      if (await this.telegram.send(chatId, text)) sent++;
+    }
+    return sent;
+  }
+
   async sendRecap(sessionId: string, title: string): Promise<number> {
     const settings = this.options.orchestrator.db.getSettings();
     if (!settings.telegramRecaps && !settings.whatsappRecaps) return 0;

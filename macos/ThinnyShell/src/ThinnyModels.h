@@ -117,6 +117,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL ttsEnabled;
 @property (nonatomic, assign) BOOL autoSpeakReplies;
 @property (nonatomic, assign) BOOL slimeVisible;
+// The chibi that floats on the desktop: the identifier of one of ThinnyChibiAll(); any other is the Slime.
+@property (nonatomic, copy) NSString *avatar;
 // When YES the microphone stays armed between orders (no hotkey needed for each command).
 @property (nonatomic, assign) BOOL alwaysOnMicrophone;
 // When YES, the always-on microphone waits for "hello <assistantName>" before it takes an order.

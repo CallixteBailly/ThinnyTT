@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_SETTINGS,
   EXPERT_MODE_AVAILABLE,
@@ -46,7 +46,7 @@ import {
   isNativeShellAvailable,
   type CreateSessionInput,
   type ResumeMissionOptions,
-  type SessionCommandDescriptor,
+  type ComposerCommand,
   type UiDaemonSnapshot,
   type UiSession,
 } from "./api";
@@ -73,8 +73,9 @@ import { SettingsPanel, type SettingsTab } from "./components/SettingsPanel";
 import { setReadinessReport } from "./components/settings/ReadinessPane";
 import { SessionPage, type GoalAction } from "./components/SessionPage";
 import { SimpleWorkspace, type SimpleSection } from "./components/SimpleWorkspace";
+import { AvatarProvider } from "./components/Chibi";
 import { UsagePanel } from "./components/UsagePanel";
-import { looksLikeCommand } from "./components/chat/commands";
+import { looksLikeCommand, sessionCommands } from "./components/chat/commands";
 import { describeCommand } from "./components/chat/FollowUpComposer";
 
 function currentMonthKey(): string {
@@ -183,7 +184,8 @@ export const App: React.FC = () => {
   const [agents, setAgents] = useState<AgentAvailability[]>([]);
   const [computerUseSteps, setComputerUseSteps] = useState<ComputerUseStepEvent[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
-  const [commands, setCommands] = useState<SessionCommandDescriptor[]>([]);
+  const [catalog, setCommands] = useState<ComposerCommand[]>([]);
+  const [hookRevision, setHookRevision] = useState(0);
   // The skill base comes with the daemon: read once, shown in the settings and above the composer.
   const [skillBase, setSkillBase] = useState<BaseSkill[]>([]);
   const [skillSources, setSkillSources] = useState<SkillSourceInfo[]>([]);
@@ -370,11 +372,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     initSessionTokenFromUrl();
     void fetchState();
-    // The commands the daemon runs itself change only with the daemon: read them once.
-    void api.listCommands().then(
-      (list) => setCommands(list),
-      () => undefined
-    );
+    let commandRead = 0;
+    const refreshCommands = () => {
+      const current = ++commandRead;
+      void api.listCommands().then(list => {
+        if (commandRead === current) setCommands(list);
+      }, () => undefined);
+    };
+    refreshCommands();
     void api.getSkillBase().then(
       (res) => {
         setSkillBase(res.skills ?? []);
@@ -391,6 +396,8 @@ export const App: React.FC = () => {
         switch (event.type) {
           case "snapshot":
             applySnapshot(event.payload);
+            refreshCommands();
+            setHookRevision((revision) => revision + 1);
             break;
           case "project.updated":
             setProjects((prev) => upsertById(prev, event.payload));
@@ -497,6 +504,12 @@ export const App: React.FC = () => {
           }
           case "slime.state":
             setSlimeState(event.payload);
+            break;
+          case "commands.updated":
+            refreshCommands();
+            break;
+          case "hooks.updated":
+            setHookRevision((revision) => revision + 1);
             break;
           case "settings.updated":
             setSettings(event.payload);
@@ -770,10 +783,10 @@ export const App: React.FC = () => {
     text: string,
     options?: { skipSkills?: string[] }
   ) => {
-    // A slash command goes to the daemon, which answers at once without a model turn.
+    // The daemon expands custom templates and handles built-ins locally.
     if (looksLikeCommand(text)) {
       try {
-        const result = await api.runSessionCommand(sessionId, text);
+        const result = await api.runSessionCommand(sessionId, text, options?.skipSkills);
         if (result.handled) {
           // The list of commands is written here, in the language of the interface.
           const language = resolveUiLang(settingsRef.current.language);
@@ -830,7 +843,7 @@ export const App: React.FC = () => {
       let goal: SessionGoal | null = null;
       switch (action.type) {
         case "set":
-          goal = (await api.setSessionGoal(sessionId, { objective: action.objective })).goal;
+          goal = (await api.setSessionGoal(sessionId, action.goal)).goal;
           break;
         case "pause":
           goal = (await api.pauseSessionGoal(sessionId)).goal;
@@ -842,7 +855,7 @@ export const App: React.FC = () => {
         case "more": {
           const current = goalBySession[sessionId];
           if (!current) return;
-          goal = (await api.resumeSessionGoal(sessionId, current.maxRounds + 10)).goal;
+          goal = (await api.resumeSessionGoal(sessionId, { maxRounds: current.maxRounds + 10 })).goal;
           break;
         }
         case "complete":
@@ -853,8 +866,10 @@ export const App: React.FC = () => {
           break;
       }
       setGoalBySession((prev) => ({ ...prev, [sessionId]: goal }));
+      return true;
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("goalChangeFailed"));
+      return false;
     } finally {
       setGoalBusy(false);
     }
@@ -1178,6 +1193,7 @@ export const App: React.FC = () => {
 
   const schedulesPanelNode = (
     <SchedulesPanel
+      goalDefaults={settings}
       schedules={schedules}
       projects={projects}
       defaultAgent={settings.defaultAgent}
@@ -1269,6 +1285,8 @@ export const App: React.FC = () => {
       settings={settings}
       agents={agents}
       projects={projects}
+      commandCatalog={catalog}
+      hookRevision={hookRevision}
       skillBase={skillBase}
       skillSources={skillSources}
       onSearchSkills={handleSearchSkills}
@@ -1371,6 +1389,7 @@ export const App: React.FC = () => {
 
   const selectedSession =
     selectedSessionId ? sessions.find((session) => session.id === selectedSessionId) ?? null : null;
+  const commands = sessionCommands(catalog, selectedSession?.projectId ?? null);
   // The task that leads to the open session: the one it reuses, or the one of its last run.
   const selectedSchedule =
     selectedSession && selectedView === "session"
@@ -1448,6 +1467,7 @@ export const App: React.FC = () => {
 
   const simpleSessionContent = selectedSession ? (
     <SessionPage
+      goalDefaults={settings}
       session={selectedSession}
       schedule={selectedSchedule}
       reportAt={selectedRunAt}
@@ -1484,7 +1504,10 @@ export const App: React.FC = () => {
     />
   ) : null;
 
-  return (
+  // Both shells draw the chibi the owner chose where they drew the Slime: one provider tells them which.
+  return createElement(
+    AvatarProvider,
+    { avatar: settings.avatar },
     <LangProvider lang={uiLang}>
       {experienceMode === "simple" ? (
         <SimpleWorkspace
@@ -1636,6 +1659,6 @@ export const App: React.FC = () => {
           onCreate={handleCreateSession}
         />
       )}
-    </LangProvider>
+    </LangProvider>,
   );
 };

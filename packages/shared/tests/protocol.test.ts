@@ -17,10 +17,13 @@ import {
   type HarnessScope,
   type HarnessTool,
   type JarvisMission,
+  type OrderBlockName,
   type ReadinessReport,
+  type SubagentDefinition,
   type ScheduleRun,
   type ServerEvent,
   type SessionRecord,
+  type SessionGoalInput,
   type SlimeRoutineItem,
   type SlimeRoutineOutcome,
 } from "../src/index";
@@ -330,4 +333,20 @@ describe("the contract of the guide, the clocks and the decider", () => {
     ];
     expect(events.map((event) => event.type)).toEqual(["voice.shortcut", "computer_use.ink", "readiness.updated"]);
   });
+});
+
+test("the protocol carries subagent definitions and order blocks", () => {
+  const now = new Date().toISOString();
+  const definition: SubagentDefinition = {
+    id: "fixture", slug: "review", name: "Review", description: "Review changes", instructions: "Read the patch",
+    tools: ["Read"], skills: [], source: "by hand", model: "", available: true, retiredAt: null, createdAt: now, updatedAt: now,
+  };
+  const block: OrderBlockName = "subagent";
+  expect(JSON.parse(JSON.stringify({ definition, block }))).toEqual({ definition, block });
+});
+
+test("objective limits are part of the shared contract", () => {
+  const draft: SessionGoalInput = { objective: "Check records", verifyCommand: "fixture-check", maxCostUsd: 1, maxMinutes: 15 };
+  expect(draft.verifyCommand).toBe("fixture-check");
+  expect(DEFAULT_SETTINGS).toMatchObject({ goalMaxRounds: 10, goalMaxCostUsd: 5, goalMaxMinutes: 120 });
 });

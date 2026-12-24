@@ -1,3 +1,8 @@
+import type { CommandInput, CommandRecord, HookFireRecord, HookInput, HookRecord } from "@thinnytt/shared";
+import type { GoalLimits, SessionGoalInput } from "@thinnytt/shared";
+import type { InstalledExtension, MarketplaceInstallInput, MarketplaceItemInput, MarketplacePlugin, MarketplaceRecord, MarketplaceSkillResult } from "@thinnytt/shared";
+import type { MarketplaceReading } from "./marketplace";
+import type { SubagentDefinition, SubagentDraft, SubagentPatch, SubagentExportTool, SubagentExportResult, SubagentRemovalResult } from "@thinnytt/shared";
 import type {
   ActionStatus,
   AgentAvailability,
@@ -377,6 +382,9 @@ export interface SessionCommandDescriptor {
   description: string;
 }
 
+export type CustomCommandDescriptor = CommandRecord & { custom: true; usage: string };
+export type ComposerCommand = SessionCommandDescriptor | CustomCommandDescriptor;
+
 export interface SessionCommandResult {
   handled: boolean;
   ok?: boolean;
@@ -410,6 +418,7 @@ export interface CreateScheduleInput {
   projectId?: string | null;
   cwd?: string | null;
   timing: ScheduleTiming;
+  goal?: SessionGoalInput | null;
   target?: ScheduleTarget;
   onlyWhenChanged?: boolean;
 }
@@ -651,6 +660,50 @@ export interface TtsDesignResult {
 }
 
 export const api = {
+  marketplaceSearch(q: string) {
+    return requestJson<{ results: MarketplaceSkillResult[] }>(`/api/marketplace/search?q=${encodeURIComponent(q)}`);
+  },
+  listMarketplaces() {
+    return requestJson<{ marketplaces: MarketplaceRecord[] }>("/api/marketplace/marketplaces");
+  },
+  addMarketplace(source: string) {
+    return requestJson<{ marketplace: MarketplaceRecord }>("/api/marketplace/marketplaces", {
+      method: "POST", body: JSON.stringify({ source }),
+    });
+  },
+  removeMarketplace(id: string) {
+    return requestJson<{ marketplaces: MarketplaceRecord[] }>(`/api/marketplace/marketplaces/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  refreshMarketplace(id: string) {
+    return requestJson<{ marketplace: MarketplaceRecord }>(`/api/marketplace/marketplaces/${encodeURIComponent(id)}/refresh`, { method: "POST" });
+  },
+  marketplacePlugins(id: string) {
+    return requestJson<{ plugins: MarketplacePlugin[] }>(`/api/marketplace/marketplaces/${encodeURIComponent(id)}/plugins`);
+  },
+  readMarketplace(input: MarketplaceItemInput) {
+    return requestJson<MarketplaceReading>("/api/marketplace/read", { method: "POST", body: JSON.stringify(input) });
+  },
+  installMarketplace(input: MarketplaceInstallInput) {
+    return requestJson<{ installed: InstalledExtension }>("/api/marketplace/install", { method: "POST", body: JSON.stringify(input) });
+  },
+  listInstalled() {
+    return requestJson<{ installed: InstalledExtension[] }>("/api/marketplace/installed");
+  },
+  updateInstalled(id: string) {
+    return requestJson<{ installed: InstalledExtension }>(`/api/marketplace/installed/${encodeURIComponent(id)}/update`, { method: "POST" });
+  },
+  removeInstalled(id: string) {
+    return requestJson<{ installed: InstalledExtension }>(`/api/marketplace/installed/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  setPluginInSessions(id: string, loadInSessions: boolean) {
+    return requestJson<{ installed: InstalledExtension }>(`/api/marketplace/installed/${encodeURIComponent(id)}`, {
+      method: "PATCH", body: JSON.stringify({ loadInSessions }),
+    });
+  },
+  addToClaudeCode(id: string) {
+    return requestJson<{ installed: InstalledExtension }>(`/api/marketplace/installed/${encodeURIComponent(id)}/claude`, { method: "POST" });
+  },
+
   async getState(): Promise<UiDaemonSnapshot> {
     return requestJson<UiDaemonSnapshot>("/api/state");
   },
@@ -988,7 +1041,7 @@ export const api = {
 
   async setSessionGoal(
     id: string,
-    input: { objective: string; maxRounds?: number }
+    input: SessionGoalInput
   ): Promise<{ goal: SessionGoal }> {
     return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal`, {
       method: "PUT",
@@ -1002,10 +1055,10 @@ export const api = {
     });
   },
 
-  async resumeSessionGoal(id: string, maxRounds?: number): Promise<{ goal: SessionGoal }> {
+  async resumeSessionGoal(id: string, limits?: GoalLimits): Promise<{ goal: SessionGoal }> {
     return requestJson<{ goal: SessionGoal }>(`/api/sessions/${encodeURIComponent(id)}/goal/resume`, {
       method: "POST",
-      body: JSON.stringify(maxRounds === undefined ? {} : { maxRounds }),
+      body: JSON.stringify(limits ?? {}),
     });
   },
 
@@ -1023,16 +1076,44 @@ export const api = {
 
   // Slash commands of the composer
 
-  async listCommands(): Promise<SessionCommandDescriptor[]> {
-    const res = await requestJson<{ commands: SessionCommandDescriptor[] }>("/api/commands");
+  async listCommands(): Promise<ComposerCommand[]> {
+    const res = await requestJson<{ commands: ComposerCommand[] }>("/api/commands");
     return res.commands ?? [];
   },
+  listHooks() {
+    return requestJson<{ hooks: HookRecord[] }>("/api/hooks");
+  },
+  getHook(id: string) {
+    return requestJson<{ hook: HookRecord; fires: HookFireRecord[] }>(`/api/hooks/${encodeURIComponent(id)}`);
+  },
+  createHook(input: HookInput) {
+    return requestJson<{ hook: HookRecord }>("/api/hooks", { method: "POST", body: JSON.stringify(input) });
+  },
+  updateHook(id: string, patch: Partial<HookInput>) {
+    return requestJson<{ hook: HookRecord }>(`/api/hooks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  },
+  deleteHook(id: string) {
+    return requestJson<{ hook: HookRecord }>(`/api/hooks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  createCommand(input: CommandInput) {
+    return requestJson<{ command: CommandRecord }>("/api/commands", { method: "POST", body: JSON.stringify(input) });
+  },
+  updateCommand(id: string, patch: Partial<CommandInput>) {
+    return requestJson<{ command: CommandRecord }>(`/api/commands/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  },
+  deleteCommand(id: string) {
+    return requestJson<{ command: CommandRecord }>(`/api/commands/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+  importCommand(path: string) {
+    return requestJson<{ command: CommandRecord }>("/api/commands/import", { method: "POST", body: JSON.stringify({ path }) });
+  },
+
 
   /** Runs a command. `handled` is false when the text is not one of them: it is then an order for the agent. */
-  async runSessionCommand(id: string, text: string): Promise<SessionCommandResult> {
+  async runSessionCommand(id: string, text: string, skipSkills?: string[]): Promise<SessionCommandResult> {
     return requestJson<SessionCommandResult>(`/api/sessions/${encodeURIComponent(id)}/commands`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, skipSkills }),
     });
   },
 
@@ -1371,6 +1452,25 @@ export const api = {
   },
 
   /** The specialists the daemon wrote for the lines of work met so far, and what each tool starts with. With a project, also who its sessions invited, and how much each worked. */
+  listSubagents(): Promise<{ subagents: SubagentDefinition[] }> {
+    return requestJson("/api/subagents");
+  },
+  createSubagent(input: SubagentDraft | { specialistId: string }): Promise<{ subagent: SubagentDefinition }> {
+    return requestJson("/api/subagents", { method: "POST", body: JSON.stringify(input) });
+  },
+  updateSubagent(id: string, patch: SubagentPatch): Promise<{ subagent: SubagentDefinition }> {
+    return requestJson(`/api/subagents/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  },
+  importSubagent(path: string): Promise<{ subagent: SubagentDefinition }> {
+    return requestJson("/api/subagents/import", { method: "POST", body: JSON.stringify({ path }) });
+  },
+  exportSubagent(id: string, tool: SubagentExportTool): Promise<SubagentExportResult> {
+    return requestJson(`/api/subagents/${encodeURIComponent(id)}/export`, { method: "POST", body: JSON.stringify({ tool }) });
+  },
+  removeSubagentExport(id: string, tool: SubagentExportTool): Promise<SubagentRemovalResult> {
+    return requestJson(`/api/subagents/${encodeURIComponent(id)}/export/${tool}`, { method: "DELETE" });
+  },
+
   async getSpecialists(projectId?: string): Promise<SpecialistsOverview> {
     return requestJson<SpecialistsOverview>(`/api/specialists${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`);
   },
@@ -1976,6 +2076,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     });
+  },
+
+  promoteLearnedSkill(id: string): Promise<{ skill: LearnedSkill; installed: { name: string; path: string; replaced: boolean } }> {
+    return requestJson(`/api/assistant/skills/${encodeURIComponent(id)}/promote`, { method: "POST" });
   },
 
   async rollbackLearnedSkill(

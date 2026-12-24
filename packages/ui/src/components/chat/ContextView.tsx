@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import type { SessionGoal, SessionGoalPhase, SessionUsageSummary } from "@thinnytt/shared";
+import type { SessionGoal, SessionGoalInput, SessionGoalPhase, SessionUsageSummary } from "@thinnytt/shared";
 import type { UiSession } from "../../api";
 import { useLang, useT, type TKey } from "../../i18n";
+import { defaultGoalLimits, goalFields, goalFromFields, type GoalDefaults } from "../../goalForm";
+import { GoalFields } from "../GoalFields";
 import { PathText } from "../PathText";
 import { CopyButton } from "./MessageActions";
 
@@ -12,7 +14,8 @@ export interface ContextViewProps {
   gitBranch: string | null;
   /** True while one of the objective actions is on its way. */
   busy?: boolean;
-  onSetGoal: (objective: string) => void | Promise<void>;
+  goalDefaults?: GoalDefaults;
+  onSetGoal: (goal: SessionGoalInput) => boolean | void | Promise<boolean | void>;
   onPauseGoal: () => void | Promise<void>;
   onResumeGoal: () => void | Promise<void>;
   onCompleteGoal: () => void | Promise<void>;
@@ -63,6 +66,7 @@ export const ContextView: React.FC<ContextViewProps> = ({
   usage,
   gitBranch,
   busy = false,
+  goalDefaults = defaultGoalLimits,
   onSetGoal,
   onPauseGoal,
   onResumeGoal,
@@ -73,15 +77,23 @@ export const ContextView: React.FC<ContextViewProps> = ({
   const t = useT();
   const lang = useLang();
   const [draft, setDraft] = useState("");
+  const [fields, setFields] = useState(() => goalFields());
   const hasUsage = usage.turns > 0;
   const cost = formatCost(usage.costUsd, lang);
   const canSubmit = draft.trim().length > 0 && !busy;
+  const blockedCode = goal?.blockedReason?.code;
+  const reachedRoundCap = blockedCode === "round-cap";
+  const canResume = goal?.phase === "paused" || (goal?.phase === "blocked" && !reachedRoundCap);
+  const blockedHint = blockedCode === "cost-cap" ? t("goalBlockedCost")
+    : blockedCode === "time-cap" ? t("goalBlockedTime")
+    : reachedRoundCap ? t("goalBlockedHint") : goal?.blockedReason?.message;
 
   const submitGoal = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
-    await onSetGoal(draft.trim());
+    if ((await onSetGoal(goalFromFields(draft, fields))) === false) return;
     setDraft("");
+    setFields(goalFields());
   };
 
   return (
@@ -101,9 +113,13 @@ export const ContextView: React.FC<ContextViewProps> = ({
                 max: goal.maxRounds,
               })}
             </p>
-            {goal.blockedReason && <p className="task-hint t-error">{t("goalBlockedHint")}</p>}
+            <p className="task-hint">
+              {t("goalCapsLine", { cost: goal.maxCostUsd ?? goalDefaults.goalMaxCostUsd, minutes: goal.maxMinutes ?? goalDefaults.goalMaxMinutes })}
+              {goal.verifyCommand && <> · {t("goalVerifierName")} <code className="is-code">{goal.verifyCommand}</code></>}
+            </p>
+            {blockedHint && <p className="task-hint t-error">{blockedHint}</p>}
             <div className="goal-actions">
-              {goal.phase === "paused" ? (
+              {canResume ? (
                 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void onResumeGoal()}>
                   {t("goalResume")}
                 </button>
@@ -113,7 +129,7 @@ export const ContextView: React.FC<ContextViewProps> = ({
                 </button>
               ) : null}
               {/* More rounds are offered when the limit blocks the work, or is about to. */}
-              {(goal.phase === "blocked" ||
+              {(reachedRoundCap ||
                 (goal.phase !== "complete" && goal.maxRounds - goal.roundsStarted <= 2)) && (
                 <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void onMoreRounds()}>
                   {t("goalMoreRounds")}
@@ -140,14 +156,15 @@ export const ContextView: React.FC<ContextViewProps> = ({
               aria-label={t("goalPlaceholder")}
               onChange={(event) => setDraft(event.target.value)}
             />
+            <GoalFields fields={fields} defaults={goalDefaults} onChange={setFields} />
             <button type="submit" className="btn btn-sm btn-go" disabled={!canSubmit}>
               {t("goalSet")}
             </button>
           </form>
         )}
-        <p className="task-hint">
+        {!goal?.verifyCommand && <p className="task-hint">
           {t("goalHintLead")} <code className="is-code">OBJECTIF_ATTEINT</code> {t("goalHintTail")}
-        </p>
+        </p>}
       </section>
 
       <section className="taskblock" aria-label={t("usageTitle")}>

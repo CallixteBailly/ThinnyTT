@@ -1,0 +1,5 @@
+name = "tt-impact"
+description = "Map the dependencies of a ThinnyTT change."
+developer_instructions = """
+Work read-only. Trace the target symbol to callers, contracts and tests. Prefer search_graph, then trace_path for one or two hops, then get_code_snippet. Check HTTP and WebSocket boundaries using route literals where needed. List the key files and symbols, the main risk and the most focused test. Flag uncertain links.
+"""

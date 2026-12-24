@@ -7,12 +7,14 @@
     "packages/*"
   ],
   "scripts": {
+    "agent": "bun .agents/scripts/agent.ts",
+    "test:daemon": "bun --no-env-file scripts/test-daemon.ts",
     "dev:daemon": "bun run --cwd packages/daemon dev",
     "dev:ui": "bun run --cwd packages/ui dev",
     "build:ui": "bun run --cwd packages/ui build",
     "build:daemon": "bun run --cwd packages/daemon build",
     "build:app": "bash scripts/build-app.sh",
-    "test": "bun test --cwd packages/daemon --timeout 20000 tests && bun test --cwd packages/shared --timeout 20000 tests && bun test --cwd packages/ui --timeout 20000 tests",
+    "test": "bun run test:daemon all && bun test --cwd packages/shared --timeout 20000 tests && bun test --cwd packages/ui --timeout 20000 tests",
     "test:e2e": "bun test --cwd tests --timeout 20000",
     "voice:replay": "bun scripts/voice-replay.ts",
     "bench:voice": "bun scripts/bench-voice.ts",

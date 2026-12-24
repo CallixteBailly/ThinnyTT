@@ -11,7 +11,8 @@ import {
   type VoiceSessionController,
 } from "../api";
 import { useT, type TKey } from "../i18n";
-import { slimeBlobClass } from "../slimeBlob";
+import { chibiMoodKey } from "../chibiMood";
+import { Chibi } from "./Chibi";
 import { IconMic } from "./Icons";
 
 export interface JarvisBandProps {
@@ -23,17 +24,6 @@ export interface JarvisBandProps {
   assistantName?: string;
   onSubmit: (text: string, source: "voice" | "text") => void | Promise<void>;
 }
-
-const MOOD_KEYS: Record<SlimeMood, TKey> = {
-  idle: "mood_idle",
-  working: "mood_working",
-  needs_approval: "mood_needs_approval",
-  error: "mood_error",
-  listening: "mood_listening",
-  thinking: "mood_thinking",
-  speaking: "mood_speaking",
-  standby: "mood_standby",
-};
 
 /** The line under the name of the assistant, in the language of the interface.
  *  The shared helper says what its English subtitle means (status); null means free text
@@ -60,7 +50,7 @@ function lineFromStatus(
     default:
       // Ready (as today, the last reply of the assistant first), thinking, speaking:
       // the text of the mood.
-      return lastReply || t(MOOD_KEYS[mood]);
+      return lastReply || t(chibiMoodKey[mood]);
   }
 }
 
@@ -140,10 +130,7 @@ export const JarvisBand: React.FC<JarvisBandProps> = ({
 
   return (
     <footer className="jarvis-band" aria-label={assistantName}>
-      <div
-        className={slimeBlobClass(slimeState.mood, listening)}
-        aria-hidden="true"
-      />
+      <Chibi mood={slimeState.mood} listening={listening} live />
 
       <div className="jarvis-id">
         <b>{assistantName}</b>

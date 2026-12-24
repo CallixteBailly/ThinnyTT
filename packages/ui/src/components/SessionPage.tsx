@@ -1,3 +1,5 @@
+import type { SessionGoalInput } from "@thinnytt/shared";
+import type { GoalDefaults } from "../goalForm";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   isReadOnlyAgent,
@@ -17,6 +19,7 @@ import { failureLine } from "../failureLine";
 import { STATUS_LABELS, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
 import { IconArrowDown, IconChevronLeft } from "./Icons";
+import { Chibi } from "./Chibi";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatActionsContext, type ChatActions } from "./chat/ChatActions";
 import { ContextView } from "./chat/ContextView";
@@ -33,7 +36,7 @@ type SessionTab = "recap" | "transcript" | "tasks" | "diff" | "context";
 
 /** What the objective card can ask for. `set` carries the objective, `more` raises the round limit. */
 export type GoalAction =
-  | { type: "set"; objective: string }
+  | { type: "set"; goal: SessionGoalInput }
   | { type: "pause" }
   | { type: "resume" }
   | { type: "complete" }
@@ -41,6 +44,7 @@ export type GoalAction =
   | { type: "delete" };
 
 export interface SessionPageProps {
+  goalDefaults?: GoalDefaults;
   session: UiSession | null;
   messages: SessionMessage[];
   approvals: ApprovalRequest[];
@@ -94,7 +98,7 @@ export interface SessionPageProps {
   /** Loads the whole output of a tool call whose card only shows its beginning. */
   onLoadSpill?: (sessionId: string, spillId: string) => Promise<string>;
   /** Changes the objective of the session. */
-  onGoalAction?: (sessionId: string, action: GoalAction) => void | Promise<void>;
+  onGoalAction?: (sessionId: string, action: GoalAction) => boolean | void | Promise<boolean | void>;
   /** Turns this session into a recurring scheduled task. */
   onScheduleSession?: (session: UiSession) => void;
   /** The subagents this session launched, as the daemon answers them: the oldest first. */
@@ -173,6 +177,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   commands,
   commandReply = null,
   goalBusy = false,
+  goalDefaults,
   retrying = false,
   sending = false,
   skills,
@@ -341,7 +346,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   );
 
   const goalAction = (action: GoalAction) => {
-    if (session && onGoalAction) void onGoalAction(session.id, action);
+    if (session && onGoalAction) return onGoalAction(session.id, action);
   };
 
   const backButton = onBack ? (
@@ -358,7 +363,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
       <section className="session-page" aria-label={t("sessionInspector")}>
         <header className="session-top">{backButton}</header>
         <div className="strips-empty">
-          <div className="slime-blob is-idle" aria-hidden="true" />
+          <Chibi mood="idle" />
           <p>{t("loadingDiff")}</p>
         </div>
       </section>
@@ -603,12 +608,13 @@ export const SessionPage: React.FC<SessionPageProps> = ({
                   usage={usage}
                   gitBranch={gitBranch}
                   busy={goalBusy}
-                  onSetGoal={(objective) => goalAction({ type: "set", objective })}
-                  onPauseGoal={() => goalAction({ type: "pause" })}
-                  onResumeGoal={() => goalAction({ type: "resume" })}
-                  onCompleteGoal={() => goalAction({ type: "complete" })}
-                  onMoreRounds={() => goalAction({ type: "more" })}
-                  onDeleteGoal={() => goalAction({ type: "delete" })}
+                  goalDefaults={goalDefaults}
+                  onSetGoal={(goal) => goalAction({ type: "set", goal })}
+                  onPauseGoal={() => void goalAction({ type: "pause" })}
+                  onResumeGoal={() => void goalAction({ type: "resume" })}
+                  onCompleteGoal={() => void goalAction({ type: "complete" })}
+                  onMoreRounds={() => void goalAction({ type: "more" })}
+                  onDeleteGoal={() => void goalAction({ type: "delete" })}
                 />
               </div>
             ) : turns.length === 0 && !isRunning ? (

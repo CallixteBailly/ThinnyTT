@@ -38,10 +38,10 @@ function buttons(html: string): string[] {
 }
 
 describe("the column of the settings", () => {
-  test("holds seventeen pages in four groups, in the order the reader comes to them", () => {
+  test("holds nineteen pages in four groups, in the order the reader comes to them", () => {
     expect(SETTINGS_GROUPS.map((group) => [group.id, [...group.pages]])).toEqual([
       ["preferences", ["general", "readiness", "appearance", "voice", "notifications"]],
-      ["agents", ["providers", "assistant", "agents", "skills", "inventory", "projects"]],
+      ["agents", ["providers", "assistant", "agents", "skills", "inventory", "marketplace", "automations", "projects"]],
       ["connections", ["plugins", "mac", "browser", "vault", "devices"]],
       ["more", ["usage"]],
     ]);
@@ -56,6 +56,8 @@ describe("the column of the settings", () => {
       "agents",
       "skills",
       "inventory",
+      "marketplace",
+      "automations",
       "projects",
       "plugins",
       "mac",
@@ -79,6 +81,8 @@ describe("the column of the settings", () => {
       "<span>Agents</span>",
       "<span>Compétences</span>",
       "<span>Inventaire</span>",
+      "<span>Marketplace</span>",
+      "<span>Automatisations</span>",
       "<span>Projets</span>",
       "<span>Plugins</span>",
       "<span>Contrôle du Mac</span>",
@@ -110,6 +114,8 @@ describe("the column of the settings", () => {
       "<span>Agents</span>",
       "<span>Skills</span>",
       "<span>Inventory</span>",
+      "<span>Marketplace</span>",
+      "<span>Automations</span>",
       "<span>Projects</span>",
       "<span>Plugins</span>",
       "<span>Mac control</span>",
@@ -141,7 +147,7 @@ describe("the column of the settings", () => {
         `<button id="settings-tab-${tab}" type="button" class="settings-tab is-on" aria-current="page" tabindex="0">`,
       );
       expect(html.match(/tabindex="0"/g)).toHaveLength(1);
-      expect(html.match(/tabindex="-1"/g)).toHaveLength(16);
+      expect(html.match(/tabindex="-1"/g)).toHaveLength(PAGES.length - 1);
       // A page that waits for nothing says nothing: no dot, no tooltip.
       expect(html).not.toContain('class="dot');
       expect(html).not.toContain("title=");
@@ -196,7 +202,7 @@ describe("the search of the settings", () => {
     // of the way to talk: both answer, in the order of the column.
     expect(tabs("wake")).toEqual(["readiness", "voice"]);
     expect(tabs("compactage")).toEqual(["agents"]);
-    expect(tabs("plugins")).toEqual(["plugins", "inventory"]);
+    expect(tabs("plugins")).toEqual(["plugins", "inventory", "marketplace"]);
     expect(tabs("devices")).toEqual(["devices"]);
     expect(tabs("fournisseurs")).toEqual(["providers"]);
   });

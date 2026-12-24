@@ -15,7 +15,7 @@ import {
 } from "@thinnytt/shared";
 import { openSystemSettingsPage, speakViaShellOrBrowser, type ResumeMissionOptions } from "../api";
 import { AGENT_LABELS, resolveUiLang, useT, type TKey } from "../i18n";
-import { slimeBlobClass } from "../slimeBlob";
+import { Chibi } from "./Chibi";
 import { IconAlert, IconCheck, IconSpeaker } from "./Icons";
 import { ApprovalCard } from "./ApprovalCard";
 import { ProposalCard } from "./ProposalCard";
@@ -482,7 +482,7 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
       <div className="thread" role="log" aria-label={t("jarvisConversation", { name: settings.assistantName })}>
         {messages.length === 0 ? (
           <div className="thread-empty" style={{ alignItems: "center" }}>
-            <div className={slimeBlobClass(slimeState.mood)} aria-hidden="true" />
+            <Chibi mood={slimeState.mood} live />
             <span>{t("jarvisIsReady", { name: settings.assistantName })}</span>
           </div>
         ) : (

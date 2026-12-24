@@ -1,3 +1,4 @@
+import { marketplaceRoute } from "./marketplace-routes";
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -68,9 +69,11 @@ import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath }
 import { buildModelsCatalog } from "./models-catalog";
 import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
+import { commandDraft, hookDraft } from "./automations";
 import { SessionBusyError, SessionDeletedError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
+import { isSubagentExportTool } from "./subagents";
 import { toolModels } from "./specialist-design";
 import { RemoteAccess } from "./remote-access";
 import { ProjectServers, ProjectServerError } from "./project-servers";
@@ -370,71 +373,7 @@ export async function createDaemonServer(
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
   const jarvis =
     options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
-  // The model of the assistant chooses the skills of an order among those its words preselected.
-  if (!options.jarvis) {
-    orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
-    // The same model writes the profile of a specialist the first time an order needs one.
-    orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
-    // D15: the decider asks its questions on the lane of the assistant too, without tools.
-    orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
-  }
-  // The model of the assistant also reads the turns that end in a project, for the memory of that project.
-  if (!options.jarvis) {
-    orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
-  }
-  // The same model names the sessions an agent left with the start of their first message as a title.
-  if (!options.jarvis) {
-    orchestrator.sessionTitles.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
-    orchestrator.sessionTitles.available = () => jarvis.hasAssistantModel();
-  }
-  // What a turn of the conversation launches outlives its reply: a session at work, a command
-  // still running. It is told when it ends, aloud, and what still waits survives a restart.
-  const followUps = options.jarvis
-    ? null
-    : new AssistantFollowUps({
-        db: orchestrator.db,
-        computerUse: orchestrator.computerUse,
-        answer: (question, outcome, language) => jarvis.followUpAnswer(question, outcome, language),
-        // What the assistant starts by itself stays silent; this, the owner asked to be told.
-        announce: (text, language) => jarvis.announce(text, { language, quiet: false }),
-      });
-  if (followUps) {
-    jarvis.followUps = followUps;
-    followUps.start();
-  }
-  // The model requests read their keys in the environment of the daemon: the key saved in the
-  // settings is put there at start. A server created without a store (a test, an isolated
-  // daemon) keeps its keys in memory and never reads the Keychain of the machine.
-  const secrets: SecretStore = options.secrets ?? new MemorySecretStore();
-  await loadSavedKey(secrets);
-
-  await orchestrator.init();
-
-  const connectors = new ConnectorsService({
-    orchestrator,
-    jarvis,
-    stores: options.connectorStores ?? memoryConnectorStores(),
-    fetch: options.connectorsFetch,
-    dnsLookup: options.connectorsDnsLookup,
-    idleMs: options.connectorsIdleMs,
-  });
-  connectors.start();
-  // What listens from the folders of the projects, and what the daemon launches there.
-  const projectServers = options.projectServers ?? new ProjectServers();
-
   const clients = new Set<ServerWebSocket<WsClientData>>();
-
-  const unsubscribeEvents = orchestrator.onEvent((event: ServerEvent) => {
-    if (clients.size === 0) return;
-    const serialized = JSON.stringify(event);
-    for (const ws of clients) {
-      try {
-        ws.send(serialized);
-      } catch {
-        clients.delete(ws);
-      }
-    }
-  });
 
   const isAuthorized = (req: Request, url: URL): boolean => {
     const authHeader = req.headers.get("authorization") ?? "";
@@ -458,7 +397,8 @@ export async function createDaemonServer(
 
   // Typed by hand: the second ear below asks this server to answer, which would make the two
   // types depend on each other.
-  const server: Server<WsClientData> = Bun.serve<WsClientData>({
+  let ready = false;
+  const listen = (): Server<WsClientData> => Bun.serve<WsClientData>({
     hostname,
     port: requestedPort,
     websocket: {
@@ -515,6 +455,7 @@ export async function createDaemonServer(
       },
     },
     fetch: async (req, srv) => {
+      if (!ready) return jsonResponse(req, { error: "Daemon starting" }, 503);
       const url = new URL(req.url);
       const { pathname } = url;
       const method = req.method.toUpperCase();
@@ -594,6 +535,61 @@ export async function createDaemonServer(
     },
   });
 
+  // Bind before starting timers or connecting services. A failed bind must leave an
+  // injected orchestrator untouched and release any database created for this server.
+  let server: Server<WsClientData>;
+  try {
+    server = listen();
+  } catch (error) {
+    if (ownedOrchestrator) await orchestrator.shutdown();
+    throw error;
+  }
+
+  // The model of the assistant chooses the skills of an order among those its words preselected.
+  if (!options.jarvis) {
+    orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+    // The same model writes the profile of a specialist the first time an order needs one.
+    orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+    // D15: the decider asks its questions on the lane of the assistant too, without tools.
+    orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
+  }
+  // The model of the assistant also reads the turns that end in a project, for the memory of that project.
+  if (!options.jarvis) {
+    orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
+  }
+  // The same model names the sessions an agent left with the start of their first message as a title.
+  if (!options.jarvis) {
+    orchestrator.sessionTitles.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
+    orchestrator.sessionTitles.available = () => jarvis.hasAssistantModel();
+  }
+  // What a turn of the conversation launches outlives its reply: a session at work, a command
+  // still running. It is told when it ends, aloud, and what still waits survives a restart.
+  const followUps = options.jarvis
+    ? null
+    : new AssistantFollowUps({
+        db: orchestrator.db,
+        computerUse: orchestrator.computerUse,
+        answer: (question, outcome, language) => jarvis.followUpAnswer(question, outcome, language),
+        // What the assistant starts by itself stays silent; this, the owner asked to be told.
+        announce: (text, language) => jarvis.announce(text, { language, quiet: false }),
+      });
+  if (followUps) {
+    jarvis.followUps = followUps;
+  }
+  // The model requests read their keys in the environment of the daemon: the key saved in the
+  // settings is put there at start. A server created without a store (a test, an isolated
+  // daemon) keeps its keys in memory and never reads the Keychain of the machine.
+  const secrets: SecretStore = options.secrets ?? new MemorySecretStore();
+
+  try {
+    await loadSavedKey(secrets);
+    await orchestrator.init();
+  } catch (error) {
+    server.stop(true);
+    if (ownedOrchestrator) await orchestrator.shutdown();
+    throw error;
+  }
+
   // The port is bound: the agents can now be given the Computer Use tools through the daemon.
   // Without the socket, they simply get none; Jarvis keeps its own access.
   let computerUseSocket: ComputerUseSocketServer | null = null;
@@ -603,6 +599,8 @@ export async function createDaemonServer(
     const socketServer = new ComputerUseSocketServer({
       path: computerUseSocketPath(orchestrator.db.dbPath),
       service: orchestrator.computerUse,
+      thinny: (name, args) => jarvis.handleThinnyTool(name, args),
+      computerUseEnabled: () => orchestrator.db.getSettings().computerUseEnabled,
     });
     try {
       await socketServer.start();
@@ -626,46 +624,85 @@ export async function createDaemonServer(
     port: orchestrator.db.getSettings().remoteAccessPort,
     hostname: options.remoteHostname,
   });
-  // `THINNY_REMOTE_ACCESS` has two words. `false` keeps the second ear closed whatever the
-  // settings say: a daemon of test, a copy of a base. `true` opens it even where the settings
-  // closed it: a machine reached by the phone alone, as in a container, has no other console.
-  const remoteWanted = process.env.THINNY_REMOTE_ACCESS;
-  if (options.remoteAccess ?? remoteWanted !== "false") {
-    const settings = orchestrator.db.getSettings();
-    await remote.sync(
-      remoteWanted === "true" ? { remoteAccessEnabled: true, remoteAccessPort: settings.remoteAccessPort } : settings,
-    );
-  }
-
-  const shouldWriteDaemonJson =
-    options.writeDaemonJson ?? process.env.THINNY_WRITE_DAEMON_JSON !== "false";
-
-  if (shouldWriteDaemonJson) {
-    const daemonJsonPath =
-      options.daemonJsonPath ?? join(homedir(), ".thinnytt", "daemon.json");
-    mkdirSync(dirname(daemonJsonPath), { recursive: true });
-    writeFileSync(
-      daemonJsonPath,
-      JSON.stringify(
-        {
-          port: boundPort,
-          hostname,
-          token,
-          hookSecret,
-          pid: process.pid,
-          startedAt,
-        },
-        null,
-        2,
-      ),
-      { encoding: "utf8", mode: 0o600 },
-    );
-    try {
-      chmodSync(daemonJsonPath, 0o600);
-    } catch {
-      // Ignore chmod errors on non-POSIX filesystems
+  try {
+    // `THINNY_REMOTE_ACCESS` has two words. `false` keeps the second ear closed whatever the
+    // settings say: a daemon of test, a copy of a base. `true` opens it even where the settings
+    // closed it: a machine reached by the phone alone, as in a container, has no other console.
+    const remoteWanted = process.env.THINNY_REMOTE_ACCESS;
+    if (options.remoteAccess ?? remoteWanted !== "false") {
+      const settings = orchestrator.db.getSettings();
+      await remote.sync(
+        remoteWanted === "true" ? { remoteAccessEnabled: true, remoteAccessPort: settings.remoteAccessPort } : settings,
+      );
     }
+
+    const shouldWriteDaemonJson =
+      options.writeDaemonJson ?? process.env.THINNY_WRITE_DAEMON_JSON !== "false";
+
+    if (shouldWriteDaemonJson) {
+      const daemonJsonPath =
+        options.daemonJsonPath ?? join(homedir(), ".thinnytt", "daemon.json");
+      mkdirSync(dirname(daemonJsonPath), { recursive: true });
+      writeFileSync(
+        daemonJsonPath,
+        JSON.stringify(
+          {
+            port: boundPort,
+            hostname,
+            token,
+            hookSecret,
+            pid: process.pid,
+            startedAt,
+          },
+          null,
+          2,
+        ),
+        { encoding: "utf8", mode: 0o600 },
+      );
+      try {
+        chmodSync(daemonJsonPath, 0o600);
+      } catch {
+        // Ignore chmod errors on non-POSIX filesystems
+      }
+    }
+  } catch (error) {
+    computerUseSocket?.stop();
+    await remote.stop();
+    server.stop(true);
+    if (ownedOrchestrator) await orchestrator.shutdown();
+    throw error;
   }
+
+  const connectors = new ConnectorsService({
+    orchestrator,
+    jarvis,
+    stores: options.connectorStores ?? memoryConnectorStores(),
+    fetch: options.connectorsFetch,
+    dnsLookup: options.connectorsDnsLookup,
+    idleMs: options.connectorsIdleMs,
+  });
+  orchestrator.hooks.notify = async text => {
+    jarvis.announce(text, { quiet: false });
+    return connectors.notifyText(text);
+  };
+  connectors.start();
+  // What listens from the folders of the projects, and what the daemon launches there.
+  const projectServers = options.projectServers ?? new ProjectServers();
+
+  const unsubscribeEvents = orchestrator.onEvent((event: ServerEvent) => {
+    if (clients.size === 0) return;
+    const serialized = JSON.stringify(event);
+    for (const ws of clients) {
+      try {
+        ws.send(serialized);
+      } catch {
+        clients.delete(ws);
+      }
+    }
+  });
+
+  followUps?.start();
+  ready = true;
 
   // The voice is warm when the page opens, and the drafts of yesterday are gone.
   void tts.prewarm();
@@ -688,13 +725,13 @@ export async function createDaemonServer(
     followUps,
     tts,
     stop: async () => {
+      ready = false;
+      followUps?.stop();
       try {
         await tts.stop();
       } catch (err) {
         console.error("[tts] the engine did not stop cleanly:", err);
       }
-      // Nothing more is told once the daemon stops: what still waits is read by the next one.
-      followUps?.stop();
       unsubscribeEvents();
       for (const ws of clients) {
         try {
@@ -1684,7 +1721,10 @@ async function handleApiRequest(
       if (method === "PUT" && !action) {
         const body = await parseJsonBody(req);
         return jsonResponse(req, {
-          goal: orchestrator.setSessionGoal(id, { objective: body.objective, maxRounds: body.maxRounds }),
+          goal: orchestrator.setSessionGoal(id, {
+            objective: body.objective, maxRounds: body.maxRounds, maxCostUsd: body.maxCostUsd,
+            maxMinutes: body.maxMinutes, verifyCommand: body.verifyCommand,
+          }),
         });
       }
       if (method === "DELETE" && !action) {
@@ -1697,7 +1737,7 @@ async function handleApiRequest(
       }
       if (method === "POST" && action === "resume") {
         const body = await parseJsonBody(req);
-        return jsonResponse(req, { goal: orchestrator.resumeSessionGoal(id, body.maxRounds) });
+        return jsonResponse(req, { goal: orchestrator.resumeSessionGoal(id, body.maxRounds, body) });
       }
       if (method === "POST" && action === "complete") {
         const goal = orchestrator.completeSessionGoal(id);
@@ -1737,9 +1777,53 @@ async function handleApiRequest(
     return jsonResponse(req, spill);
   }
 
-  // Slash commands run without a model turn
-  if (method === "GET" && pathname === "/api/commands") {
-    return jsonResponse(req, { commands: SESSION_COMMANDS });
+  const automation = pathname.match(/^\/api\/(hooks|commands)(?:\/([^/]+))?$/);
+  if (automation) {
+    const [, resource, id] = automation;
+    const db = orchestrator.db;
+    const store = db.automations;
+    const missing = (error: string) => jsonResponse(req, { error }, 404);
+    try {
+      if (resource === "hooks") {
+        if (!id && method === "GET") return jsonResponse(req, { hooks: store.hooks() });
+        if (!id && method === "POST") {
+          const hook = store.saveHook(hookDraft(db, await parseJsonBody(req), "by hand"));
+          return jsonResponse(req, { hook }, 201);
+        }
+        if (id) {
+          const body = method === "PATCH" ? await parseJsonBody(req) : null;
+          const hook = store.hook(id);
+          if (!hook) return missing("Hook not found");
+          if (method === "GET") return jsonResponse(req, { hook, fires: store.fires(id) });
+          if (body) return jsonResponse(req, { hook: store.saveHook(hookDraft(db, body, "by hand", hook)) });
+          if (method === "DELETE") return jsonResponse(req, { hook: store.deleteHook(id) });
+        }
+      } else {
+        if (!id && method === "GET") {
+          const custom = store.commands().map(command => ({ ...command, custom: true, usage: "/" + command.name }));
+          return jsonResponse(req, { commands: [...SESSION_COMMANDS, ...custom] });
+        }
+        if (!id && method === "POST") {
+          const command = store.saveCommand(commandDraft(db, await parseJsonBody(req), "by hand"));
+          return jsonResponse(req, { command }, 201);
+        }
+        if (id === "import" && method === "POST") {
+          const { path } = await parseJsonBody(req);
+          const command = typeof path === "string" && orchestrator.importCommand(path);
+          return command ? jsonResponse(req, { command }, 201) : missing("File not in the inventory");
+        }
+        if (id) {
+          const body = method === "PATCH" ? await parseJsonBody(req) : null;
+          const command = store.command(id);
+          if (!command) return missing("Command not found");
+          if (body) return jsonResponse(req, { command: store.saveCommand(commandDraft(db, body, "by hand", command)) });
+          if (method === "DELETE") return jsonResponse(req, { command: store.deleteCommand(id) });
+        }
+      }
+      return jsonResponse(req, { error: "Unsupported automation operation" }, 405);
+    } catch (error) {
+      return jsonResponse(req, { error: error instanceof Error ? error.message : "Invalid automation" }, 400);
+    }
   }
   const sessionCommandMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/commands$/);
   if (method === "POST" && sessionCommandMatch) {
@@ -1747,7 +1831,10 @@ async function handleApiRequest(
     const body = await parseJsonBody(req);
     const text = typeof body.text === "string" ? body.text : "";
     try {
-      const result = await orchestrator.runSessionCommand(id, text);
+      const skipSkills = Array.isArray(body.skipSkills)
+        ? body.skipSkills.filter((item): item is string => typeof item === "string")
+        : undefined;
+      const result = await orchestrator.runSessionCommand(id, text, skipSkills);
       return jsonResponse(req, result ? { handled: true, ...result } : { handled: false });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to run the command";
@@ -1960,6 +2047,12 @@ async function handleApiRequest(
     return jsonResponse(req, { file });
   }
 
+  if (pathname.startsWith("/api/marketplace/")) {
+    const reply = await marketplaceRoute(orchestrator.marketplace, req, url, () => parseJsonBody(req),
+      () => orchestrator.db.getSettings().agentBinaries.claude || "claude");
+    return jsonResponse(req, reply.body, reply.status);
+  }
+
   // The specialists: what the daemon wrote for the lines of work met so far, and what each tool can
   // start with. The owner reads the list, changes a specialist by hand, writes a new one, or forgets it.
   if (method === "GET" && pathname === "/api/specialists") {
@@ -2030,6 +2123,64 @@ async function handleApiRequest(
       if (unknown !== undefined) return jsonResponse(req, { error: `Unknown skill: ${unknown.trim()}` }, 400);
     }
     return jsonResponse(req, { specialist: orchestrator.db.updateSpecialist(id, patch) });
+  }
+
+  if (pathname === "/api/subagents" && method === "GET") {
+    const subagents = orchestrator.db.listSubagents().map((item) => ({
+      ...item,
+      exported: orchestrator.exportedToolsOf(item),
+    }));
+    return jsonResponse(req, { subagents });
+  }
+
+  if (pathname === "/api/subagents" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const result = typeof body.specialistId === "string"
+      ? orchestrator.subagentFromSpecialist(body.specialistId)
+      : orchestrator.createSubagentByHand(body);
+    return result.ok
+      ? jsonResponse(req, { subagent: result.subagent })
+      : jsonResponse(req, { error: result.error }, 400);
+  }
+
+  if (pathname === "/api/subagents/import" && method === "POST") {
+    const body = await parseJsonBody(req);
+    if (typeof body.path !== "string") return jsonResponse(req, { error: "A file path is required" }, 400);
+    const result = orchestrator.importSubagent(body.path);
+    return result.ok
+      ? jsonResponse(req, { subagent: result.subagent })
+      : jsonResponse(req, { error: result.error }, result.error === "File not in the inventory" ? 404 : 400);
+  }
+
+  const subagentMatch = pathname.match(/^\/api\/subagents\/([^/]+)$/);
+  if (subagentMatch && (method === "PATCH" || method === "DELETE")) {
+    const id = decodeURIComponent(subagentMatch[1]!);
+    if (!orchestrator.db.getSubagent(id)) return jsonResponse(req, { error: "Subagent not found" }, 404);
+    const patch = method === "DELETE" ? { available: false } : await parseJsonBody(req);
+    try {
+      return jsonResponse(req, { subagent: orchestrator.updateSubagent(id, patch) });
+    } catch (error) {
+      return jsonResponse(req, { error: (error as Error).message }, 400);
+    }
+  }
+
+  const subagentExportMatch = pathname.match(/^\/api\/subagents\/([^/]+)\/export(?:\/([^/]+))?$/);
+  if (subagentExportMatch && (
+    (method === "POST" && !subagentExportMatch[2]) || (method === "DELETE" && subagentExportMatch[2])
+  )) {
+    const tool = method === "POST" ? (await parseJsonBody(req)).tool : decodeURIComponent(subagentExportMatch[2]!);
+    if (!isSubagentExportTool(tool)) return jsonResponse(req, { error: "Unknown export tool" }, 400);
+    const id = decodeURIComponent(subagentExportMatch[1]!);
+    try {
+      const result = method === "POST"
+        ? orchestrator.exportSubagent(id, tool)
+        : orchestrator.removeSubagentExport(id, tool);
+      return result
+        ? jsonResponse(req, result)
+        : jsonResponse(req, { error: "Subagent not found" }, 404);
+    } catch {
+      return jsonResponse(req, { error: "Could not update the agent definition file" }, 409);
+    }
   }
 
   // Key of the assistant: kept in the Keychain. The daemon says whether one is saved, never
@@ -2295,6 +2446,14 @@ async function handleApiRequest(
     }
   }
 
+  const skillPromoteMatch = pathname.match(/^\/api\/assistant\/skills\/([^/]+)\/promote$/);
+  if (method === "POST" && skillPromoteMatch) {
+    const result = orchestrator.promoteLearnedSkill(decodeURIComponent(skillPromoteMatch[1]!));
+    return result.ok
+      ? jsonResponse(req, { skill: result.skill, installed: result.saved })
+      : jsonResponse(req, { error: result.error }, result.notFound ? 404 : 400);
+  }
+
   const skillRollbackMatch = pathname.match(/^\/api\/assistant\/skills\/([^/]+)\/rollback$/);
   if (method === "POST" && skillRollbackMatch) {
     const id = decodeURIComponent(skillRollbackMatch[1]!);
@@ -2425,6 +2584,12 @@ async function handleApiRequest(
 
   if (method === "PATCH" && pathname === "/api/settings") {
     const body = (await parseJsonBody(req)) as Partial<ThinnySettings>;
+    if ("hooksEnabled" in body && typeof body.hooksEnabled !== "boolean") {
+      return jsonResponse(req, { error: "Invalid hooks switch" }, 400);
+    }
+    if ("subagentContextMode" in body && body.subagentContextMode !== "all" && body.subagentContextMode !== "delegated") {
+      return jsonResponse(req, { error: "Invalid subagent context mode" }, 400);
+    }
     if (typeof body.jarvisBaseUrl === "string" && body.jarvisBaseUrl.trim().length > 0) {
       try {
         validateOutboundLlmUrl(body.jarvisBaseUrl);

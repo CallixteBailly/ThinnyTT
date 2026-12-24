@@ -122,10 +122,14 @@ describe("the settings page", () => {
   test("is a view with one page per job, not a box with a save button", () => {
     for (const tab of SETTINGS_TABS) {
       const html = render(tab);
-      // A column of seventeen pages, as T3 Code and Paseo have theirs: not a row of tabs.
-      expect(column(html).match(/<button /g)).toHaveLength(17);
-      expect(html).not.toContain("<form");
-      expect(html).not.toContain('type="submit"');
+      // A column of pages, as T3 Code and Paseo have theirs: not a row of tabs.
+      expect(column(html).match(/<button /g)).toHaveLength(SETTINGS_TABS.length);
+      if (tab === "marketplace") {
+        expect(html.match(/<form class="mk-actions"/g)).toHaveLength(2);
+      } else {
+        expect(html).not.toContain("<form");
+        expect(html).not.toContain('type="submit"');
+      }
       expect(html).not.toContain("modal");
       expect(html).not.toContain('role="tablist"');
     }
@@ -145,6 +149,8 @@ describe("the settings page", () => {
       "Agents",
       "Skills",
       "Inventory",
+      "Marketplace",
+      "Automations",
       "Projects",
       "Plugins",
       "Mac control",

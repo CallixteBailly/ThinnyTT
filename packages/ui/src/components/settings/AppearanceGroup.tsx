@@ -1,9 +1,21 @@
-import React, { useId, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import type { ColorScheme, ConsoleTheme } from "@thinnytt/shared";
-import { useLang } from "../../i18n";
+import React, { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  AVATARS,
+  avatarClipName,
+  avatarName,
+  avatarSpec,
+  normalizeAvatarId,
+  type AvatarId,
+  type ColorScheme,
+  type ConsoleTheme,
+  type SlimeMood,
+} from "@thinnytt/shared";
+import { useLang, useT } from "../../i18n";
 import type { SettingsStringKey } from "../../settingsStrings";
 import { CONSOLE_THEME_LIST, SCHEMES, appearanceOf } from "../../theme";
 import { consoleThemeName } from "../../themeNames";
+import { CHIBI_STATES, chibiMoodKey } from "../../chibiMood";
+import { Chibi } from "../Chibi";
 import { SettingGroup, SettingRow, useSettings, useStr } from "./primitives";
 
 /* The themes of each appearance, in the order of the galleries. */
@@ -123,9 +135,130 @@ const ThemeGallery: React.FC<GalleryProps> = ({ label, description, themes, valu
 };
 
 /**
+ * The chibis, one card each: the frame and the name are those of a theme (the same card, read the
+ * same way), and the picture is the figure at rest on the surface of the console, decorative as
+ * the picture of a theme. The cards are radios, as the themes are; the chosen one is said under
+ * its name.
+ */
+const ChibiGallery: React.FC<{ value: AvatarId; onPick: (avatar: AvatarId) => void }> = ({ value, onPick }) => {
+  const s = useStr();
+  const lang = useLang();
+  const labelId = useId();
+  const groupId = useId();
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const next = galleryStep(event.key, AVATARS.findIndex((avatar) => avatar.id === value), AVATARS.length);
+    if (next === null) return;
+    event.preventDefault();
+    const avatar = AVATARS[next]!;
+    onPick(avatar.id);
+    document.getElementById(`${groupId}-${avatar.id}`)?.focus();
+  };
+
+  return (
+    <div className="set-row is-gallery">
+      <div className="set-row-text">
+        <span className="set-row-label" id={labelId}>
+          {s("chibiLabel")}
+        </span>
+        <p className="set-row-desc">{s("chibiDesc")}</p>
+        <p className="set-row-note">{s("chibiCredit")}</p>
+      </div>
+      <div className="theme-gallery" role="radiogroup" aria-labelledby={labelId} onKeyDown={onKeyDown}>
+        {AVATARS.map((avatar) => {
+          const selected = avatar.id === value;
+          const name = avatarName(avatar.id, lang);
+          return (
+            <button
+              key={avatar.id}
+              id={`${groupId}-${avatar.id}`}
+              type="button"
+              role="radio"
+              className="theme-card"
+              aria-checked={selected}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onPick(avatar.id)}
+            >
+              <span className="theme-card-frame">
+                <span className="chibi-card-picture">
+                  {/* Decorative as the picture of a theme: the name under it is what the card is called. */}
+                  <Chibi avatar={avatar.id} mood="idle" size={64} />
+                </span>
+              </span>
+              <span className="theme-card-name">{name}</span>
+              <span className="theme-card-state">{selected ? s("chibiChosen") : ""}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * The chibi chosen, at the size of a stamp: a button a state, which shows the chibi as it is in
+ * that state, and a button a clip, which plays that gesture here. The same play on the desktop,
+ * from the menu of the chibi and on their own as things happen. The buttons stand under the
+ * description, the figure alone on the track of the row.
+ */
+const ChibiPreview: React.FC<{ avatar: AvatarId }> = ({ avatar }) => {
+  const s = useStr();
+  const lang = useLang();
+  const t = useT();
+  const { clips } = avatarSpec(avatar);
+  const [shown, setShown] = useState<SlimeMood>("idle");
+  // The clip asked for and a count of asks: the count changes at each click, so one clip can be
+  // asked again as soon as it ended.
+  const [asked, setAsked] = useState<{ clip: string; count: number } | null>(null);
+  return (
+    <SettingRow
+      label={s("chibiAnimationsLabel")}
+      description={s("chibiAnimationsDesc")}
+      wide
+      foot={
+        <div className="chibi-play">
+          <div className="seg chibi-states" role="group" aria-label={s("chibiStatesLabel")}>
+            {CHIBI_STATES.map((mood) => (
+              <button
+                key={mood}
+                type="button"
+                className={`seg-btn${shown === mood ? " is-on" : ""}`}
+                aria-pressed={shown === mood}
+                onClick={() => setShown(mood)}
+              >
+                {t(chibiMoodKey[mood])}
+              </button>
+            ))}
+          </div>
+          <div className="chibi-clips" role="group" aria-label={s("chibiAnimationsLabel")}>
+            {clips.map((clip) => (
+              <button key={clip} type="button" className="btn btn-sm" onClick={() => setAsked({ clip, count: (asked?.count ?? 0) + 1 })}>
+                {avatarClipName(clip, lang, avatar)}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+    >
+      <Chibi
+        avatar={avatar}
+        mood={shown}
+        size={88}
+        label={avatarName(avatar, lang)}
+        live
+        clip={asked?.clip ?? null}
+        play={asked?.count ?? 0}
+        onClipEnd={() => setAsked(null)}
+      />
+    </SettingRow>
+  );
+};
+
+/**
  * The colours of the console: a scheme (follow the Mac, stay light, stay dark) and one theme for
  * each appearance. Each theme is shown by a picture drawn with its own tokens, so the reader sees
- * the console as it will be. A change applies at once, to the whole page.
+ * the console as it will be. Then the chibi, the character of the desktop and of the window. A
+ * change applies at once, to the whole page and to the chibi of the desktop.
  */
 export const AppearanceGroup: React.FC = () => {
   const s = useStr();
@@ -169,6 +302,8 @@ export const AppearanceGroup: React.FC = () => {
         inUse={darkInUse}
         onPick={(theme) => void change({ themeDark: theme })}
       />
+      <ChibiGallery value={normalizeAvatarId(settings.avatar)} onPick={(avatar) => void change({ avatar })} />
+      <ChibiPreview avatar={normalizeAvatarId(settings.avatar)} />
     </SettingGroup>
   );
 };

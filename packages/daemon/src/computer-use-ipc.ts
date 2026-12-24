@@ -14,6 +14,7 @@ export interface ComputerUseIpcRequest {
   id: number;
   action?: unknown;
   batch?: unknown;
+  thinnyTool?: { name: string; args?: Record<string, unknown> };
 }
 
 export interface ComputerUseIpcReply {
@@ -22,6 +23,11 @@ export interface ComputerUseIpcReply {
   result?: unknown;
   error?: string;
 }
+
+export type ThinnyToolExecutor = (
+  name: string,
+  args: Record<string, unknown>,
+) => Promise<ComputerUseIpcOutcome>;
 
 export interface ComputerUseIpcOutcome {
   ok: boolean;
@@ -48,11 +54,24 @@ const BATCH_TIMEOUT_MS = 300_000;
 export async function runComputerUseIpcRequest(
   request: unknown,
   service: ComputerUseExecutor,
+  thinny?: ThinnyToolExecutor,
+  computerUseEnabled = true,
 ): Promise<ComputerUseIpcOutcome> {
   if (!request || typeof request !== "object" || Array.isArray(request)) {
     return { ok: false, error: "Malformed Computer Use request" };
   }
   const record = request as Record<string, unknown>;
+  if (record.thinnyTool !== undefined) {
+    const call = record.thinnyTool;
+    if (!call || typeof call !== "object" || Array.isArray(call)) return { ok: false, error: "Malformed ThinnyTT tool call" };
+    const { name, args } = call as Record<string, unknown>;
+    if (typeof name !== "string" || !name.trim() ||
+        (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args)))) {
+      return { ok: false, error: "Malformed ThinnyTT tool call" };
+    }
+    return thinny ? thinny(name, (args ?? {}) as Record<string, unknown>) : { ok: false, error: "No ThinnyTT tool on this socket" };
+  }
+  if (!computerUseEnabled) return { ok: false, error: "Computer Use is disabled in Settings" };
   if (record.batch !== undefined && record.batch !== null) {
     if (typeof record.batch !== "object" || Array.isArray(record.batch)) {
       return { ok: false, error: "Malformed Computer Use batch" };
@@ -100,6 +119,7 @@ export function computerUseMcpCommand(socketPath: string): { name: string; comma
 
 interface ConnState {
   buffer: string;
+  decoder: TextDecoder;
 }
 
 interface LineWriter {
@@ -121,7 +141,17 @@ export class ComputerUseSocketServer {
   private readonly path: string;
   private readonly service: ComputerUseExecutor;
 
-  constructor(options: { path: string; service: ComputerUseExecutor }) {
+  private readonly thinny: ThinnyToolExecutor | undefined;
+  private readonly computerUseEnabled: () => boolean;
+
+  constructor(options: {
+    path: string;
+    service: ComputerUseExecutor;
+    thinny?: ThinnyToolExecutor;
+    computerUseEnabled?: () => boolean;
+  }) {
+    this.computerUseEnabled = options.computerUseEnabled ?? (() => true);
+    this.thinny = options.thinny;
     this.path = options.path;
     this.service = options.service;
   }
@@ -168,7 +198,7 @@ export class ComputerUseSocketServer {
       unix: this.path,
       socket: {
         open: (socket) => {
-          socket.data = { buffer: "" };
+          socket.data = { buffer: "", decoder: new TextDecoder() };
         },
         data: (socket, chunk) => this.onData(socket, chunk),
         error: (_socket, error) => {
@@ -181,7 +211,7 @@ export class ComputerUseSocketServer {
 
   private onData(socket: SocketReader & LineWriter, chunk: Buffer | string): void {
     const state = socket.data;
-    state.buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    state.buffer += typeof chunk === "string" ? chunk : state.decoder.decode(chunk, { stream: true });
     let newline = state.buffer.indexOf("\n");
     while (newline !== -1) {
       const line = state.buffer.slice(0, newline).trim();
@@ -204,7 +234,7 @@ export class ComputerUseSocketServer {
       request = null;
     }
     try {
-      outcome = await runComputerUseIpcRequest(request, this.service);
+      outcome = await runComputerUseIpcRequest(request, this.service, this.thinny, this.computerUseEnabled());
     } catch (err) {
       outcome = { ok: false, error: err instanceof Error ? err.message : "Computer Use request failed" };
     }
@@ -223,12 +253,14 @@ let requestCounter = 0;
  * call opens a connection, writes one JSON line and reads one back.
  */
 export function requestComputerUse(
-  options: { path: string; action?: unknown; batch?: unknown; timeoutMs?: number },
+  options: Omit<ComputerUseIpcRequest, "id"> & { path: string; timeoutMs?: number },
 ): Promise<ComputerUseIpcReply> {
   const id = ++requestCounter;
   const timeoutMs = options.timeoutMs ?? (options.batch !== undefined ? BATCH_TIMEOUT_MS : ACTION_TIMEOUT_MS);
   return new Promise((resolvePromise, reject) => {
     let settled = false;
+    let buffer = "";
+    const decoder = new TextDecoder();
     let client: { end(): void } | null = null;
     const fail = (message: string): void => {
       if (settled) return;
@@ -244,14 +276,14 @@ export function requestComputerUse(
       unix: options.path,
       socket: {
         data: (_socket, chunk) => {
-          const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
-          const newline = text.indexOf("\n");
+          buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+          const newline = buffer.indexOf("\n");
           if (newline === -1 || settled) return;
           settled = true;
           clearTimeout(timer);
           client?.end();
           try {
-            resolvePromise(JSON.parse(text.slice(0, newline)) as ComputerUseIpcReply);
+            resolvePromise(JSON.parse(buffer.slice(0, newline)) as ComputerUseIpcReply);
           } catch {
             reject(new Error("ThinnyTT sent an unreadable Computer Use reply"));
           }
@@ -262,7 +294,7 @@ export function requestComputerUse(
     }).then(
       (socket) => {
         client = socket;
-        socket.write(JSON.stringify({ id, action: options.action, batch: options.batch }) + "\n");
+        socket.write(JSON.stringify({ id, action: options.action, batch: options.batch, thinnyTool: options.thinnyTool }) + "\n");
       },
       (err: Error) => {
         fail(`Cannot reach the ThinnyTT daemon on its Computer Use socket (${err.message}). Is ThinnyTT running?`);

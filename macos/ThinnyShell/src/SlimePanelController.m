@@ -1,5 +1,7 @@
 #import "SlimePanelController.h"
 #import "SlimeCanvasView.h"
+#import "ThinnyChibi.h"
+#import "ThinnyChibiArt.h"
 #import "ThinnyConsolePalette.h"
 #import "ThinnyQuickButton.h"
 #import "ThinnyQuickView.h"
@@ -1211,6 +1213,8 @@ static void QVAnimate(void) {
 
 - (void)updateSettings:(ThinnySettingsState *)settings {
     self.currentSettings = settings ?: [ThinnySettingsState defaultSettings];
+    // The chibi shown follows the setting; an unknown one is the Slime.
+    self.slimeView.chibi = ThinnyChibiIdentifier(settings.avatar);
     [self requestLayout];
 }
 
@@ -1337,6 +1341,20 @@ static void QVAnimate(void) {
     }
 }
 
+- (void)onContextChooseChibi:(NSMenuItem *)sender {
+    if ([self.delegate respondsToSelector:@selector(slimePanel:didRequestAvatar:)]) {
+        [self.delegate slimePanel:self didRequestAvatar:sender.representedObject];
+    }
+}
+
+- (void)onContextPlayClip:(NSMenuItem *)sender {
+    [self playClip:sender.representedObject];
+}
+
+- (void)playClip:(NSString *)clip {
+    [self.slimeView playClip:clip];
+}
+
 #pragma mark - NSTextFieldDelegate
 
 - (void)controlTextDidBeginEditing:(NSNotification *)notification {
@@ -1400,6 +1418,15 @@ static void QVAnimate(void) {
                                                keyEquivalent:@""];
     langItem.target = self;
     [menu addItem:langItem];
+
+    // The chibi and its clips: a line a chibi (its figure, or its mark), a line a clip of the chibi shown.
+    NSMenuItem *chibiItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiWord() action:nil keyEquivalent:@""];
+    chibiItem.submenu = ThinnyChibiChooseMenu(self.slimeView.chibi, self, @selector(onContextChooseChibi:));
+    [menu addItem:chibiItem];
+
+    NSMenuItem *animationItem = [[NSMenuItem alloc] initWithTitle:ThinnyChibiAnimationWord() action:nil keyEquivalent:@""];
+    animationItem.submenu = ThinnyChibiClipMenu(self.slimeView.chibi, self, @selector(onContextPlayClip:));
+    [menu addItem:animationItem];
 
     NSMenuItem *syncItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextSync)
                                                       action:@selector(onContextSyncSessions:)

@@ -59,8 +59,10 @@ describe("The colours of the console on the page Apparence", () => {
 
   test("show the four light themes and the five dark ones, each by a picture of its own theme", () => {
     const html = render();
-    expect((html.match(/role="radio"/g) ?? []).length).toBe(9);
-    expect((html.match(/role="radiogroup"/g) ?? []).length).toBe(2);
+    // The themes alone: under them the ten chibis are radios of their own gallery.
+    const themes = html.slice(0, html.indexOf(">Chibi<"));
+    expect((themes.match(/role="radio"/g) ?? []).length).toBe(9);
+    expect((themes.match(/role="radiogroup"/g) ?? []).length).toBe(2);
     const light = html.slice(html.indexOf("Thème en clair"), html.indexOf("Thème en sombre"));
     const dark = html.slice(html.indexOf("Thème en sombre"));
     for (const name of ["Clair", "Sépia", "Glacier", "Menthe"]) expect(light).toContain(">" + name + "<");
@@ -82,7 +84,8 @@ describe("The colours of the console on the page Apparence", () => {
     const html = render("fr", { colorScheme: "dark", themeLight: "mint", themeDark: "night" });
     expect(card(html, "mint")).toMatch(/aria-checked="true"/);
     expect(card(html, "night")).toMatch(/aria-checked="true"/);
-    expect((html.match(/aria-checked="true"/g) ?? []).length).toBe(2);
+    // The two themes and the chibi: the Slime by default.
+    expect((html.match(/aria-checked="true"/g) ?? []).length).toBe(3);
     // A fixed scheme wears the theme chosen for its appearance, and that one alone: the theme
     // of the page that renders is nothing to the reader.
     expect(card(html, "night")).toContain(">En usage<");
@@ -104,7 +107,8 @@ describe("The colours of the console on the page Apparence", () => {
 
   test("name each gallery for what reads the page", () => {
     const html = render();
-    expect((html.match(/role="radiogroup" aria-labelledby="/g) ?? []).length).toBe(2);
+    // Two galleries of themes and one of chibis.
+    expect((html.match(/role="radiogroup" aria-labelledby="/g) ?? []).length).toBe(3);
     expect(html).toContain(">Thème en clair<");
     expect(html).toContain(">Le thème de la console quand elle est en clair.<");
     expect(html).toContain(">Thème en sombre<");

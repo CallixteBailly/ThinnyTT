@@ -1,3 +1,6 @@
+import { normalizeGoalCap, normalizeGoalMaxRounds } from "./harness";
+import { AutomationDatabase } from "./automation-db";
+import { MarketplaceDatabase } from "./marketplace-db";
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -33,6 +36,7 @@ import {
   type RemoteDevice,
   type SessionDiagnosis,
   normalizeAssistantName,
+  normalizeAvatarId,
   normalizeByokCustomProviders,
   normalizeClockTime,
   normalizeColorScheme,
@@ -76,6 +80,9 @@ import {
   type SessionStatus,
   type SessionTitleSource,
   type SpecialistAgent,
+  type SubagentDefinition,
+  type SubagentDraft,
+  type SubagentPatch,
   type SpecialistState,
   type StageModels,
   type SubagentSummary,
@@ -195,6 +202,7 @@ interface SessionRow {
   diagnosis_json: string | null;
   parent_native_id: string | null;
   parent_session_id: string | null;
+  hook_depth: number;
   subagent_type: string | null;
   subagent_task: string | null;
   created_at: string;
@@ -238,6 +246,11 @@ interface SessionGoalRow {
   blocked_message: string | null;
   rounds_started: number;
   max_rounds: number;
+  verify_command: string | null;
+  max_cost_usd: number | null;
+  max_minutes: number | null;
+  started_at: string | null;
+  requires_cost_telemetry: number;
   created_at: string;
   updated_at: string;
 }
@@ -262,6 +275,7 @@ interface ScheduleRow {
   project_id: string | null;
   cwd: string | null;
   timing_json: string;
+  goal_json: string | null;
   target: string;
   enabled: number;
   only_when_changed?: number | null;
@@ -537,6 +551,7 @@ function mapSessionRow(row: SessionRow): SessionRecord {
     specialistId: row.specialist_id ?? null,
     parentNativeId: row.parent_native_id ?? null,
     parentSessionId: row.parent_session_id ?? null,
+    hookDepth: row.hook_depth ?? 0,
     subagentType: row.subagent_type ?? null,
     subagentTask: row.subagent_task ?? null,
     diagnosis: readDiagnosis(row.diagnosis_json),
@@ -651,6 +666,11 @@ function mapGoalRow(row: SessionGoalRow): SessionGoal {
       row.blocked_code && row.blocked_message ? { code: row.blocked_code, message: row.blocked_message } : null,
     roundsStarted: row.rounds_started,
     maxRounds: row.max_rounds,
+    verifyCommand: row.verify_command,
+    maxCostUsd: row.max_cost_usd,
+    maxMinutes: row.max_minutes,
+    startedAt: row.started_at,
+    requiresCostTelemetry: row.requires_cost_telemetry === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -669,6 +689,12 @@ function mapUsageRow(row: TurnUsageRow): TurnUsage {
 }
 
 function mapScheduleRow(row: ScheduleRow): ScheduleRecord {
+  let goal: ScheduleRecord["goal"] = null;
+  try {
+    if (row.goal_json) goal = JSON.parse(row.goal_json) as ScheduleRecord["goal"];
+  } catch {
+    // An older or invalid goal payload leaves the schedule available.
+  }
   let timing: ScheduleTiming = { kind: "daily", time: "09:00" };
   try {
     timing = JSON.parse(row.timing_json) as ScheduleTiming;
@@ -683,6 +709,7 @@ function mapScheduleRow(row: ScheduleRow): ScheduleRecord {
     projectId: row.project_id,
     cwd: row.cwd,
     timing,
+    ...(goal ? { goal } : {}),
     target: row.target === "new" ? "new" : "reuse",
     enabled: row.enabled === 1,
     ...(row.only_when_changed === 1 ? { onlyWhenChanged: true } : {}),
@@ -976,6 +1003,28 @@ interface SpecialistRow {
 /** A column of names stored as a JSON array; anything else reads as none. */
 const readNameList = readPinnedSkills;
 
+type SubagentRow = Omit<SubagentDefinition, "tools" | "skills" | "available" | "retiredAt" | "createdAt" | "updatedAt"> & {
+  tools_json: string;
+  skills_json: string;
+  available: number;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapSubagentRow(row: SubagentRow): SubagentDefinition {
+  const { tools_json, skills_json, available, retired_at, created_at, updated_at, ...definition } = row;
+  return {
+    ...definition,
+    tools: JSON.parse(tools_json),
+    skills: JSON.parse(skills_json),
+    available: Boolean(available),
+    retiredAt: retired_at,
+    createdAt: created_at,
+    updatedAt: updated_at,
+  };
+}
+
 function mapSpecialistRow(row: SpecialistRow): SpecialistAgent {
   const tier = row.tier as AgentTier;
   return {
@@ -1023,6 +1072,8 @@ export class ThinnyDatabase {
   // since linkSubagents answers nothing for a link it did not write itself.
   private readonly relinkedMothers = new Set<string>();
   public readonly dbPath: string;
+  public readonly marketplace: MarketplaceDatabase;
+  public readonly automations: AutomationDatabase;
 
   constructor(dbPath: string = getDefaultDbPath()) {
     this.dbPath = dbPath;
@@ -1032,10 +1083,13 @@ export class ThinnyDatabase {
     this.db = new Database(dbPath, { create: true });
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA synchronous = NORMAL;");
+    this.marketplace = new MarketplaceDatabase(this.db);
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.initSchema();
     this.initProjectColumns();
     this.initSubagentColumns();
+    this.automations = new AutomationDatabase(this.db);
+    this.initGoalColumns();
     this.initTurnUsageSurvivesDelete();
   }
 
@@ -1313,6 +1367,22 @@ export class ThinnyDatabase {
         last_used_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS subagents (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        instructions TEXT NOT NULL DEFAULT '',
+        tools_json TEXT NOT NULL DEFAULT '[]',
+        model TEXT NOT NULL DEFAULT '',
+        skills_json TEXT NOT NULL DEFAULT '[]',
+        source TEXT NOT NULL DEFAULT '',
+        available INTEGER NOT NULL DEFAULT 1,
+        retired_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS specialists (
         id TEXT PRIMARY KEY,
         slug TEXT NOT NULL UNIQUE,
@@ -1565,6 +1635,18 @@ export class ThinnyDatabase {
     this.db
       .query("CREATE INDEX IF NOT EXISTS idx_assistant_facts_project ON assistant_facts (project_id, updated_at DESC)")
       .run();
+  }
+
+  /** Adds the optional goal and schedule fields to existing databases. */
+  private initGoalColumns(): void {
+    const goals = new Set(this.db.query<{ name: string }, []>("PRAGMA table_info(session_goals)").all().map(({ name }) => name));
+    if (!goals.has("verify_command")) this.db.exec("ALTER TABLE session_goals ADD COLUMN verify_command TEXT");
+    if (!goals.has("max_cost_usd")) this.db.exec("ALTER TABLE session_goals ADD COLUMN max_cost_usd REAL");
+    if (!goals.has("max_minutes")) this.db.exec("ALTER TABLE session_goals ADD COLUMN max_minutes INTEGER");
+    if (!goals.has("started_at")) this.db.exec("ALTER TABLE session_goals ADD COLUMN started_at TEXT");
+    if (!goals.has("requires_cost_telemetry")) this.db.exec("ALTER TABLE session_goals ADD COLUMN requires_cost_telemetry INTEGER NOT NULL DEFAULT 0");
+    const schedules = this.db.query<{ name: string }, []>("PRAGMA table_info(schedules)").all();
+    if (!schedules.some(({ name }) => name === "goal_json")) this.db.exec("ALTER TABLE schedules ADD COLUMN goal_json TEXT");
   }
 
   /**
@@ -2851,7 +2933,7 @@ export class ThinnyDatabase {
   public upsertSessionGoal(goal: SessionGoal): void {
     this.db
       .query(
-        "INSERT INTO session_goals (id, session_id, objective, phase, blocked_code, blocked_message, rounds_started, max_rounds, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET objective = excluded.objective, phase = excluded.phase, blocked_code = excluded.blocked_code, blocked_message = excluded.blocked_message, rounds_started = excluded.rounds_started, max_rounds = excluded.max_rounds, updated_at = excluded.updated_at",
+        "INSERT INTO session_goals (id, session_id, objective, phase, blocked_code, blocked_message, rounds_started, max_rounds, verify_command, max_cost_usd, max_minutes, started_at, requires_cost_telemetry, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET objective = excluded.objective, phase = excluded.phase, blocked_code = excluded.blocked_code, blocked_message = excluded.blocked_message, rounds_started = excluded.rounds_started, max_rounds = excluded.max_rounds, verify_command = excluded.verify_command, max_cost_usd = excluded.max_cost_usd, max_minutes = excluded.max_minutes, started_at = excluded.started_at, requires_cost_telemetry = excluded.requires_cost_telemetry, updated_at = excluded.updated_at",
       )
       .run(
         goal.id,
@@ -2862,9 +2944,20 @@ export class ThinnyDatabase {
         goal.blockedReason?.message ?? null,
         goal.roundsStarted,
         goal.maxRounds,
+        goal.verifyCommand ?? null,
+        goal.maxCostUsd ?? null,
+        goal.maxMinutes ?? null,
+        goal.startedAt ?? null,
+        goal.requiresCostTelemetry ? 1 : 0,
         goal.createdAt,
         goal.updatedAt,
       );
+  }
+
+  public costUsdSince(sessionId: string, since: string): number {
+    return this.db.query<{ cost: number }, [string, string]>(
+      "SELECT ROUND(COALESCE(SUM(cost_usd), 0), 6) AS cost FROM turn_usage WHERE session_id = ? AND created_at >= ?",
+    ).get(sessionId, since)?.cost ?? 0;
   }
 
   public deleteSessionGoal(sessionId: string): boolean {
@@ -3660,6 +3753,7 @@ export class ThinnyDatabase {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        subagentContextMode: parsed.subagentContextMode === "delegated" ? "delegated" : "all",
         telegramChats: Array.isArray(parsed.telegramChats)
           ? parsed.telegramChats.filter((id): id is number => typeof id === "number" && Number.isInteger(id))
           : [...DEFAULT_SETTINGS.telegramChats],
@@ -3711,6 +3805,9 @@ export class ThinnyDatabase {
     };
     // The name is stored clean whatever the caller sent (menu, panel, raw API call).
     merged.assistantName = normalizeAssistantName(merged.assistantName);
+    if (patch.subagentContextMode !== "all" && patch.subagentContextMode !== "delegated") {
+      merged.subagentContextMode = current.subagentContextMode;
+    }
     // The providers added by hand are kept as the page knows them. A patch that names them
     // replaces the list; one that does not keeps it, with the endpoint kept before the list existed.
     // A patch of that endpoint alone changes nothing once the list holds its provider: the address
@@ -3725,6 +3822,8 @@ export class ThinnyDatabase {
     // An unknown theme falls back to the default one.
     merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
     merged.experienceMode = normalizeExperienceMode(merged.experienceMode);
+    // An unknown chibi falls back to the Slime.
+    merged.avatar = normalizeAvatarId(merged.avatar);
     // An unknown theme of the console falls back to the one of its scheme.
     merged.colorScheme = normalizeColorScheme(merged.colorScheme);
     merged.themeDark = normalizeConsoleTheme(merged.themeDark, DEFAULT_SETTINGS.themeDark);
@@ -3735,6 +3834,9 @@ export class ThinnyDatabase {
       typeof merged.monthlyBudgetUsd === "number" && Number.isFinite(merged.monthlyBudgetUsd) && merged.monthlyBudgetUsd > 0
         ? Math.round(merged.monthlyBudgetUsd * 100) / 100
         : null;
+    merged.goalMaxRounds = normalizeGoalMaxRounds(merged.goalMaxRounds);
+    merged.goalMaxCostUsd = normalizeGoalCap(merged.goalMaxCostUsd, 100) ?? DEFAULT_SETTINGS.goalMaxCostUsd;
+    merged.goalMaxMinutes = normalizeGoalCap(merged.goalMaxMinutes) ?? DEFAULT_SETTINGS.goalMaxMinutes;
     merged.taskCheckInUsd =
       typeof merged.taskCheckInUsd === "number" && Number.isFinite(merged.taskCheckInUsd) && merged.taskCheckInUsd > 0
         ? Math.round(merged.taskCheckInUsd * 100) / 100
@@ -3743,6 +3845,7 @@ export class ThinnyDatabase {
     // On unless the owner switched it off.
     merged.projectMemory = merged.projectMemory !== false;
     merged.autoCompactPercent = normalizeAutoCompactPercent(merged.autoCompactPercent);
+    merged.hooksEnabled = merged.hooksEnabled !== false;
     merged.turnIdleTimeoutMinutes = normalizeTurnIdleTimeoutMinutes(merged.turnIdleTimeoutMinutes);
     // On unless the owner switched it off.
     merged.autoRetryFailedTurns = merged.autoRetryFailedTurns !== false;
@@ -3840,7 +3943,7 @@ export class ThinnyDatabase {
   public upsertSchedule(schedule: ScheduleRecord): void {
     this.db
       .query(
-        "INSERT INTO schedules (id, title, prompt, agent_type, project_id, cwd, timing_json, target, enabled, only_when_changed, last_output_hash, session_id, last_run_at, next_run_at, run_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+        "INSERT INTO schedules (id, title, prompt, agent_type, project_id, cwd, timing_json, goal_json, target, enabled, only_when_changed, last_output_hash, session_id, last_run_at, next_run_at, run_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
       )
       .run(
         schedule.id,
@@ -3850,6 +3953,7 @@ export class ThinnyDatabase {
         schedule.projectId,
         schedule.cwd,
         JSON.stringify(schedule.timing),
+        schedule.goal ? JSON.stringify(schedule.goal) : null,
         schedule.target,
         schedule.enabled ? 1 : 0,
         schedule.onlyWhenChanged ? 1 : 0,
@@ -3863,7 +3967,7 @@ export class ThinnyDatabase {
       );
     this.db
       .query(
-        "UPDATE schedules SET title = ?, prompt = ?, agent_type = ?, project_id = ?, cwd = ?, timing_json = ?, target = ?, enabled = ?, only_when_changed = ?, last_output_hash = ?, session_id = ?, last_run_at = ?, next_run_at = ?, run_count = ?, updated_at = ? WHERE id = ?",
+        "UPDATE schedules SET title = ?, prompt = ?, agent_type = ?, project_id = ?, cwd = ?, timing_json = ?, goal_json = ?, target = ?, enabled = ?, only_when_changed = ?, last_output_hash = ?, session_id = ?, last_run_at = ?, next_run_at = ?, run_count = ?, updated_at = ? WHERE id = ?",
       )
       .run(
         schedule.title,
@@ -3872,6 +3976,7 @@ export class ThinnyDatabase {
         schedule.projectId,
         schedule.cwd,
         JSON.stringify(schedule.timing),
+        schedule.goal ? JSON.stringify(schedule.goal) : null,
         schedule.target,
         schedule.enabled ? 1 : 0,
         schedule.onlyWhenChanged ? 1 : 0,
@@ -3974,6 +4079,47 @@ export class ThinnyDatabase {
   // A specialist is a record: what it is lives here, and the orchestrator invokes it by briefing an order with it.
 
   /** The specialists, the most recently invoked first; the forgotten ones only when asked for. */
+  public listSubagents(): SubagentDefinition[] {
+    return this.db.query<SubagentRow, []>("SELECT * FROM subagents ORDER BY name COLLATE NOCASE, slug").all().map(mapSubagentRow);
+  }
+
+  public getSubagent(id: string): SubagentDefinition | null {
+    const row = this.db.query<SubagentRow, [string]>("SELECT * FROM subagents WHERE id = ?").get(id);
+    return row ? mapSubagentRow(row) : null;
+  }
+
+  public findSubagentBySlug(slug: string): SubagentDefinition | null {
+    const row = this.db.query<SubagentRow, [string]>("SELECT * FROM subagents WHERE slug = ?").get(slug);
+    return row ? mapSubagentRow(row) : null;
+  }
+
+  public createSubagent(input: SubagentDraft & { slug: string; source?: string }): SubagentDefinition {
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    this.db.query(`
+      INSERT INTO subagents (id, slug, name, description, instructions, tools_json, model, skills_json, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, input.slug, input.name, input.description ?? "", input.instructions ?? "",
+      JSON.stringify(input.tools ?? []), input.model ?? "", JSON.stringify(input.skills ?? []), input.source ?? "", now, now);
+    return this.getSubagent(id)!;
+  }
+
+  public updateSubagent(id: string, patch: SubagentPatch): SubagentDefinition | null {
+    return this.db.transaction(() => {
+      const current = this.getSubagent(id);
+      if (!current) return null;
+      const next = { ...current, ...patch };
+      const now = new Date().toISOString();
+      const retiredAt = next.available ? null : current.retiredAt ?? now;
+      this.db.query(`
+        UPDATE subagents SET name = ?, description = ?, instructions = ?, tools_json = ?, model = ?,
+          skills_json = ?, available = ?, retired_at = ?, updated_at = ? WHERE id = ?
+      `).run(next.name, next.description, next.instructions, JSON.stringify(next.tools), next.model,
+        JSON.stringify(next.skills), Number(next.available), retiredAt, now, id);
+      return this.getSubagent(id);
+    })();
+  }
+
   public listSpecialists(includeRetired = false): SpecialistAgent[] {
     const rows = this.db
       .query<SpecialistRow, []>("SELECT * FROM specialists ORDER BY last_run_at DESC, created_at DESC")

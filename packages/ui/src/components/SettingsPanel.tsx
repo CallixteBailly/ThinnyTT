@@ -1,3 +1,4 @@
+import type { ComposerCommand } from "../api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentAvailability,
@@ -16,6 +17,8 @@ import { str, type SettingsStringKey } from "../settingsStrings";
 import { AgentsPane } from "./settings/AgentsPane";
 import { AssistantPane } from "./settings/AssistantPane";
 import { GeneralPane } from "./settings/GeneralPane";
+import { AutomationsPane } from "./settings/AutomationsPane";
+import { MarketplacePane } from "./settings/MarketplacePane";
 import { HarnessPane } from "./settings/HarnessPane";
 import { MacControlPane } from "./settings/MacControlPane";
 import { ProjectsPane } from "./settings/ProjectsPane";
@@ -225,7 +228,9 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ open, query, attention
       {found
         ? found.map((hit) => entry(hit.tab))
         : SETTINGS_GROUPS.map((group) => [
-            <p key={group.id} className="settings-nav-heading" id={`settings-group-${group.id}`}>
+            // The key tells a heading from a page of the same name, as the group and the page of the agents.
+            // The key tells a heading from a page of the same name, as the group and the page of the agents.
+            <p key={`group-${group.id}`} className="settings-nav-heading" id={`settings-group-${group.id}`}>
               {str(lang, group.label)}
             </p>,
             ...group.pages.map(entry),
@@ -237,8 +242,10 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ open, query, attention
 export interface SettingsPanelProps {
   settings: ThinnySettings;
   agents: AgentAvailability[];
-  /** Projects whose own skills can be listed. */
+  /** The projects of the console, which the pages Inventaire and Projets read. */
   projects?: ProjectRecord[];
+  commandCatalog?: readonly ComposerCommand[];
+  hookRevision?: number;
   /** The skill base bundled with ThinnyTT, empty when it is not installed. */
   skillBase?: readonly BaseSkill[];
   /** The sources of that base, with what their skills need and whether this machine has it. */
@@ -264,6 +271,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   settings,
   agents,
   projects = [],
+  commandCatalog,
+  hookRevision,
   skillBase = [],
   skillSources = [],
   onSearchSkills,
@@ -420,13 +429,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   {id === "agents" && <AgentsPane />}
                   {id === "skills" && (
                     <SkillsPane
-                      projects={projects}
                       skillBase={skillBase}
                       skillSources={skillSources}
                       onSearchSkills={onSearchSkills}
+                      onOpenInventory={() => onTabChange("inventory")}
                     />
                   )}
                   {id === "inventory" && <HarnessPane projects={projects} />}
+                  {id === "marketplace" && <MarketplacePane />}
+                  {id === "automations" && <AutomationsPane active={tab === "automations"} projects={projects} commandCatalog={commandCatalog} hookRevision={hookRevision} />}
                   {id === "projects" && (
                     <ProjectsPane
                       active={tab === "projects"}

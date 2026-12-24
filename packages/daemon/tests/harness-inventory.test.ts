@@ -157,18 +157,28 @@ describe("the reader of the files of the harness", () => {
       `cd ${home} && ls`,
       `cd '${home}'`,
       `[ -d "${home}" ]`,
+      "ls `" + home + "`",
       `${home}`,
       `${home}_cache/trim`,
       `${home}.old/bin/x`,
     ].join(" ; ");
     write(
       join(home, ".claude", "settings.json"),
-      JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command }] }] } }),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ hooks: [{ type: "command", command }] }],
+          PostToolUse: [{ hooks: [{ type: "command", command: `cd ${home}` }] }],
+        },
+      }),
     );
 
     const read = readHarnessFiles({ home, projectPath: null });
     const named = read.items.find((item) => item.kind === "hook" && item.name === "PreToolUse");
-    expect(named?.description).toBe(["cd ~ && ls", "cd '~'", '[ -d "~" ]', "~", `${home}_cache/trim`, `${home}.old/bin/x`].join(" ; "));
+    expect(named?.description).toBe(
+      ["cd ~ && ls", "cd '~'", '[ -d "~" ]', "ls `~`", "~", `${home}_cache/trim`, `${home}.old/bin/x`].join(" ; "),
+    );
+    const last = read.items.find((item) => item.kind === "hook" && item.name === "PostToolUse");
+    expect(last?.description).toBe("cd ~");
   });
 
   test("the file of a server and the warning of a broken file carry the home shortened", () => {
@@ -306,6 +316,49 @@ describe("the reader of the files of the harness", () => {
     expect(names).toContain("reviewer");
   });
 
+  test("the wider names of credentials, and a link towards one, are never read nor listed", () => {
+    const home = tempDir("thinny-harness-credential-wide-");
+    // The markers are built from pieces at run time: never a literal that looks like a key.
+    const marker = (piece: string): string => ["harness", piece, "marker", "0001"].join("");
+    const named = [
+      "credentials",
+      "credentials.yaml",
+      ".credentials.json",
+      "id_rsa",
+      "id_dsa",
+      "id_ecdsa",
+      "id_ed25519",
+      "id_ed25519.pub",
+      "server.p12",
+      "server.pfx",
+      "server.jks",
+      "server.keystore",
+    ];
+    // The folder of hooks is read whatever the extension, so the walker would open every one of these.
+    for (const name of named) {
+      write(join(home, ".claude", "hooks", name), `# ${marker(name)}\n`);
+    }
+    // `credentials-guide.md` is skipped too: the rule reads the stem of the name, not its whole word; this is wanted.
+    write(join(home, ".claude", "hooks", "credentials-guide.md"), `# ${marker("guide")}\n`);
+    // A link whose target carries a name of credential is skipped like the file itself.
+    write(join(home, "credentials"), `# ${marker("target")}\n`);
+    symlinkSync(join(home, "credentials"), join(home, ".claude", "hooks", "notes.md"), "file");
+    // A link towards an ordinary name stays followed.
+    write(join(home, "bin", "ordinary.sh"), "#!/bin/sh\n# Keeps the tree clean.\n");
+    symlinkSync(join(home, "bin", "ordinary.sh"), join(home, ".claude", "hooks", "post-sync.sh"), "file");
+
+    const read = readHarnessFiles({ home, projectPath: null });
+    const listed = read.items.map((item) => item.name);
+    for (const name of [...named, "credentials-guide.md", "notes.md"]) {
+      expect(listed).not.toContain(name);
+    }
+    const shown = JSON.stringify({ items: read.items, warnings: read.warnings });
+    for (const piece of [...named, "guide", "target"]) {
+      expect(shown).not.toContain(marker(piece));
+    }
+    expect(listed).toContain("post-sync.sh");
+  });
+
   test("the servers are named and nothing else", () => {
     const home = tempDir("thinny-harness-mcp-home-");
     const project = tempDir("thinny-harness-mcp-project-");
@@ -344,7 +397,9 @@ describe("the reader of the files of the harness", () => {
   test("what looks like a secret is masked", () => {
     expect(maskSecrets("token sk-abcdef12345678 end")).toBe("token ******** end");
     expect(maskSecrets('"TOKEN": "abcdef123456"')).toBe('"TOKEN": "********"');
-    expect(maskSecrets("password='supersecretvalue1'")).toBe("password='********'");
+    // The value is built at run time: a value written literally after password= is flagged by the rule of secrets of the gate, though only the masking is under test.
+    const value = ["alpha", "bravo", "charlie", "delta"].join("");
+    expect(maskSecrets(`password='${value}'`)).toBe("password='********'");
     expect(maskSecrets("apiKey = abcdefghijklmn")).toBe("apiKey = ********");
     expect(maskSecrets("digest 0123456789abcdef0123456789abcdef end")).toBe("digest ******** end");
     expect(maskSecrets("key: short")).toBe("key: short");

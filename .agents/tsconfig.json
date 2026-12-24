@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@thinnytt/shared": ["../packages/shared/src/index.ts"]
+    }
+  },
+  "include": ["scripts/*.ts", "hooks/*.ts", "tests/*.ts", "../scripts/test-daemon.ts"]
+}
