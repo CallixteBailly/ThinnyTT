@@ -150,11 +150,13 @@ describe("bash", () => {
   });
 
   describe("the verdicts of decide", () => {
-    test("git push asks when the owner asks, runs when the owner never asks", () => {
+    test("git push asks whatever the setting is: the loop applies P2-r under never", () => {
       const askDecision = askTool.decide({ command: "git push" }, makeCtx());
       expect(askDecision.decision).toBe("ask");
+      // Ruling P2-z: decide answers ask always, the shape the tools of files
+      // have; under never the loop runs the call with approved = true.
       const neverDecision = neverTool.decide({ command: "git push" }, makeCtx());
-      expect(neverDecision.decision).toBe("run");
+      expect(neverDecision.decision).toBe("ask");
     });
 
     test("sudo ls is denied whatever the owner answered", () => {
@@ -334,15 +336,23 @@ describe("bash", () => {
     expect(refused.output).toContain("names a file of secrets");
   });
 
-  test("a word with ? is judged by the pure classifier layer, not by the gate", async () => {
-    // .en? names .env by its letters alone: the pure classifier asks. The
-    // run-time gate judges only the words the classifier was blind to.
+  test("a word with ? is judged by both layers: the letters ask, the disk refuses", async () => {
+    // .en? names .env by its letters alone: the pure classifier asks. Ruling
+    // P4-g: the run-time gate judges every unescaped wildcard word on the
+    // disk, so the read of the file it really reaches refuses, approval or
+    // not: the model named a pattern, never the file.
     writeFileSync(join(workspace, ".env"), "SECRET=1\n");
     const decision = askTool.decide({ command: "cat .en?" }, makeCtx());
     expect(decision.decision).toBe("ask");
-    const approved = await askTool.run({ command: "cat .en?" }, makeCtx(), true);
-    expect(approved.ok).toBe(true);
-    expect(approved.output).toContain("SECRET=1");
+    const refused = await askTool.run({ command: "cat .en?" }, makeCtx(), true);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain("names a file of secrets");
+    expect(refused.output).toContain(".env");
+    expect(refused.output).not.toContain("SECRET=1");
+    // Beside no .env at all, the word names nothing real: the ask of the
+    // letters lifts like any ask, and the shell answers no matches.
+    const gone = await askTool.run({ command: "cat nope.en?" }, makeCtx(), true);
+    expect(gone.output).not.toContain("names a file of secrets");
   });
 
   test("the list of credentials catches a bare star over a folder of a tool", async () => {
@@ -382,5 +392,46 @@ describe("bash", () => {
     } finally {
       chmodSync(locked, 0o755);
     }
+  });
+
+  // -------------------------------------------------------------------------
+  // Ruling P4-g: every word holding an unescaped wildcard passes the run-time
+  // gate, a bare star or not. The patterns whose letters miss the target name
+  // are judged on what they really name.
+  // -------------------------------------------------------------------------
+
+  test("cat leak.* over a link to a file of secrets refuses, approved or not", async () => {
+    for (const approved of [true, false]) {
+      const result = await askTool.run({ command: "cat leak.*" }, makeCtx(), approved);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("names a file of secrets");
+      expect(result.output).toContain("daemon.json");
+      expect(result.output).not.toContain("test-key-not-a-secret");
+      expect(result.output).not.toContain("Exit code:");
+    }
+  });
+
+  test("cat leak*json over a link to a file of secrets refuses, approved or not", async () => {
+    for (const approved of [true, false]) {
+      const result = await askTool.run({ command: "cat leak*json" }, makeCtx(), approved);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain("names a file of secrets");
+      expect(result.output).not.toContain("test-key-not-a-secret");
+    }
+  });
+
+  test("an everyday cat src/*.ts still runs", async () => {
+    mkdirSync(join(workspace, "src"), { recursive: true });
+    writeFileSync(join(workspace, "src", "a.ts"), "export const a = 1;\n");
+    const result = await askTool.run({ command: "cat src/*.ts" }, makeCtx(), true);
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("export const a = 1;");
+  });
+
+  test("an escaped star is a literal name, judged by its letters alone", async () => {
+    // The shell would fail on the file named *: the gate is not a refusal here.
+    const result = await askTool.run({ command: "cat \\*" }, makeCtx(), true);
+    expect(result.ok).toBe(false);
+    expect(result.output).not.toContain("names a file of secrets");
   });
 });

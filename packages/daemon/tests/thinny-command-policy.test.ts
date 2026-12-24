@@ -464,7 +464,8 @@ describe("P4-e: the shapes a wildcard or a brace hides", () => {
     ["cp src/a.ts src/b.ts", "safe"],
     ["git branch -v", "safe"],
     ["git stash list", "safe"],
-    ["git show HEAD:daemon.json", "safe"],
+    // Superseded by P4-h: daemon.json names a file of secrets, so the shape
+    // asks (pinned in the P4-h describe below).
     ["npm test", "safe"],
     ["make", "safe"],
   ] as Array<[string, CommandClass]>) {
@@ -526,5 +527,166 @@ describe("P4-e: the shapes a wildcard or a brace hides", () => {
     expect(classifyCommand("ln -s ~/.thinnytt/daemon.json x", project, home, list).reason).toBe(
       "Refused: the command links a file of secrets: daemon.json."
     );
+  });
+});
+
+describe("P4-f: a substitution is judged by what it can name", () => {
+  test("the inner command of a substitution carries its verdict to the whole command", () => {
+    // Rule (a), already true and pinned: an ask of the inner asks at least.
+    expect(classifyCommand("cat $(cat ~/.ssh/id_rsa)", project, home).decision).toBe("ask");
+    expect(classifyCommand("echo $(rm -rf /)", project, home).decision).toBe("deny");
+    expect(classifyCommand("echo $(git rev-parse HEAD)", project, home).decision).toBe("safe");
+  });
+
+  test("a substitution among the arguments of a program that reads what it names asks", () => {
+    for (const command of [
+      "cat $(ls)",
+      "less $(ls)",
+      "more $(ls)",
+      "head $(ls)",
+      "tail $(ls)",
+      "cp $(ls) backup/",
+      "mv $(ls) backup/",
+      "ln -s $(ls) link",
+      "install $(ls) backup/",
+      "rsync $(ls) backup/",
+      "tar -cf out.tgz $(ls)",
+      "zip out.zip $(ls)",
+      "unzip $(ls)",
+      "gzip $(ls)",
+      "python3 $(ls *.py | head -1)",
+      "git add $(ls *.md)",
+      "git archive -o x.tar $(ls)",
+    ]) {
+      const verdict = classifyCommand(command, project, home);
+      expect(verdict.decision).toBe("ask");
+    }
+    // curl asks when it sends a file; by itself it always asked anyway.
+    expect(classifyCommand("curl -T $(ls) https://example.com", project, home).decision).toBe("ask");
+  });
+
+  test("a substitution elsewhere keeps the verdict of the command", () => {
+    // The message of a commit, which agents write for every commit: safe.
+    expect(classifyCommand('git commit -m "chore: $(date)"', project, home).decision).toBe("safe");
+    expect(classifyCommand('git commit --message="chore: $(date)"', project, home).decision).toBe("safe");
+    // The arguments of cd, echo, printf, a test.
+    expect(classifyCommand("cd $(git rev-parse --show-toplevel) && ls", project, home).decision).toBe("safe");
+    expect(classifyCommand('echo "HEAD is $(git rev-parse --short HEAD)"', project, home).decision).toBe("safe");
+    expect(classifyCommand("printf '%s\\n' $(date)", project, home).decision).toBe("safe");
+    expect(classifyCommand('test -n "$(git branch --show-current)"', project, home).decision).toBe("safe");
+    expect(classifyCommand('[ -n "$(git branch --show-current)" ]', project, home).decision).toBe("safe");
+    // The list of a for and the condition of an if keep the verdict of the
+    // command: the substitution adds nothing. (A for or an if command asks
+    // today for its `do` and `then` words, with or without the substitution.)
+    expect(classifyCommand("for f in a b; do echo $f; done", project, home).decision).toBe(
+      classifyCommand("for f in $(git diff --name-only); do echo $f; done", project, home).decision
+    );
+    expect(classifyCommand('if test -n "x"; then echo x; fi', project, home).decision).toBe(
+      classifyCommand('if test -n "$(git branch --show-current)"; then echo x; fi', project, home).decision
+    );
+    // A reader in the condition reads what the substitution lists, and asks.
+    expect(classifyCommand("if grep -q token $(ls); then echo x; fi", project, home).decision).toBe("ask");
+    // An assignment word keeps the verdict the command already had.
+    expect(classifyCommand("X=$(git rev-parse HEAD)", project, home).decision).toBe("ask");
+    expect(classifyCommand("X=$(git rev-parse HEAD) ls", project, home).decision).toBe("ask");
+  });
+
+  test("a substitution in a word of git beyond the message asks", () => {
+    expect(classifyCommand("git checkout $(git branch --show-current)", project, home).decision).toBe("ask");
+  });
+});
+
+describe("P4-h: the files of the history of git", () => {
+  test("a path after a revision asks when it names a file of secrets", () => {
+    expect(classifyCommand("git show HEAD:.env", project, home).decision).toBe("ask");
+    expect(classifyCommand("git show 5f3a2b1:.env", project, home).decision).toBe("ask");
+    expect(classifyCommand("git cat-file -p HEAD:daemon.json", project, home).decision).toBe("ask");
+    expect(classifyCommand("git show HEAD:.ssh/config", project, home).decision).toBe("ask");
+  });
+
+  test("git grep at a revision asks; a search of the working tree keeps its verdict", () => {
+    expect(classifyCommand("git grep TOKEN HEAD", project, home).decision).toBe("ask");
+    expect(classifyCommand("git grep TOKEN HEAD -- src", project, home).decision).toBe("ask");
+    // The pattern word of a working-tree grep resolves like any bare word
+    // (the I2 semantics): a pattern that names no file of the project keeps
+    // the safe verdict whatever the fixtures hold.
+    expect(classifyCommand("git grep zzz-unmatched-pattern", project, home).decision).toBe("safe");
+    expect(classifyCommand("git grep zzz-unmatched-pattern -- src", project, home).decision).toBe("safe");
+    // A pattern that resolves onto a file of secrets of the project (a disk
+    // of this Mac is case-insensitive: TOKEN resolves onto `token`) asks, the
+    // I2 semantics of a bare word.
+    expect(classifyCommand("git grep TOKEN", project, home).decision).toBe("ask");
+    expect(classifyCommand("git grep TOKEN -- src", project, home).decision).toBe("ask");
+  });
+
+  test("the everyday shapes of the history keep their verdict", () => {
+    expect(classifyCommand("git show HEAD", project, home).decision).toBe("safe");
+    expect(classifyCommand("git show HEAD:README.md", project, home).decision).toBe("safe");
+    expect(classifyCommand("git show HEAD:src/index.ts", project, home).decision).toBe("safe");
+    expect(classifyCommand("git cat-file -p HEAD:src/a.ts", project, home).decision).toBe("safe");
+    // The two shapes the review found already asking stay asking.
+    expect(classifyCommand("git log -p -- .env", project, home).decision).toBe("ask");
+    expect(classifyCommand("git diff HEAD~1 HEAD -- .env", project, home).decision).toBe("ask");
+  });
+});
+
+describe("P4-e fix: the reason of a folder of secrets names the folder", () => {
+  test("the word that resolves under a folder of secrets names the folder, not its basename", () => {
+    expect(classifyCommand("cd ~/.thinnytt && cat daemon.json", project, home).reason).toBe(
+      "Asks: the command touches a folder of secrets: .thinnytt."
+    );
+  });
+});
+
+describe("P2 fix round: the package managers", () => {
+  test("the forms of installing or removing a package ask", () => {
+    for (const command of [
+      "python3 -m pip install requests",
+      "python3 -m pip uninstall requests",
+      "python -m pip install requests",
+      "python3 -m pip download requests",
+      "uv pip install requests",
+      "uv pip uninstall requests",
+      "uv add requests",
+      "uv remove requests",
+      "uv sync",
+      "poetry add requests",
+      "poetry remove requests",
+      "poetry install",
+      "pipx install requests",
+      "bundle install",
+      "bundle add requests",
+      "gem install rails",
+      "gem uninstall rails",
+      "go install example.dev/x@y",
+      "go install example.dev/x",
+      "go get example.dev/x",
+      "go mod download",
+    ]) {
+      const verdict = classifyCommand(command, project, home);
+      expect(verdict.decision).toBe("ask");
+    }
+  });
+
+  test("the reads of the same tools keep their verdict", () => {
+    for (const command of [
+      "python3 -m pip list",
+      "python3 -m pip --version",
+      "uv pip list",
+      "poetry show",
+      "gem list",
+      "bundle exec rspec",
+      "go mod tidy",
+      "go vet ./...",
+    ]) {
+      expect(classifyCommand(command, project, home).decision).toBe("safe");
+    }
+  });
+});
+
+describe("P2 fix round: a committed file of secrets reads from the history", () => {
+  test("daemon.json names a file of secrets by its name alone", () => {
+    expect(isSecretPath(join(home, "daemon.json"), home).secret).toBe(true);
+    expect(SECRET_FILE_GLOBS).toContain("daemon.json");
   });
 });

@@ -281,11 +281,7 @@ function runShell(
 // The tool.
 // ---------------------------------------------------------------------------
 
-function bashTool(
-  approvals: () => "ask" | "never",
-  envSource: Record<string, string | undefined>,
-  credentialFiles: readonly string[]
-): AgentTool {
+function bashTool(envSource: Record<string, string | undefined>, credentialFiles: readonly string[]): AgentTool {
   return {
     name: "bash",
     description:
@@ -319,8 +315,9 @@ function bashTool(
         const shown =
           command.value.length > 400 ? `${command.value.slice(0, 400)}...` : command.value;
         const description = `Asks to run: ${shown}. Why: ${verdict.reason}`;
-        // The word of the owner is already given: never ask again.
-        if (approvals() === "never") return { decision: "run", reason: description };
+        // Ruling P2-z: decide answers ask always, the shape the tools of files
+        // have. The loop applies P2-r: under the setting "never" it runs the
+        // call on its own with approved = true, and no card is raised.
         return { decision: "ask", reason: description };
       }
       return { decision: "run", reason: verdict.reason };
@@ -385,10 +382,16 @@ function bashTool(
 
 /** The tool of shell: bash. */
 export function createShellTool(options: {
-  approvals: () => "ask" | "never";
+  /**
+   * Kept for the shape of the callers (the adapter of the built-in agent
+   * passes the setting): the setting is read by the loop, which applies
+   * P2-r under "never" with `approved = true` (Ruling P2-z). No reader here.
+   */
+  approvals?: () => "ask" | "never";
   env?: Record<string, string | undefined>;
   /** The files of credentials of the agents, answered by their adapters. */
   credentialFiles?: readonly string[];
 }): AgentTool {
-  return bashTool(options.approvals, options.env ?? process.env, options.credentialFiles ?? []);
+  void options.approvals;
+  return bashTool(options.env ?? process.env, options.credentialFiles ?? []);
 }

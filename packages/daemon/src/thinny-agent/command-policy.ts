@@ -24,6 +24,10 @@ interface Word {
   // True when at least one character of the word came from outside quotes.
   // Only quoted-sensitive checks use it (shell assignments, glob stars).
   hadUnquoted: boolean;
+  // True when the word holds a wildcard character (*, ? or [) that entered it
+  // unquoted and unescaped: only such a word is a pattern the shell expands.
+  // A wildcard in quotes or after a backslash is a literal name.
+  hasUnquotedGlob: boolean;
 }
 
 type Token =
@@ -122,15 +126,17 @@ function tokenize(input: string): TokenizeResult {
   const tokens: Token[] = [];
   let word = "";
   let hadUnquoted = false;
+  let hasUnquotedGlob = false;
   let inWord = false;
   let i = 0;
   let unreadable = false;
 
   const flush = (): void => {
     if (inWord) {
-      tokens.push({ kind: "word", word: { text: word, hadUnquoted } });
+      tokens.push({ kind: "word", word: { text: word, hadUnquoted, hasUnquotedGlob } });
       word = "";
       hadUnquoted = false;
+      hasUnquotedGlob = false;
       inWord = false;
     }
   };
@@ -309,12 +315,14 @@ function tokenize(input: string): TokenizeResult {
       }
       word += c;
       hadUnquoted = true;
+      if (GLOB_CHARS_RE.test(c)) hasUnquotedGlob = true;
       inWord = true;
       i += 1;
       continue;
     }
     word += c;
     hadUnquoted = true;
+    if (GLOB_CHARS_RE.test(c)) hasUnquotedGlob = true;
     inWord = true;
     i += 1;
   }
@@ -387,7 +395,7 @@ function parseTokens(tokens: Token[]): ParseResult {
         // The shell expands the substitution into a real argument, so the
         // piece keeps a sentinel word: no argument of the program is lost,
         // and a writer whose argument holds it asks instead of passing.
-        current.words.push({ text: "$( ... )", hadUnquoted: true });
+        current.words.push({ text: "$( ... )", hadUnquoted: true, hasUnquotedGlob: false });
       }
       continue;
     }
@@ -785,6 +793,82 @@ function envCommandWords(args: Word[]): Word[] {
 }
 
 // ---------------------------------------------------------------------------
+// Ruling P4-f: a substitution is judged by what it can name.
+// ---------------------------------------------------------------------------
+
+// The programs that read, copy, archive or send what their arguments name: a
+// substitution among their arguments lists files the command would read,
+// copy, archive or send, and asks.
+const SUB_READER_PROGRAMS = new Set([
+  "cat", "less", "more", "head", "tail", "tac", "nl",
+  "grep", "egrep", "fgrep", "rg", "ag", "awk", "gawk", "sed", "sort", "uniq", "cut",
+  "wc", "diff", "cmp", "jq", "yq", "od", "strings", "xxd", "hexdump", "base64",
+  "md5", "md5sum", "shasum", "file",
+  "cp", "mv", "ln", "install", "ditto", "rsync",
+  "tar", "zip", "unzip", "gzip", "gunzip", "bzip2", "xz", "zstd", "jar",
+  "open", "scp", "sftp", "nc", "netcat",
+  "sh", "bash", "zsh", "python", "python3", "node", "ruby", "perl", "php", "lua",
+]);
+
+// The words of control that stand before the program of a piece; the program
+// of a condition or of a loop body is the word after them.
+const CONTROL_WORDS = new Set(["if", "while", "until", "elif", "then", "do", "else", "!"]);
+
+/**
+ * The verdict a substitution adds to its piece. The inner command was already
+ * classified on its own (its verdict is merged by the parser); this judges the
+ * shape: a substitution among the arguments of a program that reads, copies,
+ * archives or sends asks, because what the substitution lists would then be
+ * read, copied, archived or sent. A substitution in an assignment value, in
+ * the arguments of cd, echo, printf, a test, the list of a `for`, the
+ * condition of a `while` whose program judges nothing, or the message of a
+ * commit, keeps the verdict of the command. For git, a substitution in any
+ * word beyond the message of a commit asks: the subcommands take pathspecs.
+ */
+function substitutionVerdict(words: Word[]): CommandVerdict | null {
+  // The list of a `for` keeps the verdict of the command.
+  if (words.length > 0 && words[0].text === "for") return null;
+  let program: string | null = null;
+  let programIndex = -1;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (isAssignmentWord(w) || CONTROL_WORDS.has(w.text) || w.text.startsWith("-")) continue;
+    program = w.text;
+    programIndex = i;
+    break;
+  }
+  let afterAssignment = false;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!w.text.startsWith("$(")) {
+      afterAssignment = isAssignmentWord(w);
+      continue;
+    }
+    // A substitution that is the value of an assignment: the rule of the
+    // assignments governs the name, the substitution adds nothing.
+    if (afterAssignment) {
+      afterAssignment = isAssignmentWord(w);
+      continue;
+    }
+    if (program === "git") {
+      // The message of a commit: the words before the substitution name it.
+      const before = words.slice(programIndex + 1, i);
+      if (before.some((f) => f.text === "-m" || f.text.startsWith("--message") || /^-[^-]*m/.test(f.text))) {
+        afterAssignment = false;
+        continue;
+      }
+      return { decision: "ask", reason: 'Asks: "git" acts on what the substitution lists.' };
+    }
+    if (program !== null && SUB_READER_PROGRAMS.has(program)) {
+      return { decision: "ask", reason: `Asks: "${program}" acts on what the substitution lists.` };
+    }
+    // Anywhere else the substitution keeps the verdict of the command.
+    afterAssignment = false;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Rule 3: the table of refusals.
 // ---------------------------------------------------------------------------
 
@@ -903,6 +987,43 @@ function bunAskVerdict(args: Word[]): CommandVerdict | null {
 
 const GIT_ALWAYS_ASK_SUBS = new Set(["filter-branch", "update-ref", "gc", "prune", "submodule"]);
 
+/**
+ * Ruling P4-h: the verdict for the shapes of the history. A path after
+ * `<rev>:` in an argument of show, cat-file or grep names a file of the tree
+ * at that revision, and asks when it names a file of secrets; a grep in a
+ * whole tree at a revision asks. A search of the working tree keeps the
+ * verdict of today. Null for everything else.
+ */
+function gitHistoryVerdict(sub: string, rest: Word[]): CommandVerdict | null {
+  let seenPattern = false;
+  let seenSeparator = false;
+  for (const w of rest) {
+    if (w.text === "--") {
+      seenSeparator = true;
+      continue;
+    }
+    if (w.text.startsWith("-")) continue;
+    // A path after `<rev>:` is judged as a path, whatever stands around it.
+    const colon = w.text.indexOf(":");
+    if (colon > 0 && colon < w.text.length - 1) {
+      const path = w.text.slice(colon + 1);
+      const pathSegments = path.split("/");
+      if (isSecretBasename(basename(path)) || pathSegments.some((s) => SECRET_SEGMENTS.has(s))) {
+        return { decision: "ask", reason: `Asks: "git ${sub}" reads a file of secrets from the history: ${path}.` };
+      }
+    }
+    if (sub !== "grep" || seenSeparator) continue;
+    if (!seenPattern) {
+      seenPattern = true;
+      continue;
+    }
+    // A second operand of a grep before a separator is a revision: the search
+    // runs in a whole tree of the history.
+    return { decision: "ask", reason: 'Asks: "git grep" searches a tree of the history, which may hold a file of secrets.' };
+  }
+  return null;
+}
+
 // "git remote" reads nothing and writes nothing on its own: alone, with -v or
 // --verbose, and under its reads (show, get-url) it only lists or answers. It
 // asks when a sub-command changes the remote configuration, or when an option
@@ -964,6 +1085,13 @@ function gitAskVerdict(args: Word[]): CommandVerdict | null {
   if (sub === "tag" && (isShortFlagWith(rest, "d") || hasLongFlag(rest, "--delete"))) {
     return ask('Asks: "git tag -d" deletes a tag.');
   }
+  // Ruling P4-h: a file of secrets committed once reads from the history.
+  // The path after `<rev>:` in an argument of show, cat-file and grep is
+  // judged as a path; a grep in a whole tree at a revision asks.
+  if (sub === "show" || sub === "cat-file" || sub === "grep") {
+    const historyHit = gitHistoryVerdict(sub, rest);
+    if (historyHit !== null) return historyHit;
+  }
   // Ruling P4-e, rule 3: the configuration of git may carry a credential, so
   // every shape of git config asks. The writes that named themselves keep
   // their reason; the reads ask for the credential they may show.
@@ -983,6 +1111,22 @@ function gitAskVerdict(args: Word[]): CommandVerdict | null {
       return ask(`Asks: "git reflog ${name}" rewrites history data.`);
     }
     return null;
+  }
+  return null;
+}
+
+/** The subcommand of a program: the first argument that is not an option. */
+function subcommandOf(args: Word[]): string | null {
+  const idx = indexOfFirstNonOption(args);
+  return idx >= 0 ? args[idx].text : null;
+}
+
+/** The subcommand a `-m <module>` form names, or null: the word after the module. */
+function moduleSubcommand(args: Word[], module: string): string | null {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].text === "-m" && args[i + 1]?.text === module) {
+      return args[i + 2]?.text ?? null;
+    }
   }
   return null;
 }
@@ -1015,8 +1159,25 @@ function askVerdict(
     case "pip":
     case "pip3":
       return subAskVerdict(program, args, ["install", "uninstall"]);
-    case "uv":
-      return subAskVerdict(program, args, ["add", "remove"]);
+    case "uv": {
+      // A package added, removed, installed or synced asks (plan 2, fix round).
+      const sub = subcommandOf(args);
+      if (sub === "pip") {
+        const rest = args.slice(args.findIndex((w) => w.text === "pip") + 1);
+        const pipSub = subcommandOf(rest);
+        if (pipSub === "install" || pipSub === "uninstall") {
+          return { decision: "ask", reason: `Asks: "uv pip ${pipSub}" installs or removes software.` };
+        }
+        return null;
+      }
+      if (sub === "add" || sub === "remove") {
+        return { decision: "ask", reason: `Asks: "uv ${sub}" installs or removes software.` };
+      }
+      if (sub === "sync") {
+        return { decision: "ask", reason: 'Asks: "uv sync" installs the locked packages.' };
+      }
+      return null;
+    }
     case "cargo":
       return subAskVerdict(program, args, ["install", "uninstall"]);
     case "npm":
@@ -1036,7 +1197,56 @@ function askVerdict(
       if (hasExactFlag(args, ["-c"])) {
         return { decision: "ask", reason: `Asks: "${program} -c" runs arbitrary code.` };
       }
+      // A package added or removed through the pip module of a launcher.
+      const pipSub = moduleSubcommand(args, "pip");
+      if (pipSub === "install" || pipSub === "uninstall" || pipSub === "download") {
+        return { decision: "ask", reason: `Asks: "${program} -m pip ${pipSub}" installs or removes software.` };
+      }
       return null;
+    case "poetry": {
+      const sub = subcommandOf(args);
+      if (sub === "add" || sub === "remove") {
+        return { decision: "ask", reason: `Asks: "poetry ${sub}" installs or removes software.` };
+      }
+      if (sub === "install") {
+        return { decision: "ask", reason: 'Asks: "poetry install" installs the locked packages.' };
+      }
+      return null;
+    }
+    case "pipx": {
+      const sub = subcommandOf(args);
+      if (sub === "install" || sub === "uninstall" || sub === "upgrade") {
+        return { decision: "ask", reason: `Asks: "pipx ${sub}" installs or removes software.` };
+      }
+      return null;
+    }
+    case "bundle": {
+      const sub = subcommandOf(args);
+      if (sub === "install" || sub === "add") {
+        return { decision: "ask", reason: `Asks: "bundle ${sub}" installs software.` };
+      }
+      return null;
+    }
+    case "gem": {
+      const sub = subcommandOf(args);
+      if (sub === "install" || sub === "uninstall") {
+        return { decision: "ask", reason: `Asks: "gem ${sub}" installs or removes software.` };
+      }
+      return null;
+    }
+    case "go": {
+      const sub = subcommandOf(args);
+      if (sub === "install" || sub === "get") {
+        return { decision: "ask", reason: `Asks: "go ${sub}" installs or fetches software.` };
+      }
+      if (sub === "mod") {
+        const rest = args.slice(args.findIndex((w) => w.text === "mod") + 1);
+        if (subcommandOf(rest) === "download") {
+          return { decision: "ask", reason: 'Asks: "go mod download" fetches software.' };
+        }
+      }
+      return null;
+    }
     case "ruby":
     case "perl":
       if (hasExactFlag(args, ["-e"])) {
@@ -1078,7 +1288,7 @@ function attachedFlagValues(args: Word[], prefixes: string[]): Word[] {
   for (const w of args) {
     for (const prefix of prefixes) {
       if (w.text.startsWith(prefix)) {
-        out.push({ text: w.text.slice(prefix.length), hadUnquoted: w.hadUnquoted });
+        out.push({ text: w.text.slice(prefix.length), hadUnquoted: w.hadUnquoted, hasUnquotedGlob: false });
       }
     }
   }
@@ -1115,7 +1325,7 @@ function tarArchiveArg(args: Word[]): Word | null {
       return next !== undefined ? next : null;
     }
     if (w.text.startsWith("--file=")) {
-      return { text: w.text.slice("--file=".length), hadUnquoted: w.hadUnquoted };
+      return { text: w.text.slice("--file=".length), hadUnquoted: w.hadUnquoted, hasUnquotedGlob: false };
     }
     if (w.text.startsWith("-") && !w.text.startsWith("--") && w.text.length > 2 && w.text.endsWith("f")) {
       const next: Word | undefined = args[i + 1];
@@ -1447,6 +1657,14 @@ function wordSecretReason(
   return wordWithoutBracesReason(judged, folder, home, credentialFiles);
 }
 
+/** The ask reason for a hit of `isSecretPath`: a folder of secrets is named by the folder the reason carries, a file by the name the command gave it. */
+function secretHitReason(secret: { secret: boolean; reason: string }, fallbackName: string): string {
+  if (secret.reason.startsWith("A folder of secrets:")) {
+    return `Asks: the command touches ${secret.reason.charAt(0).toLowerCase()}${secret.reason.slice(1)}`;
+  }
+  return `Asks: the command touches a file of secrets: ${fallbackName}.`;
+}
+
 function wordWithoutBracesReason(
   word: string,
   folder: string,
@@ -1456,18 +1674,16 @@ function wordWithoutBracesReason(
   if (word.includes("$")) {
     // A leading $HOME was already expanded; any other variable is judged on
     // its literal text, which still says which file is meant.
-    if (isSecretPath(word, home, credentialFiles).secret) {
-      return `Asks: the command touches a file of secrets: ${basename(word)}.`;
-    }
+    const literal = isSecretPath(word, home, credentialFiles);
+    if (literal.secret) return secretHitReason(literal, basename(word));
     return null;
   }
   if (GLOB_CHARS_RE.test(word)) {
     return patternWordSecretReason(normalizePosixPath(expandTilde(word, home)), credentialFiles);
   }
   const resolved = resolvePathWord(word, folder, home);
-  if (isSecretPath(resolved, home, credentialFiles).secret) {
-    return `Asks: the command touches a file of secrets: ${basename(resolved)}.`;
-  }
+  const secret = isSecretPath(resolved, home, credentialFiles);
+  if (secret.secret) return secretHitReason(secret, basename(resolved));
   return null;
 }
 
@@ -1598,6 +1814,12 @@ function classifyPiece(
   if (ordered === null && programName !== null) {
     ordered = denyVerdict(programName, args, folder, project, home, credentialFiles);
   }
+  // Ruling P4-f: a substitution is judged by what it can name. Merged, so a
+  // refusal of the inner command or of this rule keeps its priority.
+  const fromSubstitution = substitutionVerdict(words);
+  if (fromSubstitution !== null) {
+    ordered = ordered === null ? fromSubstitution : mergeVerdicts(ordered, fromSubstitution);
+  }
   // Rule 2: an assignment present may hide a key or change a behaviour.
   if (ordered === null) {
     for (const w of words) {
@@ -1708,6 +1930,7 @@ const SECRET_EXACT_BASENAMES = new Set([
   "credentials.yml",
   "auth.json",
   "service-account.json",
+  "daemon.json",
   "token",
   "token.txt",
   "tokens.json",
@@ -1752,6 +1975,7 @@ export const SECRET_FILE_GLOBS: readonly string[] = [
   "credentials.yml",
   "auth.json",
   "service-account.json",
+  "daemon.json",
   "token",
   "token.txt",
   "tokens.json",
@@ -1791,8 +2015,11 @@ export function isSecretPath(
   const secret = (why: string): { secret: boolean; reason: string } => ({ secret: true, reason: why });
   if (isSecretBasename(name)) return secret(`A file of secrets: ${name}.`);
   const segments = normalized.split("/").filter((s) => s.length > 0);
-  if (segments.some((s) => SECRET_SEGMENTS.has(s))) {
-    return secret(`A folder of secrets: ${name}.`);
+  const secretFolder = segments.find((s) => SECRET_SEGMENTS.has(s));
+  if (secretFolder !== undefined) {
+    // The reason names the folder of secrets, not the basename of the path:
+    // the word that resolved under it may be anything (`cat` after a `cd`).
+    return secret(`A folder of secrets: ${secretFolder}.`);
   }
   for (let i = 0; i + 1 < segments.length; i++) {
     const pair = SECRET_SEGMENT_PAIRS.find(([a, b]) => segments[i] === a && segments[i + 1] === b);
@@ -1968,19 +2195,12 @@ export function runtimeWildcardGate(
           if (homeExpanded === null && w.text.includes("$")) continue;
           const word = homeExpanded ?? w.text;
           if (!GLOB_CHARS_RE.test(word)) continue;
-          // Only the words the pure classifier was blind to: every segment
-          // that holds a wildcard is a bare star. The others were judged by
-          // their letters and carry their verdict already.
-          const segments = expandTilde(word, current).split("/").filter((s) => s.length > 0);
-          let bare = false;
-          let exempt = false;
-          for (const segment of segments) {
-            if (GLOB_CHARS_RE.test(segment)) {
-              if (segment !== "*") exempt = true;
-              else bare = true;
-            }
-          }
-          if (!bare || exempt) continue;
+          // Ruling P4-g: every word holding an unescaped wildcard passes the
+          // gate, a bare star or not. The expansion refuses only when a file
+          // of secrets is really among the names, so an everyday pattern
+          // keeps its verdict; a word whose wildcards are all escaped or
+          // quoted is a literal name, judged by its letters alone.
+          if (!w.hasUnquotedGlob) continue;
           const gate = wildcardWordGate(word, current, home, credentialFiles);
           if (gate !== null) return gate;
         }
@@ -2055,12 +2275,14 @@ function wildcardWordGate(
     current = next;
   }
   for (const name of current) {
-    if (isSecretRealPath(name, home, credentialFiles).secret) {
-      return {
-        decision: "refuse",
-        reason: `Refused: "${word}" names a file of secrets: ${basename(name)}.`,
-      };
-    }
+    if (!isSecretRealPath(name, home, credentialFiles).secret) continue;
+    // The reason names the file the expansion really reaches, through a link
+    // as through a plain name.
+    const real = resolvePathDetails(name).path;
+    return {
+      decision: "refuse",
+      reason: `Refused: "${word}" names a file of secrets: ${basename(real)}.`,
+    };
   }
   return null;
 }
