@@ -18,6 +18,7 @@ import {
   type ApprovalStatus,
   type AssistantFact,
   type AssistantRule,
+  type ComputerUseMode,
   type JarvisActionResult,
   type JarvisMessage,
   type JarvisMission,
@@ -460,6 +461,19 @@ function readDiagnosis(raw: string | null): SessionDiagnosis | null {
     return null;
   }
 }
+
+/** The three modes of Computer Use (D10); anything else falls back to the default. */
+function normalizeComputerUseMode(value: unknown): ComputerUseMode {
+  return value === "live" || value === "dry_run" || value === "guide"
+    ? value
+    : DEFAULT_SETTINGS.computerUseMode;
+}
+
+/** The decider of a voice order (D16): a model or the words alone; anything else falls back. */
+function normalizeDeciderMode(value: unknown): "local" | "model" {
+  return value === "local" || value === "model" ? value : DEFAULT_SETTINGS.deciderMode;
+}
+
 
 /** What an agent calls a session it was told nothing of, by agent. */
 const DEFAULT_TITLE_NAME: Readonly<Record<string, string>> = {
@@ -3664,6 +3678,9 @@ export class ThinnyDatabase {
         // Read again on each read: a row written by hand keeps no provider the page would refuse, and
         // the endpoint kept before the list existed still has its provider.
         byokCustomProviders: normalizeByokCustomProviders(parsed.byokCustomProviders, parsed.byokCustomBaseUrl),
+        // An unknown mode falls back to the default, as a hand-written row would hold.
+        computerUseMode: normalizeComputerUseMode(parsed.computerUseMode),
+        deciderMode: normalizeDeciderMode(parsed.deciderMode),
       };
     } catch {
       return {
@@ -3748,6 +3765,9 @@ export class ThinnyDatabase {
     merged.specialistModelChoice = merged.specialistModelChoice === true;
     merged.remoteAccessEnabled = merged.remoteAccessEnabled === true;
     merged.remoteAccessPort = normalizePortSetting(merged.remoteAccessPort, DEFAULT_SETTINGS.remoteAccessPort);
+    // A patch that names an unknown mode changes nothing (D10, D16).
+    merged.computerUseMode = normalizeComputerUseMode(merged.computerUseMode);
+    merged.deciderMode = normalizeDeciderMode(merged.deciderMode);
     this.db
       .query(
         `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)

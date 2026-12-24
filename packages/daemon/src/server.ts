@@ -2375,6 +2375,32 @@ async function handleApiRequest(
     return jsonResponse(req, { cancelled: orchestrator.computerUse.cancelRun() });
   }
 
+  // D7: the readiness of the Mac, for the console and for the doctor.
+  if (method === "GET" && pathname === "/api/readiness") {
+    return jsonResponse(req, { report: await orchestrator.readiness.report() });
+  }
+
+  // D7: the shell alone knows the microphone, the recognition and the hotkey. It posts here at
+  // its start, when it comes back to the front, after each voice request and every 60 s. The
+  // event leaves only when the report changed, so the 60 s posts stay silent.
+  if (method === "POST" && pathname === "/api/shell/readiness") {
+    const body = await parseJsonBody(req);
+    const flag = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+    const before = orchestrator.readiness.published;
+    await orchestrator.readiness.setShell({
+      microphone: flag(body.microphone),
+      speechRecognition: flag(body.speechRecognition),
+      hotkey: flag(body.hotkey),
+      wakeWord: flag(body.wakeWord),
+      at: Date.now(),
+    });
+    const report = await orchestrator.readiness.report();
+    if (orchestrator.readiness.published !== before) {
+      orchestrator.emit({ type: "readiness.updated", payload: report });
+    }
+    return new Response(null, { status: 204, headers: corsHeaders(req) });
+  }
+
   // The second ear of the daemon, from this Mac alone: a phone is refused these routes before it
   // reaches the first ear. The owner reads the state, asks for a code, revokes a phone.
   if (pathname === "/api/remote" && (method === "GET" || method === "POST")) {

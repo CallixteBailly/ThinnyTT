@@ -590,6 +590,9 @@ export class JarvisSupervisor {
     this.now = options.now ?? (() => Date.now());
     this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
     this.byokKeys = options.byokKeys ?? new MemoryByokKeyStore();
+    // The readiness reads the lanes of the assistant through what Jarvis already knows (D7):
+    // a boolean, never a key nor an account.
+    orchestrator.assistantConfiguredProbe = () => this.hasAssistantModel();
   }
 
   /** True when the memory is wired and switched on in the settings. */
@@ -732,6 +735,11 @@ export class JarvisSupervisor {
     const settings = this.orchestrator.db.getSettings();
     // Each message counts its tool calls from zero.
     this.loopGuard.reset();
+    // D7: before a voice request the readiness asks the helper again, bounded to 300 ms; a
+    // failure of the refresh never fails the request.
+    if (input.source === "voice") {
+      await this.orchestrator.refreshReadinessSoon();
+    }
     const preferredLang =
       input.language && input.language !== "auto"
         ? input.language

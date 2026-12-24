@@ -258,6 +258,8 @@ export class ComputerUseService {
   private readonly customRunner?: ComputerUseRunner;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly nowFn: () => number;
+  /** D7: the readiness refresh asked before an acting run; bounded and swallowed by the caller. */
+  private readonly onActingRunStart: (() => Promise<void>) | null;
   /**
    * The batches in progress, each with its own cancel token, keyed by the id `executeBatch` gave
    * it (D12). One flag for the whole instance lost a stop: batch B starting before A read the
@@ -274,12 +276,18 @@ export class ComputerUseService {
     onStep?: (event: ComputerUseStepEvent) => void;
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
+    /**
+     * D7: called before an acting run (a mutating action alone, a batch holding one) so the
+     * readiness asks the helper again. The caller bounds it and swallows its failures.
+     */
+    onActingRunStart?: () => Promise<void>;
   }) {
     this.getConfig = options.getConfig;
     this.getHelperPath = options.getHelperPath ?? resolveCuaHelperPath;
     this.customRunner = options.runner;
     this.sleepFn = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.nowFn = options.now ?? Date.now;
+    this.onActingRunStart = options.onActingRunStart ?? null;
     if (options.onStep) {
       this.stepListeners.add(options.onStep);
     }
@@ -304,6 +312,22 @@ export class ComputerUseService {
 
   public isMutatingAction(action: ComputerUseActionName): boolean {
     return MUTATING_ACTIONS.has(action);
+  }
+
+  /** The path of the helper as this service resolves it, or null when none: the readiness check
+   * `helper` reads it (D7). A custom runner stands for an installed helper. */
+  public resolvedHelperPath(): string | null {
+    return this.customRunner ? "mock://thinny-cua" : this.getHelperPath();
+  }
+
+  /** The readiness refresh before an acting run; a failure here never fails the run. */
+  private async noteActingRunStart(): Promise<void> {
+    if (!this.onActingRunStart) return;
+    try {
+      await this.onActingRunStart();
+    } catch {
+      // The readiness never blocks a run (D7).
+    }
   }
 
   /** Asks every batch in progress to stop; true when one was running (D12). */
@@ -431,6 +455,11 @@ export class ComputerUseService {
     const stepId = crypto.randomUUID();
     const desc = describeAction(req);
     const shouldEmit = !meta?.silent && req.action !== "status";
+
+    // D7: before an acting action alone, the readiness asks the helper again.
+    if (this.isMutatingAction(req.action)) {
+      await this.noteActingRunStart();
+    }
 
     const emitUpdate = (patch: Partial<ComputerUseStepEvent>) => {
       if (!shouldEmit) return;
@@ -762,6 +791,11 @@ export class ComputerUseService {
     let stopped: ComputerUseStopReason | null = null;
     const watch = new TakeoverWatch({ now: this.nowFn });
     let watchStarted = false;
+
+    // D7: a batch that holds an acting action asks the readiness once, before its first step.
+    if (steps.some((step) => this.isMutatingAction(step.action))) {
+      await this.noteActingRunStart();
+    }
 
     // The token of this batch, in the map from the synchronous start to the finally: a stop asked
     // of the service marks it, whatever other batches come and go meanwhile.

@@ -16,6 +16,7 @@
     "test:e2e": "bun test --cwd tests --timeout 20000",
     "voice:replay": "bun scripts/voice-replay.ts",
     "bench:voice": "bun scripts/bench-voice.ts",
+    "doctor": "bun scripts/doctor.ts",
     "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd packages/daemon typecheck && bun run --cwd packages/ui typecheck"
   },
   "devDependencies": {

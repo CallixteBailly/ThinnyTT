@@ -112,6 +112,7 @@ import {
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
 import { VoiceClockRecorder } from "./voice-clocks";
+import { ReadinessService } from "./readiness";
 import { AWAKE_BEAT_MS, AwakeWatch, readMacPower, type PowerProbe } from "./machine-awake";
 import {
   buildRecoveryOrder,
@@ -255,6 +256,12 @@ export interface OrchestratorOptions {
    * process holds: a daemon of a test gives a folder of its own and never writes the home.
    */
   voiceRunsDir?: string;
+  /**
+   * The file of the readiness report (D7). Defaults to readiness.json in the .thinnytt folder of
+   * the home the process holds; null writes nothing (a test). A daemon of a test gives a file of
+   * its own and never writes the home.
+   */
+  readinessFilePath?: string | null;
   /** For a test: what the hardware answers of the lid and the power. The real Mac is asked otherwise. */
   powerProbe?: PowerProbe;
   /** What the app in service was built from. Read beside the binary when not given. */
@@ -352,6 +359,14 @@ export class ThinnyOrchestrator {
   public readonly computerUse: ComputerUseService;
   /** The clocks of the voice (D4): one JSONL file by request, the percentiles of the folder. */
   public readonly voiceClocks: VoiceClockRecorder;
+  /** The readiness of the Mac (D7): the eight checks, the shell posts, the helper probes. */
+  public readonly readiness: ReadinessService;
+  /**
+   * What tells the readiness whether an assistant lane is configured: the server sets it once
+   * Jarvis exists. Null in a test without Jarvis, and then only the providers that need no key
+   * count as configured.
+   */
+  public assistantConfiguredProbe: (() => boolean) | null = null;
   /** Creates, changes and runs the scheduled tasks. */
   public readonly schedules: ScheduleRunner;
   /** The skills bundled with ThinnyTT, briefed to the agent with the orders they answer. */
@@ -451,10 +466,34 @@ export class ThinnyOrchestrator {
             requireApproval: s.computerUseRequireApproval,
           };
         },
+        // D7: before an acting run, the readiness asks the helper again (bounded below).
+        onActingRunStart: () => this.refreshReadinessSoon(),
       });
     this.computerUse.onStep((step) => this.recordComputerUseStep(step));
     this.voiceClocks = new VoiceClockRecorder({
       dir: options.voiceRunsDir ?? join(process.env.HOME || homedir(), ".thinnytt", "runs"),
+    });
+    this.readiness = new ReadinessService({
+      getSettings: () => this.db.getSettings(),
+      // The helper is asked through the same runner Computer Use uses; the service guards the
+      // cadence (at most once a minute, never while Computer Use is off).
+      probeHelper: async () => {
+        const status = await this.computerUse.getStatus();
+        if (status.helperPath === null || status.available !== true) return null;
+        return { accessibility: status.accessibility, screenRecording: status.screenRecording };
+      },
+      helperInstalled: () => this.computerUse.resolvedHelperPath() !== null,
+      assistantConfigured: () => {
+        const provider = this.db.getSettings().jarvisProvider;
+        // A provider that needs no key is configured on its own.
+        if (provider === "deterministic" || provider === "local-cli") return true;
+        return this.assistantConfiguredProbe ? this.assistantConfiguredProbe() : false;
+      },
+      now: options.now,
+      filePath:
+        options.readinessFilePath === undefined
+          ? join(process.env.HOME || homedir(), ".thinnytt", "readiness.json")
+          : (options.readinessFilePath ?? undefined),
     });
 
     const defaults: Record<AgentType, AgentAdapter> = {
@@ -527,6 +566,22 @@ export class ThinnyOrchestrator {
       } catch {
         // Isolate listener failures
       }
+    }
+  }
+
+  /**
+   * D7: the readiness is asked again before a voice request and before a Computer Use run, but
+   * the request never waits past 300 ms and a failure of the refresh never fails it.
+   */
+  public async refreshReadinessSoon(): Promise<void> {
+    const timeout = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 300);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([this.readiness.refresh(), timeout]);
+    } catch {
+      // The readiness never blocks a request.
     }
   }
 
