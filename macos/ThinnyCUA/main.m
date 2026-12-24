@@ -141,6 +141,22 @@ static NSString *ThinnyClickPressedBy(NSArray<NSString *> * _Nullable actionName
     return (wantsAccessibility && holdsPress && !pressFailed) ? @"accessibility" : @"mouse";
 }
 
+/** The ruling of click-element (R22): the press by Accessibility never activates the
+ *  application, so a following type or key of the daemon would go to the frontmost application
+ *  instead of the target. The press path is used only for an auto press flag, one click, a
+ *  target that is the frontmost application already, and an element that holds a press action;
+ *  everything else keeps the path of today (activate, then the simulated click at the centre). */
+static BOOL ThinnyClickUsePress(NSString * _Nullable pressFlag,
+                                NSInteger clicks,
+                                BOOL targetIsFrontmost,
+                                BOOL hasPressAction) {
+    if (pressFlag.length > 0 && [pressFlag isEqualToString:@"mouse"]) return NO;
+    if (clicks > 1) return NO;
+    if (!targetIsFrontmost) return NO;
+    if (!hasPressAction) return NO;
+    return YES;
+}
+
 /** The characters of a text kept whole: a document, a page or a terminal can hold far more. */
 static const NSUInteger AX_FULL_TEXT_MAX = 32000;
 
@@ -562,14 +578,16 @@ static void performClickAtPoint(CGPoint pt, BOOL isRight, NSInteger clicks) {
 }
 
 /** The body click-element answers on success: the fields the daemon reads today (ok, app, x, y,
- *  matched, totalMatches) plus pressedBy, verified and the rect of the element (D18). */
+ *  matched, totalMatches) plus pressedBy, verified, uncertain and the rect of the element
+ *  (D18). uncertain says the action may have run while the helper could not know. */
 static NSDictionary *ThinnyClickResult(NSString * _Nullable app,
                                        CGPoint pt,
                                        NSDictionary * _Nullable matched,
                                        NSInteger totalMatches,
                                        NSString * _Nullable pressedBy,
                                        NSNumber * _Nullable verified,
-                                       NSDictionary * _Nullable rect) {
+                                       NSDictionary * _Nullable rect,
+                                       BOOL uncertain) {
     return @{
         @"ok": @YES,
         @"app": app ?: @"",
@@ -579,14 +597,25 @@ static NSDictionary *ThinnyClickResult(NSString * _Nullable app,
         @"totalMatches": @(totalMatches),
         @"pressedBy": pressedBy ?: [NSNull null],
         @"verified": verified ?: [NSNull null],
+        @"uncertain": @(uncertain),
         @"rect": rect ?: [NSNull null],
     };
 }
 
-/** @YES when two grids of the same size differ anywhere, @NO when they are identical. */
-static NSNumber *ThinnyGridsChanged(const UInt8 *before, const UInt8 *after, NSUInteger count) {
-    if (!before || !after) return @NO;
-    return memcmp(before, after, count) != 0 ? @YES : @NO;
+/** The share of the cells of a grid above which two grids count as changed: a caret or the
+ *  clock of the menu bar alone must not read as a change (D18). */
+static const double ThinnyGridChangeRatio = 0.005;
+
+/** @YES when more than 0.5 percent of the cells of the two grids differ, @NO under, and nil
+ *  when a grid is missing: without a capture the verification is unknown, never "unchanged". */
+static NSNumber * _Nullable ThinnyGridsChanged(const UInt8 *before, const UInt8 *after,
+                                               NSUInteger count) {
+    if (!before || !after || count == 0) return nil;
+    NSUInteger differing = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        if (before[i] != after[i]) differing++;
+    }
+    return ((double)differing / (double)count) > ThinnyGridChangeRatio ? @YES : @NO;
 }
 
 /** The rectangle that covers every rectangle of the list, or CGRectNull for an empty list. */
@@ -854,7 +883,9 @@ int main(int argc, const char * argv[]) {
             NSInteger targetIdx = [argValue(args, @"--index") integerValue];
             NSInteger clicks = [argValue(args, @"--clicks") integerValue] ?: 1;
             NSString *pressFlag = argValue(args, @"--press");
-            BOOL forceMouse = [pressFlag isEqualToString:@"mouse"];
+            // A double click (the daemon passes --clicks 2) cannot go through the press: the
+            // press knows one action only, so the mouse path is forced (D18).
+            BOOL forceMouse = [pressFlag isEqualToString:@"mouse"] || clicks > 1;
             if (maxDepth > 24) maxDepth = 24;
             if (maxNodes > 200) maxNodes = 200;
             if (clicks < 1) clicks = 1;
@@ -935,27 +966,50 @@ int main(int argc, const char * argv[]) {
             NSDictionary *matched = items[realIdx];
             CGPoint pt = CGPointMake([matched[@"cx"] doubleValue], [matched[@"cy"] doubleValue]);
 
-            // D18: press through Accessibility first. No activation, no pointer move, and no
-            // second action when the screen shows nothing: "nothing changed" is a valid answer,
-            // a quiet button would be actioned twice by a fallback on it.
+            // D18 and R22: press through Accessibility first, but only when the target is the
+            // frontmost application already (a press never activates, so a following type or
+            // key of the daemon would go to the frontmost application instead of the target).
+            // No activation, no pointer move, and no second action when the screen shows
+            // nothing: "nothing changed" is a valid answer, a quiet button would be actioned
+            // twice by a fallback on it.
             NSString *pressedBy = @"mouse";
             NSNumber *verified = nil;
             BOOL pressedByAx = NO;
             if (!forceMouse) {
                 AXUIElementRef chosen = (__bridge AXUIElementRef)[axRefs objectAtIndexedSubscript:realIdx];
                 NSArray<NSString *> *actionNames = ThinnyCopyActionNames(chosen);
-                if ([actionNames containsObject:(__bridge NSString *)kAXPressAction]) {
+                BOOL hasPressAction = [actionNames containsObject:(__bridge NSString *)kAXPressAction];
+                pid_t frontPid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+                BOOL targetIsFrontmost = target.processIdentifier == frontPid;
+                if (ThinnyClickUsePress(pressFlag, clicks, targetIsFrontmost, hasPressAction)) {
                     NSUInteger gridCount = (NSUInteger)THINNY_GRID_COLUMNS * (NSUInteger)THINNY_GRID_ROWS;
                     UInt8 *before = (UInt8 *)malloc(gridCount);
                     UInt8 *after = (UInt8 *)malloc(gridCount);
                     BOOL hadBefore = before && ThinnyCaptureGrid(before);
+                    BOOL canVerify = hadBefore && after != NULL;
                     AXError pressErr = AXUIElementPerformAction(chosen, kAXPressAction);
+                    if (pressErr == kAXErrorCannotComplete) {
+                        // The application is busy and the press may still run: ok with an
+                        // unknown verification, never a second action on top of it (D18).
+                        free(before);
+                        free(after);
+                        NSDictionary *rect =
+                            [matched[@"bounds"] isKindOfClass:[NSDictionary class]] ? matched[@"bounds"] : nil;
+                        printJsonAndExit(ThinnyClickResult(target.localizedName, pt, matched,
+                                                           items.count, @"accessibility", nil,
+                                                           rect, YES), 0);
+                    }
                     pressedBy = ThinnyClickPressedBy(actionNames, pressErr != kAXErrorSuccess, pressFlag);
                     if ([pressedBy isEqualToString:@"accessibility"]) {
                         pressedByAx = YES;
-                        usleep(250000);
-                        if (hadBefore && after && ThinnyCaptureGrid(after)) {
-                            verified = ThinnyGridsChanged(before, after, gridCount);
+                        if (canVerify) {
+                            // The pause lets the change reach the screen before the grid of
+                            // after; with no capture possible there is no wait at all and
+                            // verified stays null.
+                            usleep(250000);
+                            if (ThinnyCaptureGrid(after)) {
+                                verified = ThinnyGridsChanged(before, after, gridCount);
+                            }
                         }
                     }
                     free(before);
@@ -972,7 +1026,8 @@ int main(int argc, const char * argv[]) {
             }
 
             NSDictionary *rect = [matched[@"bounds"] isKindOfClass:[NSDictionary class]] ? matched[@"bounds"] : nil;
-            printJsonAndExit(ThinnyClickResult(target.localizedName, pt, matched, items.count, pressedBy, verified, rect), 0);
+            printJsonAndExit(ThinnyClickResult(target.localizedName, pt, matched, items.count,
+                                               pressedBy, verified, rect, NO), 0);
         }
 
         if ([cmd isEqualToString:@"screenshot"]) {

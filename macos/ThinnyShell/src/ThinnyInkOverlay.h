@@ -22,15 +22,17 @@ BOOL ThinnyInkArrow(NSDictionary *shape, CGRect display, CGPoint * _Nullable tip
 CGImageRef _Nullable ThinnyInkRender(NSArray<NSDictionary *> *shapes, CGRect canvas,
                                      CGColorRef accent) CF_RETURNS_RETAINED;
 
-// The panels of ink: one transparent NSPanel per display that has ink. The panel does not
-// activate, ignores the mouse, sits one step under the Slime, joins every Space and every
-// full-screen application, and orders itself out when its last mark is gone.
+// The panels of ink: one transparent NSPanel per display, kept from one burst to the next. The
+// panel does not activate, ignores the mouse, shares nothing with the captures of the screen,
+// sits one step under the Slime, joins every Space and every full-screen application, orders
+// itself out while it holds no mark and orders front again when a mark arrives.
 @interface ThinnyInkOverlay : NSObject
 
 - (instancetype)initWithAccent:(NSColor *)accent;
 
 /// One event of the daemon: { shapes: [...], ttlMs, clearAll }. With clearAll every mark is
-/// erased first; ttlMs 0 with no shape and clearAll true is the order to clear.
+/// erased first; ttlMs 0 with no shape and clearAll true is the order to clear. A null or a
+/// container in a number of a shape is skipped, never fatal.
 - (void)apply:(NSDictionary *)event;
 
 /// Erases every mark and retires the panels.
@@ -38,6 +40,10 @@ CGImageRef _Nullable ThinnyInkRender(NSArray<NSDictionary *> *shapes, CGRect can
 
 /// The identifiers of the displays whose panel currently holds ink (the tests).
 - (NSArray<NSNumber *> *)visiblePanels;
+
+/// { frame: NSValue(NSRect), sublayers: NSNumber } for the panel of a display, or nil when the
+/// display holds no panel with ink (the tests).
+- (NSDictionary * _Nullable)infoForPanelOfDisplay:(NSNumber *)displayId;
 
 @end
 

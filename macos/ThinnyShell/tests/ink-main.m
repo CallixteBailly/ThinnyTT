@@ -5,8 +5,8 @@
 
 // The probe of the ink (D11, D12, D14): one command per line of stdin, one line of stdout per
 // answer. The frames and the arrows are computed on a display of 800 x 600; the render command
-// writes the six kinds into a PNG on a light ground and on a dark grey ground; the overlay case
-// applies one event, reads the panels and clears at once, so no visible panel is ever left on a
+// writes the marks into a PNG on a light ground and on a dark grey ground; the overlay cases
+// apply one event, read the panels and clear at once, so no visible panel is ever left on a
 // screen. The probe never moves the pointer, never clicks, never plays a sound.
 
 // The value of a `key=value` word among the parts of a line.
@@ -84,7 +84,8 @@ static void InkMockScreen(CGContextRef ctx, CGRect canvas, BOOL dark) {
     CGPathRelease(right);
 }
 
-// The six kinds on one sheet, laid out like the marks Jarvis leaves while it guides.
+// The marks on one sheet, laid out like the marks Jarvis leaves while it guides. The ring
+// follows its rect with a margin of 6: it circles the right button of the row at the foot.
 static NSArray<NSDictionary *> *InkDemoShapes(void) {
     return @[
         @{@"id": @"demo-point", @"kind": @"point", @"tip": InkPointValue(120.0, 380.0)},
@@ -95,6 +96,7 @@ static NSArray<NSDictionary *> *InkDemoShapes(void) {
           @"tip": InkPointValue(610.0, 480.0), @"tail": InkPointValue(450.0, 330.0)},
         @{@"id": @"demo-label", @"kind": @"label", @"rect": InkRectValue(90.0, 470.0, 0.0, 0.0),
           @"text": @"Cliquez ici"},
+        @{@"id": @"demo-ring", @"kind": @"ring", @"rect": InkRectValue(396.0, 480.0, 84.0, 28.0)},
     ];
 }
 
@@ -222,11 +224,90 @@ int main(void) {
                         @"clearAll": @NO,
                     };
                     [overlay apply:event];
-                } else if ([what isEqualToString:@"applyclear"]) {
-                    // ttlMs 0 with no shape and clearAll true is the order to clear.
-                    NSDictionary *event = @{@"shapes": @[], @"ttlMs": @0, @"clearAll": @YES};
+            } else if ([what isEqualToString:@"applyclear"]) {
+                // ttlMs 0 with no shape and clearAll true is the order to clear.
+                NSDictionary *event = @{@"shapes": @[], @"ttlMs": @0, @"clearAll": @YES};
+                [overlay apply:event];
+            } else if ([what isEqualToString:@"bad"]) {
+                // Shapes whose required numbers hold a null or a container are skipped whole:
+                // the shell answers, nothing is drawn.
+                NSDictionary *event = @{
+                    @"shapes": @[
+                        @{@"id": @"bad-point", @"kind": @"point",
+                          @"tip": @{@"x": [NSNull null], @"y": @10}},
+                        @{@"id": @"bad-circle", @"kind": @"circle",
+                          @"rect": @{@"x": [NSNull null], @"y": @10, @"width": @10, @"height": @10}},
+                        @{@"id": @"bad-ring", @"kind": @"ring",
+                          @"rect": @{@"x": @10, @"y": @10, @"width": [NSNull null], @"height": @10}},
+                        @{@"id": @"bad-highlight", @"kind": @"highlight", @"rect": @"not a rect"},
+                        @{@"id": @"bad-arrow", @"kind": @"arrow", @"tip": @42},
+                        @{@"id": @"bad-label", @"kind": @"label",
+                          @"rect": @{@"x": @10, @"y": @10, @"width": @50, @"height": [NSNull null]},
+                          @"text": @[]},
+                        @"not a shape",
+                    ],
+                    @"ttlMs": @1000,
+                    @"clearAll": @NO,
+                };
+                [overlay apply:event];
+                [out addObject:@"bad=ok"];
+            } else if ([what isEqualToString:@"badtail"]) {
+                // An arrow whose optional tail (fromX, fromY) holds a null falls on the default
+                // tail instead of killing the shell.
+                NSDictionary *event = @{
+                    @"shapes": @[@{@"id": @"bad-tail", @"kind": @"arrow",
+                                   @"tip": InkPointValue(400.0, 300.0),
+                                   @"fromX": [NSNull null], @"fromY": @10}],
+                    @"ttlMs": @1000,
+                    @"clearAll": @NO,
+                };
+                [overlay apply:event];
+                [out addObject:@"badtail=ok"];
+            } else if ([what isEqualToString:@"badclear"]) {
+                // A clearAll that holds a container reads as false, without killing the shell.
+                NSDictionary *event = @{@"shapes": @[], @"ttlMs": @0, @"clearAll": @[@NO]};
+                [overlay apply:event];
+                [out addObject:@"badclear=ok"];
+            } else if ([what isEqualToString:@"probe"]) {
+                // One target on the first screen, then the frame of its panel and the count of
+                // its marks: the placement on screen is read by the test, and the event is
+                // cleared at once after the probe.
+                NSScreen *screen = NSScreen.screens.firstObject;
+                NSDictionary *info = nil;
+                NSRect screenFrame = NSZeroRect;
+                if (screen) {
+                    screenFrame = screen.frame;
+                    CGFloat primaryHeight = [NSScreen.screens.firstObject frame].size.height;
+                    CGPoint tip = CGPointMake(CGRectGetMidX(screenFrame),
+                                              primaryHeight - screenFrame.origin.y -
+                                                  screenFrame.size.height / 2.0);
+                    NSDictionary *event = @{
+                        @"shapes": @[@{@"id": @"probe", @"kind": @"target",
+                                       @"tip": InkPointValue(tip.x, tip.y)}],
+                        @"ttlMs": @4000,
+                        @"clearAll": @NO,
+                    };
                     [overlay apply:event];
-                } else if ([what isEqualToString:@"clear"]) {
+                    NSNumber *displayId = screen.deviceDescription[@"NSScreenNumber"];
+                    info = displayId ? [overlay infoForPanelOfDisplay:displayId] : nil;
+                }
+                if (!info) {
+                    [out addObject:@"panel=absent"];
+                } else {
+                    NSRect panelFrame = [info[@"frame"] rectValue];
+                    [out addObject:[NSString stringWithFormat:
+                        @"panel=%lld,%lld,%lld,%lld sublayers=%lu screen=%lld,%lld,%lld,%lld",
+                        (long long)lround(panelFrame.origin.x),
+                        (long long)lround(panelFrame.origin.y),
+                        (long long)lround(panelFrame.size.width),
+                        (long long)lround(panelFrame.size.height),
+                        (unsigned long)[info[@"sublayers"] unsignedIntegerValue],
+                        (long long)lround(screenFrame.origin.x),
+                        (long long)lround(screenFrame.origin.y),
+                        (long long)lround(screenFrame.size.width),
+                        (long long)lround(screenFrame.size.height)]];
+                }
+            } else if ([what isEqualToString:@"clear"]) {
                     [overlay clear];
                 } else if ([what isEqualToString:@"panels"]) {
                     [out addObject:[NSString stringWithFormat:@"panels=%lu",

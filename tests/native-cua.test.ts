@@ -229,6 +229,17 @@ int main(int argc, const char *argv[]) {
             printLine(@{@"pressedBy": ThinnyClickPressedBy(names, failed, flag)});
             return 0;
         }
+        if ([cmd isEqualToString:@"usepress"]) {
+            // The ruling of click-element (R22): the press by Accessibility runs only for an
+            // auto flag, one click, a target that is the frontmost application already, and an
+            // element that holds a press action.
+            NSString *flag = argc > 2 ? [NSString stringWithUTF8String:argv[2]] : @"auto";
+            NSInteger clicks = argc > 3 ? [[NSString stringWithUTF8String:argv[3]] integerValue] : 1;
+            BOOL frontmost = argc > 4 && [[NSString stringWithUTF8String:argv[4]] isEqualToString:@"yes"];
+            BOOL pressable = argc > 5 && [[NSString stringWithUTF8String:argv[5]] isEqualToString:@"yes"];
+            printLine(@{@"usePress": @(ThinnyClickUsePress(flag, clicks, frontmost, pressable))});
+            return 0;
+        }
         if ([cmd isEqualToString:@"rect"]) {
             // Whole points in the global top-left space, halves rounded away from zero.
             printLine(@{
@@ -238,10 +249,12 @@ int main(int argc, const char *argv[]) {
             return 0;
         }
         if ([cmd isEqualToString:@"clickresult"]) {
-            // The body click-element answers: verified true, false, then null without a capture.
+            // The body click-element answers: verified true, false, then null without a capture,
+            // and uncertain true when the application was too busy to know (D18).
             NSString *kind = argc > 2 ? [NSString stringWithUTF8String:argv[2]] : @"true";
             NSNumber *verified = [kind isEqualToString:@"true"] ? @YES
                 : ([kind isEqualToString:@"false"] ? @NO : nil);
+            BOOL uncertain = argc > 3 && [[NSString stringWithUTF8String:argv[3]] isEqualToString:@"yes"];
             NSDictionary *matched = @{@"role": @"AXButton", @"title": @"Envoyer"};
             printLine(ThinnyClickResult(@"Notes",
                                         CGPointMake(310.7, 220.2),
@@ -249,7 +262,8 @@ int main(int argc, const char *argv[]) {
                                         3,
                                         @"accessibility",
                                         verified,
-                                        ThinnyElementRect(CGRectMake(300.0, 200.0, 120.0, 40.0))));
+                                        ThinnyElementRect(CGRectMake(300.0, 200.0, 120.0, 40.0)),
+                                        uncertain));
             return 0;
         }
         if ([cmd isEqualToString:@"findentry"]) {
@@ -269,14 +283,34 @@ int main(int argc, const char *argv[]) {
             return 0;
         }
         if ([cmd isEqualToString:@"grids"]) {
-            // The comparison behind verified: identical grids stay quiet, one byte differs.
-            UInt8 same[6] = {10, 20, 30, 40, 50, 60};
-            UInt8 twin[6] = {10, 20, 30, 40, 50, 60};
-            UInt8 other[6] = {10, 20, 30, 40, 50, 61};
+            // The comparison behind verified: identical grids stay quiet, and a change counts
+            // only when more than 0.5 percent of the cells differ (D18). The two grids are the
+            // full size of the real signature, filled here with plain writes, no screen.
+            NSUInteger count = (NSUInteger)THINNY_GRID_COLUMNS * (NSUInteger)THINNY_GRID_ROWS;
+            NSInteger diffs = argc > 2 ? [[NSString stringWithUTF8String:argv[2]] integerValue] : 0;
+            UInt8 *before = (UInt8 *)malloc(count);
+            UInt8 *after = (UInt8 *)malloc(count);
+            if (!before || !after) {
+                free(before);
+                free(after);
+                printLine(@{@"ok": @NO, @"error": @"no grids"});
+                return 1;
+            }
+            for (NSUInteger i = 0; i < count; i++) {
+                before[i] = 100;
+                after[i] = 100;
+            }
+            for (NSInteger d = 0; d < diffs && (NSUInteger)d < count; d++) {
+                after[(NSUInteger)d] = 200;
+            }
+            NSNumber *missing = ThinnyGridsChanged(before, NULL, count);
+            NSNumber *changed = ThinnyGridsChanged(before, after, count);
             printLine(@{
-                @"identical": ThinnyGridsChanged(same, twin, 6),
-                @"changed": ThinnyGridsChanged(same, other, 6),
+                @"missing": missing ?: [NSNull null],
+                @"changed": changed ?: [NSNull null],
             });
+            free(before);
+            free(after);
             return 0;
         }
         printLine(@{@"ok": @NO, @"error": @"Unknown command"});
@@ -504,6 +538,25 @@ suite("native screen signature header", () => {
     expect(pressBy("mouse", "ok", ["AXPress"])).toBe("mouse");
   });
 
+  test("ThinnyClickUsePress reserves the press for a frontmost one click pressable target", () => {
+    const usePress = (flag: string, clicks: string, frontmost: string, pressable: string) => {
+      const res = runProbe("usepress", [flag, clicks, frontmost, pressable]);
+      expect(res.status).toBe(0);
+      return (JSON.parse(res.stdout) as { usePress: boolean }).usePress;
+    };
+    // auto, the target frontmost, one click, an element that holds the press: Accessibility.
+    expect(usePress("auto", "1", "yes", "yes")).toBe(true);
+    // A double click asks the mouse: a press does not know the click state.
+    expect(usePress("auto", "2", "yes", "yes")).toBe(false);
+    // A target that is not the frontmost application: the mouse, so the following type or key
+    // of the daemon does not land on another application (R22).
+    expect(usePress("auto", "1", "no", "yes")).toBe(false);
+    // No press action on the element: the mouse.
+    expect(usePress("auto", "1", "yes", "no")).toBe(false);
+    // The mouse flag: never the press.
+    expect(usePress("mouse", "1", "yes", "yes")).toBe(false);
+  });
+
   test("ThinnyElementRect rounds to whole points in the global top-left space", () => {
     const res = runProbe("rect");
     expect(res.status).toBe(0);
@@ -513,9 +566,9 @@ suite("native screen signature header", () => {
     expect(json.negative).toEqual({ x: -8, y: 0, width: 33, height: 22 });
   });
 
-  test("ThinnyClickResult holds pressedBy, verified as true, false and null, and the rect", () => {
-    const read = (kind: string) => {
-      const res = runProbe("clickresult", [kind]);
+  test("ThinnyClickResult holds pressedBy, verified as true, false and null, uncertain, and the rect", () => {
+    const read = (kind: string, uncertain: string = "no") => {
+      const res = runProbe("clickresult", [kind, uncertain]);
       expect(res.status).toBe(0);
       return JSON.parse(res.stdout) as {
         ok: boolean;
@@ -526,14 +579,16 @@ suite("native screen signature header", () => {
         totalMatches: number;
         pressedBy: string;
         verified: boolean | null;
+        uncertain: boolean;
         rect: Rect;
       };
     };
     const withTrue = read("true");
     const withFalse = read("false");
     const withNull = read("null");
-    // Every field the daemon reads today stays in place beside the three new ones.
-    for (const res of [withTrue, withFalse, withNull]) {
+    const withUncertain = read("null", "yes");
+    // Every field the daemon reads today stays in place beside the new ones.
+    for (const res of [withTrue, withFalse, withNull, withUncertain]) {
       expect(res.ok).toBe(true);
       expect(res.app).toBe("Notes");
       expect(res.x).toBe(311);
@@ -546,6 +601,10 @@ suite("native screen signature header", () => {
     expect(withTrue.verified).toBe(true);
     expect(withFalse.verified).toBe(false);
     expect(withNull.verified).toBeNull();
+    // A busy application answers ok with an unknown verification (D18).
+    expect(withUncertain.uncertain).toBe(true);
+    expect(withUncertain.verified).toBeNull();
+    expect(withTrue.uncertain).toBe(false);
   });
 
   test("the entry of find-elements holds x, y, width and height beside its fields of today", () => {
@@ -581,11 +640,20 @@ suite("native screen signature header", () => {
     expect(entry.height).toBe(40);
   });
 
-  test("ThinnyGridsChanged says changed only when a byte of the two grids differs", () => {
-    const res = runProbe("grids");
-    expect(res.status).toBe(0);
-    const json = JSON.parse(res.stdout) as { identical: boolean; changed: boolean };
-    expect(json.identical).toBe(false);
-    expect(json.changed).toBe(true);
+  test("ThinnyGridsChanged counts a change only over half a percent of the cells", () => {
+    const read = (diffs: string) => {
+      const res = runProbe("grids", [diffs]);
+      expect(res.status).toBe(0);
+      return JSON.parse(res.stdout) as { missing: boolean | null; changed: boolean };
+    };
+    // A missing grid is an unknown verification, never "nothing changed".
+    expect(read("0").missing).toBeNull();
+    // Identical grids stay quiet.
+    expect(read("0").changed).toBe(false);
+    // 11 cells of 2304: 0.477 percent, under the threshold: a caret or the clock of the menu
+    // bar alone must not read as a change.
+    expect(read("11").changed).toBe(false);
+    // 12 cells of 2304: 0.521 percent, over the threshold: a change.
+    expect(read("12").changed).toBe(true);
   });
 });

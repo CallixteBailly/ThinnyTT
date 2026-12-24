@@ -26,10 +26,22 @@ static const CGFloat kInkArrowSpread = 0.42;    // the half spread of the head, 
 static const CGFloat kInkLabelHeight = 24.0;    // the pill of a label
 static const CGFloat kInkLabelPad = 12.0;       // the words kept off the ends of the pill
 static const CGFloat kInkLabelFont = 12.0;      // the size of the words of a label
+static const NSUInteger kInkLabelMaxChars = 60; // the cap of the words of a label (D12)
 static const double kInkDefaultTtlMs = 8000.0;  // when the event says nothing (D12)
 static const NSTimeInterval kInkRetireDelay = 0.2; // after the fade out, the layers go away
 
 #pragma mark - Small readers
+
+// The double behind a JSON value, or the default when it holds anything but a number: a null
+// or a container from the daemon must never kill the shell on doubleValue (D12).
+static double InkNumberOf(id value, double fallback) {
+    return [value isKindOfClass:[NSNumber class]] ? [value doubleValue] : fallback;
+}
+
+// The same guard for a boolean of the event, read with boolValue.
+static BOOL InkBoolOf(id value, BOOL fallback) {
+    return [value isKindOfClass:[NSNumber class]] ? [value boolValue] : fallback;
+}
 
 static NSDictionary *InkDictValue(NSDictionary *shape, NSString *key) {
     id value = shape[key];
@@ -38,23 +50,27 @@ static NSDictionary *InkDictValue(NSDictionary *shape, NSString *key) {
 
 static BOOL InkGetPoint(NSDictionary *shape, NSString *key, CGPoint *out) {
     NSDictionary *dict = InkDictValue(shape, key);
-    if (!dict || dict[@"x"] == nil || dict[@"y"] == nil) {
+    if (!dict || ![dict[@"x"] isKindOfClass:[NSNumber class]] ||
+        ![dict[@"y"] isKindOfClass:[NSNumber class]]) {
         return NO;
     }
     if (out) {
-        *out = CGPointMake([dict[@"x"] doubleValue], [dict[@"y"] doubleValue]);
+        *out = CGPointMake(InkNumberOf(dict[@"x"], 0.0), InkNumberOf(dict[@"y"], 0.0));
     }
     return YES;
 }
 
 static BOOL InkGetRect(NSDictionary *shape, CGRect *out) {
     NSDictionary *dict = InkDictValue(shape, @"rect");
-    if (!dict || dict[@"x"] == nil || dict[@"y"] == nil) {
+    if (!dict || ![dict[@"x"] isKindOfClass:[NSNumber class]] ||
+        ![dict[@"y"] isKindOfClass:[NSNumber class]] ||
+        ![dict[@"width"] isKindOfClass:[NSNumber class]] ||
+        ![dict[@"height"] isKindOfClass:[NSNumber class]]) {
         return NO;
     }
     if (out) {
-        *out = CGRectMake([dict[@"x"] doubleValue], [dict[@"y"] doubleValue],
-                          [dict[@"width"] doubleValue], [dict[@"height"] doubleValue]);
+        *out = CGRectMake(InkNumberOf(dict[@"x"], 0.0), InkNumberOf(dict[@"y"], 0.0),
+                          InkNumberOf(dict[@"width"], 0.0), InkNumberOf(dict[@"height"], 0.0));
     }
     return YES;
 }
@@ -64,13 +80,18 @@ static NSString *InkKindOf(NSDictionary *shape) {
     return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-// The words of a label: `text` on the wire, `caption` in the words of the tool (D12).
+// The words of a label: `text` on the wire, `caption` in the words of the tool, cut to 60
+// characters at most (the daemon cuts too, D12).
 static NSString *InkTextOf(NSDictionary *shape) {
     id value = shape[@"text"];
     if (![value isKindOfClass:[NSString class]]) {
         value = shape[@"caption"];
     }
-    return [value isKindOfClass:[NSString class]] ? value : @"";
+    if (![value isKindOfClass:[NSString class]]) {
+        return @"";
+    }
+    NSString *text = value;
+    return text.length > kInkLabelMaxChars ? [text substringToIndex:kInkLabelMaxChars] : text;
 }
 
 // A shape stays inside its display: a frame that misses it is refused.
@@ -83,6 +104,25 @@ static CGRect InkClipToDisplay(CGRect frame, CGRect display) {
         return CGRectNull;
     }
     return clipped;
+}
+
+// The anchor of a shape in the space of the events: the tip of a point, a target or an arrow,
+// the centre of the rect for the other kinds. The display that holds the anchor takes the mark,
+// never the display whose frame merely meets the frame of the shape.
+static CGPoint InkAnchorOf(NSDictionary *shape) {
+    NSString *kind = InkKindOf(shape);
+    CGPoint tip = CGPointZero;
+    if (([kind isEqualToString:@"point"] || [kind isEqualToString:@"target"] ||
+         [kind isEqualToString:@"arrow"]) &&
+        InkGetPoint(shape, @"tip", &tip)) {
+        return tip;
+    }
+    CGRect rect = CGRectNull;
+    if (InkGetRect(shape, &rect)) {
+        return CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
+    }
+    InkGetPoint(shape, @"tip", &tip); // a label placed by its tip
+    return tip;
 }
 
 #pragma mark - Label measurement
@@ -137,10 +177,10 @@ CGRect ThinnyInkFrame(NSDictionary *shape, CGRect display) {
         if (!InkGetRect(shape, &rect)) {
             return CGRectNull;
         }
-        // A ring around the rect: the circle that holds it, a few points of margin.
-        CGFloat radius = 0.5 * hypot(rect.size.width, rect.size.height) + kInkRingMargin;
-        frame = CGRectMake(CGRectGetMidX(rect) - radius, CGRectGetMidY(rect) - radius,
-                           2.0 * radius, 2.0 * radius);
+        // A ring around the rect: a rounded rectangle that follows it with a margin of 6, its
+        // corner radius of half the smaller side turns a square rect into a circle (a rect of
+        // 28 x 28 gives a ring 40 wide, D12).
+        frame = CGRectInset(rect, -kInkRingMargin, -kInkRingMargin);
     } else if ([kind isEqualToString:@"highlight"]) {
         CGRect rect = CGRectNull;
         if (!InkGetRect(shape, &rect)) {
@@ -178,9 +218,10 @@ BOOL ThinnyInkArrow(NSDictionary *shape, CGRect display, CGPoint *tip, CGPoint *
     CGPoint tailPoint = CGPointZero;
     if (InkGetPoint(shape, @"tail", &tailPoint)) {
         // The daemon chose the tail itself.
-    } else if (shape[@"fromX"] != nil && shape[@"fromY"] != nil) {
+    } else if ([shape[@"fromX"] isKindOfClass:[NSNumber class]] &&
+               [shape[@"fromY"] isKindOfClass:[NSNumber class]]) {
         // The words of the tool: the tail under the names fromX, fromY (D12).
-        tailPoint = CGPointMake([shape[@"fromX"] doubleValue], [shape[@"fromY"] doubleValue]);
+        tailPoint = CGPointMake(InkNumberOf(shape[@"fromX"], 0.0), InkNumberOf(shape[@"fromY"], 0.0));
     } else {
         // The default: 140 down and 120 aside, on the left first, on the right when the left
         // would leave the display, above then, and the centre of the display at last (D12).
@@ -367,8 +408,18 @@ CGImageRef ThinnyInkRender(NSArray<NSDictionary *> *shapes, CGRect canvas, CGCol
                 InkSetStroke(ctx, accent, 1.0, kInkStroke);
                 InkStrokeSegments(ctx, cross, 4);
             }
-        } else if ([kind isEqualToString:@"circle"] || [kind isEqualToString:@"ring"]) {
+        } else if ([kind isEqualToString:@"circle"]) {
             InkStrokeEllipse(ctx, frame, accent);
+        } else if ([kind isEqualToString:@"ring"]) {
+            // A rounded rectangle that follows its rect; the corner radius of half the smaller
+            // side turns a square rect into a circle (D12).
+            CGFloat radius = MIN(frame.size.width, frame.size.height) / 2.0;
+            CGPathRef rounded = CGPathCreateWithRoundedRect(frame, radius, radius, NULL);
+            CGContextSetStrokeColorWithColor(ctx, accent);
+            CGContextSetLineWidth(ctx, kInkStroke);
+            CGContextAddPath(ctx, rounded);
+            CGContextStrokePath(ctx);
+            CGPathRelease(rounded);
         } else if ([kind isEqualToString:@"highlight"]) {
             // A translucent fill with a border of 2 points (D12).
             CGColorRef fill = CGColorCreateCopyWithAlpha(accent, kInkHaloAlpha);
@@ -399,6 +450,16 @@ CGImageRef ThinnyInkRender(NSArray<NSDictionary *> *shapes, CGRect canvas, CGCol
 }
 
 #pragma mark - The panels (D14)
+
+// Every change of a layer runs inside a transaction with its actions disabled: the implicit
+// animation of Core Animation (250 ms) must not play beside the fade of 160 ms of the ink
+// (D14). The explicit fade animations keep running.
+static void InkLayerChange(void (^block)(void)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    block();
+    [CATransaction commit];
+}
 
 // The canvas of a panel reads top-left origin, points, exactly like the events of the daemon.
 @interface ThinnyInkCanvasView : NSView
@@ -482,9 +543,12 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
                                                            NSWindowStyleMaskNonactivatingPanel)
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
-    // The ink floats one step under the Slime, above the applications, on every Space and over
-    // the full-screen applications, and never takes the mouse or the focus (D14).
-    panel.level = NSFloatingWindowLevel - 1;
+    // The ink floats one step under the Slime (which sits at NSStatusWindowLevel), above the
+    // floating palettes of the other applications, on every Space and over the full-screen
+    // applications, and never takes the mouse or the focus (D14). It shares nothing: the
+    // captures of the screen (the helper, the screenshots of the model) must never see it.
+    panel.level = NSStatusWindowLevel - 1;
+    panel.sharingType = NSWindowSharingNone;
     panel.collectionBehavior = (NSWindowCollectionBehaviorCanJoinAllSpaces |
                                 NSWindowCollectionBehaviorFullScreenAuxiliary);
     panel.ignoresMouseEvents = YES;
@@ -497,7 +561,9 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
     ThinnyInkCanvasView *canvas = [[ThinnyInkCanvasView alloc]
         initWithFrame:NSMakeRect(0.0, 0.0, frame.size.width, frame.size.height)];
     canvas.wantsLayer = YES;
-    canvas.layer.backgroundColor = [NSColor clearColor].CGColor;
+    InkLayerChange(^{
+        canvas.layer.backgroundColor = [NSColor clearColor].CGColor;
+    });
     panel.contentView = canvas;
 
     ThinnyInkPanelBox *box = [[ThinnyInkPanelBox alloc] init];
@@ -527,7 +593,8 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
 - (CALayer *)layerForShape:(NSDictionary *)shape
                      frame:(CGRect)frame
                    display:(CGRect)display
-                     batch:(NSString *)batch {
+                     batch:(NSString *)batch
+                     scale:(CGFloat)scale {
     NSString *kind = InkKindOf(shape);
     CALayer *container = [CALayer layer];
     container.name = batch;
@@ -585,10 +652,17 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
             [container addSublayer:[self strokeLayerAtPath:cross fillColor:NULL strokeWidth:kInkStroke]];
             CGPathRelease(cross);
         }
-    } else if ([kind isEqualToString:@"circle"] || [kind isEqualToString:@"ring"]) {
+    } else if ([kind isEqualToString:@"circle"]) {
         CGPathRef ellipse = CGPathCreateWithEllipseInRect(container.bounds, NULL);
         [container addSublayer:[self strokeLayerAtPath:ellipse fillColor:NULL strokeWidth:kInkStroke]];
         CGPathRelease(ellipse);
+    } else if ([kind isEqualToString:@"ring"]) {
+        // A rounded rectangle that follows its rect; the corner radius of half the smaller side
+        // turns a square rect into a circle (D12).
+        CGFloat radius = MIN(container.bounds.size.width, container.bounds.size.height) / 2.0;
+        CGPathRef rounded = CGPathCreateWithRoundedRect(container.bounds, radius, radius, NULL);
+        [container addSublayer:[self strokeLayerAtPath:rounded fillColor:NULL strokeWidth:kInkStroke]];
+        CGPathRelease(rounded);
     } else if ([kind isEqualToString:@"highlight"]) {
         // A translucent fill with a border of 2 points (D12).
         CGPathRef rect = CGPathCreateWithRoundedRect(container.bounds, 4.0, 4.0, NULL);
@@ -649,7 +723,9 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
             textLayer.string = text;
             textLayer.foregroundColor = CGColorGetConstantColor(kCGColorWhite);
             textLayer.alignmentMode = kCAAlignmentCenter;
-            textLayer.contentsScale = [NSScreen mainScreen].backingScaleFactor ?: 2.0;
+            // The backing scale factor of the screen of the panel, not the main screen: the
+            // words stay sharp on a display of another density (D14).
+            textLayer.contentsScale = scale ?: 2.0;
             CGFloat textHeight = ceil(kInkLabelFont * 4.0 / 3.0);
             textLayer.frame = CGRectMake(0.0, (container.bounds.size.height - textHeight) / 2.0,
                                          container.bounds.size.width, textHeight);
@@ -675,33 +751,39 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
             if (![layer.name isEqualToString:batch]) {
                 continue;
             }
-            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-            fade.fromValue = @(layer.opacity);
-            fade.toValue = @0.0;
-            fade.duration = kInkFadeSeconds;
-            fade.fillMode = kCAFillModeBoth;
-            layer.opacity = 0.0;
-            [layer addAnimation:fade forKey:@"thinny-ink-out"];
+            InkLayerChange(^{
+                CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+                fade.fromValue = @(layer.opacity);
+                fade.toValue = @0.0;
+                fade.duration = kInkFadeSeconds;
+                fade.fillMode = kCAFillModeBoth;
+                layer.opacity = 0.0;
+                [layer addAnimation:fade forKey:@"thinny-ink-out"];
+            });
         }
     }
 }
 
 #pragma mark Batches
 
-// The layers of one batch leave, and the panel retires when its last mark is gone.
+// The layers of one batch leave, and the panel orders out when its last mark is gone.
 - (void)finalizeBatch:(NSString *)batch {
     for (ThinnyInkPanelBox *box in [self.panels.allValues copy]) {
-        for (CALayer *layer in [box.canvas.layer.sublayers copy]) {
-            if ([layer.name isEqualToString:batch]) {
-                [layer removeFromSuperlayer];
+        InkLayerChange(^{
+            for (CALayer *layer in [box.canvas.layer.sublayers copy]) {
+                if ([layer.name isEqualToString:batch]) {
+                    [layer removeFromSuperlayer];
+                }
             }
-        }
+        });
         [box.batchIds removeObject:batch];
     }
-    [self retireEmptyPanels];
+    [self orderOutEmptyPanels];
 }
 
-- (void)retireEmptyPanels {
+// One panel by display stays in the dictionary for the next burst: while it holds no mark it is
+// ordered out of the screen, and the next mark orders it front again.
+- (void)orderOutEmptyPanels {
     for (NSNumber *key in [self.panels.allKeys copy]) {
         ThinnyInkPanelBox *box = self.panels[key];
         if (!box) {
@@ -709,7 +791,6 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
         }
         if (box.batchIds.count == 0 && box.canvas.layer.sublayers.count == 0) {
             [box.panel orderOut:nil];
-            [self.panels removeObjectForKey:key];
         }
     }
 }
@@ -730,7 +811,7 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
         return;
     }
     NSArray *shapes = [event[@"shapes"] isKindOfClass:[NSArray class]] ? event[@"shapes"] : @[];
-    if ([event[@"clearAll"] boolValue]) {
+    if (InkBoolOf(event[@"clearAll"], NO)) {
         [self clear];
     }
     if (shapes.count == 0) {
@@ -738,37 +819,69 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
         return;
     }
     double ttlMs = kInkDefaultTtlMs;
-    id ttlValue = event[@"ttlMs"];
-    if ([ttlValue respondsToSelector:@selector(doubleValue)] && [ttlValue doubleValue] > 0.0) {
-        ttlMs = [ttlValue doubleValue];
+    double eventTtl = InkNumberOf(event[@"ttlMs"], 0.0);
+    if (eventTtl > 0.0) {
+        ttlMs = eventTtl;
     }
     NSString *batch = [NSString stringWithFormat:@"ink-%lu", (unsigned long)++self.batchCounter];
     for (NSDictionary *shape in shapes) {
         if (![shape isKindOfClass:[NSDictionary class]]) {
             continue;
         }
-        // A mark is drawn on the display that holds it, clipped to that display (D12).
+        // The display that holds the anchor of the shape takes the mark, clipped to that
+        // display (D12): the frame of an arrow includes its tail, so a tip near the edge of a
+        // display must not fall onto the display beside it.
+        CGPoint anchor = InkAnchorOf(shape);
+        NSScreen *chosen = nil;
+        CGRect chosenDisplay = CGRectNull;
         for (NSScreen *screen in [NSScreen screens]) {
             CGRect display = InkScreenFrameTopLeft(screen);
-            CGRect frame = ThinnyInkFrame(shape, display);
-            if (CGRectIsNull(frame)) {
-                continue;
+            if (CGRectContainsPoint(display, anchor)) {
+                chosen = screen;
+                chosenDisplay = display;
+                break;
             }
-            ThinnyInkPanelBox *box = [self panelBoxForScreen:screen];
-            if (!box) {
-                continue;
+        }
+        if (!chosen) {
+            // No display holds the anchor: the display whose frame still meets the mark, else
+            // the shape is refused.
+            for (NSScreen *screen in [NSScreen screens]) {
+                CGRect display = InkScreenFrameTopLeft(screen);
+                if (!CGRectIsNull(ThinnyInkFrame(shape, display))) {
+                    chosen = screen;
+                    chosenDisplay = display;
+                    break;
+                }
             }
-            CALayer *layer = [self layerForShape:shape frame:frame display:display batch:batch];
-            if (!layer) {
-                continue;
-            }
+        }
+        if (!chosen) {
+            continue;
+        }
+        CGRect frame = ThinnyInkFrame(shape, chosenDisplay);
+        if (CGRectIsNull(frame)) {
+            continue;
+        }
+        ThinnyInkPanelBox *box = [self panelBoxForScreen:chosen];
+        if (!box) {
+            continue;
+        }
+        CGFloat scale = chosen.backingScaleFactor;
+        if (scale <= 0.0) {
+            scale = 2.0;
+        }
+        CALayer *layer = [self layerForShape:shape frame:frame display:chosenDisplay batch:batch
+                                       scale:scale];
+        if (!layer) {
+            continue;
+        }
+        InkLayerChange(^{
             [box.canvas.layer addSublayer:layer];
             [self fadeInLayer:layer];
-            if (![box.batchIds containsObject:batch]) {
-                [box.batchIds addObject:batch];
-            }
-            break;
+        });
+        if (![box.batchIds containsObject:batch]) {
+            [box.batchIds addObject:batch];
         }
+        [box.panel orderFrontRegardless];
     }
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ttlMs / 1000.0 * NSEC_PER_SEC)),
@@ -810,6 +923,20 @@ static CGRect InkScreenFrameTopLeft(NSScreen *screen) {
         }
     }
     return result;
+}
+
+- (NSDictionary *)infoForPanelOfDisplay:(NSNumber *)displayId {
+    if (![displayId isKindOfClass:[NSNumber class]]) {
+        return nil;
+    }
+    ThinnyInkPanelBox *box = self.panels[displayId];
+    if (!box || box.batchIds.count == 0) {
+        return nil;
+    }
+    return @{
+        @"frame": [NSValue valueWithRect:box.panel.frame],
+        @"sublayers": @(box.canvas.layer.sublayers.count),
+    };
 }
 
 @end
