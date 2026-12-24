@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentAvailability, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -204,6 +204,21 @@ function toolEntry(piece: Record<string, unknown>, turnOpen: boolean, createdAt:
 
 export class ZCodeAdapter implements AgentAdapter {
   public readonly agentType = "zcode" as const;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: true, // reads the base of ZCode (discoverSessions, this.dbPath).
+    resume: true, // continues a session by `--resume <id>` and by session/load on the bridge (startOrContinueTurn, runViaAcp).
+    streaming: true, // gives the text as it is written (applyAcpUpdate on the bridge, classifyAgentLine on the stream).
+    thinking: true, // gives the reasoning apart from the answer (applyAcpUpdate, reasoning parts of loadDiscoveredMessages).
+    approvals: true, // session/request_permission of the bridge asked to the owner (runViaAcp, onRequestPermission).
+    contextGauge: true, // the usage_update of the bridge says the share of the window used (runViaAcp).
+    usage: false, // the bridge forwards the gauge and not the tokens; the fallback by the stream of the CLI says them (classifyAgentLine).
+    mcpServers: false, // the MCP servers of a turn are never handed over.
+    deniedTools: false, // the tools denied are never applied.
+    skills: true, // loads the SKILL.md of the .zcode/skills folder (skills.ts, skillRoots).
+    unattended: true, // runs a whole turn alone, non-interactive (startOrContinueTurn).
+    selfSufficient: false, // needs node and the script of ZCode installed (startOrContinueTurn).
+  };
   private readonly getNodeBinary: () => string;
   private readonly getZCodeScript: () => string;
   private readonly getAcpServerBin: () => string;

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { AgentAvailability, SessionMessage } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, SessionMessage } from "@thinnytt/shared";
 import {
   buildToolCallEvent,
   buildToolResultEvent,
@@ -155,8 +155,21 @@ export function buildClaudeArgs(input: {
 
 export class ClaudeAdapter implements AgentAdapter {
   public readonly agentType = "claude" as const;
-  public readonly acceptsMcpServers = true;
-  public readonly acceptsDeniedTools = true;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: true, // reads the transcripts of the projects folder (discoverSessions, this.projectsDir).
+    resume: true, // continues a session by `--resume <id>` (buildClaudeArgs).
+    streaming: true, // gives the text as it is written (`--include-partial-messages`, text_delta).
+    thinking: true, // gives the reasoning apart from the answer (thinking_delta).
+    approvals: true, // its events of hooks open an approval (POST /hooks/claude, ingestHookEvent).
+    contextGauge: false, // reports no gauge of its context window.
+    usage: true, // says the tokens of the final record (parseTurnUsage in handleStreamLine).
+    mcpServers: true, // hands the servers of a turn over by `--mcp-config` (buildClaudeArgs).
+    deniedTools: true, // keeps the denied tools away by `--disallowedTools` (buildClaudeArgs).
+    skills: true, // loads the SKILL.md of the .claude/skills folders (skills.ts, skillRoots).
+    unattended: true, // runs a whole turn alone (`--permission-mode bypassPermissions`).
+    selfSufficient: false, // needs the Claude Code binary installed (startOrContinueTurn).
+  };
   private readonly getBinary: () => string;
   private readonly projectsDir: string;
 

@@ -24,6 +24,7 @@ import {
   stageModelsFor,
   type ActionStatus,
   type AgentAvailability,
+  type AgentMatrixEntry,
   type AgentType,
   type ApprovalRequest,
   type BaseSkill,
@@ -487,6 +488,8 @@ export class ThinnyOrchestrator {
       db: this.db,
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
+      // Read late: the agents a task may run are those whose adapter declares itself unattended.
+      unattendedAgents: () => this.agentTypes().filter((type) => this.adapter(type).capabilities.unattended),
       deliver: (schedule) => this.deliverSchedule(schedule),
       mayStart: () => this.awake.mayStart(this.now()),
       onError: (error) => {
@@ -579,18 +582,27 @@ export class ThinnyOrchestrator {
     if (stranded.length > 0) this.emitSlimeState();
   }
 
+  /** The agents this daemon holds. */
+  public agentTypes(): AgentType[] {
+    return Object.keys(this.adapters) as AgentType[];
+  }
+
+  /** The adapter of one agent. */
+  public adapter(type: AgentType): AgentAdapter {
+    return this.adapters[type];
+  }
+
   public async listAgents(refresh = false): Promise<AgentAvailability[]> {
     if (!refresh && this.agentsCache.length > 0) {
       return this.agentsCache;
     }
-    const types: AgentType[] = ["claude", "zcode", "hermes", "acp"];
     const detected = await Promise.all(
-      types.map(async (t) => {
+      Object.values(this.adapters).map(async (adapter) => {
         try {
-          return await this.adapters[t].detect();
+          return await adapter.detect();
         } catch {
           return {
-            agentType: t,
+            agentType: adapter.agentType,
             installed: false,
             binaryPath: null,
             acpAvailable: false,
@@ -601,6 +613,16 @@ export class ThinnyOrchestrator {
     );
     this.agentsCache = detected;
     return detected;
+  }
+
+  /** The matrix: what the daemon found of each agent, and what its adapter declares. */
+  public async agentMatrix(refresh = false): Promise<AgentMatrixEntry[]> {
+    const found = await this.listAgents(refresh);
+    return found.map((entry) => ({
+      ...entry,
+      capabilities: { ...this.adapters[entry.agentType].capabilities },
+      reason: null,
+    }));
   }
 
   private recordComputerUseStep(step: ComputerUseStepEvent): void {
@@ -1576,7 +1598,7 @@ export class ThinnyOrchestrator {
 
   /** The Computer Use server of a turn: on, served, and accepted by the agent. Null when the agent gets none. */
   private computerUseFor(agentType: AgentType): McpServerSpec | null {
-    return this.computerUseMcp && this.db.getSettings().computerUseEnabled && this.adapters[agentType].acceptsMcpServers
+    return this.computerUseMcp && this.db.getSettings().computerUseEnabled && this.adapters[agentType].capabilities.mcpServers
       ? this.computerUseMcp
       : null;
   }
@@ -1626,11 +1648,8 @@ export class ThinnyOrchestrator {
   // Session discovery
 
   public async discoverExternalSessions(): Promise<SessionRecord[]> {
-    const adapterList: AgentAdapter[] = [
-      this.adapters.claude,
-      this.adapters.zcode,
-      this.adapters.hermes,
-    ];
+    // The agents whose adapter reads the sessions of its tool, in the order of the keys.
+    const adapterList: AgentAdapter[] = Object.values(this.adapters).filter((adapter) => adapter.capabilities.discovery);
 
     // The sessions shown open or failed are asked about by id: an agent that reads only the recent
     // ones would else leave them as they were last seen. A subagent is handed through its mother:
@@ -1828,7 +1847,7 @@ export class ThinnyOrchestrator {
   public async backfillSubagentLinks(): Promise<void> {
     if (this.db.hasSchemaFlag("subagent_backfill_done")) return;
     let completed = true;
-    for (const adapter of [this.adapters.claude, this.adapters.zcode, this.adapters.hermes]) {
+    for (const adapter of Object.values(this.adapters).filter((candidate) => candidate.readSessionParents && candidate.capabilities.discovery)) {
       if (!adapter.readSessionParents) continue;
       try {
         const ids = this.db.listDiscoveredNativeIds(adapter.agentType);
@@ -2378,7 +2397,7 @@ export class ThinnyOrchestrator {
         prompt: effectivePrompt,
         model: effectiveModel,
         mcpServers: computerUseMcp ? [computerUseMcp] : undefined,
-        deniedTools: scheduled && adapter.acceptsDeniedTools ? SCHEDULE_DENIED_TOOLS : undefined,
+        deniedTools: scheduled && adapter.capabilities.deniedTools ? SCHEDULE_DENIED_TOOLS : undefined,
         // The agents that take it compact the context of the session at this share of its window.
         autoCompactPercent: settings.autoCompactPercent,
         callbacks: withTurnActivity({
@@ -3261,11 +3280,8 @@ export class ThinnyOrchestrator {
     const agentType: AgentType =
       source === "claude"
         ? "claude"
-        : payload.agentType === "zcode" ||
-            payload.agentType === "hermes" ||
-            payload.agentType === "acp" ||
-            payload.agentType === "claude"
-          ? payload.agentType
+        : (this.agentTypes() as string[]).includes(String(payload.agentType))
+          ? (payload.agentType as AgentType)
           : "claude";
 
     const nativeSessionId =
@@ -3754,7 +3770,7 @@ export class ThinnyOrchestrator {
     this.unchangedScheduledSessions.delete(session.id);
     this.onScheduledTurn?.(session, schedule);
     this.addSessionNote(session.id, `Scheduled task started: ${truncateSummary(schedule.title, SCHEDULE_TITLE_MAX_CHARS)}`);
-    if (this.adapters[session.agentType].acceptsDeniedTools && !this.computerUseFor(session.agentType)) {
+    if (this.adapters[session.agentType].capabilities.deniedTools && !this.computerUseFor(session.agentType)) {
       this.addSessionNote(session.id, SCHEDULED_BROWSER_NOTE);
     }
   }

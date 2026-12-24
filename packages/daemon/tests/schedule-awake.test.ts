@@ -15,6 +15,8 @@ function rig(start: string, gate: () => Promise<AwakeReading>) {
   const runner = new ScheduleRunner({
     db,
     now: () => new Date(clock),
+    // The old behavior of the gate: every agent of the daemon may run a task.
+    unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
     emit: (event: ServerEvent) => void event,
     deliver: async (schedule) => {
       delivered.push(schedule.id);
@@ -104,6 +106,8 @@ describe("The scheduler waits for a Mac that is awake for good", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: (event: ServerEvent) => void event,
       deliver: async () => ({ sessionId: "session-1" } satisfies ScheduleDelivery),
     });

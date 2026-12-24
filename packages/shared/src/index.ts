@@ -1571,6 +1571,63 @@ export interface AgentAvailability {
   version: string | null;
 }
 
+/**
+ * What an agent truly does in ThinnyTT. Its adapter alone declares it, and nothing elsewhere
+ * assumes it: a capability the adapter does not hold is a gate closed, never a feature faked.
+ */
+export interface AgentCapabilities {
+  /** Finds in the store of its tool the sessions ThinnyTT did not start. */
+  discovery: boolean;
+  /** Continues a session its tool started before. */
+  resume: boolean;
+  /** Gives the text of its answer as it is written. */
+  streaming: boolean;
+  /** Gives the reasoning of its model apart from the answer. */
+  thinking: boolean;
+  /** Asks the owner through ThinnyTT before a sensitive action. */
+  approvals: boolean;
+  /** Says how much of its context window is used. */
+  contextGauge: boolean;
+  /** Says the tokens it used. */
+  usage: boolean;
+  /** Hands the MCP servers of a turn to the agent, by the way its protocol has. */
+  mcpServers: boolean;
+  /** Keeps from its model the tools ThinnyTT denies. */
+  deniedTools: boolean;
+  /** Loads the skills kept in the folders of its tool. */
+  skills: boolean;
+  /** Can be launched by a scheduled task with nobody watching. */
+  unattended: boolean;
+  /** Reads, searches and runs by itself: needs no other tool installed. */
+  selfSufficient: boolean;
+}
+
+export type CapabilityKey = keyof AgentCapabilities;
+
+/** The capabilities, in the order the matrix shows them. */
+export const CAPABILITY_KEYS: readonly CapabilityKey[] = [
+  "discovery", "resume", "streaming", "thinking", "approvals", "contextGauge",
+  "usage", "mcpServers", "deniedTools", "skills", "unattended", "selfSufficient",
+];
+
+/** What an adapter that declares nothing holds: nothing. The adapters of tests start from it. */
+export const DEFAULT_CAPABILITIES: Readonly<AgentCapabilities> = Object.freeze({
+  discovery: false, resume: false, streaming: false, thinking: false, approvals: false,
+  contextGauge: false, usage: false, mcpServers: false, deniedTools: false, skills: false,
+  unattended: false, selfSufficient: false,
+});
+
+/** One agent in the matrix: what the daemon found of it, and what it declares. */
+export interface AgentMatrixEntry extends AgentAvailability {
+  capabilities: AgentCapabilities;
+  /** Why the agent is not available, in words, when it is not. Null when nothing is wrong. */
+  reason: string | null;
+}
+
+export interface AgentsPayload {
+  agents: AgentMatrixEntry[];
+}
+
 export interface DaemonSnapshot {
   projects: ProjectRecord[];
   sessions: SessionRecord[];

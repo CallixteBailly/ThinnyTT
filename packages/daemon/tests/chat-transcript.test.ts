@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentAvailability, AgentType, ServerEvent, SessionMessage, TurnUsage } from "@thinnytt/shared";
-import { MAX_GOAL_ROUNDS } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, MAX_GOAL_ROUNDS, type AgentCapabilities } from "@thinnytt/shared";
 import { parseAcpUpdate } from "../src/adapters/acp-client";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import {
@@ -28,6 +28,7 @@ import { isSpecialistNote, withoutSpecialistNotes } from "./support/brief";
 /** Adapter whose stream is driven by the test: reasoning, text and tool events in any order. */
 class ScriptedChatAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
   private callbacks: StartTurnOptions["callbacks"] | null = null;
   private finishFn: ((result: TurnResult) => void) | null = null;
 

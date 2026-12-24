@@ -104,9 +104,10 @@ export function nextRunAt(timing: ScheduleTiming, after: Date, anchor: Date): Da
   return null;
 }
 
-function agentTypeOrThrow(value: unknown): AgentType {
-  if (value === "claude" || value === "zcode" || value === "hermes" || value === "acp") return value;
-  throw new ScheduleValidationError("agentType must be claude, zcode, hermes or acp");
+/** Refuses a value that is not one of the agents a scheduled task may run, as the orchestrator gives them. */
+function agentTypeOrThrow(value: unknown, unattended: readonly string[]): AgentType {
+  if (typeof value === "string" && unattended.includes(value)) return value as AgentType;
+  throw new ScheduleValidationError(`agentType must be one of: ${unattended.join(", ")}`);
 }
 
 function optionalText(value: unknown): string | null {
@@ -123,6 +124,8 @@ export interface ScheduleRunnerHost {
   db: ThinnyDatabase;
   now(): Date;
   emit(event: ServerEvent): void;
+  /** The agents a task may run: those whose adapter declares itself unattended. Read late, from the orchestrator. */
+  unattendedAgents(): readonly string[];
   /** Starts the run: a new session, or an order sent to the reused session. */
   deliver(schedule: ScheduleRecord): Promise<ScheduleDelivery>;
   /** A periodic check that failed. It is reported, never thrown: it runs on a timer. */
@@ -201,7 +204,7 @@ export class ScheduleRunner {
     const now = this.host.now();
     const prompt = optionalText(input.prompt);
     if (!prompt) throw new ScheduleValidationError("A prompt is required");
-    const agentType = agentTypeOrThrow(input.agentType);
+    const agentType = agentTypeOrThrow(input.agentType, this.host.unattendedAgents());
     const projectId = optionalText(input.projectId);
     const project = projectId ? this.host.db.getProject(projectId) : null;
     if (projectId && !project) throw new ScheduleValidationError("Project not found");
@@ -261,7 +264,7 @@ export class ScheduleRunner {
       ...existing,
       title: patch.title === undefined ? existing.title : optionalText(patch.title) ?? prompt.slice(0, 60),
       prompt,
-      agentType: patch.agentType === undefined ? existing.agentType : agentTypeOrThrow(patch.agentType),
+      agentType: patch.agentType === undefined ? existing.agentType : agentTypeOrThrow(patch.agentType, this.host.unattendedAgents()),
       projectId,
       cwd,
       timing,

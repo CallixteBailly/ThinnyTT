@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { ASSISTANT_KEY_VAR, reportTitle, splitTaskOutput } from "@thinnytt/shared";
 import type {
   AgentAvailability,
+  AgentCapabilities,
   AgentType,
   MessageKind,
   MessageRole,
@@ -285,6 +286,8 @@ export interface TurnHandle {
 
 export interface AgentAdapter {
   readonly agentType: AgentType;
+  /** What this agent truly does. Declared here alone; read by everything that decides a feature. */
+  readonly capabilities: AgentCapabilities;
   detect(): Promise<AgentAvailability>;
   discoverSessions(request?: DiscoveryRequest): Promise<DiscoveredSession[]>;
   loadDiscoveredMessages?(
@@ -302,10 +305,6 @@ export interface AgentAdapter {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;
   };
-  /** True when `startOrContinueTurn` starts the MCP servers given with a turn. */
-  acceptsMcpServers?: boolean;
-  /** True when `startOrContinueTurn` keeps `deniedTools` away from the agent. */
-  acceptsDeniedTools?: boolean;
   archiveNative?(nativeSessionId: string): Promise<boolean>;
 }
 

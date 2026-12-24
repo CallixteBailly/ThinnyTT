@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ProjectInspection, ProjectRecord } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ProjectInspection, type ProjectRecord } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { JarvisSupervisor } from "../src/jarvis";
@@ -14,6 +14,7 @@ import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 /** An agent that ends each turn at once: nothing real is launched here. */
 class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   public constructor(agentType: AgentType) {
     this.agentType = agentType;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
-import type { AgentAvailability, AgentType, ServerEvent, SessionMessage, SessionStatus } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ServerEvent, type SessionMessage, type SessionStatus } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveryRequest,
@@ -15,6 +15,8 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 /** An agent whose sessions the test changes between two readings. */
 class ReadingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Asked for its sessions: these tests drive the walks of discovery. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, discovery: true };
   public items: DiscoveredSession[];
   /** What the agent answers about a session it is asked about by id. */
   public readonly byId = new Map<string, DiscoveredSession>();

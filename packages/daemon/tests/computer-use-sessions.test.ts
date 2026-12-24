@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentType, ComputerUseActionRequest, ComputerUseBatchRequest } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentCapabilities, type AgentType, type ComputerUseActionRequest, type ComputerUseBatchRequest } from "@thinnytt/shared";
 import { buildClaudeArgs, ClaudeAdapter } from "../src/adapters/claude";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { COMPUTER_USE_NOTE, buildComputerUseBrief } from "../src/computer-use-brief";
@@ -461,7 +461,7 @@ describe("Claude Code gets the Computer Use tools", () => {
     // Both options take several values: they close the line.
     expect(args.slice(configIndex)).toEqual(["--mcp-config", args[configIndex + 1]!, "--allowedTools", "mcp__thinnytt"]);
 
-    expect(new ClaudeAdapter().acceptsMcpServers).toBe(true);
+    expect(new ClaudeAdapter().capabilities.mcpServers).toBe(true);
   });
 
   test("briefs the agent before the order", () => {
@@ -499,7 +499,7 @@ describe("Claude Code gets the Computer Use tools", () => {
     const alone = buildClaudeArgs({ ...base, deniedTools: ["mcp__chrome-devtools"] });
     expect(alone.slice(-2)).toEqual(["--disallowedTools", "mcp__chrome-devtools"]);
 
-    expect(new ClaudeAdapter().acceptsDeniedTools).toBe(true);
+    expect(new ClaudeAdapter().capabilities.deniedTools).toBe(true);
   });
 
   test("the real adapter puts the refusal on the command line it launches", async () => {
@@ -541,16 +541,19 @@ describe("Claude Code gets the Computer Use tools", () => {
 
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities;
   public readonly opts: StartTurnOptions[] = [];
   public discovered: DiscoveredSession[] = [];
 
   constructor(
     agentType: AgentType,
-    public readonly acceptsMcpServers?: boolean,
+    mcpServers = false,
     /** Claude, the only agent that can, keeps tools away and starts MCP servers alike. */
-    public readonly acceptsDeniedTools = acceptsMcpServers,
+    deniedTools = mcpServers,
   ) {
     this.agentType = agentType;
+    // Asked for its sessions and runnable unattended, as the walks and the tasks expect.
+    this.capabilities = { ...DEFAULT_CAPABILITIES, discovery: true, mcpServers, deniedTools, unattended: true };
   }
 
   public async detect() {

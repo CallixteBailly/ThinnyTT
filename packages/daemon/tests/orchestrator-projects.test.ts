@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import type { AgentAvailability, AgentType, ProjectRecord, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ProjectRecord, type ServerEvent } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveredSession,
@@ -16,6 +16,8 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class FakeDiscoveryAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Asked for its sessions: these tests drive the walks of discovery. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, discovery: true };
   private readonly items: DiscoveredSession[];
 
   constructor(agentType: AgentType, items: DiscoveredSession[]) {

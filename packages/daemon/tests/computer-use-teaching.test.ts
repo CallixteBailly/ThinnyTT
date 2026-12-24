@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AgentAvailability, AgentType } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ComputerUseService } from "../src/computer-use";
 import {
@@ -14,6 +14,7 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;

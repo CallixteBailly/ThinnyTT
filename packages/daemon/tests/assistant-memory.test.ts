@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   ASSISTANT_KEY_VAR,
+  DEFAULT_CAPABILITIES,
   type AgentAvailability,
+  type AgentCapabilities,
   type AgentType,
   type JarvisMessage,
   type ServerEvent,
@@ -34,6 +36,7 @@ import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
 class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;

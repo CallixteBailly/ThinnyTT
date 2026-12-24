@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, BaseSkill, ServerEvent, SkillSourceInfo } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type BaseSkill, type ServerEvent, type SkillSourceInfo } from "@thinnytt/shared";
 import { type AgentAdapter, type StartTurnOptions, type TurnHandle, type TurnMessageEvent, type TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -13,6 +13,7 @@ import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
   public readonly prompts: string[] = [];
   private callbacks: StartTurnOptions["callbacks"] | null = null;
   private settle: ((result: TurnResult) => void) | null = null;

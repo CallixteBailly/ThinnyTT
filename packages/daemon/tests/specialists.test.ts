@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AgentAvailability, AgentType } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -11,6 +11,8 @@ import { SpecialistRegistry } from "../src/specialists";
 /** An agent that writes down what it is asked, with which model, and answers what the test decides. */
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly prompts: string[] = [];
   public readonly models: Array<string | null | undefined> = [];
   public result: TurnResult = { ok: true, nativeSessionId: "native-1", outputText: "Done", summary: "Done" };

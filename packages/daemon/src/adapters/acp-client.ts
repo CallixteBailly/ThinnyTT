@@ -1,4 +1,4 @@
-import type { AgentAvailability, AgentType } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, AgentType } from "@thinnytt/shared";
 import {
   buildToolCallEvent,
   buildToolResultEvent,
@@ -610,6 +610,21 @@ export function extractAcpUpdateText(params: Record<string, unknown>): {
 
 export class AcpAgentAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: false, // answers an empty list (discoverSessions).
+    resume: true, // continues a session by session/load (startOrContinueTurn).
+    streaming: true, // gives the text as it is written (agent_message_chunk through applyAcpUpdate).
+    thinking: true, // gives the reasoning apart from the answer (agent_thought_chunk through applyAcpUpdate).
+    approvals: true, // session/request_permission asked to the owner (onRequestPermission).
+    contextGauge: true, // usage_update says how much of the window is used (parseAcpUpdate, applyAcpUpdate).
+    usage: false, // the updates of this protocol carry no token usage.
+    mcpServers: false, // no server is handed over with the session (plan 3 turns this true).
+    deniedTools: false, // the tools denied are never applied.
+    skills: false, // no folder of skills of the agent is read.
+    unattended: true, // drives a whole session alone, headless (startOrContinueTurn).
+    selfSufficient: false, // needs the command of the agent configured (startOrContinueTurn).
+  };
   private readonly getCommand: () => string[];
 
   constructor(options?: { agentType?: AgentType; getCommand?: () => string[] }) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { BYOK_CUSTOM_PROVIDERS_MAX, type AgentAvailability, type AgentType, type ThinnySettings } from "@thinnytt/shared";
+import { BYOK_CUSTOM_PROVIDERS_MAX, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ThinnySettings } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { MemoryByokKeyStore, type ByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
@@ -10,6 +10,7 @@ import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
 class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ScheduleRecord, ScheduleRun, ScheduleTiming, ServerEvent } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ScheduleRecord, type ScheduleRun, type ScheduleTiming, type ServerEvent } from "@thinnytt/shared";
 import { buildToolResultEvent, type AgentAdapter, type StartTurnOptions, type TurnHandle, type TurnMessageEvent, type TurnResult } from "../src/adapters/types";
 import { isSessionCommand, parseCommand, SESSION_COMMANDS } from "../src/commands";
 import { ThinnyDatabase } from "../src/db";
@@ -15,6 +15,8 @@ import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 /** Adapter whose turn stays open until the test ends it. */
 class HeldAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly prompts: string[] = [];
   private callbacks: StartTurnOptions["callbacks"] | null = null;
   private settle: ((result: TurnResult) => void) | null = null;
@@ -391,6 +393,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: (event) => events.push(event),
       deliver: async () => outcome,
     });
@@ -489,6 +493,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -753,6 +759,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -789,6 +797,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -816,6 +826,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async () => ({ sessionId: "session-1" }),
     });
@@ -844,6 +856,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async (schedule) => {
         deliveries.push(schedule);
@@ -870,6 +884,8 @@ describe("Scheduled tasks", () => {
     const runner = new ScheduleRunner({
       db,
       now: () => new Date(clock),
+      // The old behavior of the gate: every agent of the daemon may run a task.
+      unattendedAgents: () => ["claude", "zcode", "hermes", "acp"],
       emit: () => undefined,
       deliver: async () => ({ sessionId: "session-1" }),
     });

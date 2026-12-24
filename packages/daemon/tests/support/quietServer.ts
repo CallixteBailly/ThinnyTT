@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ProjectRecord, TtsModelKey } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ProjectRecord, type TtsModelKey } from "@thinnytt/shared";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../../src/adapters/types";
 import { ThinnyDatabase } from "../../src/db";
 import { JarvisSupervisor } from "../../src/jarvis";
@@ -14,11 +14,14 @@ import { FakeWorker, makeTtsEngine, type TtsEngineFixture } from "./ttsEngine";
 /** An agent that ends each turn at once, and keeps what it was asked: nothing real is launched. */
 export class QuietAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** What this quiet agent can do: runnable unattended, the rest as overridden by the test. */
+  public readonly capabilities: AgentCapabilities;
   /** Every prompt and every model this agent was started with, in order. */
   public readonly turns: Array<{ prompt: string; model: string | null }> = [];
 
-  public constructor(agentType: AgentType) {
+  public constructor(agentType: AgentType, overrides: Partial<AgentCapabilities> = {}) {
     this.agentType = agentType;
+    this.capabilities = { ...DEFAULT_CAPABILITIES, unattended: true, ...overrides };
   }
 
   public async detect(): Promise<AgentAvailability> {
@@ -60,7 +63,7 @@ export interface QuietServer {
   stop(): Promise<void>;
 }
 
-/** A daemon on an empty base, with two quiet agents, on a port chosen by the system. */
+/** A daemon on an empty base, with four quiet agents, on a port chosen by the system. */
 export async function startQuietServer(
   options: {
     skillBaseDir?: string;
@@ -68,10 +71,20 @@ export async function startQuietServer(
     ownAssistant?: boolean;
     /** The local servers of the projects, on the machine of a test. Built for real when omitted. */
     projectServers?: ProjectServers;
+    /** Flags merged into every quiet adapter, on top of a runnable and reading default. */
+    capabilities?: Partial<AgentCapabilities>;
   } = {},
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
-  const adapters = { claude: new QuietAdapter("claude"), hermes: new QuietAdapter("hermes") };
+  // Every agent is quiet, none is left to the real adapter: a reading here asks the fixtures of
+  // the tests, never the stores of the tools of this Mac.
+  const capabilities = { discovery: true, ...options.capabilities };
+  const adapters = {
+    claude: new QuietAdapter("claude", capabilities),
+    zcode: new QuietAdapter("zcode", capabilities),
+    hermes: new QuietAdapter("hermes", capabilities),
+    acp: new QuietAdapter("acp", capabilities),
+  };
   const dirs: string[] = [];
   let orchestrator: ThinnyOrchestrator;
   if (options.skillBaseDir) {

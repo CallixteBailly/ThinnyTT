@@ -16,6 +16,7 @@ import {
   normalizeMemoryStage,
   normalizeRuleCategory,
   type AgentType,
+  type AgentsPayload,
   type AssistantMemoryPayload,
   type ByokCustomProvider,
   type ComputerUseActionRequest,
@@ -1363,9 +1364,10 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "An order is needed" }, 400);
     }
     // A tool an unknown name would reach no adapter for: refused before anything reads it. The
-    // mapped record binds the names to the union: a tool added to `AgentType` without a line here
-    // is a compile error, never a 400 to a tool the daemon has.
-    const agentTools: { [K in AgentType]: K } = { claude: "claude", zcode: "zcode", hermes: "hermes", acp: "acp" };
+    // names are those of the agents the orchestrator holds.
+    const agentTools = Object.fromEntries(orchestrator.agentTypes().map((type) => [type, type])) as {
+      [K in AgentType]?: K;
+    };
     const agentType = typeof body.agentType === "string" ? body.agentType : undefined;
     if (agentType !== undefined && !(Object.values(agentTools) as string[]).includes(agentType)) {
       return jsonResponse(req, { error: "agentType must be one of the tools" }, 400);
@@ -1696,6 +1698,11 @@ async function handleApiRequest(
       const msg = err instanceof Error ? err.message : "Failed to run the command";
       return jsonResponse(req, { error: msg }, msg.includes("not found") ? 404 : 400);
     }
+  }
+
+  // The matrix of the agents: what the daemon found of each, and what its adapter declares.
+  if (method === "GET" && pathname === "/api/agents") {
+    return jsonResponse(req, { agents: await orchestrator.agentMatrix() } satisfies AgentsPayload);
   }
 
   // Scheduled tasks

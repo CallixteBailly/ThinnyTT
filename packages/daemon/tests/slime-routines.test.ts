@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, JarvisMission, SessionStatus } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type JarvisMission, type SessionStatus } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveredSession,
@@ -18,6 +18,8 @@ import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
 /** Answers each order when the test says so, with the text the test gives. */
 class ScriptedAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   private finish: ((result: TurnResult) => void) | null = null;
 
   constructor(agentType: AgentType) {

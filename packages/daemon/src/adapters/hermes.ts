@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
+import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
 import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
@@ -54,6 +54,21 @@ export function hermesTitleSource(raw: string | null | undefined): SessionTitleS
 
 export class HermesAdapter implements AgentAdapter {
   public readonly agentType = "hermes" as const;
+  /** One flag, one line read in this source. */
+  public readonly capabilities: AgentCapabilities = {
+    discovery: true, // reads the base of Hermes (discoverSessions, this.dbPath).
+    resume: true, // continues a session by `--resume <id>` and by session/load (runViaCli, runViaAcp).
+    streaming: true, // gives the text as it is written (handleCliLine on the stream, applyAcpUpdate on the bridge).
+    thinking: true, // gives the reasoning read in the lines of stream-json (handleCliLine, classifyAgentLine).
+    approvals: false, // asks nothing by default; only the variant under THINNY_HERMES_ACP=1 wires request_permission (runViaAcp).
+    contextGauge: false, // reports no gauge by default; only the variant under THINNY_HERMES_ACP=1 does (runViaAcp).
+    usage: true, // says the tokens read in the lines of the stream (handleCliLine, classifyAgentLine).
+    mcpServers: false, // the MCP servers of a turn are never handed over.
+    deniedTools: false, // the tools denied are never applied.
+    skills: false, // no folder of skills of Hermes is read (skills.ts, skillRoots).
+    unattended: true, // runs a whole turn alone, non-interactive (runViaCli).
+    selfSufficient: false, // needs the Hermes binary installed (startOrContinueTurn).
+  };
   private readonly getBinary: () => string;
   private readonly dbPath: string;
   private readonly useAcp: boolean;

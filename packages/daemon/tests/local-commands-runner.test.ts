@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   ASSISTANT_KEY_VAR,
+  DEFAULT_CAPABILITIES,
   type AgentAvailability,
+  type AgentCapabilities,
   type AgentType,
   type ComputerUseActionRequest,
   type ComputerUseActionResult,
@@ -17,6 +19,7 @@ import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class MockAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES };
 
   constructor(agentType: AgentType) {
     this.agentType = agentType;

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isSubagent } from "@thinnytt/shared";
-import type { AgentAvailability, AgentType, SessionRecord, ServerEvent, SessionTitleSource } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type SessionRecord, type ServerEvent, type SessionTitleSource } from "@thinnytt/shared";
 import { ClaudeAdapter } from "../src/adapters/claude";
 import { HermesAdapter } from "../src/adapters/hermes";
 import { ZCodeAdapter } from "../src/adapters/zcode";
@@ -176,6 +176,8 @@ function hermesBase(root: string, seeds: HermesSeed[], options: { sourceColumn?:
 /** What the adapter of an agent answers, changed by the test between two readings. */
 class ReadingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Asked for its sessions: these tests drive the walks of discovery. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, discovery: true };
   public items: DiscoveredSession[] = [];
   public openings = new Map<string, SessionOpening | null>();
 

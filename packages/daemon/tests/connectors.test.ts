@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentAvailability, AgentType, ScheduleRecord } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ScheduleRecord } from "@thinnytt/shared";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { OUTLOOK_CLIENT_ID_VAR, TELEGRAM_TOKEN_VAR, rerunReply, rerunRequest } from "../src/connectors";
 import { ThinnyDatabase } from "../src/db";
@@ -70,6 +70,8 @@ describe("« relance » on the channel", () => {
 /** Writes down each order and answers as `answer` says. */
 class RecordingAdapter implements AgentAdapter {
   public readonly agentType: AgentType;
+  /** Runnable unattended, so the tasks of these tests may run it. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true };
   public readonly prompts: string[] = [];
 
   constructor(agentType: AgentType, private readonly answer: () => string) {
