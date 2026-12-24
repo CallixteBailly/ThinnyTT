@@ -151,6 +151,8 @@ FOUNDATION_EXPORT const CGPoint ThinnyChibiSheetFoot;
 /// The first word of the files of the pack of a chibi (`<file>-<sheet>.png`); empty for a chibi
 /// drawn in code.
 FOUNDATION_EXPORT NSString *ThinnyChibiPackFile(NSString *chibi);
+/// True for a pack drawn in pixel art, to be drawn without smoothing while its pixels are enlarged.
+FOUNDATION_EXPORT BOOL ThinnyChibiPackIsCrisp(NSString *chibi);
 /// The five sheets of the pack of a chibi, in the order of its parts; empty for a chibi drawn in code.
 FOUNDATION_EXPORT NSArray<NSString *> *ThinnyChibiSheets(NSString *chibi);
 /// What a sheet of the pack of a chibi holds. The name is one of ThinnyChibiSheets(), else the first.

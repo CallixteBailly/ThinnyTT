@@ -360,6 +360,8 @@ const SheetFigure: React.FC<{
   const entry = avatarSheet(id, sheet);
   const [cellWidth, cellHeight] = entry.cell;
   const rows = Math.ceil(entry.frames / entry.perRow);
+  // A sheet is as wide as its frames: one of four frames holds four cells, not eight.
+  const columns = Math.min(entry.frames, entry.perRow);
   const column = frame % entry.perRow;
   const row = Math.floor(frame / entry.perRow);
   const cell = avatarSheetCellRect(id, entry.sheet, scale);
@@ -412,13 +414,15 @@ const SheetFigure: React.FC<{
         preserveAspectRatio="none"
         overflow="hidden"
       >
+        {/* A pack in pixel art is drawn without smoothing, as the shell draws it, so that its pixels stay square. */}
         <image
           href={chibiSheetHref(id, entry.sheet)}
           x={0}
           y={0}
-          width={cellWidth * entry.perRow}
+          width={cellWidth * columns}
           height={cellHeight * rows}
           filter={`url(#${filterId})`}
+          imageRendering={avatarSpec(id).pack?.crisp ? "pixelated" : "auto"}
         />
       </svg>
     </g>

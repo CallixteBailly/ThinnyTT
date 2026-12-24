@@ -376,9 +376,10 @@ describe("The frame a chibi shows", () => {
       for (const mood of ["idle", "thinking", "speaking", "needs_approval", "listening"] as const) {
         expect(clipLeadsMood(avatar.id, "rest", mood), `${avatar.id} ${mood}`).toBe(true);
       }
-      // The leap of a work that ends returns to rest, and the hop played at rest is only a visit.
+      // The leap of a work that ends returns to rest, and the hop played at rest is only a visit; but
+      // the flying eye rests and travels on one sheet, so its hop goes on as its rest.
       expect(clipLeadsMood(avatar.id, "leap", "idle"), avatar.id).toBe(false);
-      expect(clipLeadsMood(avatar.id, "hop", "idle"), avatar.id).toBe(false);
+      expect(clipLeadsMood(avatar.id, "hop", "idle"), avatar.id).toBe(avatarSheetRole(avatar.id, "move") === avatarSheetRole(avatar.id, "rest"));
       expect(clipLeadsMood(avatar.id, "sleep", "idle"), avatar.id).toBe(false);
     }
     // A chibi drawn in code has no sheet.
@@ -386,7 +387,7 @@ describe("The frame a chibi shows", () => {
     expect(clipLeadsMood("sprout", "cheer", "idle")).toBe(false);
   });
 
-  test("each mood has its sheet and its mark, for the five packs alike", () => {
+  test("each mood has its sheet and its mark, for the nine packs alike", () => {
     for (const avatar of AVATARS.filter((entry) => entry.sheets)) {
       for (const mood of ["idle", "working", "thinking", "speaking", "needs_approval", "error", "standby", "listening"] as const) {
         const frame = chibiFrameOf(avatar.id, mood, null, 30000, false, 0);
@@ -447,6 +448,10 @@ describe("The packs of the console", () => {
       king: ["slime-boss-idle", "slime-boss-hop", "slime-boss-split", "slime-boss-slam", "slime-boss-death"],
       mech: ["mech-bot-idle", "mech-bot-march", "mech-bot-laser", "mech-bot-overheat", "mech-bot-shutdown"],
       golem: ["golem-idle", "golem-walk", "golem-attack", "golem-hurt", "golem-death"],
+      "pix-goblin": ["goblin-idle", "goblin-run", "goblin-attack", "goblin-takehit", "goblin-death"],
+      "pix-mushroom": ["mushroom-idle", "mushroom-run", "mushroom-attack", "mushroom-takehit", "mushroom-death"],
+      "pix-eye": ["eye-flight", "eye-attack", "eye-takehit", "eye-death"],
+      "pix-skeleton": ["skeleton-idle", "skeleton-walk", "skeleton-attack", "skeleton-takehit", "skeleton-death"],
     };
     for (const [id, files] of Object.entries(expected)) {
       for (const file of files) {
@@ -454,10 +459,35 @@ describe("The packs of the console", () => {
         expect(existsSync(join(uiRoot, "public", "chibis", id, `${file}.png`)), `${id}/${file}`).toBe(true);
       }
       expect(existsSync(join(uiRoot, "public", "chibis", id, "LICENSE.txt")), id).toBe(true);
+      expect(existsSync(join(uiRoot, "public", "chibis", id, "README.md")), id).toBe(true);
       // The first frame of its rest, in each mood that rests on it.
       const html = still({ avatar: id, mood: "idle" });
       expect(html, id).toContain(`href="chibis/${id}/${files[0]}.png"`);
     }
+  });
+
+  test("a pack in pixel art is drawn without smoothing, as the shell draws it; a painted pack keeps the smoothing of the browser", () => {
+    // The cell of the goblin: 150 pixels at 1.5, its foot on (64, 36) of the square, read from the top.
+    // Its sheet of rest holds four frames: the image is four cells wide, not the eight of a full row
+    // (stretched to eight, the page showed half of a frame, and the card of the gallery stood empty).
+    const goblin = still({ avatar: "pix-goblin", mood: "idle" });
+    expect(goblin).toContain('href="chibis/pix-goblin/goblin-idle.png"');
+    expect(goblin).toContain('x="-48.5" y="-59.5" width="225" height="225"');
+    expect(goblin).toContain('width="600" height="150"');
+    expect(goblin).toContain('image-rendering="pixelated"');
+    // A sheet of eight frames is eight cells wide, as the painted packs always were.
+    const running = still({ avatar: "pix-goblin", mood: "working", frame: chibiFrameOf("pix-goblin", "working", null, 1000, false, 0) });
+    expect(running).toContain('href="chibis/pix-goblin/goblin-run.png"');
+    expect(running).toContain('width="1200" height="150"');
+    // The sheet of the end of the skeleton holds four frames too: four cells wide.
+    const dead = still({ avatar: "pix-skeleton", mood: "standby", frame: chibiFrameOf("pix-skeleton", "standby", null, 2000, false, 0) });
+    expect(dead).toContain('href="chibis/pix-skeleton/skeleton-death.png"');
+    expect(dead).toContain('width="600" height="150"');
+    expect(dead).toContain('image-rendering="pixelated"');
+    expect(still({ avatar: "pix-eye", mood: "working" })).toContain('href="chibis/pix-eye/eye-flight.png"');
+    expect(still({ avatar: "pix-skeleton", mood: "standby" })).toContain('image-rendering="pixelated"');
+    expect(sheetFigure()).not.toContain('image-rendering="pixelated"');
+    expect(still({ avatar: "golem", mood: "idle" })).not.toContain('image-rendering="pixelated"');
   });
 
   // What a sheet draws at its widest, in pixels of the sheet, counted from the foot of the character:
@@ -478,6 +508,11 @@ describe("The packs of the console", () => {
     king: { idle: [-119, 124, 216, 0], hop: [-124, 124, 212, 8], split: [-124, 124, 199, 28], slam: [-124, 124, 217, 15], death: [-122, 124, 205, 4] },
     mech: { idle: [-80, 57, 196, 0], march: [-91, 58, 201, 1], laser: [-124, 124, 199, 2], overheat: [-82, 57, 197, 0], shutdown: [-64, 57, 202, 0] },
     golem: { idle: [-103, 103, 221, 1], walk: [-126, 116, 229, 13], attack: [-115, 101, 265, 24], hurt: [-118, 95, 226, 1], death: [-143, 133, 223, 15] },
+    // The four packs in pixel art, read the same way. The flying eye hovers: nothing below its foot.
+    "pix-goblin": { idle: [-17, 16, 36, 0], run: [-19, 19, 38, 0], attack: [-44, 44, 46, 0], takehit: [-21, 21, 37, 0], death: [-18, 34, 39, 0] },
+    "pix-mushroom": { idle: [-12, 11, 37, 0], run: [-14, 12, 39, 0], attack: [-25, 39, 45, 0], takehit: [-32, 11, 43, 0], death: [-12, 16, 37, 0] },
+    "pix-eye": { flight: [-20.5, 21.5, 41, -8], attack: [-23.5, 21.5, 40, -9], takehit: [-19.5, 21.5, 40, -7], death: [-26.5, 29.5, 40, 0] },
+    "pix-skeleton": { idle: [-24, 21, 51, 0], walk: [-24, 21, 51, 0], attack: [-31, 64, 57, 0], takehit: [-34, 21, 53, 0], death: [-32, 24, 51, 2] },
   };
 
   test("every frame of every pack stands inside the frame of the console, its head whole; the sheet of its attack alone may pass it", () => {
@@ -668,6 +703,10 @@ describe("The names of the chibis and of their clips", () => {
       "Slime Roi",
       "Mécha",
       "Golem",
+      "Gobelin (pixel)",
+      "Champignon (pixel)",
+      "Œil volant (pixel)",
+      "Squelette (pixel)",
       "Chat",
       "Robot",
       "Fantôme",
@@ -680,6 +719,10 @@ describe("The names of the chibis and of their clips", () => {
       "King Slime",
       "Mech",
       "Golem",
+      "Goblin (pixel)",
+      "Mushroom (pixel)",
+      "Flying eye (pixel)",
+      "Skeleton (pixel)",
       "Cat",
       "Robot",
       "Ghost",
@@ -770,10 +813,10 @@ describe("The gallery of the chibis on the page Apparence", () => {
     }));
   }
 
-  test("offers the ten chibis in the order of the registry, each by its figure and its name", () => {
+  test("offers the fourteen chibis in the order of the registry, each by its figure and its name", () => {
     const html = render();
     const gallery = html.slice(html.indexOf(">Chibi</span>"), html.indexOf(">Animations</span>"));
-    expect((gallery.match(/role="radio"/g) ?? []).length).toBe(10);
+    expect((gallery.match(/role="radio"/g) ?? []).length).toBe(14);
     for (const [index, name] of [
       "Slime",
       "Slime Pousse",
@@ -781,6 +824,10 @@ describe("The gallery of the chibis on the page Apparence", () => {
       "Slime Roi",
       "Mécha",
       "Golem",
+      "Gobelin (pixel)",
+      "Champignon (pixel)",
+      "Œil volant (pixel)",
+      "Squelette (pixel)",
       "Chat",
       "Robot",
       "Fantôme",
@@ -788,14 +835,18 @@ describe("The gallery of the chibis on the page Apparence", () => {
     ].entries()) {
       expect(card(html, AVATARS[index]!.id)).toContain(">" + name + "<");
     }
-    // The Slime first, the five packs, then the four others drawn in code.
+    // The Slime first, the five painted packs, the four in pixel art, then the four others drawn in code.
     const place = (avatar: string): number => html.indexOf(`data-chibi="${avatar}"`);
     expect(place("slime")).toBeLessThan(place("sprout"));
     expect(place("sprout")).toBeLessThan(place("mushroom"));
     expect(place("mushroom")).toBeLessThan(place("king"));
     expect(place("king")).toBeLessThan(place("mech"));
     expect(place("mech")).toBeLessThan(place("golem"));
-    expect(place("golem")).toBeLessThan(place("cat"));
+    expect(place("golem")).toBeLessThan(place("pix-goblin"));
+    expect(place("pix-goblin")).toBeLessThan(place("pix-mushroom"));
+    expect(place("pix-mushroom")).toBeLessThan(place("pix-eye"));
+    expect(place("pix-eye")).toBeLessThan(place("pix-skeleton"));
+    expect(place("pix-skeleton")).toBeLessThan(place("cat"));
     expect(place("cat")).toBeLessThan(place("bunny"));
     // The figure is decorative, as the picture of a theme: the name under it is what the card is called.
     const cat = card(html, "cat");
@@ -841,6 +892,10 @@ describe("The gallery of the chibis on the page Apparence", () => {
     expect(clipButtons(render("fr", { avatar: "mech" }))).toEqual(["Repos", "Marche", "Tir", "Surchauffe", "Extinction"]);
     expect(clipButtons(render("en", { avatar: "mech" }))).toEqual(["Rest", "March", "Shot", "Overheat", "Shutdown"]);
     expect(clipButtons(render("fr", { avatar: "golem" }))).toEqual(["Repos", "Marche", "Attaque", "Blessure", "Sommeil"]);
+    // The packs in pixel art: a run, a flight, a walk, an attack and a hit taken, named after their sheets.
+    expect(clipButtons(render("fr", { avatar: "pix-goblin" }))).toEqual(["Repos", "Course", "Attaque", "Coup reçu", "Sommeil"]);
+    expect(clipButtons(render("en", { avatar: "pix-eye" }))).toEqual(["Rest", "Flight", "Attack", "Take hit", "Sleep"]);
+    expect(clipButtons(render("fr", { avatar: "pix-skeleton" }))).toEqual(["Repos", "Marche", "Attaque", "Coup reçu", "Sommeil"]);
   });
 
   test("gives the chosen chibi a button a state, the eight of them in a known order, rest on by default", () => {
@@ -863,12 +918,12 @@ describe("The gallery of the chibis on the page Apparence", () => {
     }
   });
 
-  test("says what the setting does and credits the sprites of the five packs", () => {
+  test("says what the setting does and credits the sprites of the nine packs", () => {
     const html = render();
     expect(html).toContain("Le personnage qui flotte sur le bureau et signe la fenêtre. Il se change aussi par un clic droit sur lui.");
     expect(html).toContain("Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul à ce qui se passe.");
     expect(html).toContain(
-      "Les sprites des cinq packs (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), sous licence CC0.",
+      "Les sprites des cinq packs peints (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), ceux des quatre en pixel art (Gobelin, Champignon, Œil volant, Squelette) de LuizMelo (luizmelo.itch.io), sous licence CC0.",
     );
     expect(html).toContain(">Animations<");
   });
@@ -878,9 +933,12 @@ describe("The gallery of the chibis on the page Apparence", () => {
     expect(html).toContain("The character that floats on the desktop and signs the window. It can also be changed by a right click on it.");
     expect(html).toContain(">Chosen<");
     expect(html).toContain(">Animations<");
-    for (const name of ["Slime", "Sprout Slime", "Mushroom", "King Slime", "Mech", "Golem", "Cat", "Robot", "Ghost", "Bunny"]) {
+    for (const name of ["Slime", "Sprout Slime", "Mushroom", "King Slime", "Mech", "Golem", "Goblin (pixel)", "Mushroom (pixel)", "Flying eye (pixel)", "Skeleton (pixel)", "Cat", "Robot", "Ghost", "Bunny"]) {
       expect(html).toContain(">" + name + "<");
     }
+    expect(html).toContain(
+      "The sprites of the five painted packs (Sprout Slime, Mushroom, King Slime, Mech, Golem) are by SpriteCanvas (spritecanvas.com), those of the four in pixel art (Goblin, Mushroom, Flying eye, Skeleton) by LuizMelo (luizmelo.itch.io), under the CC0 licence.",
+    );
     expect(card(html, "ghost")).toContain(">Chosen<");
   });
 

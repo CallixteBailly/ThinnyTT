@@ -112,14 +112,14 @@ describe("the chibis", () => {
     }
   });
 
-  test("the five packs published under CC0 keep five sheets each, and rest with two of them", () => {
-    expect(SPRITES.map((avatar) => avatar.id)).toEqual(["sprout", "mushroom", "king", "mech", "golem"]);
+  test("the nine packs published under CC0 keep their sheets, five each but the flying eye, and rest with two of them", () => {
+    expect(SPRITES.map((avatar) => avatar.id)).toEqual(["sprout", "mushroom", "king", "mech", "golem", "pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton"]);
     for (const avatar of SPRITES) {
       expect(avatar.clips, avatar.id).toEqual(["rest", "hop", "leap", "hurt", "sleep"]);
       expect(avatar.idle, avatar.id).toEqual(["rest", "hop"]);
       expect(avatar.events, avatar.id).toEqual({ work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" });
       const pack = avatar.pack!;
-      expect(pack.sheets, avatar.id).toHaveLength(5);
+      expect(pack.sheets, avatar.id).toHaveLength(avatar.id === "pix-eye" ? 4 : 5);
       // Each sheet is a file of its folder, and each part one of its sheets.
       const names = new Set(pack.sheets.map((entry) => entry.sheet));
       for (const entry of pack.sheets) {
@@ -211,6 +211,35 @@ describe("the chibis", () => {
     expect(avatarClipSeconds("mech", "hop")).toBe(8 / 10);
     expect(avatarClipSeconds("golem", "sleep")).toBe(24 / 15);
     expect(avatarClipSeconds("mech", "cheer")).toBe(0);
+    // The packs in pixel art: four or eight frames, and the flying eye flies in place of a walk.
+    expect(avatarClipSeconds("pix-goblin", "rest")).toBe(4 / 6);
+    expect(avatarClipSeconds("pix-goblin", "leap")).toBe(8 / 12);
+    expect(avatarClipSeconds("pix-mushroom", "hurt")).toBe(4 / 12);
+    expect(avatarClipSeconds("pix-eye", "hop")).toBe(8 / 10);
+    expect(avatarClipSeconds("pix-skeleton", "sleep")).toBe(4 / 8);
+  });
+
+  test("the four packs in pixel art are flagged for a drawing without smoothing, and each of their scales keeps a pixel of art whole", () => {
+    const PIXEL = ["pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton"];
+    for (const avatar of SPRITES) {
+      expect(avatar.pack!.crisp, avatar.id).toBe(PIXEL.includes(avatar.id));
+      if (!avatar.pack!.crisp) continue;
+      // Cells of 150 x 150, the art in pixels of 2 x 2, the foot on the same line in every sheet.
+      for (const entry of avatar.pack!.sheets) {
+        expect(entry.cell, `${avatar.id} ${entry.sheet}`).toEqual([150, 150]);
+        expect(entry.pivot[1], `${avatar.id} ${entry.sheet}`).toBe(101);
+        expect(entry.frames, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(4);
+        expect(entry.fps, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(6);
+        // A pixel of the art (2 x 2 in its sheet) covers a whole number of pixels on a Retina screen
+        // (two a point): four for each point of the scale.
+        expect(Number.isInteger(entry.scale * 4), `${avatar.id} ${entry.sheet}`).toBe(true);
+        expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+    // The flying eye rests and works on its flight.
+    expect(avatarSheetRole("pix-eye", "rest")).toBe("flight");
+    expect(avatarSheetRole("pix-eye", "move")).toBe("flight");
+    expect(avatarClipSeconds("pix-eye", "rest")).toBe(avatarClipSeconds("pix-eye", "hop"));
   });
 
   test("the sheets where a pack jumps are drawn smaller than the rest, and a sheet takes its size from the one shown before", () => {
@@ -218,12 +247,18 @@ describe("the chibis", () => {
       const sheets = avatarSheets(avatar.id);
       expect(sheets.map((entry) => entry.sheet), avatar.id).toEqual(avatar.pack!.sheets.map((entry) => entry.sheet));
       for (const entry of sheets) {
-        expect(entry.frames, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(8);
+        // Eight frames at the least for the painted packs, four for those in pixel art.
+        expect(entry.frames, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(avatar.pack!.crisp ? 4 : 8);
         expect(entry.fps, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(5);
         expect(entry.perRow, `${avatar.id} ${entry.sheet}`).toBe(8);
         // Small enough to stand inside the frame of the console, large enough to be seen.
         expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeGreaterThan(0.2);
-        expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeLessThanOrEqual(0.72);
+        if (avatar.pack!.crisp) {
+          // A pixel of art of 2 x 2, at the least two pixels of a Retina screen.
+          expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeGreaterThanOrEqual(1);
+        } else {
+          expect(entry.scale, `${avatar.id} ${entry.sheet}`).toBeLessThanOrEqual(0.72);
+        }
       }
       expect(avatarRestScale(avatar.id)).toBe(avatarSheet(avatar.id, avatarSheetRole(avatar.id, "rest")).scale);
       const move = avatarSheetRole(avatar.id, "move");
@@ -587,6 +622,10 @@ describe("the chibis", () => {
       "Slime Roi",
       "Mécha",
       "Golem",
+      "Gobelin (pixel)",
+      "Champignon (pixel)",
+      "Œil volant (pixel)",
+      "Squelette (pixel)",
       "Chat",
       "Robot",
       "Fantôme",
@@ -599,6 +638,10 @@ describe("the chibis", () => {
       "King Slime",
       "Mech",
       "Golem",
+      "Goblin (pixel)",
+      "Mushroom (pixel)",
+      "Flying eye (pixel)",
+      "Skeleton (pixel)",
       "Cat",
       "Robot",
       "Ghost",
@@ -619,6 +662,15 @@ describe("the chibis", () => {
     expect(avatarClipName("sleep", "en", "mech")).toBe("Shutdown");
     expect(avatarClipName("hop", "fr", "mushroom")).toBe("Trot");
     expect(avatarClipName("leap", "fr", "golem")).toBe("Attaque");
+    // The packs in pixel art name their sheets: a run, a walk, a flight, an attack, a hit taken.
+    expect(avatarClipName("hop", "fr", "pix-goblin")).toBe("Course");
+    expect(avatarClipName("hop", "en", "pix-eye")).toBe("Flight");
+    expect(avatarClipName("hop", "fr", "pix-skeleton")).toBe("Marche");
+    expect(avatarClipName("leap", "en", "pix-mushroom")).toBe("Attack");
+    expect(avatarClipName("hurt", "fr", "pix-skeleton")).toBe("Coup reçu");
+    expect(avatarClipName("hurt", "en", "pix-eye")).toBe("Take hit");
+    expect(avatarClipName("rest", "fr", "pix-goblin")).toBe("Repos");
+    expect(avatarClipName("sleep", "en", "pix-skeleton")).toBe("Sleep");
     // The Slime Pousse and the chibis drawn in code read the common words.
     expect(avatarClipName("hop", "fr", "sprout")).toBe(avatarClipName("hop", "fr"));
     expect(avatarClipName("sleep", "en", "golem")).toBe(avatarClipName("sleep", "en"));

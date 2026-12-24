@@ -42,5 +42,5 @@ The tables of the states are `AVATAR_STATES` in `packages/shared/src/index.ts` a
 The sheets are green. The app recolours each frame as it draws it, in the tone of its mood, so that
 this slime wears grey at rest, yellow at work and red on failure as the others do. The tables that
 read the sheets are in `macos/ThinnyShell/src/ThinnyChibi.m` for the shell and in
-`packages/shared/src/index.ts` (`AVATAR_SHEETS`) for the console. The bundle carries this folder once,
+`packages/shared/src/index.ts` (`avatarSheets`) for the console. The bundle carries this folder once,
 under `Contents/Resources/ui/chibis/sprout`, for the two of them.

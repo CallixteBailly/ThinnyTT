@@ -26,5 +26,5 @@ of its mood, so that the golem wears grey at rest, yellow at work and red on fai
 Over the sprite, a mark drawn by the app says what it does: a bubble of thought, of speech or of
 question, an exclamation mark, or three letters Z. The tables that read the sheets are in
 `macos/ThinnyShell/src/ThinnyChibi.m` for the shell and in `packages/shared/src/index.ts`
-(`AVATAR_SHEETS`) for the console. The bundle carries this folder once, under
+(`avatarSheets`) for the console. The bundle carries this folder once, under
 `Contents/Resources/ui/chibis/golem`, for the two of them.

@@ -45,19 +45,25 @@ NSArray<ThinnyChibiInfo *> *ThinnyChibiAll(void) {
             @"work": @"hop", @"done": @"leap", @"failed": @"hurt", @"approval": @"hop", @"listening": @"rest",
         };
         ThinnyChibiInfo *slime = ThinnyChibiMake(@"slime", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
-        // The five packs of SpriteCanvas (CC0): their five sheets answer the same events.
+        // The five packs of SpriteCanvas (CC0), painted the same way: their five sheets answer the
+        // same events.
         ThinnyChibiInfo *sprout = ThinnyChibiMake(@"sprout", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *mushroom = ThinnyChibiMake(@"mushroom", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *king = ThinnyChibiMake(@"king", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *mech = ThinnyChibiMake(@"mech", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *golem = ThinnyChibiMake(@"golem", YES, packClips, packIdle, packEvents);
+        // The four monsters of LuizMelo (CC0), in pixel art: four or five sheets, the same events.
+        ThinnyChibiInfo *pixGoblin = ThinnyChibiMake(@"pix-goblin", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *pixMushroom = ThinnyChibiMake(@"pix-mushroom", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *pixEye = ThinnyChibiMake(@"pix-eye", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *pixSkeleton = ThinnyChibiMake(@"pix-skeleton", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *cat = ThinnyChibiMake(@"cat", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
         ThinnyChibiInfo *robot = ThinnyChibiMake(@"robot", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
         ThinnyChibiInfo *ghost = ThinnyChibiMake(@"ghost", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
         ThinnyChibiInfo *bunny = ThinnyChibiMake(@"bunny", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
-        // The order of the shared package: the Slime first (it is the default), the five packs, then
-        // the four others drawn in code.
-        all = @[ slime, sprout, mushroom, king, mech, golem, cat, robot, ghost, bunny ];
+        // The order of the shared package: the Slime first (it is the default), the five packs, the
+        // four in pixel art, then the four others drawn in code.
+        all = @[ slime, sprout, mushroom, king, mech, golem, pixGoblin, pixMushroom, pixEye, pixSkeleton, cat, robot, ghost, bunny ];
     });
     return all;
 }
@@ -92,6 +98,10 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *ThinnyChibiNames(void) {
         @"king": @[ @"Slime Roi", @"King Slime" ],
         @"mech": @[ @"M\u00e9cha", @"Mech" ],
         @"golem": @[ @"Golem", @"Golem" ],
+        @"pix-goblin": @[ @"Gobelin (pixel)", @"Goblin (pixel)" ],
+        @"pix-mushroom": @[ @"Champignon (pixel)", @"Mushroom (pixel)" ],
+        @"pix-eye": @[ @"\u0152il volant (pixel)", @"Flying eye (pixel)" ],
+        @"pix-skeleton": @[ @"Squelette (pixel)", @"Skeleton (pixel)" ],
         @"cat": @[ @"Chat", @"Cat" ],
         @"robot": @[ @"Robot", @"Robot" ],
         @"ghost": @[ @"Fant\u00f4me", @"Ghost" ],
@@ -132,6 +142,10 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSArray<NSString *> *> 
             @"sleep": @[ @"Extinction", @"Shutdown" ],
         },
         @"golem": @{ @"hop": @[ @"Marche", @"Walk" ], @"leap": @[ @"Attaque", @"Attack" ] },
+        @"pix-goblin": @{ @"hop": @[ @"Course", @"Run" ], @"leap": @[ @"Attaque", @"Attack" ], @"hurt": @[ @"Coup re\u00e7u", @"Take hit" ] },
+        @"pix-mushroom": @{ @"hop": @[ @"Course", @"Run" ], @"leap": @[ @"Attaque", @"Attack" ], @"hurt": @[ @"Coup re\u00e7u", @"Take hit" ] },
+        @"pix-eye": @{ @"hop": @[ @"Vol", @"Flight" ], @"leap": @[ @"Attaque", @"Attack" ], @"hurt": @[ @"Coup re\u00e7u", @"Take hit" ] },
+        @"pix-skeleton": @{ @"hop": @[ @"Marche", @"Walk" ], @"leap": @[ @"Attaque", @"Attack" ], @"hurt": @[ @"Coup re\u00e7u", @"Take hit" ] },
     };
 }
 
@@ -470,7 +484,10 @@ BOOL ThinnyChibiPoseHidesFace(ThinnyChibiPose pose) {
 
 // The packs of SpriteCanvas (https://spritecanvas.com/free-sprite-sheets/), published under CC0 1.0:
 // five characters painted the same way, five sheets each (a rest, a move, an attack, a pain, an
-// end), eight cells on a row. The files live with the interface of the console
+// end), eight cells on a row. Then the four monsters of LuizMelo
+// (https://luizmelo.itch.io/monsters-creatures-fantasy), under CC0 1.0 too: drawn in pixel art, to
+// the pixel, in cells of 150 x 150, four to eight frames on a single row, and drawn without
+// smoothing (ThinnyChibiPackIsCrisp). The files live with the interface of the console
 // (packages/ui/public/chibis/<id>/<file>-<sheet>.png), which the bundle carries once for the two.
 // The page holds the same table (PACKS, in @thinnytt/shared), and a test reads that the two agree.
 static const NSInteger kSheetPerRow = 8;
@@ -550,13 +567,67 @@ static NSArray<NSDictionary *> *GolemSheets(void) {
     ];
 }
 
-// The table of the packs: the first word of their files, their five sheets in the order of the parts
-// (a rest, a move, an attack, a pain, an end), the name each part plays, and the centre of their mark
-// in the square of 128 points, on the upper right of the head and clear of the face. The scale of
-// each sheet is the largest round rate that keeps every frame inside the frame the console draws
-// around a figure (24 to 112 across, 30 to 114 up, the foot on ThinnyChibiSheetFoot), read on the
-// pixels of the sheets: the sheet of the attack alone may pass that frame. The sheets where a
-// character jumps are drawn smaller than the others, and reached through a zoom.
+// The four monsters of LuizMelo, in cells of 150 x 150 and drawn to the pixel. They take no other
+// rates than 1.5 and 1: a pixel of a sheet covers then exactly three and two pixels of a Retina
+// screen, and stays square.
+
+static NSArray<NSDictionary *> *PixGoblinSheets(void) {
+    // The Goblin: its slash runs from one edge of the square to the other, and it falls to the right
+    // when it ends. Those two sheets are drawn at 1, or the window would cut them.
+    return @[
+        SheetEntry(@"idle", 4, 6, 150, 150, 75, 101, 1.5),
+        SheetEntry(@"run", 8, 12, 150, 150, 75, 101, 1.5),
+        SheetEntry(@"attack", 8, 12, 150, 150, 75, 101, 1.0),
+        SheetEntry(@"takehit", 4, 12, 150, 150, 75, 101, 1.5),
+        SheetEntry(@"death", 4, 8, 150, 150, 75, 101, 1.0),
+    ];
+}
+
+static NSArray<NSDictionary *> *PixMushroomSheets(void) {
+    // The Mushroom: it is knocked down to the left when it is hit. That sheet is drawn at 1, or it
+    // would pass the frame of the console.
+    return @[
+        SheetEntry(@"idle", 4, 6, 150, 150, 76, 101, 1.5),
+        SheetEntry(@"run", 8, 12, 150, 150, 76, 101, 1.5),
+        SheetEntry(@"attack", 8, 12, 150, 150, 76, 101, 1.5),
+        SheetEntry(@"takehit", 4, 12, 150, 150, 76, 101, 1.0),
+        SheetEntry(@"death", 4, 8, 150, 150, 76, 101, 1.5),
+    ];
+}
+
+static NSArray<NSDictionary *> *PixEyeSheets(void) {
+    // The Flying Eye: no walk, it flies at rest as at work, eight pixels above the floor. Its four
+    // sheets are drawn at the same rate: it never changes size.
+    return @[
+        SheetEntry(@"flight", 8, 10, 150, 150, 76.5, 101, 1.5),
+        SheetEntry(@"attack", 8, 12, 150, 150, 76.5, 101, 1.5),
+        SheetEntry(@"takehit", 4, 12, 150, 150, 76.5, 101, 1.5),
+        SheetEntry(@"death", 4, 8, 150, 150, 76.5, 101, 1.5),
+    ];
+}
+
+static NSArray<NSDictionary *> *PixSkeletonSheets(void) {
+    // The Skeleton: the tallest of the four; drawn at 1.5, its raised sword reaches the top of the
+    // frame. Its foot stands two pixels right of the middle of its figure, so that the whole of it,
+    // the sword included, sits at the centre. Its slash is long, and it is knocked down and falls
+    // wide: those three sheets are drawn at 1, or the window would cut them.
+    return @[
+        SheetEntry(@"idle", 4, 6, 150, 150, 84, 101, 1.5),
+        SheetEntry(@"walk", 4, 8, 150, 150, 84, 101, 1.5),
+        SheetEntry(@"attack", 8, 12, 150, 150, 84, 101, 1.0),
+        SheetEntry(@"takehit", 4, 12, 150, 150, 84, 101, 1.0),
+        SheetEntry(@"death", 4, 8, 150, 150, 84, 101, 1.0),
+    ];
+}
+
+// The table of the packs: the first word of their files, their sheets in the order of the parts (a
+// rest, a move, an attack, a pain, an end), the name each part plays, the centre of their mark in
+// the square of 128 points, on the upper right of the head and clear of the face, and whether they
+// are drawn in pixel art. The scale of each sheet is the largest round rate that keeps every frame
+// inside the frame the console draws around a figure (24 to 112 across, 30 to 114 up, the foot on
+// ThinnyChibiSheetFoot), read on the pixels of the sheets: the sheet of the attack alone may pass
+// that frame, never the square. The sheets where a character jumps, strikes wide or falls are drawn
+// smaller than the others, and reached through a zoom.
 static NSDictionary *PackTable(void) {
     static NSDictionary *table = nil;
     static dispatch_once_t once;
@@ -567,30 +638,63 @@ static NSDictionary *PackTable(void) {
                 @"sheets": SlimePousseSheets(),
                 @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
                 @"mark": [NSValue valueWithPoint:CGPointMake(88.0, 104.0)],
+                @"crisp": @NO,
             },
             @"mushroom": @{
                 @"file": @"mushroom",
                 @"sheets": MushroomSheets(),
                 @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
                 @"mark": [NSValue valueWithPoint:CGPointMake(90.0, 106.0)],
+                @"crisp": @NO,
             },
             @"king": @{
                 @"file": @"slime-boss",
                 @"sheets": KingSheets(),
                 @"roles": @[ @"idle", @"hop", @"split", @"slam", @"death" ],
                 @"mark": [NSValue valueWithPoint:CGPointMake(92.0, 106.0)],
+                @"crisp": @NO,
             },
             @"mech": @{
                 @"file": @"mech-bot",
                 @"sheets": MechSheets(),
                 @"roles": @[ @"idle", @"march", @"laser", @"overheat", @"shutdown" ],
                 @"mark": [NSValue valueWithPoint:CGPointMake(98.0, 107.0)],
+                @"crisp": @NO,
             },
             @"golem": @{
                 @"file": @"golem",
                 @"sheets": GolemSheets(),
                 @"roles": @[ @"idle", @"walk", @"attack", @"hurt", @"death" ],
                 @"mark": [NSValue valueWithPoint:CGPointMake(92.0, 107.0)],
+                @"crisp": @NO,
+            },
+            @"pix-goblin": @{
+                @"file": @"goblin",
+                @"sheets": PixGoblinSheets(),
+                @"roles": @[ @"idle", @"run", @"attack", @"takehit", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(91.0, 100.0)],
+                @"crisp": @YES,
+            },
+            @"pix-mushroom": @{
+                @"file": @"mushroom",
+                @"sheets": PixMushroomSheets(),
+                @"roles": @[ @"idle", @"run", @"attack", @"takehit", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(84.0, 102.0)],
+                @"crisp": @YES,
+            },
+            @"pix-eye": @{
+                @"file": @"eye",
+                @"sheets": PixEyeSheets(),
+                @"roles": @[ @"flight", @"flight", @"attack", @"takehit", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(99.0, 106.0)],
+                @"crisp": @YES,
+            },
+            @"pix-skeleton": @{
+                @"file": @"skeleton",
+                @"sheets": PixSkeletonSheets(),
+                @"roles": @[ @"idle", @"walk", @"attack", @"takehit", @"death" ],
+                @"mark": [NSValue valueWithPoint:CGPointMake(97.0, 80.0)],
+                @"crisp": @YES,
             },
         };
     });
@@ -608,6 +712,10 @@ static NSArray<NSDictionary *> *SheetsOf(NSString *identifier) {
 /// The first word of the files of the pack of a chibi; empty for a chibi drawn in code.
 NSString *ThinnyChibiPackFile(NSString *identifier) {
     return PackOf(identifier)[@"file"] ?: @"";
+}
+
+BOOL ThinnyChibiPackIsCrisp(NSString *identifier) {
+    return [PackOf(identifier)[@"crisp"] boolValue];
 }
 
 NSArray<NSString *> *ThinnyChibiSheets(NSString *identifier) {
