@@ -745,6 +745,9 @@
 
 - (void)daemonBridgeDidConnect:(DaemonBridge *)bridge {
     [self refreshMenuItems];
+    // The post of the start leaves before the daemon answers and is lost (D7): the daemon gets
+    // the readiness of the shell as soon as it is connected, and again after each reconnection.
+    [self postShellReadinessNow];
 }
 
 - (void)daemonBridgeDidDisconnect:(DaemonBridge *)bridge {
