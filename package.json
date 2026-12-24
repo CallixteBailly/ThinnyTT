@@ -14,6 +14,8 @@
     "build:app": "bash scripts/build-app.sh",
     "test": "bun test --cwd packages/daemon --timeout 20000 tests && bun test --cwd packages/shared --timeout 20000 tests && bun test --cwd packages/ui --timeout 20000 tests",
     "test:e2e": "bun test --cwd tests --timeout 20000",
+    "voice:replay": "bun scripts/voice-replay.ts",
+    "bench:voice": "bun scripts/bench-voice.ts",
     "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd packages/daemon typecheck && bun run --cwd packages/ui typecheck"
   },
   "devDependencies": {

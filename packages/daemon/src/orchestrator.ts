@@ -58,6 +58,7 @@ import {
   type SubagentSummary,
   type StreamChannel,
   type ThinnySettings,
+  type VoiceClockName,
   type WorkStage,
 } from "@thinnytt/shared";
 import { AcpAgentAdapter } from "./adapters/acp-client";
@@ -110,6 +111,7 @@ import {
   type GitStatusInfo,
 } from "./git";
 import { ScheduleRunner, type ScheduleDelivery, type ScheduleInput } from "./schedule";
+import { VoiceClockRecorder } from "./voice-clocks";
 import { AWAKE_BEAT_MS, AwakeWatch, readMacPower, type PowerProbe } from "./machine-awake";
 import {
   buildRecoveryOrder,
@@ -248,6 +250,11 @@ export interface OrchestratorOptions {
   skillBase?: SkillBase;
   /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
   turnIdleTimeoutMs?: number;
+  /**
+   * The folder of the files of the voice clocks (D4). Defaults to the runs of the home the
+   * process holds: a daemon of a test gives a folder of its own and never writes the home.
+   */
+  voiceRunsDir?: string;
   /** For a test: what the hardware answers of the lid and the power. The real Mac is asked otherwise. */
   powerProbe?: PowerProbe;
   /** What the app in service was built from. Read beside the binary when not given. */
@@ -343,6 +350,8 @@ function sameFolder(a: string, b: string): boolean {
 export class ThinnyOrchestrator {
   public readonly db: ThinnyDatabase;
   public readonly computerUse: ComputerUseService;
+  /** The clocks of the voice (D4): one JSONL file by request, the percentiles of the folder. */
+  public readonly voiceClocks: VoiceClockRecorder;
   /** Creates, changes and runs the scheduled tasks. */
   public readonly schedules: ScheduleRunner;
   /** The skills bundled with ThinnyTT, briefed to the agent with the orders they answer. */
@@ -444,6 +453,9 @@ export class ThinnyOrchestrator {
         },
       });
     this.computerUse.onStep((step) => this.recordComputerUseStep(step));
+    this.voiceClocks = new VoiceClockRecorder({
+      dir: options.voiceRunsDir ?? join(process.env.HOME || homedir(), ".thinnytt", "runs"),
+    });
 
     const defaults: Record<AgentType, AgentAdapter> = {
       claude: new ClaudeAdapter({
@@ -763,6 +775,12 @@ export class ThinnyOrchestrator {
     this.voiceState = state;
     this.voiceSubtitle = subtitle;
     return this.emitSlimeState();
+  }
+
+  /** Stamps one of the six clocks of a voice request (D4). The shell sends `feedback`; the
+   * daemon stamps the others, and Task 6 stamps `pointer` and `action` for Computer Use. */
+  public stampVoiceClock(requestId: string, clock: VoiceClockName, at?: number): void {
+    this.voiceClocks.stamp(requestId, clock, at);
   }
 
   // Projects
