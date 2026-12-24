@@ -5,11 +5,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AVATARS,
+  AVATAR_SHEETS,
+  AVATAR_SHEET_FOOT,
   DEFAULT_SETTINGS,
   avatarClipName,
   avatarEventBetween,
   avatarIdleClip,
   avatarName,
+  avatarSheetCellRect,
   avatarSheetFrame,
   avatarSpec,
   gesturePose,
@@ -18,7 +21,7 @@ import {
   type ThinnySettings,
 } from "@thinnytt/shared";
 import { Chibi, AvatarProvider, ChibiStill, chibiCountsOf, chibiFrameOf } from "../src/components/Chibi";
-import { chibiPaint, chibiPaths, poseTransform, tritoneTables } from "../src/chibiArt";
+import { CHIBI_VIEW, chibiPaint, chibiPaths, poseTransform, tritoneTables } from "../src/chibiArt";
 import { readChibiLife, subscribeChibiLife } from "../src/chibiLife";
 import { chibiMoodClass } from "../src/chibiMood";
 import { AppearancePane } from "../src/components/settings/SettingsPages";
@@ -321,10 +324,10 @@ describe("The frame a chibi shows", () => {
     expect(leap.sheet).toBe("attack");
     expect(leap.frame).toBe(10);
     // The sheets where it jumps are drawn smaller: reached over the zoom of the console.
-    expect(leap.scale).toBe(0.6);
+    expect(leap.scale).toBe(0.52);
     const zooming = chibiFrameOf("sprout", "working", { clip: "leap", startedAt: 0 }, 50, false).scale!;
-    expect(zooming).toBeGreaterThan(0.6);
-    expect(zooming).toBeLessThan(0.72);
+    expect(zooming).toBeGreaterThan(0.52);
+    expect(zooming).toBeLessThan(0.65);
     expect(chibiFrameOf("sprout", "standby", null, 0, false)).toMatchObject({ sheet: "death", frame: 20 });
     expect(chibiFrameOf("sprout", "working", null, 1000, false).frame).toBe(8);
     expect(chibiFrameOf("sprout", "working", null, 1000, true).frame).toBe(0);
@@ -355,12 +358,45 @@ describe("The Slime Pousse of the console", () => {
     expect(html).toContain('href="chibis/sprout/slime-idle.png"');
     expect(html).toContain('width="1424" height="820"');
     // The cell stands where the shell puts it: the foot of the character on (64, 36), at the scale of rest.
-    expect(html).toContain('x="-10.88" y="28.08" width="128.16" height="118.08"');
+    expect(html).toContain('x="-3.6" y="28.85" width="115.7" height="106.6"');
     expect(html).toContain('viewBox="0 0 178 164"');
     // The tenth frame of the attack sheet is the third of the second row.
-    const leap = sheetFigure({ frame: { pose: gesturePose("hop", 99), phase: 0, breathe: 0, sheet: "attack", frame: 10, scale: 0.6 } });
+    const leap = sheetFigure({ frame: { pose: gesturePose("hop", 99), phase: 0, breathe: 0, sheet: "attack", frame: 10, scale: 0.52 } });
     expect(leap).toContain('href="chibis/sprout/slime-attack.png"');
     expect(leap).toContain('viewBox="356 164 178 164"');
+  });
+
+  // What a sheet draws at its widest, in pixels of the sheet, counted from the foot of the character:
+  // to the left, to the right, above, below. Read on the five PNGs of the pack with Pillow (a pixel
+  // counts from 25 of alpha) on 2026-12-24; the sheets are published unchanged. The probe of the shell
+  // measures the same on the real pixels, frame by frame (`framefits`, in tests/native-chibi.test.ts):
+  // that measure is the one to trust if the sheets were ever replaced.
+  const SHEET_EXTENT: Record<string, readonly [number, number, number, number]> = {
+    idle: [-50, 54, 115, 1],
+    walk: [-52, 59, 146, 4],
+    // The splat of the attack spreads far to the left: that side alone may pass the frame.
+    attack: [-98, 64, 147, 5],
+    hurt: [-47, 50, 111, 1],
+    death: [-61, 68, 111, 2],
+  };
+
+  test("every frame of the pack stands inside the frame of the console, its head whole at rest", () => {
+    const [footX, footY] = AVATAR_SHEET_FOOT;
+    // The square is read from its bottom left corner; the frame of the console from its top left corner.
+    const top = 128 - CHIBI_VIEW.y;
+    const bottom = 128 - (CHIBI_VIEW.y + CHIBI_VIEW.height);
+    for (const entry of AVATAR_SHEETS) {
+      const [left, right, above, below] = SHEET_EXTENT[entry.sheet]!;
+      const at = entry.scale;
+      expect(footY + above * at, `${entry.sheet}: above`).toBeLessThanOrEqual(top);
+      expect(footY - below * at, `${entry.sheet}: below`).toBeGreaterThanOrEqual(bottom);
+      if (entry.sheet !== "attack") {
+        expect(footX + left * at, `${entry.sheet}: left`).toBeGreaterThanOrEqual(CHIBI_VIEW.x);
+      }
+      expect(footX + right * at, `${entry.sheet}: right`).toBeLessThanOrEqual(CHIBI_VIEW.x + CHIBI_VIEW.width);
+      // And the cell the sheet is read from follows that scale.
+      expect(avatarSheetCellRect(entry.sheet).height).toBeCloseTo(entry.cell[1] * at, 6);
+    }
   });
 
   test("is recoloured by the light of its pixels: three weights that sum to one at every step", () => {

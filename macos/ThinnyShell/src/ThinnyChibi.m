@@ -438,10 +438,13 @@ static const CGPoint kSheetPivot = {104.0, 153.0};
 // The foot of the drawn Slime: the base of its body, two points under its centre.
 const CGPoint ThinnyChibiSheetFoot = {64.0, 36.0};
 // The scale of each sheet in the view, in points a pixel: the largest at which every frame of the
-// sheet stands inside the square, the foot on ThinnyChibiSheetFoot. The sheets where the slime jumps
-// or lunges are drawn smaller than the others, and reached through a zoom (ThinnyChibiSheetScaleAt).
-static const CGFloat kSheetScaleCalm = 0.72;
-static const CGFloat kSheetScaleJump = 0.60;
+// sheet stands inside the frame the console draws around a figure (24 to 112 across, 30 to 114 up,
+// of the square, the foot on ThinnyChibiSheetFoot), so that the Slime Pousse fills its place in the
+// window as the chibis drawn in code do. The sheets where the slime jumps or lunges are drawn
+// smaller than the others, and reached through a zoom (ThinnyChibiSheetScaleAt). The page holds the
+// same rates (AVATAR_SHEETS, in @thinnytt/shared), and a test reads that the two agree.
+static const CGFloat kSheetScaleCalm = 0.65;
+static const CGFloat kSheetScaleJump = 0.52;
 // The length of that zoom, at the start of a clip and at its end.
 static const NSTimeInterval kSheetZoom = 0.15;
 
