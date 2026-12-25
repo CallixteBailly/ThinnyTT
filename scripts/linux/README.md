@@ -34,6 +34,8 @@ export THINNY_ASSISTANT_KEY=the-key
 Away from home, go through a private network (Tailscale): without a certificate the words travel in clear otherwise.
 For HTTPS (the microphone of a browser, the push, an address that leaves your network): name a certificate and its key in the same settings, for example the pair `tailscale cert` writes. The phone must trust that certificate: one from an authority it knows works as is, one you made yourself is installed on the phone and trusted in its settings.
 
+Push notifications: turn **Notifications push** on in the same settings, then on the phone open its settings and press **Activer** on the row Notifications. The phone hears when a session ends, waits for a decision, or a scheduled task fails. For that the daemon talks to the push service of the browser of that phone (Google, Apple, Mozilla or Microsoft) and to nothing else; turning the setting off forgets the subscriptions.
+
 For a certificate of your own, this writes a pair the daemon accepts. Replace `mac.local` by the name of this machine on its network: the addresses shown are built from the names of the certificate, and the phone opens one of them.
 
 ```sh
