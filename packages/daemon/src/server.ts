@@ -2709,6 +2709,12 @@ async function handleApiRequest(
       if (orchestrator.db.getSettings().pushNotificationsEnabled !== true) {
         return jsonResponse(req, { error: "Push notifications are off" }, 409);
       }
+      // The size is refused before the body is read, when the caller says it: a body of ten
+      // megabytes is refused without being held.
+      const declared = Number(req.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declared) && declared > PUSH_SUBSCRIBE_BODY_MAX) {
+        return jsonResponse(req, { error: "Body too long" }, 400);
+      }
       const raw = await req.text();
       if (raw.length > PUSH_SUBSCRIBE_BODY_MAX) return jsonResponse(req, { error: "Body too long" }, 400);
       let parsed: Record<string, unknown> = {};
@@ -2766,11 +2772,13 @@ async function handleApiRequest(
       state: "completed",
       at: new Date().toISOString(),
     });
-    const result = await push.deliver(
+    // The outcome carries the word and, when the send did not go, the reason (and the status the
+    // service answered): the console can show what happened without reading the log.
+    const outcome = await push.deliver(
       { id: row.id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
       payload,
     );
-    return jsonResponse(req, { result });
+    return jsonResponse(req, outcome);
   }
 
   // Settings

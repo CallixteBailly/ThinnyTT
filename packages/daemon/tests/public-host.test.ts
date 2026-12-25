@@ -67,11 +67,11 @@ describe("the host of an address the daemon is about to call", () => {
 
   test("is refused when the name does not resolve, or resolves to nothing", async () => {
     const failed = resolver(new Error("ENOTFOUND"));
-    expect(await refusal(() => assertPublicHostName("nothing.example", "n8n", failed.lookup))).toBe(
+    expect(await refusal(() => assertPublicHostName("nothing.example.net", "n8n", failed.lookup))).toBe(
       "The host of n8n did not resolve",
     );
     const empty = resolver([]);
-    expect(await refusal(() => assertPublicHostName("void.example", "n8n", empty.lookup))).toBe(
+    expect(await refusal(() => assertPublicHostName("void.example.net", "n8n", empty.lookup))).toBe(
       "The host of n8n resolved to no address",
     );
   });
@@ -79,16 +79,16 @@ describe("the host of an address the daemon is about to call", () => {
   test("is resolved once a minute per name, by any service that asks", async () => {
     let clock = 1_000_000;
     const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
-    await assertPublicHostName("a.example", "n8n", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "n8n", dns.lookup, () => clock);
     clock += 59_000;
-    await assertPublicHostName("a.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(1);
     // The minute over, the name is resolved again.
     clock += 2_000;
-    await assertPublicHostName("a.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(2);
     // Another name is another question.
-    await assertPublicHostName("b.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("b.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(3);
   });
 
@@ -101,6 +101,10 @@ describe("the host of an address the daemon is about to call", () => {
       "router.home",
       "box.lan",
       "what.localhost",
+      "demo.test",
+      "nope.invalid",
+      "book.example",
+      "hidden.onion",
     ]) {
       const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
       expect(await refusal(() => assertPublicHostName(name, "the push service", dns.lookup))).toBe(
@@ -228,6 +232,9 @@ describe("the addresses refused as private or reserved", () => {
       "ffff::1",
       "2001:db8::1",
       "2001:db8:ffff::1",
+      // Teredo (2001::/32) tunnels an IPv4 address inside, like 6to4 does: refused whole.
+      "2001:0000::1",
+      "2001:0:9d38:6ab4:3088:ad76:3f57:fefe",
       "100::1",
       "not-an-address",
     ]) {

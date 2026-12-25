@@ -363,15 +363,15 @@ describe("the n8n connector", () => {
     const connector = new N8nConnector(host(CLOUD_ORIGIN), {
       fetch: fetcher,
       dnsLookup: publicDns,
-      env: { [N8N_BASE_URL_VAR]: "https://n8n.internal.example.test" },
+      env: { [N8N_BASE_URL_VAR]: "https://n8n.internal.example.net" },
     });
     expect(await connector.listWorkflows()).toEqual([]);
-    expect(calls[0]?.url).toBe("https://n8n.internal.example.test/api/v1/workflows?limit=100");
+    expect(calls[0]?.url).toBe("https://n8n.internal.example.net/api/v1/workflows?limit=100");
 
     const wrong = new N8nConnector(host(CLOUD_ORIGIN), {
       fetch: fetcher,
       dnsLookup: publicDns,
-      env: { [N8N_BASE_URL_VAR]: "http://n8n.internal.example.test" },
+      env: { [N8N_BASE_URL_VAR]: "http://n8n.internal.example.net" },
     });
     const down = await wrong.status();
     expect(down.configured).toBe(true);

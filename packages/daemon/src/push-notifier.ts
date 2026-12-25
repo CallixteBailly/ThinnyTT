@@ -10,9 +10,10 @@ import { createVapidAuthorization, encryptPushPayload, generateVapidKeys, type V
  *
  * The service is told where the world comes from: its fetch, its clock, its store of secrets and
  * its guard are parameters, so a test gives fakes. It never throws to its caller: one send
- * answers one of the five words of `PushDeliveryResult`, and what it says of a failure names the
- * host alone, never a key and never the full endpoint (the path of the endpoint holds the device
- * of the subscription, and the log has no reason to keep it).
+ * answers one outcome, the word of `PushDeliveryResult` and the reason when it did not go, and
+ * what it says of a failure names the host alone, never a key and never the full endpoint (the
+ * path of the endpoint holds the device of the subscription, and the log has no reason to keep
+ * it).
  *
  * Nothing is sent while the setting is off: no key is made, no endpoint is called. A send to a
  * host the guard refuses answers "refused" and nothing leaves the machine.
@@ -42,6 +43,36 @@ export interface VapidKeyStore {
   load(): Promise<VapidKeys | null>;
   /** Keeps a pair for the next starts of the daemon. */
   save(keys: VapidKeys): Promise<void>;
+}
+
+/**
+ * The hosts of the push services the browsers hand out: the only endpoints a subscription may
+ * carry. This is the first wall, before the guard of the public address (the second one): a host
+ * not named here is refused before any name server is asked, with the reason
+ * `not_a_push_service`, so no resolution of the daemon ever depends on a name a subscription
+ * could plant, and the window of a name that changes its address between the check and the
+ * request closes for good.
+ *
+ * An entry that starts with a dot means "this name and every name under it, on a label boundary":
+ * `updates.push.services.mozilla.com` passes, `evilpush.services.mozilla.com` does not, and
+ * `web.push.apple.com.evil.test` does not either.
+ *
+ * To extend it: one line, with the engines the host serves written beside it, and one row in the
+ * test that reads "each listed host passes to the guard".
+ */
+const PUSH_SERVICE_HOSTS: readonly string[] = [
+  "fcm.googleapis.com",         // Chrome, Android, Samsung Internet, Brave, Opera
+  "web.push.apple.com",         // Safari, iOS 16.4 and later, macOS
+  ".push.services.mozilla.com", // Firefox: updates.push.services.mozilla.com and every name under push.services.mozilla.com
+  ".notify.windows.com",        // Edge: notify.windows.com and every name under it
+];
+
+/** Whether the host of an endpoint is one of the push services of the browsers. */
+export function isPushServiceHost(host: string): boolean {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return PUSH_SERVICE_HOSTS.some((entry) =>
+    entry.startsWith(".") ? name === entry.slice(1) || name.endsWith(entry) : name === entry,
+  );
 }
 
 /**
@@ -95,6 +126,19 @@ export interface PushSubscriptionForDelivery {
   endpoint: string;
   p256dh: string;
   auth: string;
+}
+
+/**
+ * What one send answered: the word among the five of `PushDeliveryResult`, and, when the send did
+ * not go as hoped, why. The reason is a short token of this module ("not_a_push_service",
+ * "no_vapid_keys") or, when the guard refused the host, the sentence of the guard itself. It
+ * holds no secret: the host of the endpoint, a status, the word of the refusal.
+ */
+export interface PushDeliveryOutcome {
+  result: PushDeliveryResult;
+  reason?: string;
+  /** The status the push service answered, when one was read. */
+  status?: number;
 }
 
 /**
@@ -184,34 +228,41 @@ export class PushNotifier {
 
   /**
    * Sends one sealed payload to one subscription. The endpoint is checked on its shape, its port
-   * and its host, then the guard resolves the host and refuses it before anything is posted. One
-   * call answers one word, and never throws: the caller keeps working whatever the service said.
+   * and its host; a host that is not one of the push services is refused before any name server
+   * is asked; the guard then resolves the host and refuses it before anything is posted. One call
+   * answers one outcome, word and reason, and never throws: the caller keeps working whatever the
+   * service said.
    */
-  async deliver(subscription: PushSubscriptionForDelivery, payload: Uint8Array): Promise<PushDeliveryResult> {
+  async deliver(subscription: PushSubscriptionForDelivery, payload: Uint8Array): Promise<PushDeliveryOutcome> {
     const at = new Date(this.now()).toISOString();
-    const refused = (reason: string): PushDeliveryResult => {
+    const refused = (reason: string): PushDeliveryOutcome => {
       console.error(`[push] send refused (${hostOf(subscription.endpoint)}): ${reason}`);
-      return "refused";
+      return { result: "refused", reason };
     };
 
     let url: URL;
     try {
       url = new URL(subscription.endpoint);
     } catch {
-      return refused("the endpoint is not a URL");
+      return refused("endpoint_not_a_url");
     }
-    if (url.protocol !== "https:") return refused(`the scheme is ${url.protocol}, https is wanted`);
-    if (url.search !== "") return refused("the endpoint holds a query string");
-    if (url.username !== "" || url.password !== "") return refused("the endpoint holds credentials");
+    if (url.protocol !== "https:") return refused("endpoint_not_https");
+    if (url.search !== "") return refused("endpoint_has_query");
+    if (url.username !== "" || url.password !== "") return refused("endpoint_has_credentials");
     const port = url.port === "" ? 443 : Number(url.port);
     if (!Number.isInteger(port) || port < 0 || (port < 1024 && port !== 443)) {
-      return refused(`the port ${url.port || ""} is not one a push service takes`);
+      return refused("endpoint_bad_port");
     }
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
     // A name of this machine, written short or long, would call the daemon itself.
     const machine = hostname().toLowerCase().replace(/\.local\.?$/, "");
     if (host === machine || host === `${machine}.local`) {
-      return refused("the host of the endpoint is this machine");
+      return refused("host_is_this_machine");
+    }
+    // The first wall, before any name server is asked: a subscription may only carry the endpoint
+    // of a push service. The second wall, the guard of the public address, stands behind it.
+    if (!isPushServiceHost(host)) {
+      return refused("not_a_push_service");
     }
     try {
       await this.guard(host);
@@ -219,10 +270,19 @@ export class PushNotifier {
       return refused(err instanceof Error ? err.message : String(err));
     }
 
-    const keys = await this.ensureKeys(false);
+    let keys: VapidKeys | null = null;
+    try {
+      keys = await this.ensureKeys(false);
+    } catch (err) {
+      this.mark(subscription.id, false, at);
+      console.error(
+        `[push] send failed (${host}): the keys of VAPID could not be read: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { result: "failed", reason: "keys_unreadable" };
+    }
     if (!keys) {
       console.error(`[push] send skipped (${host}): the keys of VAPID are not there`);
-      return "failed";
+      return { result: "failed", reason: "no_vapid_keys" };
     }
 
     let authorization: string;
@@ -244,7 +304,7 @@ export class PushNotifier {
     } catch (err) {
       this.mark(subscription.id, false, at);
       console.error(`[push] send failed (${host}): ${err instanceof Error ? err.message : String(err)}`);
-      return "failed";
+      return { result: "failed", reason: "payload_not_sealed" };
     }
 
     try {
@@ -264,25 +324,25 @@ export class PushNotifier {
       void response.body?.cancel();
       if (response.ok) {
         this.mark(subscription.id, true, at);
-        return "sent";
+        return { result: "sent" };
       }
       if (response.status === 404 || response.status === 410) {
         // The browser of the phone threw the subscription away: the line is dead, forget it.
         this.forget(subscription.id);
         console.error(`[push] subscription gone (${host}), forgotten`);
-        return "gone";
+        return { result: "gone", status: response.status };
       }
       this.mark(subscription.id, false, at);
       if (response.status === 429) {
         console.error(`[push] service holds the sends back (${host})`);
-        return "limited";
+        return { result: "limited", status: response.status };
       }
       console.error(`[push] send failed (${host}): status ${response.status}`);
-      return "failed";
+      return { result: "failed", reason: "service_status", status: response.status };
     } catch (err) {
       this.mark(subscription.id, false, at);
       console.error(`[push] send failed (${host}): ${err instanceof Error ? err.message : String(err)}`);
-      return "failed";
+      return { result: "failed", reason: "network_error" };
     }
   }
 

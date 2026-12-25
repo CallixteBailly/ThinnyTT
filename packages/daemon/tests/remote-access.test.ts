@@ -47,6 +47,8 @@ class QuietAdapter implements AgentAdapter {
 interface Built {
   db: ThinnyDatabase;
   handle: DaemonServerHandle;
+  /** The fetch and the DNS the push sends of this daemon use: fakes, and they count their calls. */
+  push: { fetchCalls: () => number; dnsCalls: () => number };
 }
 
 let orchestrator: ThinnyOrchestrator | null = null;
@@ -83,7 +85,11 @@ async function build(): Promise<Built> {
   await orchestrator.init();
   uiDir = mkdtempSync(join(tmpdir(), "thinny-remote-ui-"));
   writeFileSync(join(uiDir, "index.html"), "<!doctype html><title>console marker</title>");
-  // The second ear is kept to this machine: nothing of these tests listens on the network.
+  // The second ear is kept to this machine: nothing of these tests listens on the network. The
+  // fetch and the DNS of the push sends are fakes that count, so a send that went out by mistake
+  // would be seen, and no name server is ever asked.
+  let pushFetchCalls = 0;
+  let pushDnsCalls = 0;
   handle = await createDaemonServer({
     port: 0,
     writeDaemonJson: false,
@@ -91,8 +97,16 @@ async function build(): Promise<Built> {
     remoteHostname: "127.0.0.1",
     uiDir,
     orchestrator,
+    pushFetch: async () => {
+      pushFetchCalls += 1;
+      return new Response(null, { status: 201 });
+    },
+    pushDnsLookup: async () => {
+      pushDnsCalls += 1;
+      return [{ address: "93.184.216.34", family: 4 }];
+    },
   });
-  return { db, handle };
+  return { db, handle, push: { fetchCalls: () => pushFetchCalls, dnsCalls: () => pushDnsCalls } };
 }
 
 const loopback = (server: Built) => `http://127.0.0.1:${server.handle.port}`;
@@ -587,7 +601,7 @@ describe("The second ear of the daemon", () => {
       remoteAccess: false,
       orchestrator,
     });
-    const server: Built = { db, handle };
+    const server: Built = { db, handle, push: { fetchCalls: () => 0, dnsCalls: () => 0 } };
     expect(handle.remote.listening).toBe(false);
     const shown = await json<{ remote: RemoteAccessPayload }>(await fetch(`${loopback(server)}/api/remote`, { headers: owner(server) }));
     expect(shown.remote.enabled).toBe(false);
@@ -825,27 +839,56 @@ describe("The routes of the push messages", () => {
     expect(off.publicKey).toBeNull();
   });
 
-  test("send a test from the Mac alone, and answer what the service said", async () => {
+  test("send a test from the Mac alone, and answer the outcome with its reason", async () => {
     const server = await build();
     await turnPushOn(server);
     const phone = await linkedPhone(server);
-    // A subscription whose endpoint is an address kept for documentation: the guard refuses it
-    // before any name server is asked, and nothing leaves the machine.
+    // The pair of VAPID keys exists before the first send, as the subscription flow makes it.
+    const key = await json<{ publicKey: string | null }>(
+      await fetch(`${loopback(server)}/api/push/public-key`, { headers: owner(server) }),
+    );
+    expect(key.publicKey).not.toBeNull();
     const keys = await subscriptionKeys();
-    const row = server.db.keepPushSubscription({
+
+    // A host that is not one of the push services: refused before any name server is asked, with
+    // the reason of its own, and nothing leaves the machine.
+    const stranger = server.db.keepPushSubscription({
       deviceId: phone.deviceId,
       endpoint: "https://203.0.113.5/send/abc",
       ...keys,
       createdAt: new Date().toISOString(),
     });
-
-    const test = await fetch(`${loopback(server)}/api/push/test`, {
+    const refused = await fetch(`${loopback(server)}/api/push/test`, {
       method: "POST",
       headers: { ...owner(server), "Content-Type": "application/json" },
-      body: JSON.stringify({ id: row.id }),
+      body: JSON.stringify({ id: stranger.id }),
     });
-    expect(test.status).toBe(200);
-    expect((await json<{ result: string }>(test)).result).toBe("refused");
+    expect(refused.status).toBe(200);
+    expect(await json<{ result: string; reason: string }>(refused)).toEqual({
+      result: "refused",
+      reason: "not_a_push_service",
+    });
+    expect(server.push.fetchCalls()).toBe(0);
+    expect(server.push.dnsCalls()).toBe(0);
+
+    // A host of the push services: the guard resolves it (the fake DNS answers a public address),
+    // the fake fetch takes the message, and the line is stamped as sent.
+    const listed = server.db.keepPushSubscription({
+      deviceId: phone.deviceId,
+      endpoint: "https://updates.push.services.mozilla.com/send/abc",
+      ...keys,
+      createdAt: new Date().toISOString(),
+    });
+    const sent = await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ id: listed.id }),
+    });
+    expect(sent.status).toBe(200);
+    expect(await json<{ result: string }>(sent)).toEqual({ result: "sent" });
+    expect(server.push.fetchCalls()).toBe(1);
+    expect(server.push.dnsCalls()).toBe(1);
+    expect(server.db.listPushSubscriptions().find((row) => row.id === listed.id)?.last_success_at).not.toBeNull();
 
     // A subscription the Mac does not know is said, and the test needs an id.
     expect((await fetch(`${loopback(server)}/api/push/test`, {

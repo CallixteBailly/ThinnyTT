@@ -20,12 +20,13 @@ export type HostLookup = (host: string) => Promise<{ address: string; family: nu
 const HOST_CACHE_TTL_MS = 60_000;
 
 /**
- * The names of the local network: the loopback name, and the endings mDNS and the routers of a
- * home hand out. A push service is none of these, and a request to one would stay inside the
- * walls of the machine or of its network.
+ * The names of the local network: the loopback name, the endings mDNS and the routers of a home
+ * hand out, and the endings the RFCs 2606 and 6761 keep for tests, documentation and Tor, which
+ * no public service answers to. A push service is none of these, and a request to one would stay
+ * inside the walls of the machine or of its network.
  */
 const LOCAL_NAMES_EXACT = new Set(["localhost"]);
-const LOCAL_NAME_SUFFIXES = [".local", ".internal", ".home", ".lan", ".localhost"];
+const LOCAL_NAME_SUFFIXES = [".local", ".internal", ".home", ".lan", ".localhost", ".test", ".invalid", ".example", ".onion"];
 
 /** The names already checked as public, with the moment each answer was given. */
 const publicHosts = new Map<string, number>();
