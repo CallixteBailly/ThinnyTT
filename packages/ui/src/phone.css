@@ -15,6 +15,8 @@
  * steps aside with it.
  */
 
+/* The width of this query is the one phoneLayout.ts builds from PHONE_LAYOUT_MAX_WIDTH: the
+   two files hold one limit, and a test reads them together. */
 @media (max-width: 639px) {
   .phone-shell {
     display: flex;

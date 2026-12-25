@@ -165,4 +165,12 @@ describe("the switch of the phone layout", () => {
       expect(selector.startsWith(".phone-shell"), selector).toBe(true);
     }
   });
+
+  test("declares the query the constant builds: the limit lives in one place", () => {
+    // The 639 of the sheet and the PHONE_LAYOUT_MAX_WIDTH of phoneLayout.ts are one number held
+    // in two files: the query the constant builds is the one the sheet declares, so changing the
+    // constant alone turns this test red instead of leaving the sheet behind.
+    const source = readFileSync(new URL("../src/phone.css", import.meta.url), "utf8");
+    expect(source).toContain(`@media ${PHONE_LAYOUT_QUERY}`);
+  });
 });

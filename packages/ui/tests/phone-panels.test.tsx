@@ -283,6 +283,19 @@ describe("the sessions panel of the phone", () => {
     expect(css).toMatch(/\.phone-shell \.action-row\s*\{[^}]*flex-wrap:\s*wrap/);
   });
 
+  test("the sheet pins the two structural fixes of the readings", async () => {
+    // The bounded thread scroller (C-1 of the accessibility reading): the thread box is a flex
+    // column, so the panel inside it shrinks and scrolls while the composer stays at the foot.
+    // The docked composer (point 3 of the design reading): a page hosting a session page gets a
+    // height, so the transcript scrolls inside the page. happy-dom reads no layout, so the sheet
+    // itself is pinned: deleting either rule turns this test red.
+    const css = readFileSync(new URL("../src/phone.css", import.meta.url), "utf8");
+    expect(css).toMatch(
+      /\.phone-shell \.phone-assistant-thread\s*\{[^}]*display:\s*flex;\s*flex-direction:\s*column/,
+    );
+    expect(css).toMatch(/\.phone-shell \.phone-page:has\(> \.session-page\)\s*\{[^}]*height:\s*100%/);
+  });
+
   test("a group holds eight rows and See all unfolds the rest, then folds them back", async () => {
     const done = Array.from({ length: 10 }, (_, index) => session(`d${index}`, "completed"));
     await withPanel(

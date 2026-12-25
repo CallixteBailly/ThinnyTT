@@ -1573,11 +1573,15 @@ export const App: React.FC = () => {
   const phoneOpenProject = (projectId: string) => {
     setPhoneProjectKey(projectId);
   };
-  const phoneSessionContent = sessionPageNode({ onOpenProject: phoneOpenProject, withBack: false });
-  const phoneProjectGroup = phoneProjectKey
+  // The nodes of the phone are built under the switch alone: a render of the Mac builds none of
+  // them (the element trees and the search over the project groups stay out of its way).
+  const phoneSessionContent = phoneLayout
+    ? sessionPageNode({ onOpenProject: phoneOpenProject, withBack: false })
+    : null;
+  const phoneProjectGroup = phoneLayout && phoneProjectKey
     ? projectGroups.find((group) => group.project?.id === phoneProjectKey) ?? null
     : null;
-  const phoneProjectNode = phoneProjectGroup ? (
+  const phoneProjectNode = phoneLayout && phoneProjectGroup ? (
     <ProjectView
       group={phoneProjectGroup}
       refreshKey={journalRefreshKey}
