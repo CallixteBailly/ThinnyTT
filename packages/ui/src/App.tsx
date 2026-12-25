@@ -226,10 +226,13 @@ export const App: React.FC = () => {
   const [newSessionInitialCwd, setNewSessionInitialCwd] = useState<string | undefined>(undefined);
   // The open tab of the settings: the console keeps it, so they reopen where they were left.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  // The console of a phone: the switch of its shell (see PhoneShell below the nodes), and the
-  // page of its tasks, that the button Planifier of a session opens with its prefill.
+  // The console of a phone: the switch of its shell (see PhoneShell below the nodes), the page of
+  // its tasks (the button Planifier of a session opens it with its prefill), the project that a
+  // session opens as a page, and the report of the usage that the page of the settings opens.
   const phoneLayout = usePhoneLayout();
   const [phoneTasksOpen, setPhoneTasksOpen] = useState(false);
+  const [phoneProjectKey, setPhoneProjectKey] = useState<string | null>(null);
+  const [phoneUsageOpen, setPhoneUsageOpen] = useState(false);
 
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -1484,13 +1487,17 @@ export const App: React.FC = () => {
   // The Simple alone while the Expert is closed, whatever was stored.
   const experienceMode: ExperienceMode = resolveExperienceMode(settings.experienceMode);
 
-  const simpleSessionContent = selectedSession ? (
-    <SessionPage
-      goalDefaults={settings}
-      session={selectedSession}
-      schedule={selectedSchedule}
-      reportAt={selectedRunAt}
-      onBack={handleBackFromSession}
+  // The page of a session, built once and handed to the Simple shell; the phone asks for it again
+  // with the way into the project (see the phone shell below).
+  const sessionPageNode = (opts?: { onOpenProject?: (projectId: string) => void }) =>
+    selectedSession ? (
+      <SessionPage
+        goalDefaults={settings}
+        session={selectedSession}
+        schedule={selectedSchedule}
+        reportAt={selectedRunAt}
+        onBack={handleBackFromSession}
+        onOpenProject={opts?.onOpenProject}
       messages={messagesBySession[selectedSession.id] ?? []}
       approvals={approvals}
       diff={diffBySession[selectedSession.id] ?? ""}
@@ -1520,31 +1527,86 @@ export const App: React.FC = () => {
       subagents={subagentsBySession[selectedSession.id] ?? []}
       parent={parentBySession[selectedSession.id] ?? null}
       onOpenSession={(id) => openSessionPage(id)}
-    />
-  ) : null;
+        />
+      ) : null;
+
+  const simpleSessionContent = sessionPageNode();
 
   // The console of a phone: one shell for both experiences, fed with the nodes the shells of the
-  // Mac already hold. The page of a session is the one built above for the Simple; the page of a
-  // task is the panel of the scheduled tasks; the settings are the column of the console, shown
-  // by the shell itself through its button of the head.
+  // Mac already hold. The pages stack: the project opens over the page of its session and the
+  // session stays beneath, the usage opens over the settings. The back control of the head closes
+  // the page on top alone; the button of the settings gives way to everything, since the shell
+  // shows its own settings page under the `page` prop only when no page stands.
   const phoneClosePages = () => {
+    setPhoneProjectKey(null);
     setSelectedSessionId(null);
     setSelectedRunAt(null);
+    setPhoneUsageOpen(false);
+    setPhoneTasksOpen(false);
+  };
+  const phoneClosePage = () => {
+    if (phoneProjectKey) {
+      // The page of the session stays beneath: it comes back when the project is closed.
+      setPhoneProjectKey(null);
+      return;
+    }
+    if (selectedSessionId) {
+      setSelectedSessionId(null);
+      setSelectedRunAt(null);
+      return;
+    }
+    if (phoneUsageOpen) {
+      setPhoneUsageOpen(false);
+      return;
+    }
     setPhoneTasksOpen(false);
   };
   const phoneOpenSession = (sessionId: string) => {
     setSelectedSessionId(sessionId);
     setSelectedRunAt(null);
+    setPhoneProjectKey(null);
     void fetchSessionDetail(sessionId);
   };
-  const phonePage = selectedSessionId
-    ? simpleSessionContent
-    : phoneTasksOpen
-      ? schedulesPanelNode
-      : null;
+  const phoneOpenProject = (projectId: string) => {
+    setPhoneProjectKey(projectId);
+  };
+  const phoneSessionContent = sessionPageNode({ onOpenProject: phoneOpenProject });
+  const phoneProjectGroup = phoneProjectKey
+    ? projectGroups.find((group) => group.project?.id === phoneProjectKey) ?? null
+    : null;
+  const phoneProjectNode = phoneProjectGroup ? (
+    <ProjectView
+      group={phoneProjectGroup}
+      refreshKey={journalRefreshKey}
+      streamBySession={streamBySession}
+      retryingSessions={retryingSessions}
+      onSelectSession={phoneOpenSession}
+      onNewSession={handleOpenNewSession}
+      onRetrySession={(id) => handleRetrySession(id)}
+      onCloseSession={handleCloseSession}
+      onArchiveSession={handleArchiveSession}
+      onReopenSession={handleReopenSession}
+      onDeleteSession={handleDeleteSession}
+      onDeleteProject={handleDeleteProject}
+      onProject={handleUpsertProject}
+      agents={agents}
+      agentModels={settings.agentModels}
+      showSubagents={settings.subagentsInLists}
+      onShowSubagentsChange={handleShowSubagentsChange}
+    />
+  ) : null;
+  const phonePage = phoneProjectGroup
+    ? phoneProjectNode
+    : selectedSessionId
+      ? phoneSessionContent
+      : phoneUsageOpen
+        ? usagePanelNode
+        : phoneTasksOpen
+          ? schedulesPanelNode
+          : null;
   const phoneNode = phoneLayout ? (
     <PhoneShell
-      title={t("appName")}
+      title={phoneProjectGroup ? phoneProjectGroup.project?.name ?? phoneProjectGroup.name : t("appName")}
       slimeState={slimeState}
       assistant={
         <PhoneAssistant
@@ -1581,12 +1643,14 @@ export const App: React.FC = () => {
           onOpenTasks={() => setPhoneTasksOpen(true)}
         />
       }
-      settings={<PhoneSettings>{settingsPanelNode}</PhoneSettings>}
+      settings={
+        <PhoneSettings onOpenUsage={() => setPhoneUsageOpen(true)}>{settingsPanelNode}</PhoneSettings>
+      }
       // While a page or the settings is shown, the shell gives the body back through these: the
-      // phone holds no other state in step.
+      // back control closes the page on top, the settings button makes room for its own page.
       onOpenSettings={phoneClosePages}
       page={phonePage}
-      onClosePage={phoneClosePages}
+      onClosePage={phoneClosePage}
       lang={uiLang}
     />
   ) : null;

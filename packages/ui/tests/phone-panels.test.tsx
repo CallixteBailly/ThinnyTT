@@ -22,6 +22,7 @@ import { PhoneAssistant } from "../src/components/phone/PhoneAssistant";
 import { PhoneSessions } from "../src/components/phone/PhoneSessions";
 import { PhoneSettings } from "../src/components/phone/PhoneSettings";
 import { PhoneTasks } from "../src/components/phone/PhoneTasks";
+import { SessionPage } from "../src/components/SessionPage";
 
 // The three panels of the phone console and the page of its settings: what each draws from given
 // records (states, counts, order, a long title cut, the elapsed time), the two controls of an
@@ -526,5 +527,72 @@ describe("the settings page of the phone", () => {
         expect(container.querySelector(".probe-settings")).not.toBeNull();
       },
     );
+  });
+
+  test("the entry of the usage is drawn at rest, and calls the opening it was given", async () => {
+    let opened = 0;
+    await withPanel(
+      createElement(
+        PhoneSettings,
+        { onOpenUsage: () => (opened += 1) },
+        createElement("p", { className: "probe-settings" }, "THE-COLUMN"),
+      ),
+      async (container) => {
+        // Seen at rest: the row carries the name of the view of the console.
+        const entry = container.querySelector(".phone-more-entry");
+        expect(entry).not.toBeNull();
+        expect(entry!.querySelector(".phone-more-entry-label")!.textContent).toBe(tr("fr", "usageTitle"));
+        await tap(container, ".phone-more-entry");
+        expect(opened).toBe(1);
+      },
+    );
+    // No opening handed: no row at all (the Mac never draws one).
+    await withPanel(
+      createElement(PhoneSettings, null, createElement("p", { className: "probe-settings" }, "THE-COLUMN")),
+      (container) => {
+        expect(container.querySelector(".phone-more-entry")).toBeNull();
+      },
+    );
+  });
+});
+
+describe("the project of a session, on the phone", () => {
+  const pageProps = (onOpenProject?: (projectId: string) => void) => ({
+    goalDefaults: DEFAULT_SETTINGS,
+    session: session("s1", "completed", { projectId: "p1", projectName: "Delta" }),
+    messages: [],
+    approvals: [],
+    diff: "",
+    streamingText: "",
+    onCancelSession: noop,
+    onRetrySession: asyncNoop,
+    onCloseSession: asyncNoop,
+    onReopenSession: asyncNoop,
+    onArchiveSession: asyncNoop,
+    onResolveApproval: asyncNoop,
+    ...(onOpenProject ? { onOpenProject } : {}),
+  });
+
+  test("the name of the project becomes a control that calls the opening it was given", async () => {
+    const opened: string[] = [];
+    await withPanel(
+      createElement(SessionPage, pageProps((projectId) => opened.push(projectId))),
+      async (container) => {
+        const control = container.querySelector(".session-project");
+        expect(control).not.toBeNull();
+        expect(control!.textContent).toBe("Delta");
+        await tap(container, ".session-project");
+        expect(opened).toEqual(["p1"]);
+      },
+    );
+  });
+
+  test("without the way, the project reads as it has always read on the Mac", async () => {
+    await withPanel(createElement(SessionPage, pageProps()), (container) => {
+      // No control, the name plain at the head of the line of the facts: the markup the Mac has
+      // always drawn (the line goes on with the agent and the hour the daemon gave).
+      expect(container.querySelector(".session-project")).toBeNull();
+      expect(container.querySelector(".session-meta-facts")!.textContent?.startsWith("Delta · ZCode")).toBe(true);
+    });
   });
 });

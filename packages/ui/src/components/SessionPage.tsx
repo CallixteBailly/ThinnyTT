@@ -71,6 +71,9 @@ export interface SessionPageProps {
   stageOf?: (order: string) => ComposerStage | null;
   /** Leaves the page for the view it was opened from. No button without it. */
   onBack?: () => void;
+  /** The phone alone hands it: the name of the project becomes a control that opens the project
+   * as a page of the phone. Absent on the Mac, where the name stays plain text. */
+  onOpenProject?: (projectId: string) => void;
   /** The scheduled task that leads to this session, when there is one. */
   schedule?: ScheduleRecord | null;
   /**
@@ -183,6 +186,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   skills,
   stageOf,
   onBack,
+  onOpenProject,
   schedule = null,
   reportAt = null,
   onCancelSession,
@@ -418,7 +422,22 @@ export const SessionPage: React.FC<SessionPageProps> = ({
           </h2>
           <p className="session-meta">
             <span className="session-meta-facts">
-              {projectLabel} · {agentName}
+              {/* The phone hands onOpenProject: the project becomes a control that opens it as a
+                  page. Without it, the Mac keeps the name as it has always read it. */}
+              {onOpenProject && session.projectId ? (
+                <button
+                  type="button"
+                  className="session-project"
+                  title={t("phoneOpenProject")}
+                  aria-label={`${t("phoneOpenProject")} : ${projectLabel}`}
+                  onClick={() => onOpenProject(session.projectId!)}
+                >
+                  {projectLabel}
+                </button>
+              ) : (
+                projectLabel
+              )}{" "}
+              · {agentName}
               {startedLabel ? ` · ${startedLabel}` : ""}
             </span>
             {/* A space that cannot collapse: at the head of its row, a plain one is dropped. */}

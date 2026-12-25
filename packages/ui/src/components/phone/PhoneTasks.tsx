@@ -134,7 +134,8 @@ export const PhoneTasks: React.FC<PhoneTasksProps> = ({
           <ul className="phone-list">
             {missions.map((mission) => (
               <li key={mission.id} className="phone-row" data-mission={mission.id}>
-                <div className="phone-row-main">
+                {/* A mission opens nowhere: the row is said, never pressed (is-static). */}
+                <div className="phone-row-main is-static">
                   <i className={`dot ${MISSION_DOT[mission.status]}`} aria-hidden="true" />
                   <span className="phone-row-text">
                     <span className="phone-row-title">{mission.goal}</span>

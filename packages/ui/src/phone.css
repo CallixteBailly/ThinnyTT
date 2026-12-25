@@ -89,9 +89,10 @@
     color: var(--console-text-faint);
   }
 
-  /* A count that asks for the owner reads in the red text tone, as in the source list */
+  /* A count that asks for the owner reads in the tone the console gives the waiting state: the
+     yellow of its ring (the same token the lists of the Mac draw the waiting dot with) */
   .phone-shell .phone-mark.is-attention .phone-mark-count {
-    color: var(--signal-red-text);
+    color: var(--mark-yellow);
   }
 
   /* A mark at zero stays drawn, one step dimmer */
@@ -277,11 +278,11 @@
     transition: background var(--speed) var(--ease);
   }
 
-  .phone-shell .phone-row-main:hover {
+  .phone-shell .phone-row-main:not(.is-static):hover {
     background: var(--console-strip-hover);
   }
 
-  .phone-shell .phone-row-main:active {
+  .phone-shell .phone-row-main:not(.is-static):active {
     background: var(--console-strip-active);
   }
 
@@ -404,5 +405,117 @@
   /* The column of the settings keeps its grammar; the paddings of the Mac step aside */
   .phone-shell .phone-settings .settings {
     padding: 0;
+  }
+
+  /* The views the three tabs do not hold, at the end of the page of the settings: the report of
+     the usage today. A row of the console, seen at rest, never revealed on hover. */
+  .phone-shell .phone-more {
+    margin-top: var(--sp-4);
+  }
+
+  .phone-shell .phone-more-title {
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--console-text-muted);
+  }
+
+  .phone-shell .phone-more-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    width: 100%;
+    min-height: 44px;
+    padding: var(--sp-2) var(--sp-4);
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--mac-card);
+    color: inherit;
+    font-size: var(--fs-body);
+    text-align: left;
+    transition: background var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-more-entry:hover {
+    background: var(--console-strip-hover);
+  }
+
+  .phone-shell .phone-more-entry:active {
+    background: var(--console-strip-active);
+  }
+
+  .phone-shell .phone-more-entry-label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .phone-shell .phone-more-entry svg {
+    flex: none;
+    color: var(--console-text-faint);
+  }
+
+  /* ===== The pages that host a view of the console: the project, the usage ===== */
+
+  /* The panel of the project (Journal first): the paddings of the Mac step aside, the head wraps,
+     a long path breaks instead of being cut, and a wide table scrolls inside the page. */
+  .phone-shell .phone-page .panel {
+    padding: 0;
+    gap: var(--sp-2);
+    overflow-x: auto;
+  }
+
+  .phone-shell .phone-page .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .panel-head .isub {
+    overflow-wrap: anywhere;
+  }
+
+  .phone-shell .phone-page .head-actions {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .head-actions .seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .phone-shell .phone-page .table {
+    min-width: 620px;
+  }
+
+  /* The page of the usage: the bar of the month wraps, and the chart keeps its drawing inside */
+  .phone-shell .phone-page .nod-page-bar {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .nod-chart-svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* The project of a session, on the phone alone: a control that reads in the line of the meta,
+     underlined with the hairline of the console. The Mac never draws it. */
+  .phone-shell .session-project {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--console-line-strong);
+    text-underline-offset: 2px;
+    transition: color var(--speed) var(--ease), text-decoration-color var(--speed) var(--ease);
+  }
+
+  .phone-shell .session-project:hover {
+    color: var(--console-text);
+    text-decoration-color: var(--console-text-muted);
+  }
+
+  .phone-shell .session-project:active {
+    color: var(--console-text-muted);
   }
 }
