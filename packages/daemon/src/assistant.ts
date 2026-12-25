@@ -75,7 +75,15 @@ import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } fr
 import { LLM_PROVIDERS } from "./llm-providers";
 import { buildByokPlan, MemoryByokKeyStore, type ByokKeyStore, type ByokPlan, type ByokRouteCandidate } from "./byok";
 import type { AgentModelRoute } from "./thinny-agent/types";
-import { createLlmClient, type LlmChatMessage, type LlmToolSpec } from "./llm-client";
+import {
+  askProviderOnce,
+  createLlmClient,
+  type LlmAskOutcome,
+  type LlmChatMessage,
+  type LlmChatResult,
+  type LlmProviderClient,
+  type LlmToolSpec,
+} from "./llm-client";
 import { resolveModels, resolveReplyPath, type LlmClassifyFallback, type RouteDecision } from "./model-router";
 import {
   CHAT_TURN_MAX_TOKENS,
@@ -86,12 +94,7 @@ import {
   cutArgumentsError,
   readToolArguments,
 } from "./assistant-closing";
-import {
-  readAnthropicContent,
-  readOpenAiAssistantMessage,
-  type OpenAiAssistantMessage,
-  type ReplyDeltaSink,
-} from "./model-stream";
+import { type ReplyDeltaSink } from "./model-stream";
 import { LocalCommandRunner, type LocalCommandOutcome } from "./local-commands-runner";
 import { workspacePathOf, type ThinnyOrchestrator } from "./orchestrator";
 import { normalizeGoalObjective, normalizeGoalVerifyCommand } from "./harness";
@@ -190,6 +193,42 @@ interface ChatRoute {
   key: string;
   model: string;
   providerId: keyof typeof LLM_PROVIDERS;
+}
+
+/**
+ * What one ask of the model of the assistant came back as: nothing configured, or what the
+ * provider answered or failed with. A refusal, a provider that cannot be reached and an answer
+ * of no words never share a kind, so no failure is swallowed into a null.
+ */
+export type AskModelOutcome = { kind: "no-model" } | LlmAskOutcome;
+
+/** The name Anthropic answers with when the settings left the model of the chat empty. */
+const ANTHROPIC_FALLBACK_MODEL = "claude-sonnet-4-20250514";
+
+/** True for the two providers of Z.ai, which reason before they answer, within the budget of tokens. */
+function providerReasonsWithinBudget(providerId: string): boolean {
+  return providerId === "zai" || providerId === "zai-coding-plan";
+}
+
+/**
+ * One turn of the assistant on its model: the client speaks the dialect of the provider, and the
+ * knobs carry the small differences of the lanes (Z.ai asked not to reason, and the routes of
+ * the settings ask an answer the budget of tokens cut again, whole).
+ */
+interface ClientLoopOptions {
+  client: LlmProviderClient;
+  model: string;
+  userText: string;
+  language: ResolvedLanguage;
+  history: readonly ChatTurn[];
+  facts: readonly string[];
+  onDelta?: ReplyDeltaSink;
+  /** True on the light lane of Z.ai: the requests of the loop ask for no reasoning. */
+  noThinking?: boolean;
+  /** True when the asks that close the turn ask for no reasoning either. */
+  noThinkingOnAnswer?: boolean;
+  /** True when an answer the budget of tokens cut is asked for again, whole. */
+  reAskWhenCut?: boolean;
 }
 
 /** Messages of the thread read to build the history of a request. */
@@ -3986,23 +4025,25 @@ export class AssistantSupervisor {
       return null;
     }
 
-    const model = decision.path === "fast" ? fastModel : deepModel;
+    // An empty name of the model on the route of Anthropic takes the one Anthropic lends.
+    const model = decision.path === "fast" ? fastModel : deepModel || ANTHROPIC_FALLBACK_MODEL;
     try {
-      const reply =
-        route!.style === "anthropic"
-          ? await this.runAnthropicToolLoop(userText, language, route!.key, model, history, facts, onDelta)
-          : await this.runOpenAiToolLoop(
-              userText,
-              language,
-              route!.key,
-              model,
-              route!.providerId,
-              history,
-              facts,
-              onDelta,
-              // The light lane is for what the words say is simple: it answers without reasoning.
-              decision.path !== "fast",
-            );
+      const reasons = providerReasonsWithinBudget(route!.providerId);
+      const reply = await this.runClientToolLoop({
+        client: createLlmClient({ providerId: route!.providerId, apiKey: route!.key }),
+        model,
+        userText,
+        language,
+        history,
+        facts,
+        onDelta,
+        // The light lane of Z.ai answers without reasoning: the budget stays for the words.
+        noThinking: reasons && decision.path === "fast",
+        // Every ask that closes a turn on Z.ai does the same.
+        noThinkingOnAnswer: reasons,
+        // The routes of the settings ask an answer the budget cut again, whole.
+        reAskWhenCut: route!.style === "openai",
+      });
       this.logRoute(decision, model, startedAt, firstTokenMs, "ok", route!.providerId);
       return reply;
     } catch (error) {
@@ -4028,7 +4069,7 @@ export class AssistantSupervisor {
     if (!fastModel.trim()) return undefined;
     return {
       enabled: true,
-      ask: (system, user, maxTokens) => this.askModel(system, user, maxTokens, fastModel),
+      ask: (system, user, maxTokens) => this.askText(system, user, maxTokens, fastModel),
     };
   }
 
@@ -4063,7 +4104,19 @@ export class AssistantSupervisor {
           }
         : undefined;
       try {
-        const reply = await this.runByokToolLoop(userText, language, candidate, history, facts, sink);
+        const reply = await this.runClientToolLoop({
+          client: createLlmClient({
+            providerId: candidate.providerId,
+            apiKey: candidate.key,
+            baseUrl: candidate.baseUrl,
+          }),
+          model: candidate.model,
+          userText,
+          language,
+          history,
+          facts,
+          onDelta: sink,
+        });
         this.logRoute(decision, candidate.model, startedAt, firstTokenMs, "ok", candidate.providerId);
         return reply;
       } catch (error) {
@@ -4084,29 +4137,34 @@ export class AssistantSupervisor {
   }
 
   /**
-   * The tool loop of a lane BYOK: the same conversation the two older loops carry, written in the
-   * dialect of the provider the client speaks, with the pieces of the answer leaving as they come.
+   * The one tool loop of the assistant: it runs on the client of the provider, so the same
+   * conversation is written in the dialect the provider speaks, with the pieces of the answer
+   * leaving as they come. Whatever fails here is the model's: the reason it gave goes out with
+   * the error, and the lane that retries notes it again.
    */
-  private async runByokToolLoop(
-    userText: string,
-    language: ResolvedLanguage,
-    candidate: ByokRouteCandidate,
-    history: readonly ChatTurn[],
-    facts: readonly string[],
-    onDelta?: ReplyDeltaSink,
+  private async runClientToolLoop(
+    options: ClientLoopOptions,
   ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const client = createLlmClient({
-      providerId: candidate.providerId,
-      apiKey: candidate.key,
-      baseUrl: candidate.baseUrl,
-    });
     // From here on, a failure is the model's: it is said so unless a reply comes back.
-    this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
+    this.noteModelError(new Error(options.language === "en" ? "no detail" : "sans détail"));
+    try {
+      return await this.clientToolTurns(options);
+    } catch (error) {
+      this.noteModelError(error);
+      throw error;
+    }
+  }
+
+  /** The turns of tools themselves: ten at most, then one last ask that leaves the tools out. */
+  private async clientToolTurns(
+    options: ClientLoopOptions,
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
+    const { client, model, userText, language, onDelta } = options;
     const actions: AssistantActionResult[] = [];
     // The earlier exchanges, then the message being answered.
     const messages: LlmChatMessage[] = [
-      { role: "system", content: this.buildSystemPrompt(language, facts) },
-      ...history.map((turn) => ({ role: turn.role, content: turn.content }) as LlmChatMessage),
+      { role: "system", content: this.buildSystemPrompt(language, options.facts) },
+      ...options.history.map((turn) => ({ role: turn.role, content: turn.content }) as LlmChatMessage),
       { role: "user", content: userText },
     ];
     const tools: LlmToolSpec[] = this.getToolSchemas().map((tool) => ({
@@ -4117,15 +4175,16 @@ export class AssistantSupervisor {
 
     for (let turn = 0; turn < 10; turn++) {
       const reply = await client.chat({
-        model: candidate.model,
+        model,
         messages,
         tools,
         maxTokens: CHAT_TURN_MAX_TOKENS,
         stream: true,
         onDelta,
+        ...(options.noThinking ? { disableThinking: true } : {}),
       });
       if (reply.toolCalls.length === 0) {
-        return this.completeByokAnswer(client, candidate.model, messages, reply.content, actions, language, onDelta);
+        return this.completeClientAnswer(options, reply, messages, actions);
       }
       // What the model said before calling its tools is not the reply: the stream starts over.
       if (reply.content.trim()) onDelta?.("", true);
@@ -4155,65 +4214,61 @@ export class AssistantSupervisor {
       }
     }
 
-    return this.closeByokTurn(client, candidate.model, messages, actions, language, onDelta);
+    return this.closeClientTurn(options, messages, actions);
   }
 
-  /** One ask on a lane BYOK that leaves the tools out: the text of the answer, or null. */
-  private async askByokAnswer(
-    client: ReturnType<typeof createLlmClient>,
-    model: string,
+  /**
+   * One ask on the client that leaves the tools out: the text of the answer, or null when the
+   * provider refused or cannot be reached.
+   */
+  private async askClientAnswer(options: ClientLoopOptions, messages: LlmChatMessage[]): Promise<string | null> {
+    const outcome = await askProviderOnce(options.client, {
+      model: options.model,
+      messages,
+      maxTokens: CHAT_TURN_MAX_TOKENS,
+      stream: true,
+      onDelta: options.onDelta,
+      ...(options.noThinkingOnAnswer ? { disableThinking: true } : {}),
+    });
+    return outcome.kind === "answered" ? outcome.text.trim() : null;
+  }
+
+  /**
+   * The answer of a turn the model ended without a tool. One that is whole is the reply. One that
+   * is empty is asked for again; on the routes of the settings, one the budget of tokens cut is
+   * asked for again whole, from its start. One that is still missing is replaced by what the
+   * daemon knows of the turn (before 2026-12-18 it was given as "OK").
+   */
+  private async completeClientAnswer(
+    options: ClientLoopOptions,
+    reply: LlmChatResult,
     messages: LlmChatMessage[],
-    onDelta?: ReplyDeltaSink,
-  ): Promise<string | null> {
-    try {
-      const reply = await client.chat({ model, messages, maxTokens: CHAT_TURN_MAX_TOKENS, stream: true, onDelta });
-      return reply.content.trim() || null;
-    } catch {
-      return null;
+    actions: AssistantActionResult[],
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
+    const whole = reply.content.trim();
+    if (whole && !(options.reAskWhenCut && answerIsCut(reply.finishReason))) {
+      return { replyText: whole, speechText: toSpeechText(whole), actions };
     }
-  }
-
-  /**
-   * The answer of a turn a lane BYOK ended without a tool. An empty one is asked for again;
-   * one that is still empty is replaced by what the daemon knows of the turn (before 2026-12-18
-   * it was given as "OK").
-   */
-  private async completeByokAnswer(
-    client: ReturnType<typeof createLlmClient>,
-    model: string,
-    messages: LlmChatMessage[],
-    content: string,
-    actions: AssistantActionResult[],
-    language: ResolvedLanguage,
-    onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const whole = content.trim();
-    if (whole) return { replyText: whole, speechText: toSpeechText(whole), actions };
-    const again = await this.askByokAnswer(client, model, messages, onDelta);
+    // What was said of an empty or cut answer is not the reply: the stream starts over.
+    if (whole) options.onDelta?.("", true);
+    const again = await this.askClientAnswer(options, messages);
     if (again) return { replyText: again, speechText: toSpeechText(again), actions };
-    return { ...closingReport(actions, language, "model-silent"), actions };
+    return { ...closingReport(actions, options.language, "model-silent"), actions };
   }
 
   /**
-   * The turns of tools ran out on a lane BYOK: one ask without tools, then what the daemon knows
-   * of the turn (before 2026-12-18 the reply was "Actions executed." whatever had been done).
+   * The turns of tools ran out: the model is asked once more to answer, with no tool left to
+   * call. One that writes nothing is replaced by what the daemon knows of the turn (before
+   * 2026-12-18 the reply was "Actions executed." whatever had been done).
    */
-  private async closeByokTurn(
-    client: ReturnType<typeof createLlmClient>,
-    model: string,
+  private async closeClientTurn(
+    options: ClientLoopOptions,
     messages: LlmChatMessage[],
     actions: AssistantActionResult[],
-    language: ResolvedLanguage,
-    onDelta?: ReplyDeltaSink,
   ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const answer = await this.askByokAnswer(
-      client,
-      model,
-      [...messages, { role: "user", content: closingInstruction() }],
-      onDelta,
-    );
+    const answer = await this.askClientAnswer(options, [...messages, { role: "user", content: closingInstruction() }]);
     if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
-    return { ...closingReport(actions, language, "turns-over"), actions };
+    return { ...closingReport(actions, options.language, "turns-over"), actions };
   }
 
   /** One line per turn: what the order was read as, which model answered it, and what it cost. */
@@ -4893,323 +4948,6 @@ export class AssistantSupervisor {
     return this.orchestrator.db.getSettings().assistantName;
   }
 
-  private async runAnthropicToolLoop(
-    userText: string,
-    language: ResolvedLanguage,
-    apiKey: string,
-    model: string,
-    history: readonly ChatTurn[],
-    facts: readonly string[],
-    onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    // From here on, a failure is the model's: it is said so unless a reply comes back.
-    this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
-    const actions: AssistantActionResult[] = [];
-    // The earlier exchanges, then the message being answered.
-    const messages: Array<{ role: "user" | "assistant"; content: unknown }> = history.map((turn) => ({
-      role: turn.role,
-      content: turn.content,
-    }));
-    messages.push({ role: "user", content: userText });
-    const tools = this.getToolSchemas();
-
-    for (let turn = 0; turn < 10; turn++) {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: model || "claude-sonnet-4-20250514",
-          max_tokens: CHAT_TURN_MAX_TOKENS,
-          system: this.buildSystemPrompt(language, facts),
-          tools,
-          messages,
-          stream: true,
-        }),
-      });
-
-      if (!res.ok) {
-        this.noteModelError(new Error(`Anthropic API returned ${res.status}`));
-        throw new Error(`Anthropic API returned ${res.status}`);
-      }
-
-      // The pieces of the answer leave as they arrive; a body that is not a stream is read whole.
-      const content = await readAnthropicContent(res, onDelta);
-      const toolUses = content.filter((b) => b.type === "tool_use");
-      const textParts = content
-        .filter((b) => b.type === "text" && typeof b.text === "string")
-        .map((b) => String(b.text));
-
-      if (toolUses.length === 0) {
-        const whole = textParts.join("\n").trim();
-        if (whole) return { replyText: whole, speechText: toSpeechText(whole), actions };
-        // An empty answer is asked for again; one that is still empty is replaced by what the
-        // daemon knows of the turn (before 2026-12-18 it was given as "OK").
-        const again = await this.askAnthropicAnswer(apiKey, model, language, facts, messages, onDelta);
-        if (again) return { replyText: again, speechText: toSpeechText(again), actions };
-        return { ...closingReport(actions, language, "model-silent"), actions };
-      }
-      // What the model said before calling its tools is not the reply: the stream starts over.
-      if (textParts.join("").trim()) onDelta?.("", true);
-
-      messages.push({ role: "assistant", content });
-      const toolResults: Array<Record<string, unknown>> = [];
-      for (const tu of toolUses) {
-        const toolName = String(tu.name ?? "");
-        const toolArgs = (tu.input ?? {}) as Record<string, unknown>;
-        const exec = await this.executeTool(toolName, toolArgs);
-        actions.push(exec.action);
-        toolResults.push({
-          type: "tool_result",
-          tool_use_id: tu.id,
-          content: JSON.stringify(exec.result),
-        });
-      }
-      messages.push({ role: "user", content: toolResults });
-    }
-
-    // The turns of tools ran out: one ask without tools, then what the daemon knows of the turn.
-    const answer = await this.askAnthropicAnswer(apiKey, model, language, facts, [
-      ...messages,
-      { role: "user", content: closingInstruction() },
-    ], onDelta);
-    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
-    return { ...closingReport(actions, language, "turns-over"), actions };
-  }
-
-  /** One ask to Anthropic that leaves the tools out: the text of the answer, or null. */
-  private async askAnthropicAnswer(
-    apiKey: string,
-    model: string,
-    language: ResolvedLanguage,
-    facts: readonly string[],
-    messages: Array<{ role: "user" | "assistant"; content: unknown }>,
-    onDelta?: ReplyDeltaSink,
-  ): Promise<string | null> {
-    try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: model || "claude-sonnet-4-20250514",
-          max_tokens: CHAT_TURN_MAX_TOKENS,
-          system: this.buildSystemPrompt(language, facts),
-          messages,
-          stream: true,
-        }),
-      });
-      if (!res.ok) return null;
-      return (
-        (await readAnthropicContent(res, onDelta))
-          .filter((b) => b.type === "text" && typeof b.text === "string")
-          .map((b) => String(b.text))
-          .join("\n")
-          .trim() || null
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  private staticEndpointForProvider(providerId: keyof typeof LLM_PROVIDERS): string {
-    switch (providerId) {
-      case "zai":
-        return "https://api.z.ai/api/paas/v4/chat/completions";
-      case "zai-coding-plan":
-        return "https://api.z.ai/api/coding/paas/v4/chat/completions";
-      case "openrouter":
-        return "https://openrouter.ai/api/v1/chat/completions";
-      case "mistral":
-        return "https://api.mistral.ai/v1/chat/completions";
-      case "groq":
-        return "https://api.groq.com/openai/v1/chat/completions";
-      case "deepseek":
-        return "https://api.deepseek.com/chat/completions";
-      case "together":
-        return "https://api.together.xyz/v1/chat/completions";
-      case "xai":
-        return "https://api.x.ai/v1/chat/completions";
-      case "openai":
-      default:
-        return "https://api.openai.com/v1/chat/completions";
-    }
-  }
-
-  private async runOpenAiToolLoop(
-    userText: string,
-    language: ResolvedLanguage,
-    apiKey: string,
-    model: string,
-    providerId: keyof typeof LLM_PROVIDERS = "openai",
-    history: readonly ChatTurn[] = [],
-    facts: readonly string[] = [],
-    onDelta?: ReplyDeltaSink,
-    reasoning = true,
-  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const safeUrl = this.staticEndpointForProvider(providerId);
-    // Z.ai reasons before it answers, within the budget of tokens. The light lane leaves the
-    // reasoning out: on 2026-12-18 it used the whole budget of a short answer, which came back empty.
-    const zai = providerId === "zai" || providerId === "zai-coding-plan";
-    const reasoningField = zai && !reasoning ? { thinking: { type: "disabled" } } : {};
-    // From here on, a failure is the model's: it is said so unless a reply comes back.
-    this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
-
-    const actions: AssistantActionResult[] = [];
-    // The earlier exchanges, then the message being answered.
-    const messages: Array<Record<string, unknown>> = [
-      { role: "system", content: this.buildSystemPrompt(language, facts) },
-      ...history.map((turn) => ({ role: turn.role, content: turn.content })),
-      { role: "user", content: userText },
-    ];
-    const tools = this.getToolSchemas().map((t) => ({
-      type: "function",
-      function: {
-        name: t.name,
-        description: t.description,
-        parameters: t.input_schema,
-      },
-    }));
-
-    for (let turn = 0; turn < 10; turn++) {
-      const res = await fetch(safeUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          tools,
-          max_tokens: CHAT_TURN_MAX_TOKENS,
-          stream: true,
-          ...reasoningField,
-        }),
-      });
-
-      if (!res.ok) {
-        this.noteModelError(new Error(`OpenAI-compatible API returned ${res.status}`));
-        throw new Error(`OpenAI-compatible API returned ${res.status}`);
-      }
-
-      // The pieces of the answer leave as they arrive; a body that is not a stream is read whole.
-      const msg = await readOpenAiAssistantMessage(res, onDelta);
-      const toolCalls = msg.tool_calls ?? [];
-
-      if (toolCalls.length === 0) {
-        return this.completeOpenAiAnswer({ url: safeUrl, key: apiKey, model, providerId, language }, msg, messages, actions, onDelta);
-      }
-      // What the model said before calling its tools is not the reply: the stream starts over.
-      if (msg.content.trim()) onDelta?.("", true);
-
-      // The reason the provider stopped is read here, and is not sent back to it.
-      messages.push({ role: "assistant", content: msg.content, ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) });
-      for (const tc of toolCalls) {
-        const parsedArgs = readToolArguments(tc.function.arguments);
-        if (!parsedArgs) {
-          // A call whose arguments stopped on the budget would run on nothing: the model is told why.
-          const cut = cutArgumentsError();
-          actions.push({ tool: tc.function.name, ok: false, summary: cut.summary });
-          messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify({ error: cut.error }) });
-          continue;
-        }
-        const exec = await this.executeTool(tc.function.name, parsedArgs);
-        actions.push(exec.action);
-        messages.push({
-          role: "tool",
-          tool_call_id: tc.id,
-          content: JSON.stringify(exec.result),
-        });
-      }
-    }
-
-    return this.closeOpenAiTurn({ url: safeUrl, key: apiKey, model, providerId, language }, messages, actions, onDelta);
-  }
-
-  /**
-   * One ask that leaves the tools out and, on Z.ai, the reasoning with them: the answer of a
-   * turn, or the second ask of one that came back empty or cut. Null when the provider refused.
-   */
-  private async askOpenAiAnswer(
-    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS },
-    messages: Array<Record<string, unknown>>,
-    onDelta?: ReplyDeltaSink,
-  ): Promise<OpenAiAssistantMessage | null> {
-    const safeUrl = this.staticEndpointForProvider(route.providerId);
-    const zai = route.providerId === "zai" || route.providerId === "zai-coding-plan";
-    try {
-      const res = await fetch(safeUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${route.key}`,
-        },
-        body: JSON.stringify({
-          model: route.model,
-          messages,
-          max_tokens: CHAT_TURN_MAX_TOKENS,
-          stream: true,
-          ...(zai ? { thinking: { type: "disabled" } } : {}),
-        }),
-      });
-      if (!res.ok) return null;
-      return await readOpenAiAssistantMessage(res, onDelta);
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * The answer of a turn the model ended without a tool. One that is whole is the reply. One
-   * that is empty or cut by the budget of tokens is asked for again, without tools nor reasoning;
-   * one that is still missing is replaced by what the daemon knows of the turn. Before 2026-12-18
-   * an empty answer was given as "OK".
-   */
-  private async completeOpenAiAnswer(
-    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
-    msg: OpenAiAssistantMessage,
-    messages: Array<Record<string, unknown>>,
-    actions: AssistantActionResult[],
-    onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const text = msg.content.trim();
-    if (text && !answerIsCut(msg.finish_reason)) {
-      return { replyText: text, speechText: toSpeechText(text), actions };
-    }
-    // What was said of a cut answer is not the reply: it is asked for again from its start.
-    if (text) onDelta?.("", true);
-    const answer = (await this.askOpenAiAnswer(route, messages, onDelta))?.content.trim() ?? "";
-    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
-    return { ...closingReport(actions, route.language, "model-silent"), actions };
-  }
-
-  /**
-   * The turns of tools ran out: the model is asked once more to answer, with no tool left to
-   * call. One that writes nothing is replaced by what the daemon knows of the turn. Before
-   * 2026-12-18 the reply was "Actions executed." whatever had been done.
-   */
-  private async closeOpenAiTurn(
-    route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
-    messages: Array<Record<string, unknown>>,
-    actions: AssistantActionResult[],
-    onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
-    const answer = (
-      await this.askOpenAiAnswer(route, [...messages, { role: "user", content: closingInstruction() }], onDelta)
-    )?.content.trim();
-    if (answer) return { replyText: answer, speechText: toSpeechText(answer), actions };
-    return { ...closingReport(actions, route.language, "turns-over"), actions };
-  }
-
   // Memory of the assistant, on the model of the memory service of OpenJarvis
 
   private delay(ms: number): Promise<void> {
@@ -5252,7 +4990,7 @@ export class AssistantSupervisor {
    * without tools. Null when no model is configured or when the request failed.
    */
   public askModelText(system: string, user: string, maxTokens: number): Promise<string | null> {
-    return this.askModel(system, user, maxTokens);
+    return this.askText(system, user, maxTokens);
   }
 
   /**
@@ -5261,7 +4999,7 @@ export class AssistantSupervisor {
    * the decider then keeps its local answer.
    */
   public askDecider(kind: DeciderKind, facts: string): Promise<string | null> {
-    return this.askModel(DECIDER_MODEL_PROMPT, `[${kind}] ${facts}`, DECIDER_MAX_TOKENS);
+    return this.askText(DECIDER_MODEL_PROMPT, `[${kind}] ${facts}`, DECIDER_MAX_TOKENS);
   }
 
   /**
@@ -5322,65 +5060,39 @@ export class AssistantSupervisor {
 
   /**
    * One request to the model of the assistant, without tools: a system message and a user
-   * message. It goes where the chat goes, with the same key; a model name given last answers in
-   * place of the one of the route, as the light model of a classification. Null when no model is
-   * configured, or when the request failed: a failure here is never the failure of the reply that
-   * precedes it, and nothing of it reaches `llmOutcome`.
+   * message. It goes through the client of the provider, the one way every request takes; a
+   * model name given last answers in place of the one of the route, as the light model of a
+   * classification. The outcome tells a refusal, a provider that cannot be reached and an
+   * answer of no words apart: a failure here is never the failure of the reply that precedes
+   * it, and nothing of it reaches `llmOutcome`.
    */
-  private async askModel(system: string, user: string, maxTokens: number, modelOverride?: string): Promise<string | null> {
+  private async askModel(system: string, user: string, maxTokens: number, modelOverride?: string): Promise<AskModelOutcome> {
     const route = this.chatRoute(this.orchestrator.db.getSettings());
-    if (!route) return null;
-    try {
-      if (route.style === "anthropic") {
-        const res = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": route.key,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model: modelOverride || route.model || "claude-sonnet-4-20250514",
-            max_tokens: maxTokens,
-            system,
-            messages: [{ role: "user", content: user }],
-          }),
-        });
-        if (!res.ok) return null;
-        const data = (await res.json()) as { content?: Array<Record<string, unknown>> };
-        return (Array.isArray(data.content) ? data.content : [])
-          .filter((block) => block.type === "text" && typeof block.text === "string")
-          .map((block) => String(block.text))
-          .join("\n");
-      }
-      // Z.ai reasons before it answers, within the budget of tokens. For a short structured
-      // answer (the skills of an order, the profile of a specialist), the reasoning eats the
-      // budget and the answer comes cut: it is switched off there, and there alone.
-      const withoutThinking = route.providerId === "zai" || route.providerId === "zai-coding-plan";
-      const payload: Record<string, unknown> = {
-        model: modelOverride || route.model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        max_tokens: maxTokens,
-      };
-      if (withoutThinking) payload.thinking = { type: "disabled" };
-      const res = await fetch(this.staticEndpointForProvider(route.providerId), {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${route.key}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
-      return data.choices?.[0]?.message?.content ?? "";
-    } catch {
-      return null;
-    }
+    if (!route) return { kind: "no-model" };
+    const client = createLlmClient({ providerId: route.providerId, apiKey: route.key });
+    // The route of Anthropic may leave the name of the model empty: the one Anthropic lends answers.
+    const model = modelOverride || route.model || ANTHROPIC_FALLBACK_MODEL;
+    // Z.ai reasons before it answers, within the budget of tokens. For a short structured
+    // answer (the skills of an order, the profile of a specialist), the reasoning eats the
+    // budget and the answer comes cut: it is switched off here, and there alone.
+    return askProviderOnce(client, {
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      maxTokens,
+      disableThinking: providerReasonsWithinBudget(route.providerId),
+    });
+  }
+
+  /**
+   * The words an ask of the model came back with, for the callers that need no more than the
+   * text: the answer, "" when the model said nothing, null when nothing came.
+   */
+  private async askText(system: string, user: string, maxTokens: number, modelOverride?: string): Promise<string | null> {
+    const outcome = await this.askModel(system, user, maxTokens, modelOverride);
+    return outcome.kind === "answered" ? outcome.text : outcome.kind === "empty" ? "" : null;
   }
 
   /**
@@ -5392,7 +5104,7 @@ export class AssistantSupervisor {
     order: string,
     candidates: readonly SkillCandidate[],
   ): Promise<string[] | null> {
-    const waiting = this.askModel(
+    const waiting = this.askText(
       SKILL_CHOICE_PROMPT,
       skillChoiceRequest(order, candidates),
       SKILL_CHOICE_MAX_TOKENS,
@@ -5413,7 +5125,7 @@ export class AssistantSupervisor {
     order: string,
     candidates: readonly SkillCandidate[],
   ): Promise<SpecialistDesign | null> {
-    const text = await this.askModel(
+    const text = await this.askText(
       SPECIALIST_DESIGN_PROMPT,
       specialistDesignRequest(order, candidates),
       SPECIALIST_DESIGN_MAX_TOKENS,
@@ -5432,7 +5144,7 @@ export class AssistantSupervisor {
       factExchange(userText, replyText),
       this.orchestrator.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS).map((fact) => fact.text),
     );
-    const text = await this.askModel(FACT_EXTRACTION_PROMPT, exchange, 700);
+    const text = await this.askText(FACT_EXTRACTION_PROMPT, exchange, 700);
     if (text === null) return;
     const update = parseFactUpdate(text);
     if (update.add.length > 0 || update.seen.length > 0 || update.forget.length > 0) {
