@@ -11,10 +11,29 @@ enum PocketRoute {
   case glance
 }
 
+/// The reads and the writes of the Keychain, away from the main actor. The store is
+/// Sendable, and a nonisolated asynchronous function runs on the global executor, so the
+/// synchronous wait on the Keychain daemon never runs on the main thread the interface
+/// lives on.
+private enum TokenWork {
+  static func read(base: String, store: KeychainTokenStore) async -> String? {
+    store.read(base: base)
+  }
+
+  static func write(token: String, base: String, store: KeychainTokenStore) async throws {
+    try store.write(token: token, base: base)
+  }
+
+  static func erase(base: String, store: KeychainTokenStore) async {
+    try? store.erase(base: base)
+  }
+}
+
 /// Everything the two screens read and change: the route, the fields of pairing, the
 /// glance, the words of the last failure. Held on the main actor: every change starts
-/// from a view. The token lives in the Keychain, the address (not a secret) in the
-/// shared defaults of the app group.
+/// from a view, and the class keeps no work of its own beyond what the views need. The
+/// token lives in the Keychain, the address (not a secret) in the shared defaults of the
+/// app group.
 @MainActor
 final class PocketState: ObservableObject {
   @Published private(set) var route: PocketRoute
@@ -41,17 +60,37 @@ final class PocketState: ObservableObject {
     let store = KeychainTokenStore(accessGroup: accessGroup)
     self.store = store
     self.defaults = defaults
-    let base = defaults?.string(forKey: PocketConfiguration.baseKey) ?? ""
-    self.route = (base.isEmpty || store.read(base: base) == nil) ? .pairing : .glance
+    // No read of the Keychain here: restore() reads it off the main actor, and the
+    // pairing screen shows until the answer arrives.
+    self.route = .pairing
+  }
+
+  /// Reads the pairing off the main actor and shows the glance when the device holds a
+  /// token. Called once, when the application opens.
+  func restore() async {
+    consumePendingSession()
+    guard let defaults,
+      let base = defaults.string(forKey: PocketConfiguration.baseKey),
+      !base.isEmpty,
+      await TokenWork.read(base: base, store: store) != nil
+    else {
+      return
+    }
+    route = .glance
   }
 
   /// Wakes the link to the watch and resends the pairing when the device holds one, so a
   /// watch that was asleep, or a watch that was just set up, receives the token.
-  func linkWithWatch() {
+  func linkWithWatch() async {
     link.activate()
-    if let base = currentBase(), let token = store.read(base: base) {
-      link.send(address: base, token: token)
+    guard let defaults,
+      let base = defaults.string(forKey: PocketConfiguration.baseKey),
+      !base.isEmpty,
+      let token = await TokenWork.read(base: base, store: store)
+    else {
+      return
     }
+    link.send(address: base, token: token)
   }
 
   /// Pairs the device: validates what was typed, asks the daemon, keeps the token in the
@@ -73,7 +112,7 @@ final class PocketState: ObservableObject {
     defer { busy = false }
     do {
       let result = try await Pairing.pair(base: base, code: digits, name: deviceName)
-      try store.write(token: result.deviceToken, base: base)
+      try await TokenWork.write(token: result.deviceToken, base: base, store: store)
       defaults?.set(base, forKey: PocketConfiguration.baseKey)
       link.send(address: base, token: result.deviceToken)
       route = .glance
@@ -91,7 +130,7 @@ final class PocketState: ObservableObject {
 
   /// Reads the glance again.
   func refresh() async {
-    guard let base = currentBase() else {
+    guard let base = await currentBase() else {
       return
     }
     busy = true
@@ -109,12 +148,12 @@ final class PocketState: ObservableObject {
 
   /// Forgets the pairing: the token leaves the Keychain, the address leaves the defaults,
   /// the watch is told to forget too, and the application goes back to the pairing.
-  func unpair() {
-    guard let base = currentBase() else {
+  func unpair() async {
+    guard let base = await currentBase() else {
       return
     }
     // Best effort: a token that is not there is not a failure, says the store.
-    try? store.erase(base: base)
+    await TokenWork.erase(base: base, store: store)
     defaults?.removeObject(forKey: PocketConfiguration.baseKey)
     link.send(address: base, token: "")
     glance = nil
@@ -135,13 +174,31 @@ final class PocketState: ObservableObject {
     }
   }
 
+  /// The session an accessory widget left in the shared defaults: the intent of the
+  /// widget cannot hand a URL to the application, so the identifier rides there and this
+  /// read takes it and forgets it. Called when the application opens and when it comes
+  /// back to the front.
+  func consumePendingSession() {
+    guard let defaults else {
+      return
+    }
+    let id = defaults.string(forKey: PocketConfiguration.pendingSessionKey)
+    defaults.removeObject(forKey: PocketConfiguration.pendingSessionKey)
+    if let id, !id.isEmpty {
+      openedSessionID = id
+      if route == .glance {
+        Task { await refresh() }
+      }
+    }
+  }
+
   /// The address the token is kept under: the one in the shared defaults, when its token
-  /// is still in the Keychain.
-  private func currentBase() -> String? {
+  /// is still in the Keychain. The read of the Keychain runs off the main actor.
+  private func currentBase() async -> String? {
     guard let defaults,
       let base = defaults.string(forKey: PocketConfiguration.baseKey),
       !base.isEmpty,
-      store.read(base: base) != nil
+      await TokenWork.read(base: base, store: store) != nil
     else {
       return nil
     }

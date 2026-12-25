@@ -4,6 +4,15 @@
 
 import SwiftUI
 
+/// The reads of the Keychain, away from the main actor. The store is Sendable, and a
+/// nonisolated asynchronous function runs on the global executor, so the synchronous
+/// wait on the Keychain daemon never runs on the main thread the interface lives on.
+private enum TokenWork {
+  static func read(base: String, store: KeychainTokenStore) async -> String? {
+    store.read(base: base)
+  }
+}
+
 /// The state of the watch application. The pairing is not made here: the phone sends it
 /// over WatchConnectivity, and the watch keeps it in its own Keychain under the group
 /// shared with the widget extension of the watch.
@@ -24,14 +33,27 @@ final class WatchGlanceModel: ObservableObject {
     let store = KeychainTokenStore(accessGroup: accessGroup)
     self.store = store
     self.defaults = defaults
-    let base = defaults?.string(forKey: PocketConfiguration.baseKey) ?? ""
-    self.paired = !base.isEmpty && store.read(base: base) != nil
+    // No read of the Keychain here: restore() reads it off the main actor.
+    self.paired = false
     WatchLink.shared.activate()
+  }
+
+  /// Reads the pairing off the main actor and says whether the watch holds one. Called
+  /// before the first refresh, when the application opens.
+  func restore() async {
+    guard let defaults,
+      let base = defaults.string(forKey: PocketConfiguration.baseKey),
+      !base.isEmpty
+    else {
+      paired = false
+      return
+    }
+    paired = await TokenWork.read(base: base, store: store) != nil
   }
 
   /// Reads the glance again, straight from the daemon over the network of the watch.
   func refresh() async {
-    guard let base = currentBase() else {
+    guard let base = await currentBase() else {
       return
     }
     busy = true
@@ -47,12 +69,13 @@ final class WatchGlanceModel: ObservableObject {
     }
   }
 
-  /// The address the token is kept under.
-  private func currentBase() -> String? {
+  /// The address the token is kept under. The read of the Keychain runs off the main
+  /// actor.
+  private func currentBase() async -> String? {
     guard let defaults,
       let base = defaults.string(forKey: PocketConfiguration.baseKey),
       !base.isEmpty,
-      store.read(base: base) != nil
+      await TokenWork.read(base: base, store: store) != nil
     else {
       return nil
     }
@@ -114,6 +137,7 @@ struct WatchGlanceView: View {
     }
     .navigationTitle("Glance")
     .task {
+      await state.restore()
       if state.paired, state.glance == nil {
         await state.refresh()
       }

@@ -5,6 +5,7 @@ import SwiftUI
 
 @main
 struct ThinnyPocketApp: App {
+  @Environment(\.scenePhase) private var scenePhase
   @StateObject private var state = PocketState()
 
   var body: some Scene {
@@ -13,6 +14,14 @@ struct ThinnyPocketApp: App {
         .environmentObject(state)
         .onOpenURL { url in
           state.openedFromWidget(url: url)
+        }
+        .onChange(of: scenePhase) { _, phase in
+          // A tap on an accessory widget opens the application without a URL: the session
+          // it chose rides in the shared defaults, and this is where the application
+          // reads it.
+          if phase == .active {
+            state.consumePendingSession()
+          }
         }
     }
   }
@@ -33,8 +42,9 @@ struct PocketRootView: View {
         GlanceView()
       }
     }
-    .onAppear {
-      state.linkWithWatch()
+    .task {
+      await state.restore()
+      await state.linkWithWatch()
     }
   }
 }

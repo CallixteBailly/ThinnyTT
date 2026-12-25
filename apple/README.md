@@ -11,22 +11,27 @@ from `project.yml` and is not committed: generate it again with the script below
   Command Line Tools alone: `bash scripts/apple-core-check.sh` (124 checks, 0 failed on
   the run of this date). The same sources are compiled into the three targets of the
   project; they import Foundation and Security only.
+- The views of the three targets (SwiftUI, WidgetKit, AppIntents) are typechecked for
+  macOS against the real frameworks, in Swift 6 mode, with the core compiled into the
+  same module as the views: 0 error on the run of this date. WatchConnectivity and UIKit
+  are not on macOS; those two files are read against their headers, not compiled.
 - `xcodegen generate` (xcodegen 2.49.1) writes `ThinnyTT.xcodeproj` from `project.yml`
   without Xcode: run on 2026-12-25, exit 0. The generated project holds the three
   targets, their Info.plist files, their entitlements, one shared scheme, the widget
   extension embedded in both applications, and the watch application embedded in the
   iPhone application. Writing a project needs no SDK, so this step is real.
-- Nothing else. The views (SwiftUI, WidgetKit, WatchConnectivity) were never compiled:
-  this machine has no Xcode, hence no iOS or watchOS SDK. Every file that needs those
-  SDKs starts with a comment that says so.
+- Nothing else. Nothing of this folder was compiled for iOS or for watchOS: this machine
+  has no Xcode, hence no SDK for them. Every file that needs those SDKs starts with a
+  comment that says so.
 
 ## What waits for Xcode
 
-The compile of the three targets, the signing, and every runtime behavior: the pairing
-on a real phone, the read of the token from the Keychain, the delivery of the token to
-the watch over WatchConnectivity, the widget timeline, the complications, the gauge of
-the round accessory, the trust of the certificate. These are written against the
-platforms (iOS 17 and later, watchOS 10 and later) but not proven.
+The compile of the three targets for their own platforms, the signing, and every runtime
+behavior: the pairing on a real phone, the read of the token from the Keychain, the
+delivery of the token to the watch over WatchConnectivity, the widget timeline, the
+complications, the gauge of the round accessory, the trust of the certificate. These are
+written against the platforms (iOS 17 and later, watchOS 10 and later) and typechecked
+against the real SwiftUI, WidgetKit and AppIntents, but not proven.
 
 ## Steps once Xcode is installed
 
@@ -50,8 +55,13 @@ Xcode asks for an Apple ID, so only the owner can do this part.
 
 ### The certificate of the daemon
 
-The daemon serves HTTPS from a certificate given in its settings (for example the one
-`tailscale cert` writes for the name of the Mac). Two cases:
+The daemon serves HTTPS from a certificate named in two settings of its remote access:
+`remoteAccessTlsCert`, the path of the certificate file, and `remoteAccessTlsKey`, the
+path of the private key beside it. These two settings land with the HTTPS ear of remote
+access (pull request #40); on a main that does not have them, the daemon serves plain
+`http:` alone, which the core refuses off the loopback, so no phone can pair. For the
+certificate itself (for example the one `tailscale cert` writes for the name of the
+Mac), two cases:
 
 - A certificate signed by an authority the phone already knows (a Tailscale certificate,
   a certificate from a public authority you control): it just works, nothing to install.
@@ -69,7 +79,7 @@ the glance says the daemon cannot be reached.
 | Target | Platform | What it is |
 | --- | --- | --- |
 | `ThinnyPocket` | iOS 17 and later | The application: the screen of pairing, the glance, the link to the watch. |
-| `ThinnyPocketWidget` | iOS 17 and watchOS 10 | One WidgetKit extension, two destinations: the families of the home screen (`systemSmall`, `systemMedium`) and of the watch (`accessoryCircular`, `accessoryRectangular`, `accessoryInline`, `accessoryCorner`). The timeline asks a new reading every fifteen minutes; a tap opens the application. |
+| `ThinnyPocketWidget` | iOS 17 and watchOS 10 | One WidgetKit extension, two destinations: the families of the home screen (`systemSmall`, `systemMedium`) and of the watch (`accessoryCircular`, `accessoryRectangular`, `accessoryInline`, `accessoryCorner`). The timeline asks a new reading every fifteen minutes; a tap opens the application on the session. |
 | `ThinnyPocketWatch` | watchOS 10 and later | The application of the watch: the glance as a list and a control to read it again. |
 
 The sources of `ThinnyPocketCore` are compiled into each target directly (no Swift
@@ -87,8 +97,12 @@ party.
 - The address of the daemon is not a secret. It lives in the shared defaults of the app
   group `group.com.thinnytt.pocket`, so the widget finds it without asking the
   application.
-- On the watch, the token lives in the Keychain of the watch, shared with the widget
-  extension of the watch the same way. The watch never receives the token of the iPhone.
+- On the watch, the token lives in the Keychain of the watch, under the same group of
+  access, shared between the watch application and its widget extension, and readable
+  after the first unlock. The watch receives the token of the iPhone once, over
+  WatchConnectivity, when the phone sends its pairing; nothing else ever moves the
+  token. The phone and the watch are then one device for the daemon: revoking the device
+  in the console unpairs both.
 
 ## Regenerating the project
 

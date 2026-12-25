@@ -31,5 +31,10 @@
 	<!-- The application runs the SwiftUI life cycle of watchOS. -->
 	<key>WKApplication</key>
 	<true/>
+	<!-- The iPhone application that embeds this watch application. Without it the system
+	     does not recognise the application in $(CONTENTS_FOLDER_PATH)/Watch as the
+	     companion at installation. -->
+	<key>WKCompanionAppBundleIdentifier</key>
+	<string>com.thinnytt.pocket.app</string>
 </dict>
 </plist>

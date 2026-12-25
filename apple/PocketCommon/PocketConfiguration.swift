@@ -5,11 +5,12 @@
 import Foundation
 
 /// One place for the shared names and words. The app group carries the address of the
-/// daemon (not a secret); the token of the device lives in the Keychain under the group
-/// of access named in the entitlements of the two processes of the device.
+/// daemon and the session a tap on an accessory widget opened (neither is a secret); the
+/// token of the device lives in the Keychain under the group of access named in the
+/// entitlements of the two processes of the device.
 enum PocketConfiguration {
   /// The app group of the application and of the widget extension on the same device. It
-  /// holds the address of the daemon only, never the token.
+  /// holds the address of the daemon and the pending session only, never the token.
   static let appGroup = "group.com.thinnytt.pocket"
 
   /// The group of access of the Keychain, read from the Info.plist of the process. The
@@ -26,6 +27,18 @@ enum PocketConfiguration {
 
   /// The key of the address of the daemon in the shared defaults of the app group.
   static let baseKey = "base"
+
+  /// The key of the session an accessory widget opened, in the shared defaults of the
+  /// app group. The intent of the widget cannot hand a URL to the application, so the
+  /// identifier rides on the shared defaults and the application reads it and forgets
+  /// it when it opens.
+  static let pendingSessionKey = "pendingSession"
+
+  /// The identifier of the session a tap on the widget opens: the first session at work,
+  /// else the last result. Empty when the glance has no session to point at.
+  static func sessionID(for glance: Glance) -> String {
+    glance.running.first?.id ?? glance.last?.id ?? ""
+  }
 
   /// The URL a tap on the widget opens: the first session at work, else the last result,
   /// else the glance alone. The application reads it back with `URL` components.

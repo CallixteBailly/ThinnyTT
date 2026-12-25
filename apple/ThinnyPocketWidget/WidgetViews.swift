@@ -13,51 +13,60 @@ struct GlanceWidgetView: View {
 
   var body: some View {
     switch family {
+    #if !os(watchOS)
+    case .systemSmall:
+      HomeSmallView(content: entry.content)
     case .systemMedium:
       HomeMediumView(content: entry.content)
+    #endif
     case .accessoryCircular:
       CircularView(content: entry.content)
     case .accessoryRectangular:
       RectangularView(content: entry.content)
     case .accessoryInline:
       InlineView(content: entry.content)
+    #if os(watchOS)
     case .accessoryCorner:
       CornerView(content: entry.content)
+    #endif
     default:
-      // systemSmall, and any family added later, reads like the small one.
+      // A family added later reads like the small one at home, like the rectangular one
+      // on the watch.
+      #if os(watchOS)
+      RectangularView(content: entry.content)
+      #else
       HomeSmallView(content: entry.content)
+      #endif
     }
   }
 }
 
 /// The small widget: the counts, the first session at work, the last result. The whole
-/// surface is one button that opens the application on the session.
+/// surface is one tappable region: the URL of the widget, which the system hands to the
+/// application (`thinnytt://session/<id>`).
 struct HomeSmallView: View {
   let content: GlanceContent
   private let language = PocketConfiguration.preferredLanguage()
 
   var body: some View {
     if let glance = content.glance {
-      Button(intent: OpenGlanceIntent()) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(glance.countsText(language))
-            .font(.headline)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(glance.countsText(language))
+          .font(.headline)
+          .lineLimit(2)
+          .multilineTextAlignment(.leading)
+        Spacer()
+        if let session = glance.running.first {
+          Text(session.line)
+            .font(.caption)
             .lineLimit(2)
             .multilineTextAlignment(.leading)
-          Spacer()
-          if let session = glance.running.first {
-            Text(session.line)
-              .font(.caption)
-              .lineLimit(2)
-              .multilineTextAlignment(.leading)
-          }
-          Text(glance.lastStateText(language))
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        Text(glance.lastStateText(language))
+          .font(.caption2)
+          .foregroundStyle(.secondary)
       }
-      .buttonStyle(.plain)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
       .widgetURL(PocketConfiguration.sessionURL(for: glance))
     } else {
       Text(content.message ?? "")
@@ -67,48 +76,45 @@ struct HomeSmallView: View {
 }
 
 /// The medium widget: the counts and the last result on the left, the next run on the
-/// right. The whole surface is one button, like the small one.
+/// right. The whole surface is one tappable region, like the small one.
 struct HomeMediumView: View {
   let content: GlanceContent
   private let language = PocketConfiguration.preferredLanguage()
 
   var body: some View {
     if let glance = content.glance {
-      Button(intent: OpenGlanceIntent()) {
-        HStack(alignment: .top, spacing: 16) {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(glance.countsText(language))
-              .font(.headline)
-              .lineLimit(2)
-              .multilineTextAlignment(.leading)
-            Spacer()
-            if let session = glance.running.first {
-              Text(session.line)
-                .font(.caption)
-                .lineLimit(1)
-            } else {
-              Text("No session at work.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            Text(glance.lastStateText(language))
+      HStack(alignment: .top, spacing: 16) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(glance.countsText(language))
+            .font(.headline)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+          Spacer()
+          if let session = glance.running.first {
+            Text(session.line)
+              .font(.caption)
+              .lineLimit(1)
+          } else {
+            Text("No session at work.")
               .font(.caption)
               .foregroundStyle(.secondary)
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Next")
-              .font(.caption2)
-              .foregroundStyle(.secondary)
-            Text(glance.nextRun?.title ?? "Nothing planned")
-              .font(.caption)
-              .lineLimit(2)
-              .multilineTextAlignment(.leading)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          Text(glance.lastStateText(language))
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Next")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+          Text(glance.nextRun?.title ?? "Nothing planned")
+            .font(.caption)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .buttonStyle(.plain)
       .widgetURL(PocketConfiguration.sessionURL(for: glance))
     } else {
       Text(content.message ?? "")
@@ -118,27 +124,35 @@ struct HomeMediumView: View {
 }
 
 /// The round accessory: a gauge of the share of sessions at work among those open, the
-/// count in the middle.
+/// count in the middle. The gauge is a button whose intent opens the application on the
+/// session: of the accessory families, the round and the rectangular one are the two the
+/// documentation gives a button on the iPhone, and a surface the system renders without
+/// interaction (a complication of the watch face) keeps the default of a tap, the
+/// application alone.
 struct CircularView: View {
   let content: GlanceContent
 
   var body: some View {
     if let glance = content.glance {
-      Gauge(value: Self.share(glance), in: 0...1) {
-      } currentValueLabel: {
-        Text(String(glance.running.count))
+      Button(intent: OpenGlanceIntent(sessionID: PocketConfiguration.sessionID(for: glance))) {
+        Gauge(value: Self.share(glance), in: 0...1) {
+        } currentValueLabel: {
+          Text(String(glance.running.count))
+        }
+        .gaugeStyle(.accessoryCircular)
       }
-      .gaugeStyle(.accessoryCircular)
+      .buttonStyle(.plain)
     } else {
       Text(content.message ?? "")
         .font(.caption2)
     }
   }
 
-  /// The share of sessions at work among those open: at work over at work plus waiting.
-  /// Zero when nothing is open.
+  /// The share of sessions at work among those open: at work over at work plus waiting
+  /// plus in error, the three counts of open sessions the glance carries. Zero when
+  /// nothing is open.
   private static func share(_ glance: Glance) -> Double {
-    let open = glance.running.count + glance.waiting
+    let open = glance.running.count + glance.waiting + glance.failed
     guard open > 0 else {
       return 0
     }
@@ -146,32 +160,46 @@ struct CircularView: View {
   }
 }
 
-/// The rectangular accessory: three lines, one per idea.
+/// The rectangular accessory: three lines, one per idea. The lines are a link to the
+/// session: the rectangular family is the one accessory the documentation gives a link
+/// to, and a tap on it hands the URL to the application.
 struct RectangularView: View {
   let content: GlanceContent
   private let language = PocketConfiguration.preferredLanguage()
 
   var body: some View {
     if let glance = content.glance {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(glance.running.first?.line ?? "No session at work")
-          .lineLimit(1)
-        Text(glance.countsText(language))
-          .lineLimit(1)
-        Text(glance.lastStateText(language))
-          .lineLimit(1)
-          .foregroundStyle(.secondary)
+      if let url = PocketConfiguration.sessionURL(for: glance) {
+        Link(destination: url) {
+          lines(glance)
+        }
+      } else {
+        lines(glance)
       }
     } else {
       Text(content.message ?? "")
         .font(.caption2)
     }
   }
+
+  private func lines(_ glance: Glance) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(glance.running.first?.line ?? "No session at work")
+        .lineLimit(1)
+      Text(glance.countsText(language))
+        .lineLimit(1)
+      Text(glance.lastStateText(language))
+        .lineLimit(1)
+        .foregroundStyle(.secondary)
+    }
+  }
 }
 
-/// The inline accessory: one line.
+/// The inline accessory: one line. Neither a link nor a button is documented for the
+/// inline family, so the line is plain: a tap opens the application.
 struct InlineView: View {
   let content: GlanceContent
+  private let language = PocketConfiguration.preferredLanguage()
 
   var body: some View {
     if let glance = content.glance {
@@ -183,17 +211,22 @@ struct InlineView: View {
 }
 
 /// The corner accessory of the watch: the counts at the corner, the session at work on
-/// the curved label under it.
+/// the curved label under it. `widgetLabel` belongs to the corner accessory, which the
+/// watch alone declares, so it sits behind the same condition as the family.
 struct CornerView: View {
   let content: GlanceContent
   private let language = PocketConfiguration.preferredLanguage()
 
   var body: some View {
     if let glance = content.glance {
+      #if os(watchOS)
       Text(glance.countsText(language))
         .widgetLabel {
           Text(glance.running.first?.line ?? glance.lastStateText(language))
         }
+      #else
+      Text(glance.countsText(language))
+      #endif
     } else {
       Text(content.message ?? "")
     }

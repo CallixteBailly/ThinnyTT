@@ -63,7 +63,7 @@ struct GlanceView: View {
       }
       Section {
         Button("Unpair", role: .destructive) {
-          state.unpair()
+          Task { await state.unpair() }
         }
         .disabled(state.busy)
       }
