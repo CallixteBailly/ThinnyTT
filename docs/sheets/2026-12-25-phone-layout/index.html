@@ -26,7 +26,7 @@
 <main>
   <h1>ThinnyTT sur un téléphone : avant et après</h1>
   <p class="meta">Round du 25 décembre 2026, plan pocket 2, tâches 3 à 5. Branch <code>feat/phone-layout</code>. Captures reprises après les deux lectures (accessibilité et design) et leurs tours de correction.</p>
-  <p class="meta">Les captures viennent d'une répétition isolée : un démon lancé sur un port à part, avec une fausse maison et une base semée de données fictives (les projets <code>atlas-api</code>, <code>lumen-website</code> et <code>pulse-mobile</code> n'existent pas, les sessions et les tâches sont écrites à la main). Rien de la base réelle ne paraît ici. Fenêtre de 390 × 844 points, captures à l'échelle 2, en français.</p>
+  <p class="meta">Les captures viennent d'une répétition isolée : deux démons lancés sur les ports 48193 et 48194 (des ports à part ; les ports du démon en service, 47321 et 47322, ne sont jamais contactés), chacun avec une fausse maison sous <code>/private/tmp/tt-phone-t4</code> et une base semée de données fictives (les projets <code>atlas-api</code>, <code>lumen-website</code> et <code>pulse-mobile</code> n'existent pas, les sessions et les tâches sont écrites à la main). Les dossiers des projets de la répétition sont semés sous <code>/tmp/tt-phone-t4-p</code>, un dossier temporaire supprimé après le tour : aucune capture ne montre un chemin de cette machine ni rien de la base réelle. Fenêtre de 390 × 844 points pour le téléphone, 1240 × 820 pour la preuve du bureau, captures à l'échelle 2 sur le téléphone, en français.</p>
   <p class="meta">« Avant » est la console du Mac (le commit de base de la branche) rendue à 390 points de large : la fenêtre d'un Mac serrée dans la largeur d'un téléphone. « Après » est la branche : sous 640 points, une coque à trois panneaux (Assistant, Sessions, Tâches) et des pages qui s'ouvrent seules (session, tâche, réglages, projet, consommation).</p>
 
   <h2>1. L'assistant</h2>
@@ -84,14 +84,38 @@
   <h2>5. Les captures des corrections : le fil long, la page longue, le projet</h2>
   <div class="row">
     <figure>
-      <figcaption>Le fil long (vingt-deux messages), ramené à son dernier message après un passage par son premier. Mesuré sur la répétition : le fil fait 2312 points de haut dans une fenêtre de 345, il défile de son premier message (atteint à scrollY 0) à son dernier (scrollY 1967), le composer reste au pied, et le mot d'état de la ligne d'action (« Réussi ») garde sa marge droite.</figcaption>
-      <img src="../../screenshots/phone/after-assistant-long.png" alt="Le fil long de l'assistant à son dernier message, le composer au pied" loading="lazy">
+      <figcaption>Le fil long (vingt-deux messages) tenu à son premier message : la capture s'ouvre sur « Demande à Claude d'ajouter l'export CSV... » et le pouce de la barre de défilement est en haut, un quart de la hauteur (345 points visibles sur 2312) : l'image dit elle-même la longueur du fil. Mesuré sur la répétition : le fil défile de ce premier message jusqu'à son dernier (scrollY 1967, la hauteur moins la fenêtre), le composer reste au pied au bout du parcours, et le mot d'état de la ligne d'action (« Réussi ») garde sa marge droite. La capture du fil au repos (section 1) est l'autre bout du même fil.</figcaption>
+      <img src="../../screenshots/phone/after-assistant-long.png" alt="Le fil long de l'assistant à son premier message, le pouce de défilement en haut" loading="lazy">
     </figure>
     <figure>
       <figcaption>La page longue d'une session (le rapport et seize lignes de transcript), le composer arrimé au pied. Mesuré : le corps de la page fait 899 points pour 460 visibles, il défile en entier pendant que le composer reste en bas, et la fenêtre ne défile pas.</figcaption>
       <img src="../../screenshots/phone/after-session-long.png" alt="La page longue d'une session : le transcript défile, le composer reste au pied" loading="lazy">
     </figure>
     <p class="changed">Ce que ces deux captures prouvent : le fil de l'assistant défile (le défaut critique de la lecture d'accessibilité) et le composer d'une session reste à portée du pouce sur une page plus haute que l'écran.</p>
+  </div>
+
+  <h2>6. Le bureau ne change pas</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Avant : la console du Mac du commit de base, à 1240 × 820 points, vue Discuter (l'interface du bundle en service). La mascotte et ses animations sont neutralisées des deux côtés également, pour que les octets se comparent.</figcaption>
+      <img src="../../screenshots/phone/desktop-before.png" alt="La console du Mac du commit de base à 1240 par 820, vue Discuter" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après : la même console avec la branche (et sa fusion avec main), même base semée, même vue, même instant de semis. Les octets des deux captures sont identiques (même empreinte sha256) : rien ne bouge d'un pixel sur le bureau.</figcaption>
+      <img src="../../screenshots/phone/desktop-after.png" alt="La console du Mac avec la branche à 1240 par 820, vue Discuter" loading="lazy">
+    </figure>
+    <p class="changed">Résultat : l'empreinte sha256 de la vue Discuter est la même des deux côtés (un seul fichier au byte près). La vue Tâches donne le même résultat après un réglage de prise de vue (la phrase de la carte d'attente est tirée sur l'horloge de la machine, une nouvelle chaque demi-minute : les deux captures sont prises dans le même créneau). Les empreintes des deux paires sont identiques avant et après la branche. Les fichiers : <code>desktop-before.png</code>, <code>desktop-after.png</code>, <code>desktop-tasks-before.png</code>, <code>desktop-tasks-after.png</code>.</p>
+  </div>
+  <div class="row">
+    <figure>
+      <figcaption>La même preuve sur la vue Tâches : avant (l'interface du bundle), à 1240 × 820 points.</figcaption>
+      <img src="../../screenshots/phone/desktop-tasks-before.png" alt="La vue Tâches du Mac du commit de base à 1240 par 820" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après (la branche, fusionnée avec main) : mêmes rangées, même contenu, empreinte identique.</figcaption>
+      <img src="../../screenshots/phone/desktop-tasks-after.png" alt="La vue Tâches du Mac avec la branche à 1240 par 820" loading="lazy">
+    </figure>
+    <p class="changed">La vue Tâches ne change pas d'un pixel non plus : les vues ont été choisies parmi celles que la fusion avec main ne touche pas (les réglages, eux, ont gagné deux champs de certificat sur main, ils ne servent pas à cette preuve).</p>
   </div>
   <div class="row">
     <figure>
@@ -105,8 +129,9 @@
     <p class="changed">Ce que ces deux captures prouvent : la bande du projet ne se coupe plus (elle se replie, le défaut vu à la tâche 3), et la page des réglages tient dans 390 points sans défilement latéral.</p>
   </div>
 
-  <h2>6. Ce qu'une image ne dit pas</h2>
+  <h2>7. Ce qu'une image ne dit pas</h2>
   <ul>
+    <li>En passant du téléphone au bureau (une rotation, un redimensionnement), l'onglet choisi revient à Assistant, la page des réglages ouverte se ferme et un ordre tapé dans le composer du téléphone s'efface ; la session ouverte et les pages du projet, de la consommation et des tâches restent. Accepté pour une première mouture, dit ici avant que tu tournes l'écran.</li>
     <li>Mesuré sur la répétition, à 390 points : <code>document.documentElement.scrollWidth</code> vaut 390 sur chacun des trois panneaux (Assistant, Sessions, Tâches) et sur chacune des pages (session, réglages, projet). Aucun défilement horizontal, la page des réglages comprise.</li>
     <li>Le pied ne cache rien : la tête prend 48 points, le pied 56, le corps du panneau défile entre les deux (740 points). Sur la liste des sessions, la dernière rangée finit à 580 points du haut et le pied commence à 788.</li>
     <li>Le fil de l'assistant défile jusqu'à son dernier message : vingt-deux messages, 2312 points de haut dans 345 visibles, du premier (atteint au repos) au dernier (scrollY 1967), le composer au pied. La page d'une session longe aussi : 899 points dans 460 visibles, le composer arrimé en bas, la fenêtre immobile. Sur les deux vues de l'assistant, la ligne d'action reste dans la page : la bulle du fil est bornée au panneau, le résumé de l'appel rétrécit avec son point de suspension, et le mot d'état s'arrête à 363 points sur 390, la marge des autres lignes.</li>
@@ -118,8 +143,8 @@
   </ul>
 
   <footer>
-    Captures du 25 décembre 2026 à 20 h 00, dans Chromium sans fenêtre, à l'échelle 2, fenêtre de 390 × 844 points, reprises après les tours de correction des deux lectures.<br>
-    Avant : console du commit de base de <code>feat/phone-layout</code> (interface du bundle en service, base de répétition). Après : interface de la branche construite à part, même base semée une seconde fois.
+    Captures du 25 décembre 2026 à 20 h 40, dans Chromium sans fenêtre, reprises après les tours de correction des deux lectures : téléphone à 390 × 844 points à l'échelle 2, bureau à 1240 × 820 points à l'échelle 1.<br>
+    Avant : console du commit de base de <code>feat/phone-layout</code> (interface du bundle en service). Après : interface de la branche fusionnée avec main, construite à part. Deux répétitions sur la même base semée au même instant, avec de fausses maisons et des dossiers de projets temporaires, supprimés après le tour.
   </footer>
 </main>
 </body>
