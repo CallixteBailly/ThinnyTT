@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ThinnyPocketWatch: the entitlements of the application of the watch. -->
+<!-- Never compiled on this machine: Xcode and the watchOS SDK are not installed
+     (2026-12-25). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The app group that carries the address of the daemon (not a secret) between the
+	     application of the watch and the widget extension on the watch. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.thinnytt.pocket</string>
+	</array>
+	<!-- The group of access of the Keychain of the watch, shared with the widget extension
+	     of the watch. The $(AppIdentifierPrefix) prefix lets automatic signing give the team
+	     its own group; the store of the core is created with the same group. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.thinnytt.pocket.shared</string>
+	</array>
+</dict>
+</plist>

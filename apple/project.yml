@@ -1,0 +1,103 @@
+# The project of the pocket: one iPhone application, one widget extension for the home
+# screen of the iPhone and for the watch, one watch application. Written without Xcode:
+# scripts/apple-generate.sh runs `xcodegen generate` in this folder and writes
+# ThinnyTT.xcodeproj beside this file. The generated project is not committed: .gitignore
+# holds apple/ThinnyTT.xcodeproj.
+name: ThinnyTT
+options:
+  bundleIdPrefix: com.thinnytt.pocket
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+settings:
+  base:
+    # The team is chosen in Xcode (Signing & Capabilities): nothing of the team is written
+    # here, automatic signing fills it.
+    CODE_SIGN_STYLE: Automatic
+    # The three Info.plist files are provided as files, not generated.
+    GENERATE_INFOPLIST_FILE: false
+    # The core is checked in the Swift 6 language mode by scripts/apple-core-check.sh, so
+    # the targets compile in the same mode.
+    SWIFT_VERSION: "6.0"
+targets:
+  ThinnyPocket:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ThinnyPocket/ThinnyPocketApp.swift
+      - path: ThinnyPocket/PocketState.swift
+      - path: ThinnyPocket/PairingView.swift
+      - path: ThinnyPocket/GlanceView.swift
+      - path: ThinnyPocket/PhoneLink.swift
+      - path: PocketCommon/PocketConfiguration.swift
+      - path: ThinnyPocketCore/Sources
+    dependencies:
+      # The widget extension, embedded in the application.
+      - target: ThinnyPocketWidget
+      # The application of the watch, embedded as a watch companion.
+      - target: ThinnyPocketWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thinnytt.pocket.app
+        PRODUCT_NAME: ThinnyPocket
+        INFOPLIST_FILE: ThinnyPocket/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ThinnyPocket/ThinnyPocket.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+  ThinnyPocketWidget:
+    type: app-extension
+    # One extension, two destinations: the home screen of the iPhone and the complications
+    # and Smart Stack cards of the watch.
+    supportedDestinations: [iOS, watchOS]
+    deploymentTarget:
+      iOS: "17.0"
+      watchOS: "10.0"
+    sources:
+      - path: ThinnyPocketWidget/ThinnyPocketWidget.swift
+      - path: ThinnyPocketWidget/WidgetViews.swift
+      - path: PocketCommon/PocketConfiguration.swift
+      - path: ThinnyPocketCore/Sources
+    settings:
+      base:
+        # Prefixed by both container identifiers: com.thinnytt.pocket.app and
+        # com.thinnytt.pocket.app.watchkitapp.
+        PRODUCT_BUNDLE_IDENTIFIER: com.thinnytt.pocket.app.watchkitapp.widget
+        PRODUCT_NAME: ThinnyPocketWidget
+        INFOPLIST_FILE: ThinnyPocketWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ThinnyPocketWidget/ThinnyPocketWidget.entitlements
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SKIP_INSTALL: true
+  ThinnyPocketWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: ThinnyPocketWatch/ThinnyPocketWatchApp.swift
+      - path: ThinnyPocketWatch/WatchGlanceView.swift
+      - path: ThinnyPocketWatch/WatchLink.swift
+      - path: PocketCommon/PocketConfiguration.swift
+      - path: ThinnyPocketCore/Sources
+    dependencies:
+      # The same widget extension, embedded in the application of the watch for its
+      # complications and Smart Stack cards.
+      - target: ThinnyPocketWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thinnytt.pocket.app.watchkitapp
+        PRODUCT_NAME: ThinnyPocketWatch
+        INFOPLIST_FILE: ThinnyPocketWatch/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ThinnyPocketWatch/ThinnyPocketWatch.entitlements
+        TARGETED_DEVICE_FAMILY: "4"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+schemes:
+  ThinnyPocket:
+    build:
+      targets:
+        ThinnyPocket: all
+    run:
+      config: Debug

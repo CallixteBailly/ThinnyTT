@@ -1,0 +1,101 @@
+# Thinny Pocket: the iPhone application, the widget and the watch
+
+This folder holds the pocket client of ThinnyTT: a small iPhone application that pairs
+with the daemon, a widget extension that draws the glance on the home screen of the
+iPhone and on the watch, and a small watch application. The Xcode project is generated
+from `project.yml` and is not committed: generate it again with the script below.
+
+## What is verified today (2026-12-25)
+
+- The core, `ThinnyPocketCore/Sources/`, compiles and passes its checks on macOS with the
+  Command Line Tools alone: `bash scripts/apple-core-check.sh` (124 checks, 0 failed on
+  the run of this date). The same sources are compiled into the three targets of the
+  project; they import Foundation and Security only.
+- `xcodegen generate` (xcodegen 2.49.1) writes `ThinnyTT.xcodeproj` from `project.yml`
+  without Xcode: run on 2026-12-25, exit 0. The generated project holds the three
+  targets, their Info.plist files, their entitlements, one shared scheme, the widget
+  extension embedded in both applications, and the watch application embedded in the
+  iPhone application. Writing a project needs no SDK, so this step is real.
+- Nothing else. The views (SwiftUI, WidgetKit, WatchConnectivity) were never compiled:
+  this machine has no Xcode, hence no iOS or watchOS SDK. Every file that needs those
+  SDKs starts with a comment that says so.
+
+## What waits for Xcode
+
+The compile of the three targets, the signing, and every runtime behavior: the pairing
+on a real phone, the read of the token from the Keychain, the delivery of the token to
+the watch over WatchConnectivity, the widget timeline, the complications, the gauge of
+the round accessory, the trust of the certificate. These are written against the
+platforms (iOS 17 and later, watchOS 10 and later) but not proven.
+
+## Steps once Xcode is installed
+
+Xcode asks for an Apple ID, so only the owner can do this part.
+
+1. Install Xcode, then `xcodegen` if it is not there (`brew install xcodegen`), then run
+   `bash scripts/apple-generate.sh` from the root of the repository. It writes
+   `apple/ThinnyTT.xcodeproj`.
+2. Open `apple/ThinnyTT.xcodeproj`. Choose the `ThinnyPocket` scheme.
+3. For each of the three targets, open Signing & Capabilities and choose your team. The
+   signing is automatic; no team is written in the project. A free account runs the
+   application on a connected device for seven days; the developer account (99 USD a
+   year) keeps it.
+4. Connect the iPhone, select it as the destination, and Run.
+5. In the application, type the address of the daemon and the six digits shown on the
+   Mac. The address must be `https:` (see the certificate below); `http:` works only on
+   the loopback of the Mac itself (`127.0.0.1`, `localhost`), which a phone cannot use.
+6. After the pairing, the application sends the address and the token to a paired watch
+   over WatchConnectivity; the watch keeps them in its own Keychain and reads the glance
+   from the daemon directly. The widget reads them too, on the iPhone and on the watch.
+
+### The certificate of the daemon
+
+The daemon serves HTTPS from a certificate given in its settings (for example the one
+`tailscale cert` writes for the name of the Mac). Two cases:
+
+- A certificate signed by an authority the phone already knows (a Tailscale certificate,
+  a certificate from a public authority you control): it just works, nothing to install.
+- A certificate you made yourself: send the certificate file to the phone (AirDrop or a
+  file), open it, then in Settings accept the profile in General > VPN & Device
+  Management, and turn on the full trust of its root in Settings > General > About >
+  Certificate Trust Settings.
+
+Without a trusted certificate, the application and the widget read the daemon as
+unreachable: the same words as a machine that is off. Check the certificate first when
+the glance says the daemon cannot be reached.
+
+## What the three targets are
+
+| Target | Platform | What it is |
+| --- | --- | --- |
+| `ThinnyPocket` | iOS 17 and later | The application: the screen of pairing, the glance, the link to the watch. |
+| `ThinnyPocketWidget` | iOS 17 and watchOS 10 | One WidgetKit extension, two destinations: the families of the home screen (`systemSmall`, `systemMedium`) and of the watch (`accessoryCircular`, `accessoryRectangular`, `accessoryInline`, `accessoryCorner`). The timeline asks a new reading every fifteen minutes; a tap opens the application. |
+| `ThinnyPocketWatch` | watchOS 10 and later | The application of the watch: the glance as a list and a control to read it again. |
+
+The sources of `ThinnyPocketCore` are compiled into each target directly (no Swift
+package: none can be built on a machine without Xcode). No target depends on a third
+party.
+
+## Where the secrets and the settings live
+
+- The token of the device lives in the Keychain, readable after the first unlock, under
+  the service `thinnytt.pocket`, keyed by the address of the daemon. The application and
+  the widget extension of a device share it through one group of access, named in their
+  entitlements as `$(AppIdentifierPrefix)com.thinnytt.pocket.shared`; the same group is
+  in the Info.plist files and is read by the code, so automatic signing gives the team
+  its own group without anything written here.
+- The address of the daemon is not a secret. It lives in the shared defaults of the app
+  group `group.com.thinnytt.pocket`, so the widget finds it without asking the
+  application.
+- On the watch, the token lives in the Keychain of the watch, shared with the widget
+  extension of the watch the same way. The watch never receives the token of the iPhone.
+
+## Regenerating the project
+
+```sh
+bash scripts/apple-generate.sh
+```
+
+The script runs `xcodegen generate` in this folder. The project is written to
+`apple/ThinnyTT.xcodeproj`, which git ignores. Edit `apple/project.yml`, not the
+generated project.

@@ -191,6 +191,18 @@ L'agent intégré est celui par défaut. Il lit, écrit et modifie des fichiers,
 - **Les connecteurs.** Discutez par un bot Telegram, lisez une boîte Outlook, envoyez des messages WhatsApp, atteignez Linear, Notion, n8n et Composio, et la passerelle OpenConnector avec 1 788 services et 23 306 actions. Les clés vivent dans le trousseau ou dans un coffre local.
 - **Depuis le téléphone.** L'accès par téléphone se choisit : on appaire un appareil avec un code temporaire à six chiffres et on le révoque quand on veut. L'écouteur intégré parle en HTTP simple, gardez-le sur un réseau auquel vous faites confiance.
 
+### La poche : l'iPhone, le widget et la montre
+
+Le dossier `apple/` tient un client pour la poche : une petite application d'iPhone qui
+s'appaire au démon avec les mêmes six chiffres que l'accès par téléphone, une extension
+de widget qui dessine le relevé sur l'écran d'accueil de l'iPhone et sur les
+complications de l'Apple Watch, et une petite application de montre. Le jeton de
+l'appareil vit dans le trousseau ; le téléphone envoie l'appairage à la montre, et la
+montre lit le relevé elle-même. Le noyau est compilé et testé sur le Mac aujourd'hui ;
+le projet Xcode est écrit par `xcodegen` depuis `apple/project.yml` et se construit
+quand Xcode est installé, ce que seul le propriétaire peut ajouter. Les étapes et l'état
+de ce qui est vérifié sont dans [`apple/README.md`](apple/README.md) (en anglais).
+
 ### Neuf thèmes
 
 Cinq thèmes sombres (sombre, nuit, ardoise, forêt, prune) et quatre clairs (clair, sépia, glacier, menthe). Auto suit l'apparence du Mac.
@@ -218,6 +230,7 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 | 21 décembre | La console dessinée comme une application du Mac. Les sous-agents lus et rangés sous leur session mère. L'inventaire des outils des agents. Les fournisseurs avec leurs logos et les fournisseurs ajoutés à la main. L'ajout d'un projet depuis la vue Projets. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
 | 23 et 24 décembre | Les raccourcis vocaux sans modèle, et l'arrêt d'une série d'actions quand le propriétaire reprend la main. L'adaptateur Codex. Quatorze chibis avec une animation par état. Le guide, l'essai, une voix plus rapide, la page de préparation et le décideur. L'agent intégré et la matrice des capacités. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) à [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
 | 25 décembre | L'agent intégré devient celui par défaut et porte le canal du démon à chaque tour. Le chibi vit tout seul : des gestes et des phrases dans une bulle. L'assistant prend le nom de l'application : il s'appelle Thinny, dans l'interface, le code et les documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32), [#34](https://github.com/CallixteBailly/ThinnyTT/pull/34) |
+| 25 décembre | La poche : le noyau du client d'iPhone et de montre (le relevé, l'appairage, le trousseau) compilé et testé avec `swiftc` (124 vérifications), et le projet Xcode des trois cibles écrit par `xcodegen` sans Xcode. La construction sur un appareil attend Xcode. | `apple/`, `scripts/apple-core-check.sh`, `scripts/apple-generate.sh` |
 
 ## Feuille de route
 
@@ -237,6 +250,7 @@ Sans dates : le projet avance par rounds, chacun livré, vérifié et fusionné.
 - Une couche de découverte des outils à mesure que les serveurs MCP s'accumulent ; les outils de ThinnyTT pour les sessions ZCode.
 - Une leçon écrite depuis un échec vers les compétences apprises.
 - Le retrait du code de la console Expert.
+- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil, puis suivre [la piste Android et Wear OS](docs/superpowers/leads/2026-12-25-android-wear-os.md).
 
 **Plus tard**
 
@@ -308,6 +322,7 @@ Les [recommandations du dépôt](AGENTS.md) tiennent les conventions de code, de
 | `packages/ui/` | La console React, ses composants, ses styles et ses ressources statiques. |
 | `macos/ThinnyShell/` | La coque native en Objective-C, le compagnon de bureau, la voix et la `WKWebView` créée à la demande. |
 | `macos/ThinnyCUA/` | L'aide native du contrôle du Mac. |
+| `apple/` | Le client de la poche pour iOS et watchOS : le noyau testé avec `swiftc`, le projet Xcode décrit par `project.yml`, le widget et l'application de montre. |
 | `skills/` | Les sources de compétences embarquées, avec leurs licences et leur provenance épinglée. |
 | `scripts/` | Les scripts de construction et les outils d'assets. |
 | `tests/` | Les tests d'intégration natifs et de bundle. |
