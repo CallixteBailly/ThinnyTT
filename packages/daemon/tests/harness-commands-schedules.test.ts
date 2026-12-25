@@ -592,7 +592,7 @@ describe("Scheduled tasks", () => {
     const sessions = db.listSessions();
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({ title: "Hourly check", status: "running", agentType: "claude", cwd: folder });
-    expect(adapter.prompts).toEqual([withClosingNote("Run the tests")]);
+    expect(adapter.prompts).toEqual([withClosingNote("Run the tests", { routine: true })]);
     const transcript = withoutSpecialistNotes(db.listMessages(sessions[0]!.id));
     expect(transcript.map((message) => message.role)).toEqual(["system", "user"]);
     expect(transcript[0]?.content).toBe("Scheduled task started: Hourly check");
@@ -602,7 +602,7 @@ describe("Scheduled tasks", () => {
     clock += hour;
     expect(await runner.tick()).toBe(1);
     expect(db.listSessions()).toHaveLength(2);
-    expect(adapter.prompts).toEqual([withClosingNote("Run the tests"), withClosingNote("Run the tests")]);
+    expect(adapter.prompts).toEqual([withClosingNote("Run the tests", { routine: true }), withClosingNote("Run the tests", { routine: true })]);
     adapter.finish("All tests pass");
     await settleTurn();
     adapter.finish("All tests pass");
@@ -653,7 +653,7 @@ describe("Scheduled tasks", () => {
     clock += hour;
     expect(await runner.tick()).toBe(1);
     const session = db.listSessions()[0]!;
-    expect(adapter.prompts).toEqual([withClosingNote("What is the status?")]);
+    expect(adapter.prompts).toEqual([withClosingNote("What is the status?", { routine: true })]);
     expect(db.getSchedule(reuse.id)?.sessionId).toBe(session.id);
 
     // Due again while the previous order is still being handled: skipped.
@@ -670,7 +670,7 @@ describe("Scheduled tasks", () => {
     clock += hour;
     expect(await runner.tick()).toBe(1);
     expect(db.listSessions()).toHaveLength(1);
-    expect(adapter.prompts).toEqual([withClosingNote("What is the status?"), withClosingNote("What is the status?")]);
+    expect(adapter.prompts).toEqual([withClosingNote("What is the status?", { routine: true }), withClosingNote("What is the status?", { routine: true })]);
     expect(db.listMessages(session.id).filter((message) => message.role === "user")).toHaveLength(2);
     adapter.finish("All good");
     await settleTurn();
@@ -747,7 +747,7 @@ describe("Scheduled tasks", () => {
     expect(run.status).toBe(200);
     const runBody = (await run.json()) as { run: { status: string; sessionId: string | null } };
     expect(runBody.run.status).toBe("completed");
-    expect(adapter.prompts).toEqual([withClosingNote("Read the overnight logs")]);
+    expect(adapter.prompts).toEqual([withClosingNote("Read the overnight logs", { routine: true })]);
     const path = `/api/schedules/${schedule.id}`;
 
     const disabled = await help(handle, path, { method: "PATCH", body: JSON.stringify({ enabled: false }) });

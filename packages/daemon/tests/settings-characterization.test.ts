@@ -214,6 +214,11 @@ const CASES: Array<TestCase> = [
   { key: "autoRetryFailedTurns", input: 0, expect: {} },
   { key: "autoRetryFailedTurns", input: true, expect: {} },
   { key: "autoRetryFailedTurns", input: ABSENT, expect: {} },
+  { key: "routineWakes", input: false, expect: {"routineWakes":false} },
+  { key: "routineWakes", input: "off", expect: {} },
+  { key: "routineWakes", input: 0, expect: {} },
+  { key: "routineWakes", input: true, expect: {} },
+  { key: "routineWakes", input: ABSENT, expect: {} },
   { key: "quietHoursEnabled", input: true, expect: {"quietHoursEnabled":true} },
   { key: "quietHoursEnabled", input: "off", expect: {} },
   { key: "quietHoursEnabled", input: 0, expect: {} },
@@ -416,7 +421,7 @@ describe("the settings read and write as they answer today", () => {
 
   test("the table covers every key of ThinnySettings", () => {
     expect(byKey.size).toBe(Object.keys(DEFAULT_SETTINGS).length);
-    expect(CASES.length).toBe(350);
+    expect(CASES.length).toBe(355);
   });
 
   test("a base without a row reads the defaults", () => {

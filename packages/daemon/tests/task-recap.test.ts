@@ -7,7 +7,7 @@ import { summarizeTurnOutput } from "../src/adapters/types";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
-import { CLOSING_NOTE, closesWithReport, withClosingNote } from "../src/task-recap";
+import { CLOSING_NOTE, ROUTINE_NOTE, closesWithReport, withClosingNote } from "../src/task-recap";
 import { withoutSpecialist } from "./support/brief";
 
 describe("The summary of a finished turn", () => {
@@ -117,7 +117,13 @@ describe("The closing note of a task", () => {
     // checked as the last words of the order, not against the bare order.
     const sent = withoutSpecialist(claude.opts[0]?.prompt ?? "");
     expect(sent.startsWith("Résume mes mails dans Outlook")).toBe(true);
-    expect(sent.endsWith(CLOSING_NOTE)).toBe(true);
+    expect(sent.endsWith(CLOSING_NOTE + ROUTINE_NOTE)).toBe(true);
+    // The rest of the note, for a task whose page follows its runs, asks when work is left running
+    // and what would improve the task: a proposal is validated on the page, never applied as it came.
+    expect(ROUTINE_NOTE.indexOf("language is `pending`")).toBeLessThan(ROUTINE_NOTE.indexOf("language is `proposals`"));
+    expect(ROUTINE_NOTE).toContain("validates or refuses");
+    expect(ROUTINE_NOTE).not.toContain("\u2014");
+    expect(withClosingNote("Fais ceci")).toBe(`Fais ceci${CLOSING_NOTE}`);
     // The note asks for a page of HTML written for the order, built from the vocabulary of the app,
     // then for the recap.
     expect(CLOSING_NOTE.indexOf("language is `report`")).toBeLessThan(CLOSING_NOTE.indexOf("language is `recap`"));

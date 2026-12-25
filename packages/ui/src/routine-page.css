@@ -1,0 +1,373 @@
+/* ============ The page of a scheduled task ============ */
+
+/* The page reads in the column of a report page, a little wider than the sheet: the page of a
+   run holds tables. It reuses the column, the openers, the annexes and the foot of a report. */
+.report.is-routine {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.routine-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.routine-kicker {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--console-text-faint);
+}
+
+/* The state of the task, then its last run and its next one, on as few lines as they need */
+.routine-state {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+/* The mark of a state is a circle of 16, as the checklist of the console draws it: an open ring
+   while it waits or has nothing to say, filled while it runs, filled and ticked once it is done,
+   red once it failed. The colour stays in the mark: the ring is drawn inside the circle. */
+.routine-mark {
+  position: relative;
+  flex: none;
+  width: var(--sp-4);
+  height: var(--sp-4);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--console-line-strong);
+}
+
+.routine-mark.is-waiting {
+  box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+}
+
+.routine-mark.is-running {
+  box-shadow: none;
+  background: var(--signal-yellow);
+}
+
+.routine-mark.is-completed {
+  box-shadow: none;
+  background: var(--signal-green);
+}
+
+.routine-mark.is-completed::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 4.5px;
+  width: 4px;
+  height: 8px;
+  border-right: 2px solid var(--on-yellow);
+  border-bottom: 2px solid var(--on-yellow);
+  transform: rotate(45deg);
+}
+
+.routine-mark.is-error {
+  box-shadow: none;
+  background: var(--signal-red);
+}
+
+/* The figures of the task: cells parted by hairlines, no boxes, as the facts of a report */
+.routine-figures {
+  margin: var(--sp-2) 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.routine-figure {
+  min-width: 0;
+  padding: 0 var(--sp-4);
+  border-left: 1px solid var(--console-line);
+}
+
+.routine-figure:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.routine-figure dt {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--console-text-faint);
+}
+
+.routine-figure dd {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+/* The file of the page on the disk, and the two ways to show it. Both stay visible at rest. */
+.routine-file {
+  margin-top: var(--sp-2);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--console-text-faint);
+}
+
+/* A path is typed text: the fixed face, and an ellipsis rather than a wrap */
+.routine-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+.routine-file-actions {
+  flex: none;
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* Every part of the page that follows the head: a section with its opener, spaced as a report */
+.routine-section {
+  margin-top: var(--sp-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.routine-note,
+.routine-text {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+}
+
+.routine-note {
+  color: var(--console-text-muted);
+}
+
+.routine-meta {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--console-text-faint);
+}
+
+/* The words of an agent, kept as it wrote them: line by line, never read as Markdown */
+.routine-answer {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--console-text-muted);
+}
+
+.routine-reason {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  color: var(--console-text-muted);
+}
+
+.routine-reason.is-bad {
+  color: var(--signal-red-text);
+}
+
+/* ============ The history of the runs: one inset card, its rows parted by hairlines ============ */
+
+.routine-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--mac-card);
+  border-radius: var(--radius-lg);
+}
+
+.routine-history > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.routine-history > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--sp-4);
+  left: var(--sp-4);
+  height: 1px;
+  background: var(--console-line);
+}
+
+/* A row is a button the width of the card: it shows the page of its run in the column. The
+   pointer changes its ground only; nothing lifts and no border appears. */
+.routine-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border: 0;
+  background: transparent;
+  color: var(--console-text);
+  font: inherit;
+  text-align: left;
+  transition: background var(--speed) var(--ease);
+}
+
+.routine-row:hover {
+  background: var(--mac-row-hover);
+}
+
+.routine-history > li.is-on .routine-row {
+  background: var(--mac-row-on);
+}
+
+.routine-row:focus-visible {
+  outline: 2px solid var(--console-line-strong);
+  outline-offset: -2px;
+}
+
+.routine-row .routine-mark {
+  align-self: center;
+}
+
+.routine-when {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--console-text-faint);
+}
+
+.routine-outcome {
+  flex: none;
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+/* A title longer than the row is cut with an ellipsis; its whole text stays under the pointer */
+.routine-line-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+}
+
+.routine-history > li > .mini-btn {
+  flex: none;
+  margin-right: var(--sp-4);
+}
+
+/* ============ The proposals: one inset card each ============ */
+
+.routine-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.routine-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--mac-card);
+  border-radius: var(--radius-lg);
+}
+
+.routine-card-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.routine-criteria {
+  margin: 0;
+  padding: 0 0 0 var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+}
+
+/* A command is typed text: the fixed face, on the ground of a field */
+.routine-command {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--console-well);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The lines of a difference: the ones added read in the green of a mark, the ones removed in the
+   red of a text, struck through */
+.routine-changes {
+  margin: 0;
+  padding: 0 0 0 var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.routine-changes.is-added li {
+  color: var(--mark-green);
+}
+
+.routine-changes.is-removed li {
+  color: var(--signal-red-text);
+  text-decoration: line-through;
+}
+
+/* Validate and Refuse stand side by side, visible at rest, on every proposal that waits */
+.routine-decide {
+  margin-top: var(--sp-2);
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* Under 720 px of page: the figures in two columns, and the title of a run under its own line */
+@container session (max-width: 719px) {
+  .routine-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--sp-4);
+  }
+
+  .routine-figure {
+    padding: 0;
+    border-left: 0;
+  }
+
+  .routine-figure:nth-child(even) {
+    padding-left: var(--sp-4);
+    border-left: 1px solid var(--console-line);
+  }
+
+  .routine-row {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  .routine-line-text {
+    flex-basis: 100%;
+    padding-left: calc(var(--sp-4) + var(--sp-2));
+  }
+}

@@ -50,6 +50,8 @@ export interface SchedulesPanelProps {
   sessions?: UiSession[];
   /** Opens a session on its report; the time of a launch opens the run of that launch. */
   onOpenSession?: (sessionId: string, launchedAt?: string) => void;
+  /** Opens the page of a task: the session of its last run, on its report tab. */
+  onOpenPage?: (scheduleId: string) => void;
   /** The project picked in the rail, when there is one: the creation form opens on it. */
   railProjectId?: string | null;
   /** Suggested schedule ideas (curated, project-aware, conversation-mined). */
@@ -134,6 +136,8 @@ interface ScheduleRowProps {
   /** The session of the last run, when it is still listed. */
   lastSession?: UiSession;
   onOpenSession?: (sessionId: string, launchedAt?: string) => void;
+  /** Opens the page of the task in the session of its last run. */
+  onOpenPage?: (scheduleId: string) => void;
 }
 
 const ScheduleRow: React.FC<ScheduleRowProps> = ({
@@ -144,6 +148,7 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
   onEdit,
   lastSession,
   onOpenSession,
+  onOpenPage,
 }) => {
   const t = useT();
   const lang = useLang();
@@ -226,6 +231,18 @@ const ScheduleRow: React.FC<ScheduleRowProps> = ({
         )}
       </div>
       <div className="sched-actions">
+        {/* The page of the task leads the actions: it is what the task produces. A task that never
+            reached a session has none to open there, and its button stays off. */}
+        {onOpenPage && (
+          <button
+            type="button"
+            className="mini-btn"
+            disabled={!schedule.lastSessionId && !schedule.sessionId}
+            onClick={() => onOpenPage(schedule.id)}
+          >
+            {t("routinePageTab")}
+          </button>
+        )}
         <button
           type="button"
           /* The action that restarts a paused routine is the one that moves things forward: the go fill, as on an idea card */
@@ -296,6 +313,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   onError,
   sessions,
   onOpenSession,
+  onOpenPage,
   railProjectId,
   ideas = [],
   prefill = null,
@@ -561,6 +579,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
               onEdit={startEditing}
               lastSession={sessions?.find((item) => item.id === schedule.lastSessionId)}
               onOpenSession={onOpenSession}
+              onOpenPage={onOpenPage}
             />
           ))
         )}

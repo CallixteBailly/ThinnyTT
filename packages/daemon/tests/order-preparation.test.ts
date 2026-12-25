@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startQuietServer, type QuietServer } from "./support/quietServer";
-import { CLOSING_NOTE } from "../src/task-recap";
+import { CLOSING_NOTE, ROUTINE_NOTE } from "../src/task-recap";
 
 let server: QuietServer;
 const dirs: string[] = [];
@@ -78,8 +78,9 @@ describe("one preparation of the order", () => {
     const scheduledRun = quiet.adapters.claude!.turns.at(-1)!.prompt;
     const runPreview = quiet.orchestrator.previewOrder(project.id, { order: ORDER, sessionId: sessionId! })!;
     expect(runPreview.prompt).toBe(scheduledRun);
-    expect(scheduledRun.endsWith(CLOSING_NOTE)).toBe(true);
-    expect(runPreview.prompt.endsWith(CLOSING_NOTE)).toBe(true);
+    // The order of a scheduled task closes with the note of a report, then with the note of a routine.
+    expect(scheduledRun.endsWith(CLOSING_NOTE + ROUTINE_NOTE)).toBe(true);
+    expect(runPreview.prompt.endsWith(CLOSING_NOTE + ROUTINE_NOTE)).toBe(true);
 
     // A typed follow-up on the session of the task keeps its direct answer: the recap is on for
     // the order the task launched, never for a conversation.

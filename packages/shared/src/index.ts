@@ -1,4 +1,5 @@
 import { splitTaskOutput } from "./report";
+import type { RoutinePending, RoutineRunEnd } from "./routine";
 
 import type { StageModels, TurnModel } from "./stages";
 import type { WorkStage } from "./actions";
@@ -21,9 +22,13 @@ export {
   reportText,
   reportTitle,
   sanitizeReportHtml,
+  splitClosingBlocks,
   splitTaskOutput,
 } from "./report";
-export type { TaskOutput } from "./report";
+export type { ClosingBlockKind, ClosingBlocks, ClosingOutput, TaskOutput } from "./report";
+
+// The page of a scheduled task: one model for its file on the disk and for the console.
+export * from "./routine";
 
 // What the console shows carries no emoji: prose and Markdown are freed of them, code is kept.
 export { withoutEmoji, withoutEmojiMarkdown } from "./emoji";
@@ -2132,10 +2137,29 @@ export interface ScheduleRun {
   scheduledFor: string;
   sessionId: string | null;
   status: ScheduleRunStatus;
-  /** Set when the run was not delivered because its occurrence fell out of the catch-up window. */
-  reason?: "missed";
+  /**
+   * Set when the run was not delivered because its occurrence fell out of the catch-up window, or
+   * `manual` for an entry born of an order typed in the session of the task.
+   */
+  reason?: "missed" | "manual";
   error: string | null;
   createdAt: string;
+  /** When the order of the run ended, once it did. */
+  endedAt?: string | null;
+  /** How the order ended, once its turn is over. */
+  end?: RoutineRunEnd | null;
+  /** The page the agent wrote for this run, rebuilt from the allowlist. Null when it wrote none. */
+  reportHtml?: string | null;
+  /** The recap the agent wrote for this run. Null when it wrote none. */
+  recap?: string | null;
+  /** The words of its answer without its blocks, kept when the run wrote no page. */
+  answer?: string | null;
+  /** The work its agent left running when it ended, when it said so. */
+  pending?: RoutinePending | null;
+  /** Wake orders ThinnyTT already sent for this run. */
+  wakes?: number;
+  /** True when the answer of the run repeated the one of the run before. */
+  unchanged?: boolean;
 }
 
 export interface ScheduleRecord {
@@ -2200,7 +2224,8 @@ export interface SlimeRoutineItem {
 /**
  * How the last run of a scheduled task ended, as a reader sees it. A run is recorded as delivered
  * long before its order is done, so the session of the run has the last word: still working,
- * waiting for a permission, failed, or finished.
+ * waiting for a permission, failed, or finished. The end of its order, once kept on the run, comes
+ * first for a failure: the session may have run other orders since.
  */
 export function routineRunOutcome(
   run: ScheduleRun,
@@ -2210,6 +2235,7 @@ export function routineRunOutcome(
     if (run.reason === "missed") return "missed";
     return run.status === "failed" ? "failed" : "skipped";
   }
+  if (run.end === "failed" || run.end === "cancelled") return "failed";
   switch (session?.status) {
     case "running":
       return "running";
@@ -2545,6 +2571,12 @@ export interface ThinnySettings {
    * plan was reached. Never for a scheduled task or a mission.
    */
   autoRetryFailedTurns: boolean;
+  /**
+   * Whether ThinnyTT wakes a scheduled task whose turn left work running in the background, and
+   * one whose first turn wrote no page, to ask for the page of its run. On unless the owner
+   * switched it off; the page of a run can still be asked for by hand.
+   */
+  routineWakes: boolean;
   /** Layout of the dashboard centre in Expert mode. */
   dashboardTheme: DashboardTheme;
   /** Workspace experience mode: playful chat-first Simple mode, or full Expert orchestrator console. */
@@ -3170,6 +3202,8 @@ export type ServerEvent =
   | { type: "session.goal.updated"; payload: { sessionId: string; goal: SessionGoal | null } }
   | { type: "schedule.updated"; payload: ScheduleRecord }
   | { type: "schedule.deleted"; payload: { id: string } }
+  /** The page of a scheduled task was written again: a run ended, a proposal was decided. */
+  | { type: "schedule.page.updated"; payload: { scheduleId: string } }
   | { type: "approval.created"; payload: ApprovalRequest }
   | { type: "approval.resolved"; payload: ApprovalRequest }
   | { type: "assistant.message"; payload: AssistantMessage }
@@ -4060,6 +4094,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   turnIdleTimeoutMinutes: 15,
   hooksEnabled: true,
   autoRetryFailedTurns: true,
+  routineWakes: true,
   dashboardTheme: "simple",
   experienceMode: "simple",
   colorScheme: "auto",

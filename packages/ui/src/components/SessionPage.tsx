@@ -5,6 +5,7 @@ import {
   isReadOnlyAgent,
   isSessionVisibleInSlime,
   plainExcerpt,
+  routineEntryOfTurn,
   type ApprovalRequest,
   type ScheduleRecord,
   type SessionGoal,
@@ -18,6 +19,7 @@ import { AGENT_LABELS } from "../projectUtils";
 import { failureLine } from "../failureLine";
 import { STATUS_LABELS, useLang, useT } from "../i18n";
 import { ntr } from "../nodStrings";
+import type { RoutinePageHost } from "../useRoutinePage";
 import { IconArrowDown, IconChevronLeft } from "./Icons";
 import { Chibi } from "./Chibi";
 import { ApprovalCard } from "./ApprovalCard";
@@ -26,6 +28,7 @@ import { ContextView } from "./chat/ContextView";
 import { Deliverables, deliverablesOf } from "./chat/Deliverables";
 import { ComposerSkills, FollowUpComposer, type ComposerStage } from "./chat/FollowUpComposer";
 import { ReportView } from "./ReportView";
+import { RoutinePage } from "./RoutinePage";
 import { TasksView } from "./chat/TasksView";
 import { TranscriptView } from "./chat/TranscriptView";
 import { buildTranscript, formatClock, formatDay, isSameDay } from "./chat/transcript";
@@ -81,6 +84,13 @@ export interface SessionPageProps {
    * task: the report then shows the run of that launch. Null shows the latest run.
    */
   reportAt?: string | null;
+  /**
+   * The page of that scheduled task, as its file on the disk reads. Given with a task, the report
+   * tab is that page: the page of its last run, what changed, its history and its proposals.
+   */
+  routine?: RoutinePageHost | null;
+  /** True when the reader asked for the report tab of this session: it opens on it. */
+  openOnReport?: boolean;
   onCancelSession: (sessionId: string) => void | Promise<void>;
   onRetrySession: (sessionId: string) => void | Promise<void>;
   onCloseSession: (sessionId: string) => void | Promise<void>;
@@ -189,6 +199,8 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   onOpenProject,
   schedule = null,
   reportAt = null,
+  routine = null,
+  openOnReport = false,
   onCancelSession,
   onRetrySession,
   onCloseSession,
@@ -237,15 +249,30 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   const shownIndex = chosenRun >= 0 && chosenRun < runs.length ? chosenRun : runs.length - 1;
   const shownRun = runs.length > 0 ? runs[shownIndex] : undefined;
 
+  // The session belongs to a scheduled task whose page is read, or on its way: the report tab is
+  // the page of the task. A page the daemon did not answer leaves the report of the turn.
+  const routinePage = schedule !== null && routine !== null && (routine.model !== null || routine.error === null) ? routine : null;
+  // A launch of the task asked for the run of that launch: that run shows in its history.
+  const routineAsked = routinePage?.model
+    ? (routinePage.model.entries.find((entry) => entry.launchedAt === reportAt) ?? null)
+    : null;
+  useEffect(() => {
+    if (routinePage && routineAsked !== null && routinePage.pickedId === null) routinePage.pick(routineAsked.id);
+  }, [routinePage, routineAsked]);
+
   // The record says that its last turn carried a recap before the messages come: the report
   // opens on the first frame, without a flash of an empty thread while they load.
   const reportExpected = Boolean(session?.recapAt) && !noRecap;
-  const hasReport = runs.length > 0 || (reportExpected && messages.length === 0);
-  // The tab opens by itself when the last turn carried something, or when a launch asked for its run.
-  const opensOnReport =
-    (shownRun !== undefined && shownRun.turnIndex === turns.length - 1) ||
-    askedRun >= 0 ||
-    (reportExpected && messages.length === 0);
+  const hasReport = routinePage !== null || runs.length > 0 || (reportExpected && messages.length === 0);
+  // The tab opens by itself when the last turn carried something, when a launch asked for its run,
+  // or when the task has a page or the words of its last answer.
+  const turnOpens = (shownRun !== undefined && shownRun.turnIndex === turns.length - 1) || askedRun >= 0 || (reportExpected && messages.length === 0);
+  const routineOpens =
+    openOnReport ||
+    routineAsked !== null ||
+    (routinePage?.model?.current ?? null) !== null ||
+    (routinePage?.model?.latestAnswer ?? null) !== null;
+  const opensOnReport = routinePage ? routineOpens : turnOpens;
 
   // The report is the first tab: it opens by itself when the session carries one, and `tabAuto`
   // lets a recap that arrives later do the same until the reader chooses a tab.
@@ -305,13 +332,13 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   }, [tab, pinned, turns, session?.id, session?.status]);
 
   // The report opens at its top: the transcript left the body scrolled to the bottom, and another
-  // run of the session may have left it further down.
+  // run of the session, or of its task, may have left it further down.
   useEffect(() => {
     if (tab !== "recap") return;
     const element = bodyRef.current;
     if (!element) return;
     element.scrollTop = 0;
-  }, [tab, session?.id, shownIndex]);
+  }, [tab, session?.id, shownIndex, routinePage?.pickedId]);
 
   // Content that grows after it was drawn (the Markdown engine arriving, a group opening) must
   // not pull the reader away from the bottom they were following.
@@ -335,8 +362,20 @@ export const SessionPage: React.FC<SessionPageProps> = ({
       },
       onLoadSpill: session && onLoadSpill ? (spillId) => onLoadSpill(session.id, spillId) : undefined,
       // The card of a turn opens the page that turn wrote, be it the last run or an earlier one.
-      // Only a turn of `reportTurnIds` carries the card.
+      // Only a turn of `reportTurnIds` carries the card. On the page of a scheduled task, the
+      // turn shows the run whose order opened it.
       onOpenTurnReport: (turnId) => {
+        if (routinePage) {
+          const turn = turns.find((entry) => entry.id === turnId);
+          const run = routineEntryOfTurn(routinePage.model?.entries ?? [], {
+            startedAt: turn?.createdAt,
+            endedAt: turn && "endedAt" in turn ? turn.endedAt : null,
+          });
+          routinePage.pick(run?.id ?? null);
+          setTabAuto(false);
+          setTab("recap");
+          return;
+        }
         const index = runs.findIndex((run) => run.turnId === turnId);
         if (index < 0) return;
         setPick({ sessionId: session?.id, at: reportAt, index });
@@ -346,7 +385,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
       // The card of a call that launched a subagent opens the page of that subagent.
       onOpenSession,
     }),
-    [session, onRevealPath, onLoadSpill, runs, reportAt, onOpenSession]
+    [session, onRevealPath, onLoadSpill, runs, reportAt, onOpenSession, routinePage, turns]
   );
 
   const goalAction = (action: GoalAction) => {
@@ -573,7 +612,25 @@ export const SessionPage: React.FC<SessionPageProps> = ({
             }
           >
             {tab === "recap" ? (
-              shownRun ? (
+              routinePage ? (
+                // Keyed by task: a page never lingers over the facts of another one.
+                routinePage.model ? (
+                  <RoutinePage
+                    key={schedule?.id ?? "routine"}
+                    host={routinePage}
+                    model={routinePage.model}
+                    error={routinePage.error}
+                    sessionId={session.id}
+                    onOpenSession={onOpenSession}
+                    onSeeDetail={() => setTab("transcript")}
+                  />
+                ) : (
+                  // The page of the task is on its way.
+                  <div className="session-col">
+                    <p className="inspector-empty-note">{t("loadingDiff")}</p>
+                  </div>
+                )
+              ) : shownRun ? (
                 // Keyed by session: a page never lingers over the facts of the next session.
                 <ReportView
                   key={session.id}

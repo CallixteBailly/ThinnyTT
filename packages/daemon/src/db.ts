@@ -46,6 +46,12 @@ import {
   type ProjectRecord,
   type ProjectSkillScope,
   type ResolvedLanguage,
+  type RoutinePending,
+  type RoutineProposal,
+  type RoutineProposalDraft,
+  type RoutineProposalPatch,
+  type RoutineProposalState,
+  type RoutineRunEnd,
   type RuleCategory,
   type ScheduleRecord,
   type ScheduleRun,
@@ -279,6 +285,38 @@ interface ScheduleRunRow {
   reason: string | null;
   error: string | null;
   created_at: string;
+  ended_at?: string | null;
+  end?: string | null;
+  report_html?: string | null;
+  recap?: string | null;
+  answer?: string | null;
+  pending_json?: string | null;
+  wakes?: number | null;
+  unchanged?: number | null;
+}
+
+interface ScheduleProposalRow {
+  id: string;
+  schedule_id: string;
+  run_id: string | null;
+  source: string;
+  title: string;
+  why: string;
+  order_text: string;
+  acceptance_json: string;
+  verify_command: string | null;
+  patch_json: string | null;
+  state: string;
+  session_id: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface RoutineWakeRow {
+  schedule_id: string;
+  run_id: string;
+  session_id: string;
+  at: string;
 }
 
 interface AssistantFactRow {
@@ -695,16 +733,57 @@ function mapScheduleRow(row: ScheduleRow): ScheduleRecord {
   };
 }
 
+/** Reads a column of JSON kept on a run or a proposal: null when it is empty or cannot be read. */
+function readJson<T>(text: string | null | undefined): T | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+function mapScheduleProposalRow(row: ScheduleProposalRow): RoutineProposal {
+  const acceptance = readJson<unknown>(row.acceptance_json);
+  const patch = readJson<RoutineProposalPatch>(row.patch_json);
+  return {
+    id: row.id,
+    scheduleId: row.schedule_id,
+    runId: row.run_id,
+    source: row.source === "daemon" ? "daemon" : "agent",
+    title: row.title,
+    why: row.why,
+    order: row.order_text,
+    acceptance: Array.isArray(acceptance) ? acceptance.filter((item): item is string => typeof item === "string") : [],
+    verifyCommand: row.verify_command,
+    patch: patch && typeof patch === "object" ? patch : null,
+    state: row.state as RoutineProposalState,
+    sessionId: row.session_id,
+    createdAt: row.created_at,
+    decidedAt: row.decided_at,
+  };
+}
+
 function mapScheduleRunRow(row: ScheduleRunRow): ScheduleRun {
+  const wakes = row.wakes ?? 0;
+  const pending = readJson<RoutinePending>(row.pending_json);
   return {
     id: row.id,
     scheduleId: row.schedule_id,
     scheduledFor: row.scheduled_for,
     sessionId: row.session_id,
     status: row.status as ScheduleRunStatus,
-    ...(row.reason === "missed" ? { reason: "missed" as const } : {}),
+    ...(row.reason === "missed" ? { reason: "missed" as const } : row.reason === "manual" ? { reason: "manual" as const } : {}),
     error: row.error,
     createdAt: row.created_at,
+    ...(row.ended_at ? { endedAt: row.ended_at } : {}),
+    ...(row.end ? { end: row.end as RoutineRunEnd } : {}),
+    ...(row.report_html ? { reportHtml: row.report_html } : {}),
+    ...(row.recap ? { recap: row.recap } : {}),
+    ...(row.answer ? { answer: row.answer } : {}),
+    ...(pending ? { pending } : {}),
+    ...(wakes > 0 ? { wakes } : {}),
+    ...(row.unchanged === 1 ? { unchanged: true } : {}),
   };
 }
 
@@ -889,6 +968,9 @@ const DISCOVERED_ACTIVE_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 /** Runs kept per schedule. */
 export const SCHEDULE_RUNS_KEPT = 20;
+
+/** How long after the row of a run its own order may have been stored, for a run read late. */
+const OWN_ORDER_DELAY_MS = 2 * 60 * 1000;
 
 /** Case folded and without diacritics, so "Resume" and "résumé" compare equal. */
 export function foldSearchText(text: string): string {
@@ -1315,6 +1397,36 @@ export class ThinnyDatabase {
       CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule
         ON schedule_runs (schedule_id, created_at DESC);
 
+      CREATE TABLE IF NOT EXISTS schedule_proposals (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+        run_id TEXT,
+        source TEXT NOT NULL,
+        title TEXT NOT NULL,
+        why TEXT NOT NULL DEFAULT '',
+        order_text TEXT NOT NULL DEFAULT '',
+        acceptance_json TEXT NOT NULL DEFAULT '[]',
+        verify_command TEXT,
+        patch_json TEXT,
+        state TEXT NOT NULL,
+        session_id TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_schedule_proposals_schedule
+        ON schedule_proposals (schedule_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS routine_wakes (
+        run_id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_routine_wakes_schedule
+        ON routine_wakes (schedule_id);
+
       CREATE TABLE IF NOT EXISTS schema_flags (
         flag TEXT PRIMARY KEY
       );
@@ -1529,6 +1641,14 @@ export class ThinnyDatabase {
       "ALTER TABLE sessions ADD COLUMN specialist_id TEXT",
       "ALTER TABLE sessions ADD COLUMN diagnosis_json TEXT",
       "ALTER TABLE sessions ADD COLUMN title_source TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN ended_at TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN end TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN report_html TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN recap TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN answer TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN pending_json TEXT",
+      "ALTER TABLE schedule_runs ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE schedule_runs ADD COLUMN unchanged INTEGER NOT NULL DEFAULT 0",
     ];
     for (const sql of sessionMigrations) {
       try {
@@ -3979,10 +4099,10 @@ export class ThinnyDatabase {
     return this.db.query("DELETE FROM schedules WHERE id = ?").run(id).changes > 0;
   }
 
-  /** Newest first. */
+  /** Newest first; two runs of the same instant read by the order they came. */
   public listScheduleRuns(scheduleId: string, limit = SCHEDULE_RUNS_KEPT): ScheduleRun[] {
     return this.db
-      .query<ScheduleRunRow, [string, number]>("SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC LIMIT ?")
+      .query<ScheduleRunRow, [string, number]>("SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
       .all(scheduleId, limit)
       .map(mapScheduleRunRow);
   }
@@ -3991,10 +4111,249 @@ export class ThinnyDatabase {
     this.db
       .query("INSERT INTO schedule_runs (id, schedule_id, scheduled_for, session_id, status, reason, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(run.id, run.scheduleId, run.scheduledFor, run.sessionId, run.status, run.reason ?? null, run.error, run.createdAt);
-    // Keep the history of each schedule bounded.
+    // Keep the history of each schedule bounded; two runs of the same instant are kept by the order they came.
     this.db
-      .query("DELETE FROM schedule_runs WHERE schedule_id = ? AND id NOT IN (SELECT id FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC LIMIT ?)")
+      .query("DELETE FROM schedule_runs WHERE schedule_id = ? AND id NOT IN (SELECT id FROM schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)")
       .run(run.scheduleId, run.scheduleId, SCHEDULE_RUNS_KEPT);
+  }
+
+  public getScheduleRun(runId: string): ScheduleRun | null {
+    const row = this.db.query<ScheduleRunRow, [string]>("SELECT * FROM schedule_runs WHERE id = ?").get(runId);
+    return row ? mapScheduleRunRow(row) : null;
+  }
+
+  /** How the order of a run ended, kept on the run once its turn is over. False when the run is gone. */
+  public setScheduleRunEnd(
+    runId: string,
+    end: {
+      endedAt: string;
+      end: RoutineRunEnd;
+      reportHtml: string | null;
+      recap: string | null;
+      answer: string | null;
+      pending: RoutinePending | null;
+      unchanged: boolean;
+      error?: string | null;
+      /** How many wakes the run was sent, when that is known as it is read. */
+      wakes?: number;
+    }
+  ): boolean {
+    return (
+      this.db
+        .query(
+          "UPDATE schedule_runs SET ended_at = ?, end = ?, report_html = ?, recap = ?, answer = ?, pending_json = ?, unchanged = ?, wakes = COALESCE(?, wakes), error = COALESCE(?, error) WHERE id = ?"
+        )
+        .run(
+          end.endedAt,
+          end.end,
+          end.reportHtml,
+          end.recap,
+          end.answer,
+          end.pending ? JSON.stringify(end.pending) : null,
+          end.unchanged ? 1 : 0,
+          end.wakes ?? null,
+          end.error ?? null,
+          runId
+        ).changes > 0
+    );
+  }
+
+  /**
+   * The newest run of a schedule whose order a turn of the given session may still end: delivered,
+   * and not over, or left waiting for work it left running, or ended without its page.
+   */
+  public latestOpenScheduleRun(scheduleId: string, sessionId: string): ScheduleRun | null {
+    const row = this.db
+      .query<ScheduleRunRow, [string, string]>(
+        "SELECT * FROM schedule_runs WHERE schedule_id = ? AND session_id = ? AND status = 'completed' AND (end IS NULL OR end IN ('pending', 'silent', 'unfinished')) ORDER BY created_at DESC, rowid DESC LIMIT 1"
+      )
+      .get(scheduleId, sessionId);
+    return row ? mapScheduleRunRow(row) : null;
+  }
+
+  /** Moves a run from an end that still waited to a final one, and says why. False when the run is gone. */
+  public setScheduleRunEndState(runId: string, end: RoutineRunEnd, error: string | null): boolean {
+    return this.db.query("UPDATE schedule_runs SET end = ?, error = ? WHERE id = ?").run(end, error, runId).changes > 0;
+  }
+
+  /** The newest run of a schedule delivered to the given session, ended or not. */
+  public latestScheduleRunOfSession(scheduleId: string, sessionId: string): ScheduleRun | null {
+    const row = this.db
+      .query<ScheduleRunRow, [string, string]>(
+        "SELECT * FROM schedule_runs WHERE schedule_id = ? AND session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
+      )
+      .get(scheduleId, sessionId);
+    return row ? mapScheduleRunRow(row) : null;
+  }
+
+  /** The runs delivered before their end was read: their turn is over, but nothing says how it ended. */
+  public scheduleRunsWithoutEnd(): ScheduleRun[] {
+    return this.db
+      .query<ScheduleRunRow, []>("SELECT * FROM schedule_runs WHERE status = 'completed' AND end IS NULL ORDER BY created_at ASC")
+      .all()
+      .map(mapScheduleRunRow);
+  }
+
+  /** Counts one wake sent for a run. Answers how many were sent since the run was launched. */
+  public addScheduleRunWake(runId: string): number {
+    this.db.query("UPDATE schedule_runs SET wakes = wakes + 1 WHERE id = ?").run(runId);
+    return this.db.query<{ wakes: number }, [string]>("SELECT wakes FROM schedule_runs WHERE id = ?").get(runId)?.wakes ?? 0;
+  }
+
+  /**
+   * The last answer the agent wrote in a session from a time on, and before a time when one is
+   * given. Null without one.
+   */
+  public answerSince(
+    sessionId: string,
+    fromIso: string,
+    beforeIso: string | null = null
+  ): { content: string; createdAt: string } | null {
+    const row = this.db
+      .query<{ content: string; created_at: string }, [string, string, string | null, string | null]>(
+        "SELECT content, created_at FROM messages WHERE session_id = ? AND role = 'assistant' AND (kind IS NULL OR kind = 'text') AND created_at >= ? AND (? IS NULL OR created_at < ?) ORDER BY created_at DESC, rowid DESC LIMIT 1"
+      )
+      .get(sessionId, fromIso, beforeIso, beforeIso);
+    return row ? { content: row.content, createdAt: row.created_at } : null;
+  }
+
+  /**
+   * The stretch of the transcript where the answer of a run delivered before its end was kept
+   * stands: from the order that started it until the next order sent to the session. The row of a
+   * run carries the time of its tick, a moment before its order is stored (from a few
+   * milliseconds to a few seconds on a real base), so the order of the run is the first one
+   * stored at or after that time when it came soon; an order that came much later belongs to
+   * another run and only ends the stretch.
+   */
+  public legacyRunWindow(sessionId: string, createdAt: string): { from: string; before: string | null } {
+    const own = this.db
+      .query<{ rowid: number; created_at: string }, [string, string]>(
+        "SELECT rowid, created_at FROM messages WHERE session_id = ? AND role = 'user' AND created_at >= ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+      )
+      .get(sessionId, createdAt);
+    if (!own) return { from: createdAt, before: null };
+    if (Date.parse(own.created_at) - Date.parse(createdAt) > OWN_ORDER_DELAY_MS) {
+      return { from: createdAt, before: own.created_at };
+    }
+    const next = this.db
+      .query<{ created_at: string }, [string, number]>(
+        "SELECT created_at FROM messages WHERE session_id = ? AND role = 'user' AND rowid > ? ORDER BY created_at ASC, rowid ASC LIMIT 1"
+      )
+      .get(sessionId, own.rowid);
+    return { from: own.created_at, before: next?.created_at ?? null };
+  }
+
+  // The page of a scheduled task
+
+  public listScheduleProposals(scheduleId: string): RoutineProposal[] {
+    return this.db
+      .query<ScheduleProposalRow, [string]>("SELECT * FROM schedule_proposals WHERE schedule_id = ? ORDER BY created_at ASC, rowid ASC")
+      .all(scheduleId)
+      .map(mapScheduleProposalRow);
+  }
+
+  public getScheduleProposal(id: string): RoutineProposal | null {
+    const row = this.db.query<ScheduleProposalRow, [string]>("SELECT * FROM schedule_proposals WHERE id = ?").get(id);
+    return row ? mapScheduleProposalRow(row) : null;
+  }
+
+  public addScheduleProposal(
+    input: RoutineProposalDraft & {
+      scheduleId: string;
+      runId: string | null;
+      source: RoutineProposal["source"];
+      createdAt: string;
+      id?: string;
+    }
+  ): RoutineProposal {
+    const proposal: RoutineProposal = {
+      id: input.id ?? crypto.randomUUID(),
+      scheduleId: input.scheduleId,
+      source: input.source,
+      runId: input.runId,
+      title: input.title,
+      why: input.why,
+      order: input.order,
+      acceptance: input.acceptance,
+      verifyCommand: input.verifyCommand,
+      patch: input.patch,
+      state: "proposed",
+      sessionId: null,
+      createdAt: input.createdAt,
+      decidedAt: null,
+    };
+    this.db
+      .query(
+        "INSERT INTO schedule_proposals (id, schedule_id, run_id, source, title, why, order_text, acceptance_json, verify_command, patch_json, state, session_id, created_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .run(
+        proposal.id,
+        proposal.scheduleId,
+        proposal.runId,
+        proposal.source,
+        proposal.title,
+        proposal.why,
+        proposal.order,
+        JSON.stringify(proposal.acceptance),
+        proposal.verifyCommand,
+        proposal.patch ? JSON.stringify(proposal.patch) : null,
+        proposal.state,
+        proposal.sessionId,
+        proposal.createdAt,
+        proposal.decidedAt
+      );
+    return proposal;
+  }
+
+  /** Moves a proposal to a state: the session that builds it and when it was decided go with it. */
+  public updateScheduleProposal(
+    id: string,
+    patch: { state: RoutineProposalState; sessionId?: string | null; decidedAt?: string | null }
+  ): boolean {
+    return (
+      this.db
+        .query("UPDATE schedule_proposals SET state = ?, session_id = COALESCE(?, session_id), decided_at = COALESCE(?, decided_at) WHERE id = ?")
+        .run(patch.state, patch.sessionId ?? null, patch.decidedAt ?? null, id).changes > 0
+    );
+  }
+
+  /** A proposal said accepted that could not be built goes back to waiting for a decision, as if none came. */
+  public reopenScheduleProposal(id: string): boolean {
+    return (
+      this.db
+        .query("UPDATE schedule_proposals SET state = 'proposed', session_id = NULL, decided_at = NULL WHERE id = ? AND state = 'accepted'")
+        .run(id).changes > 0
+    );
+  }
+
+  /** The proposals a session builds: those validated and handed to it. */
+  public scheduleProposalsOfSession(sessionId: string): RoutineProposal[] {
+    return this.db
+      .query<ScheduleProposalRow, [string]>("SELECT * FROM schedule_proposals WHERE session_id = ? AND state IN ('accepted', 'done', 'failed') ORDER BY created_at ASC")
+      .all(sessionId)
+      .map(mapScheduleProposalRow);
+  }
+
+  /** When a run that waits for its page is woken. One wait at the most per run. */
+  public setRoutineWake(wake: RoutineWakeRow): void {
+    this.db
+      .query(
+        "INSERT INTO routine_wakes (run_id, schedule_id, session_id, at) VALUES (?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET session_id = excluded.session_id, at = excluded.at"
+      )
+      .run(wake.run_id, wake.schedule_id, wake.session_id, wake.at);
+  }
+
+  /** Forgets the wake of one run, or of every run of a schedule. */
+  public clearRoutineWake(scheduleId: string, runId?: string): void {
+    if (runId === undefined) {
+      this.db.query("DELETE FROM routine_wakes WHERE schedule_id = ?").run(scheduleId);
+      return;
+    }
+    this.db.query("DELETE FROM routine_wakes WHERE schedule_id = ? AND run_id = ?").run(scheduleId, runId);
+  }
+
+  public listRoutineWakes(): RoutineWakeRow[] {
+    return this.db.query<RoutineWakeRow, []>("SELECT * FROM routine_wakes ORDER BY at ASC").all();
   }
 
   // Search

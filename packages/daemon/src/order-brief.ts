@@ -30,6 +30,8 @@ export interface OrderInput {
   computerUse: boolean;
   scheduled: boolean;
   taskRecap: boolean;
+  /** The order is one of a scheduled task whose page follows its runs: the note asks for its waits and its proposals too. */
+  routine?: boolean;
 }
 
 export interface BuiltOrder {
@@ -62,7 +64,7 @@ export function buildOrder(input: OrderInput): BuiltOrder {
     ["business-logic", (text) => buildBusinessLogicBrief(input.businessLogic ?? "", text)],
     ["memory", (text) => buildProjectMemoryBrief(input.projectNotes, text)],
     ["computer-use", (text) => (input.computerUse ? buildComputerUseBrief(text, { scheduled: input.scheduled }) : text)],
-    ["recap-note", (text) => (input.taskRecap ? withClosingNote(text) : text)],
+    ["recap-note", (text) => (input.taskRecap ? withClosingNote(text, { routine: input.routine }) : text)],
   ];
   let prompt = input.order;
   const built: OrderBlock[] = [];

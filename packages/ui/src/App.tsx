@@ -75,6 +75,7 @@ import { SimpleProjects } from "./components/SimpleProjects";
 import { createThrottle } from "./journalRefresh";
 import { useProjectJournal } from "./useProjectJournal";
 import { useProjectServers } from "./useProjectServers";
+import { scheduleOfSession, useRoutinePage } from "./useRoutinePage";
 import { NewSessionPanel } from "./components/NewSessionPanel";
 import { effectiveDefaultAgent } from "./agentDefaults";
 import { SchedulesPanel, type SchedulePrefill } from "./components/SchedulesPanel";
@@ -171,6 +172,12 @@ export const App: React.FC = () => {
   const [usageLoading, setUsageLoading] = useState<boolean>(false);
   const [scheduleIdeas, setScheduleIdeas] = useState<ScheduleIdea[]>([]);
   const [schedulePrefill, setSchedulePrefill] = useState<SchedulePrefill | null>(null);
+  // Moves each time the daemon writes the page of a scheduled task: the page of an open session then reads itself again.
+  const [routineRevision, setRoutineRevision] = useState(0);
+  // True when the reader asked for the page of a task: its session opens on the report tab.
+  const [reportAsked, setReportAsked] = useState(false);
+  // The task whose page was asked from the panel: several tasks may lead to one session.
+  const [scheduleAskedId, setScheduleAskedId] = useState<string | null>(null);
   const [simpleSection, setSimpleSection] = useState<SimpleSection>("chat");
   // The project whose journal is open in the Simple. The console of the Expert keeps its own.
   const [simpleProjectId, setSimpleProjectId] = useState<string | null>(null);
@@ -414,6 +421,8 @@ export const App: React.FC = () => {
     const handle = connectDaemonEvents({
       onStatusChange: (status) => {
         setWsStatus(status);
+        // Back on the line: the page of a task may have been written while the events were cut.
+        if (status === "connected") setRoutineRevision((n) => n + 1);
       },
       onEvent: (event: ServerEvent) => {
         switch (event.type) {
@@ -471,6 +480,10 @@ export const App: React.FC = () => {
           case "schedule.updated":
             setSchedules((prev) => upsertById(prev, event.payload));
             refreshJournal();
+            break;
+          case "schedule.page.updated":
+            // The page of a task was written again: the page of an open session reads itself again.
+            setRoutineRevision((n) => n + 1);
             break;
           case "schedule.deleted":
             setSchedules((prev) => prev.filter((schedule) => schedule.id !== event.payload.id));
@@ -668,12 +681,20 @@ export const App: React.FC = () => {
   );
 
   // A session opens on its page, which replaces the centre; the page keeps the view it came from.
-  // A launch of a task opens it on the run of that launch.
+  // A launch of a task opens it on the run of that launch; the page of a task opens its session
+  // on the report tab, which is that page.
   const [selectedRunAt, setSelectedRunAt] = useState<string | null>(null);
-  const openSessionPage = (sessionId: string, launchedAt: string | null = null) => {
+  const openSessionPage = (
+    sessionId: string,
+    launchedAt: string | null = null,
+    report = false,
+    scheduleId: string | null = null,
+  ) => {
     if (selectedView !== "session") setReturnView(selectedView);
     setSelectedSessionId(sessionId);
     setSelectedRunAt(launchedAt);
+    setReportAsked(report);
+    setScheduleAskedId(scheduleId);
     setSelectedView("session");
   };
 
@@ -693,9 +714,22 @@ export const App: React.FC = () => {
     }
   };
 
+  // The page of a task opens in the session of its last run, on the report tab. A task that never
+  // reached a session has no page to open there: its button stays off.
+  const handleOpenSchedulePage = (scheduleId: string) => {
+    const schedule = schedules.find((item) => item.id === scheduleId);
+    const sessionId = schedule?.lastSessionId ?? schedule?.sessionId ?? null;
+    if (!sessionId) return;
+    openSessionPage(sessionId, null, true, scheduleId);
+    if (!sessions.some((session) => session.id === sessionId)) {
+      void fetchSessionDetail(sessionId);
+    }
+  };
+
   const handleBackFromSession = () => {
     setSelectedSessionId(null);
     setSelectedRunAt(null);
+    setReportAsked(false);
     setReturnView(null);
     if (returnView) setSelectedView(returnView);
   };
@@ -708,6 +742,7 @@ export const App: React.FC = () => {
   const handleShowDashboard = () => {
     setSelectedSessionId(null);
     setSelectedRunAt(null);
+    setReportAsked(false);
     setReturnView(null);
     setSelectedProjectKey(null);
     setSelectedView("session");
@@ -1232,6 +1267,7 @@ export const App: React.FC = () => {
       onError={setErrorBanner}
       sessions={listed}
       onOpenSession={handleOpenSessionRun}
+      onOpenPage={handleOpenSchedulePage}
       railProjectId={activeProjectGroup?.project?.id ?? null}
       ideas={scheduleIdeas}
       prefill={schedulePrefill}
@@ -1421,13 +1457,14 @@ export const App: React.FC = () => {
   const selectedSession =
     selectedSessionId ? sessions.find((session) => session.id === selectedSessionId) ?? null : null;
   const commands = sessionCommands(catalog, selectedSession?.projectId ?? null);
-  // The task that leads to the open session: the one it reuses, or the one of its last run.
+  // The task that leads to the open session: the one it reuses, or the one of its last run. The
+  // one asked from the panel wins when several lead there.
   const selectedSchedule =
     selectedSession && selectedView === "session"
-      ? (schedules.find(
-          (schedule) => schedule.lastSessionId === selectedSession.id || schedule.sessionId === selectedSession.id
-        ) ?? null)
+      ? scheduleOfSession(schedules, selectedSession.id, scheduleAskedId)
       : null;
+  // The page of the task of the open session, read again each time the daemon writes it.
+  const routine = useRoutinePage(selectedSchedule?.id ?? null, routineRevision, uiLang, setErrorBanner);
 
   // What the composer shows while an order is typed: the stage it names and the model it will run with.
   const stageOf = useMemo(() => {
@@ -1508,6 +1545,8 @@ export const App: React.FC = () => {
         session={selectedSession}
         schedule={selectedSchedule}
         reportAt={selectedRunAt}
+        routine={routine}
+        openOnReport={reportAsked}
         onBack={opts?.withBack === false ? undefined : handleBackFromSession}
         onOpenProject={opts?.onOpenProject}
       messages={messagesBySession[selectedSession.id] ?? []}

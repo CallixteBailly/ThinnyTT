@@ -52,6 +52,9 @@ import type {
   ReadinessReport,
   RemoteAccessPayload,
   ResolvedLanguage,
+  RoutinePageModel,
+  RoutineProposal,
+  RoutineRunDetail,
   RuleCategory,
   ScheduleIdea,
   ScheduleRecord,
@@ -1184,6 +1187,49 @@ export const api = {
       `/api/schedules/${encodeURIComponent(id)}/runs`
     );
     return res.runs ?? [];
+  },
+
+  /** The page of a scheduled task: the model its file is written from. */
+  async schedulePage(id: string): Promise<RoutinePageModel> {
+    const res = await requestJson<{ page: RoutinePageModel }>(
+      `/api/schedules/${encodeURIComponent(id)}/page`
+    );
+    return res.page;
+  },
+
+  /** The page of one run of a task, as the daemon keeps it for its own file. */
+  async scheduleRunPage(id: string, runId: string): Promise<RoutineRunDetail> {
+    const res = await requestJson<{ run: RoutineRunDetail }>(
+      `/api/schedules/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`
+    );
+    return res.run;
+  },
+
+  /** Validates or refuses an improvement proposed for a task. Validated, its change applies and its session starts. */
+  async decideScheduleProposal(
+    id: string,
+    proposalId: string,
+    decision: "accept" | "refuse"
+  ): Promise<RoutineProposal> {
+    const res = await requestJson<{ proposal: RoutineProposal }>(
+      `/api/schedules/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}`,
+      { method: "POST", body: JSON.stringify({ decision }) }
+    );
+    return res.proposal;
+  },
+
+  /** Asks the agent of a run that wrote no page for the page of that run. */
+  async askScheduleRunPage(id: string, runId: string): Promise<void> {
+    await requestJson(`/api/schedules/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/wake`, {
+      method: "POST",
+    });
+  },
+
+  /** Shows the file of the page of a task: selected in the Finder, or opened as the system opens it. */
+  async showSchedulePage(id: string, where: "finder" | "browser"): Promise<void> {
+    await requestJson(`/api/schedules/${encodeURIComponent(id)}/page/${where === "browser" ? "open" : "reveal"}`, {
+      method: "POST",
+    });
   },
 
   /** Skills available in a folder (its own, then the user's). Without a folder: the user's only. */

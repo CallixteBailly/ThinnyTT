@@ -2,6 +2,8 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "./console.css";
 import "./session-page.css";
+// After session-page.css: the page of a scheduled task borrows the column of a report.
+import "./routine-page.css";
 import "./project-tabs.css";
 // After console.css: a theme block has the same weight as the :root it overrides.
 import "./themes.css";

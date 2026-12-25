@@ -170,7 +170,7 @@ export const THINNY_ADMIN_TOOL_SCHEMAS = [
     description:
       "Change a few settings of ThinnyTT at once: thinnyApprovals, thinnyModel, thinnyMcpServers, " +
       "defaultAgent, autoCompactPercent, turnIdleTimeoutMinutes, assistantMemory, projectMemory, " +
-      "hooksEnabled, autoRetryFailedTurns, monthlyBudgetUsd, taskCheckInUsd, standingInstruction, writingStyle. " +
+      "hooksEnabled, autoRetryFailedTurns, routineWakes, monthlyBudgetUsd, taskCheckInUsd, standingInstruction, writingStyle. " +
       "Anything else is refused. They apply at once, as the console does.",
     inputSchema: { type: "object", properties: { patch: { type: "object" } }, required: ["patch"] },
   },

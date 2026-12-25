@@ -12,6 +12,7 @@ import { ThinnyDatabase } from "../../src/db";
 import { AssistantSupervisor } from "../../src/assistant";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
 import { ProjectServers } from "../../src/project-servers";
+import type { GoalVerifyRunner } from "../../src/goal-verifier";
 import { TtsEngine, TtsError } from "../../src/tts";
 import { createDaemonServer, type DaemonServerHandle } from "../../src/server";
 import { FakeWorker, makeTtsEngine, type TtsEngineFixture } from "./ttsEngine";
@@ -134,6 +135,14 @@ export async function startQuietServer(
     projectServers?: ProjectServers;
     /** Flags merged into every quiet adapter, on top of a runnable and reading default. */
     capabilities?: Partial<AgentCapabilities>;
+    /** Agents of the test, in place of the quiet ones of the same type. */
+    adapters?: Partial<Record<AgentType, AgentAdapter>>;
+    /** Where the pages of the scheduled tasks are written: a folder of the test when omitted. */
+    routinesDir?: string;
+    /** Clock of the orchestrator, for the tasks and the wakes of a test. */
+    now?: () => number;
+    /** Verifier of the objectives of a test, in place of the one that runs a shell command. */
+    verifyRunner?: GoalVerifyRunner;
   } = {},
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
@@ -147,6 +156,8 @@ export async function startQuietServer(
   const dirs: string[] = [];
   const agentHome = options.agentHome ?? mkdtempSync(join(tmpdir(), "thinny-quiet-home-"));
   dirs.push(agentHome);
+  const routinesDir = options.routinesDir ?? mkdtempSync(join(tmpdir(), "thinny-quiet-routines-"));
+  if (options.routinesDir === undefined) dirs.push(routinesDir);
   const adapters = {
     // Runnable unattended, as the real one is once its loop has landed (Task 8).
     ...(realThinny ? {} : { thinny: new QuietAdapter("thinny", capabilities) }),
@@ -156,6 +167,12 @@ export async function startQuietServer(
     acp: new QuietAdapter("acp", capabilities),
     // Read without driving it, as the real one: no order, no schedule.
     codex: new QuietAdapter("codex", { ...capabilities, unattended: false }),
+    ...options.adapters,
+  };
+  const clock = {
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.verifyRunner ? { verifyRunner: options.verifyRunner } : {}),
+    routinesDir,
   };
   let orchestrator: ThinnyOrchestrator;
   if (options.skillBaseDir) {
@@ -168,6 +185,7 @@ export async function startQuietServer(
       fetchImpl: options.fetchImpl,
       skillBase: new SkillBase(options.skillBaseDir),
       buildStamp: null,
+      ...clock,
       ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
     });
   } else {
@@ -177,6 +195,7 @@ export async function startQuietServer(
       adapters,
       fetchImpl: options.fetchImpl,
       buildStamp: null,
+      ...clock,
       ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
     });
   }
@@ -234,7 +253,8 @@ export async function startQuietServer(
   return {
     db,
     orchestrator,
-    adapters,
+    // An agent of the test stands in for a quiet one: the tests that read `turns` give no agent.
+    adapters: adapters as Partial<Record<AgentType, QuietAdapter>>,
     assistant: options.ownAssistant ? handle.assistant : assistant,
     baseUrl: handle.baseUrl,
     headers,

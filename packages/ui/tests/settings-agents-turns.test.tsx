@@ -54,3 +54,23 @@ describe("the retry of a cut order in the settings of the agents", () => {
     }
   });
 });
+
+describe("the wake of the scheduled tasks in the settings of the agents", () => {
+  test("is on by default, and says what it does and how often", () => {
+    const html = render("fr");
+    expect(html).toMatch(/id="set-routine-wakes"[^>]*checked=""/);
+    expect(html).toContain("Relance des tâches planifiées");
+    expect(html).toContain("ThinnyTT réveille la tâche pour lui demander la page de son exécution, six fois au plus.");
+    expect(html).toContain("La page d'une exécution peut toujours être demandée à la main, depuis la page de la tâche.");
+    // It sits right after the retry of a cut order.
+    expect(html.indexOf('id="set-auto-retry"')).toBeLessThan(html.indexOf('id="set-routine-wakes"'));
+    expect(html.indexOf('id="set-routine-wakes"')).toBeLessThan(html.indexOf("Agents détectés"));
+  });
+
+  test("shows off when the owner switched it off", () => {
+    const html = render("en", { ...DEFAULT_SETTINGS, routineWakes: false });
+    expect(html).not.toMatch(/id="set-routine-wakes"[^>]*checked=""/);
+    expect(html).toContain("Wake of scheduled tasks");
+    expect(html).toContain("The page of a run can always be asked for by hand, from the page of the task.");
+  });
+});

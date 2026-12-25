@@ -208,6 +208,13 @@ export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenP
           checked={settings.autoRetryFailedTurns ?? DEFAULT_SETTINGS.autoRetryFailedTurns}
           onChange={(enabled) => void change({ autoRetryFailedTurns: enabled })}
         />
+        <SwitchRow
+          id="set-routine-wakes"
+          label={t("routineWakesLine")}
+          description={s("routineWakesDesc")}
+          checked={settings.routineWakes ?? DEFAULT_SETTINGS.routineWakes}
+          onChange={(enabled) => void change({ routineWakes: enabled })}
+        />
       </SettingGroup>
 
       <SettingGroup title={s("agentProgramsSection")} hint={s("agentProgramsHint")}>

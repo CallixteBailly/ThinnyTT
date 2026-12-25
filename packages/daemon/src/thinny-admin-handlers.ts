@@ -45,6 +45,7 @@ const SETTINGS_KEYS: readonly string[] = [
   "projectMemory",
   "hooksEnabled",
   "autoRetryFailedTurns",
+  "routineWakes",
   "monthlyBudgetUsd",
   "taskCheckInUsd",
   "standingInstruction",
@@ -151,7 +152,7 @@ function checkedPatch(patch: Record<string, unknown>): Partial<ThinnySettings> {
     if (v === null) throw new Error("A budget is a whole number of dollars, or null.");
     clean[key] = v;
   }
-  for (const key of ["assistantMemory", "projectMemory", "hooksEnabled", "autoRetryFailedTurns"] as const) {
+  for (const key of ["assistantMemory", "projectMemory", "hooksEnabled", "autoRetryFailedTurns", "routineWakes"] as const) {
     if (patch[key] === undefined) continue;
     const v = asBool(patch[key]);
     if (v === null) throw new Error("That setting keeps true or false.");
