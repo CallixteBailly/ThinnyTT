@@ -1,9 +1,20 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { CodexAdapter } from "../src/adapters/codex";
+import { CodexAdapter, copyKeyOf, copyOfBase, walBaseWithoutJournals } from "../src/adapters/codex";
 
 const tempDirs: string[] = [];
 
@@ -667,6 +678,107 @@ describe("CodexAdapter.discoverSessions", () => {
       expect(refused).toBe(true);
     },
   );
+});
+
+// ---------------------------------------------------------------------------
+// The check of the header and the copies of the bases (review of the branch,
+// Important 1): the header is read a hundred bytes at a time, never the whole
+// base, and the copy of a base is kept from one discovery refresh to the next.
+// ---------------------------------------------------------------------------
+
+describe("the header of the base is read a hundred bytes at a time", () => {
+  /** A checkpointed base in WAL mode whose files of journal are gone. */
+  function checkpointedBase(): { home: string; path: string } {
+    const base = createCodexBase(createTempDir());
+    addThread(base, { id: "header", lines: conversation("header", "Un plan") });
+    base.db.query("PRAGMA journal_mode = WAL").get();
+    base.db.query("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    base.db.close();
+    const path = join(base.home, "state_5.sqlite");
+    for (const suffix of ["-wal", "-shm"]) {
+      rmSync(path + suffix, { force: true });
+    }
+    return { home: base.home, path };
+  }
+
+  test("the check reads with a bounded read, never the whole base", () => {
+    // The body of the check must open the file and read the header bytes
+    // only: reading the whole base to look at two bytes would read a large
+    // base whole on every open, on every machine.
+    const source = readFileSync(join(import.meta.dir, "..", "src", "adapters", "codex.ts"), "utf8");
+    const start = source.indexOf("export function walBaseWithoutJournals");
+    const end = source.indexOf("export function copyKeyOf");
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const body = source.slice(start, end);
+    expect(body).toContain("openSync");
+    expect(body).toContain("readSync");
+    expect(body).toContain("SQLITE_HEADER_BYTES");
+    expect(body).toContain("closeSync");
+    expect(body).not.toContain("readFileSync");
+  });
+
+  test("a base with a large tail of waste is still judged by its head alone", () => {
+    const base = checkpointedBase();
+    // Two MB of nothing past the base: the check must not read them to say
+    // WAL, and must survive them.
+    appendFileSync(base.path, Buffer.alloc(2 * 1024 * 1024));
+    expect(walBaseWithoutJournals(base.path)).toBe(true);
+  });
+
+  test("a base shorter than the header of SQLite is not a base in WAL mode", () => {
+    const short = join(createTempDir(), "short.sqlite");
+    writeFileSync(short, "not a base");
+    expect(walBaseWithoutJournals(short)).toBe(false);
+  });
+
+  test("a base that is gone is not a base in WAL mode", () => {
+    const base = checkpointedBase();
+    rmSync(base.path, { force: true });
+    expect(walBaseWithoutJournals(base.path)).toBe(false);
+  });
+});
+
+describe("the copy of a base is kept from one refresh to the next", () => {
+  test("a base that did not change is copied once, and recopied when it changed", () => {
+    const base = createCodexBase(createTempDir());
+    addThread(base, { id: "copied", lines: conversation("copied", "Un plan") });
+    base.db.query("PRAGMA journal_mode = WAL").get();
+    base.db.query("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    base.db.close();
+    const path = join(base.home, "state_5.sqlite");
+    for (const suffix of ["-wal", "-shm"]) {
+      rmSync(path + suffix, { force: true });
+    }
+    const folder = join(tmpdir(), `thinnytt-codex-${process.pid}`);
+    const key = copyKeyOf(path);
+    const copy = join(folder, key + ".sqlite");
+    const inodeOf = (at: string): string => {
+      const stat = statSync(at);
+      return `${stat.dev}:${stat.ino}`;
+    };
+
+    // First reading: the copy is made, named after the base.
+    const first = copyOfBase(path);
+    expect(first).toBe(copy);
+    const firstInode = inodeOf(first);
+
+    // Second reading, the base untouched: the same file is read again.
+    const second = copyOfBase(path);
+    expect(second).toBe(copy);
+    expect(inodeOf(second)).toBe(firstInode);
+
+    // The base changed (its time of modification moved): recopied over the
+    // same name, the copy it replaces gone from the folder.
+    const moved = new Date(Date.now() + 5_000);
+    utimesSync(path, moved, moved);
+    const third = copyOfBase(path);
+    expect(third).toBe(copy);
+    expect(inodeOf(third)).not.toBe(firstInode);
+    expect(
+      readdirSync(folder).filter((name) => name.startsWith(key)),
+    ).toEqual([key + ".sqlite"]);
+  });
 });
 
 describe("CodexAdapter.readSessionOpening", () => {
