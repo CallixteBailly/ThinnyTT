@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ThinnyPocketWatch: the Info.plist of the application of the watch. -->
+<!-- Never compiled on this machine: Xcode and the watchOS SDK are not installed
+     (2026-12-25). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Thinny Pocket</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The group of access of the Keychain of the watch, resolved with the team at build
+	     time and read by PocketConfiguration.keychainAccessGroup(). The same word is in the
+	     entitlements. -->
+	<key>ThinnyKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)com.thinnytt.pocket.shared</string>
+	<!-- The application runs the SwiftUI life cycle of watchOS. -->
+	<key>WKApplication</key>
+	<true/>
+	<!-- The iPhone application that embeds this watch application. Without it the system
+	     does not recognise the application in $(CONTENTS_FOLDER_PATH)/Watch as the
+	     companion at installation. -->
+	<key>WKCompanionAppBundleIdentifier</key>
+	<string>com.thinnytt.pocket.app</string>
+</dict>
+</plist>
