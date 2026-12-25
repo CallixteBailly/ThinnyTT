@@ -1025,6 +1025,14 @@ async function handleApiRequest(
     return jsonResponse(req, { slimeState: orchestrator.getSlimeState() });
   }
 
+  // GET /api/glance
+  // What a phone reads at a glance: the state of the Mac in one small read, without a message,
+  // a transcript or a setting. A paired phone may ask it through the second ear: the rules of
+  // the ear already let a GET through.
+  if (method === "GET" && pathname === "/api/glance") {
+    return jsonResponse(req, orchestrator.getGlance());
+  }
+
   // Schedule ideas (curated + project + conversation derived)
   if (method === "GET" && pathname === "/api/schedules/ideas") {
     const langParam = url.searchParams.get("lang");
