@@ -53,8 +53,12 @@ route call it. This is the first slice of the split of `db.ts`, in the style of 
 
 **B1, a shell per machine.** Two executors launch `/bin/zsh -fc` and break on a machine without
 `zsh` (the container shipped today). One helper chooses the shell: the one named by
-`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags that disable the
-globbing of the shell on each. Agents are found with `Bun.which` instead of the `which` command.
+`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags that fit each
+shell: `-fc` for zsh alone (there `-f` only skips its files of start and the joker stays on),
+plain `-c` for every other shell, since under bash `-f` would mean noglob and turn the joker
+off, and the policy of the commands of the built-in agent counts on the joker expanding. A
+command keeps its joker on under every shell. Agents are found with `Bun.which` instead of the
+`which` command.
 The container installs `zsh`, `git` and the certificates of the authorities (without them no
 request reaches a provider over HTTPS). The isolated browser looks for the browsers of Linux too.
 

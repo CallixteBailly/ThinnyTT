@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { runLocalCommand } from "../src/local-command";
 import { isRunnable, resolveShell, spawnShellCommand } from "../src/shell";
 
@@ -122,20 +122,20 @@ describe("spawnShellCommand gives the flags of the shell", () => {
     expect(out).toBe("-fc\necho hello\n");
   });
 
-  test("a program named bash receives -fc and the command", async () => {
+  test("a program named bash receives -c alone: under bash, -f would mean noglob", async () => {
     const shell = fakeShell("bash");
     withShellEnv(shell);
     const child = spawnShellCommand("echo hello", { stdio: ["ignore", "pipe", "pipe"] });
     const out = await outputOf(child);
-    expect(out).toBe("-fc\necho hello\n");
+    expect(out).toBe("-c\necho hello\n");
   });
 
-  test("a program named sh receives -c and a command that starts with set -f", async () => {
+  test("a program named sh receives -c alone, with no set -f", async () => {
     const shell = fakeShell("sh");
     withShellEnv(shell);
     const child = spawnShellCommand("echo hello", { stdio: ["ignore", "pipe", "pipe"] });
     const out = await outputOf(child);
-    expect(out).toBe("-c\nset -f\necho hello\n");
+    expect(out).toBe("-c\necho hello\n");
   });
 });
 
@@ -148,31 +148,33 @@ describe("a real run through the helper", () => {
     return dir;
   }
 
-  test("with THINNY_SHELL=/bin/sh, echo * prints * alone", async () => {
-    withShellEnv("/bin/sh");
-    const result = await runLocalCommand("echo *", folderWithFile(), 5_000);
-    expect(result.code).toBe(0);
-    expect(result.output.trim()).toBe("*");
+  // Proven on this Mac in a temporary folder that holds one file:
+  // /bin/zsh -fc 'echo *' prints the file (the -f of zsh only skips its
+  // files of start), /bin/bash -fc 'echo *' prints the bare star (the -f of
+  // bash means noglob), and /bin/bash -c 'echo *' and /bin/sh -c 'echo *'
+  // both print the file. So every shell runs a command with its joker on,
+  // zsh as well as bash and sh, as the policy of the commands of the
+  // built-in agent is written on the expansion (the gate of the bare
+  // wildcard reads what a star would expand to).
+  test("echo * expands to the file of the folder through zsh, bash and sh", async () => {
+    for (const shell of ["/bin/zsh", "/bin/bash", "/bin/sh"]) {
+      if (!existsSync(shell)) continue;
+      withShellEnv(shell);
+      const result = await runLocalCommand("echo *", folderWithFile(), 5_000);
+      expect(result.code).toBe(0);
+      expect(result.output.trim()).toBe("note.txt");
+    }
   });
 
-  test("through the shell the machine resolves, the run keeps the behaviour of today", async () => {
-    // The -f of zsh skips its rc files, it does not stop the globbing, and the
-    // policy of the commands of the built-in agent is written on the expansion
-    // staying on (the gate of the bare wildcard reads what a star would expand
-    // to). The -f of bash turns the globbing off, and a POSIX sh runs behind
-    // set -f: there the star stays a star. The machine decides, so the shell
-    // is resolved the way the helper resolves it, on the real files.
+  test("through the shell the machine resolves, the star expands as well", async () => {
+    // The guard of the first review becomes an assertion for every shell: the
+    // machine decides, the shell is resolved the way the helper resolves it,
+    // on the real files, and the joker expands whatever shell it names, on
+    // this Mac as on a machine with bash alone.
     withShellEnv(undefined);
-    const shell = basename(resolveShell(existsSync));
     const result = await runLocalCommand("echo *", folderWithFile(), 5_000);
     expect(result.code).toBe(0);
-    if (shell === "zsh") {
-      expect(result.output.trim()).toBe("note.txt");
-    } else {
-      // The behaviour of today is kept per shell, so the run only has to print
-      // a line, and the policy of the commands counts on the expansion under zsh.
-      expect(result.output.trim().length).toBeGreaterThan(0);
-    }
+    expect(result.output.trim()).toBe("note.txt");
   });
 });
 

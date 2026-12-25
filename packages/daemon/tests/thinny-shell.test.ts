@@ -76,8 +76,10 @@ describe("bash", () => {
       const result = await askTool.run({ command: "echo hello" }, makeCtx());
       expect(result.ok).toBe(true);
       expect(result.output).toContain("-c");
-      expect(result.output).toContain("set -f");
       expect(result.output).toContain("echo hello");
+      // No set -f: under bash that letter would mean noglob and turn the
+      // joker off, and the policy of the commands counts on the expansion.
+      expect(result.output).not.toContain("set -f");
     } finally {
       if (saved === undefined) delete process.env.THINNY_SHELL;
       else process.env.THINNY_SHELL = saved;

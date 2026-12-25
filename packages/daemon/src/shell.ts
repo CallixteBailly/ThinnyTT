@@ -59,24 +59,26 @@ export function resolveShell(
 }
 
 /**
- * Spawns the shell `resolveShell` chose over the command: `-fc` for zsh and
- * bash (the `-f` of bash turns the globbing off), and for a POSIX sh, where
- * the `-f` flag is not guaranteed, the command starts with `set -f` on its
- * own line. The options go to the spawn untouched: the executors keep their
- * cwd, their detached group, their stdio pipes and their environment. The
- * shell is read from the environment of the daemon, not from the sanitized
- * environment a caller may hand the child.
+ * Spawns the shell `resolveShell` chose over the command: `-fc` for zsh alone
+ * (there, `-f` only skips the rc files of zsh and the globbing stays on), and
+ * plain `-c` for every other shell. No `set -f` is ever prepended: a command
+ * runs with its joker on, on every machine, as it does on the Mac. The reason
+ * is the policy of the commands of the built-in agent: it counts on the joker
+ * expanding (the gate of the bare wildcard reads the names the star would
+ * reach to decide), and under bash the `-f` flag means noglob, which would
+ * turn the joker off and break every command with a star. The options go to
+ * the spawn untouched: the executors keep their cwd, their detached group,
+ * their stdio pipes and their environment. The shell is read from the
+ * environment of the daemon, not from the sanitized environment a caller may
+ * hand the child.
  */
 export function spawnShellCommand(command: string, options: SpawnOptions): ChildProcess {
   const shell = resolveShell(isRunnable);
   const name = basename(shell);
-  if (name === "zsh" || name === "bash") {
-    // The -f of bash stops the globbing. zsh has no flag of noglob: its -f
-    // skips the rc files only, and the globbing of zsh stays on, as the
-    // policy of the commands of the built-in agent is written on the
-    // expansion (the gate of the bare wildcard reads what a star would
-    // expand to). The flags stay the same on both shells.
+  if (name === "zsh") {
+    // zsh alone receives -f: there it skips its startup files only, and the
+    // globbing stays on. Under bash the same letter would mean noglob.
     return spawn(shell, ["-fc", command], options);
   }
-  return spawn(shell, ["-c", `set -f\n${command}`], options);
+  return spawn(shell, ["-c", command], options);
 }
