@@ -1,4 +1,3 @@
-import { normalizeGoalCap, normalizeGoalMaxRounds } from "./harness";
 import { AutomationDatabase } from "./automation-db";
 import { MarketplaceDatabase } from "./marketplace-db";
 import { Database } from "bun:sqlite";
@@ -15,6 +14,7 @@ import { readFailure } from "./turn-recovery";
 import {
   AGENT_TIERS,
   DEFAULT_SETTINGS,
+  normalizeSettings,
   type ActionStatus,
   type AgentTier,
   type AgentType,
@@ -22,7 +22,6 @@ import {
   type ApprovalStatus,
   type AssistantFact,
   type AssistantRule,
-  type ComputerUseMode,
   type AssistantActionResult,
   type AssistantMessage,
   type AssistantMission,
@@ -36,34 +35,13 @@ import {
   type MissionStep,
   type RemoteDevice,
   type SessionDiagnosis,
-  normalizeAssistantName,
-  normalizeAvatarId,
-  normalizeByokCustomProviders,
-  normalizeClockTime,
-  normalizeColorScheme,
-  normalizeConsoleTheme,
-  consoleThemeMode,
-  normalizeDashboardTheme,
-  normalizeDigitsSetting,
-  normalizeAutoCompactPercent,
-  normalizeThinnyApprovals,
-  normalizeThinnyMcpServers,
-  normalizeTurnIdleTimeoutMinutes,
-  type ThinnyMcpServer,
-  normalizeExperienceMode,
   normalizeMemoryArea,
   normalizeMemoryStage,
-  normalizeN8nBaseUrlSetting,
-  normalizeOpenConnectorAddedSetting,
-  normalizeOpenConnectorOriginSetting,
-  normalizePortSetting,
-  normalizeRouteSlotBinding,
   normalizeRuleCategory,
   normalizeStageModels,
   nextPosition,
   PROJECT_INSTRUCTIONS_MAX,
   PROJECT_KNOWLEDGE_MAX,
-  sanitizeWritingStyle,
   type KnowledgePart,
   type ProjectAction,
   type ProjectRecord,
@@ -90,6 +68,7 @@ import {
   type SpecialistState,
   type StageModels,
   type SubagentSummary,
+  type ThinnyMcpServer,
   type ThinnySettings,
   type ToolStatus,
   type TtsDesignedVoice,
@@ -479,19 +458,6 @@ function readDiagnosis(raw: string | null): SessionDiagnosis | null {
     return null;
   }
 }
-
-/** The three modes of Computer Use (D10); anything else falls back to the default. */
-function normalizeComputerUseMode(value: unknown): ComputerUseMode {
-  return value === "live" || value === "dry_run" || value === "guide"
-    ? value
-    : DEFAULT_SETTINGS.computerUseMode;
-}
-
-/** The decider of a voice order (D16): a model or the words alone; anything else falls back. */
-function normalizeDeciderMode(value: unknown): "local" | "model" {
-  return value === "local" || value === "model" ? value : DEFAULT_SETTINGS.deciderMode;
-}
-
 
 /** What an agent calls a session it was told nothing of, by agent. */
 const DEFAULT_TITLE_NAME: Readonly<Record<string, string>> = {
@@ -3814,64 +3780,20 @@ export class ThinnyDatabase {
     const row = this.db
       .query<{ value_json: string }, [string]>("SELECT value_json FROM settings WHERE key = ?")
       .get("thinny_settings");
-    if (!row) {
-      return {
-        ...DEFAULT_SETTINGS,
-        telegramChats: [...DEFAULT_SETTINGS.telegramChats],
-        agentModels: { ...DEFAULT_SETTINGS.agentModels },
-        agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
-        openConnectorAdded: [],
-      };
-    }
+    if (!row) return normalizeSettings(null);
     try {
-      const parsed = JSON.parse(row.value_json) as Partial<ThinnySettings>;
+      const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
       // A row written before the assistant lost its old name gives its settings their keys of today.
-      renameLegacyAssistantSettings(parsed as Record<string, unknown>);
-      return {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        subagentContextMode: parsed.subagentContextMode === "delegated" ? "delegated" : "all",
-        telegramChats: Array.isArray(parsed.telegramChats)
-          ? parsed.telegramChats.filter((id): id is number => typeof id === "number" && Number.isInteger(id))
-          : [...DEFAULT_SETTINGS.telegramChats],
-        agentModels: {
-          ...DEFAULT_SETTINGS.agentModels,
-          ...(parsed.agentModels ?? {}),
-        },
-        agentBinaries: {
-          ...DEFAULT_SETTINGS.agentBinaries,
-          ...(parsed.agentBinaries ?? {}),
-        },
-        // Read again on each read: a row written by hand keeps no id the catalog would not know.
-        openConnectorAdded: normalizeOpenConnectorAddedSetting(parsed.openConnectorAdded),
-        byokFlash: normalizeRouteSlotBinding(parsed.byokFlash, DEFAULT_SETTINGS.byokFlash),
-        byokDeep: normalizeRouteSlotBinding(parsed.byokDeep, DEFAULT_SETTINGS.byokDeep),
-        // Read again on each read: a row written by hand cannot give the built-in agent a setting of another type.
-        thinnyApprovals: normalizeThinnyApprovals(parsed.thinnyApprovals),
-        thinnyModel: typeof parsed.thinnyModel === "string" ? parsed.thinnyModel : "",
-        // Read again on each read: a row written by hand keeps no server the turn would refuse to start.
-        thinnyMcpServers: normalizeThinnyMcpServers(parsed.thinnyMcpServers),
-        // Read again on each read: a row written by hand keeps no provider the page would refuse, and
-        // the endpoint kept before the list existed still has its provider.
-        byokCustomProviders: normalizeByokCustomProviders(parsed.byokCustomProviders, parsed.byokCustomBaseUrl),
-        // An unknown mode falls back to the default, as a hand-written row would hold.
-        computerUseMode: normalizeComputerUseMode(parsed.computerUseMode),
-        deciderMode: normalizeDeciderMode(parsed.deciderMode),
-      };
+      renameLegacyAssistantSettings(parsed);
+      return normalizeSettings(parsed);
     } catch {
-      return {
-        ...DEFAULT_SETTINGS,
-        telegramChats: [...DEFAULT_SETTINGS.telegramChats],
-        agentModels: { ...DEFAULT_SETTINGS.agentModels },
-        agentBinaries: { ...DEFAULT_SETTINGS.agentBinaries },
-        openConnectorAdded: [],
-      };
+      return normalizeSettings(null);
     }
   }
 
   public updateSettings(patch: Partial<ThinnySettings>): ThinnySettings {
     const current = this.getSettings();
-    const merged: ThinnySettings = {
+    const merged: Record<string, unknown> = {
       ...current,
       ...patch,
       agentModels: {
@@ -3882,86 +3804,26 @@ export class ThinnyDatabase {
         ...current.agentBinaries,
         ...(patch.agentBinaries ?? {}),
       },
-      byokFlash: normalizeRouteSlotBinding(patch.byokFlash ?? current.byokFlash, DEFAULT_SETTINGS.byokFlash),
-      byokDeep: normalizeRouteSlotBinding(patch.byokDeep ?? current.byokDeep, DEFAULT_SETTINGS.byokDeep),
+      // An explicit null keeps the binding the settings already carry, as before.
+      byokFlash: patch.byokFlash ?? current.byokFlash,
+      byokDeep: patch.byokDeep ?? current.byokDeep,
     };
-    // The name is stored clean whatever the caller sent (menu, panel, raw API call).
-    merged.assistantName = normalizeAssistantName(merged.assistantName);
-    if (patch.subagentContextMode !== "all" && patch.subagentContextMode !== "delegated") {
-      merged.subagentContextMode = current.subagentContextMode;
-    }
+    // A patch that names an unknown mode changes nothing (D10, D16): the mode the settings
+    // already carry stays, and the read maps a stored value of the wrong shape to the default.
+    if (patch.subagentContextMode !== undefined && patch.subagentContextMode !== "all" && patch.subagentContextMode !== "delegated") merged.subagentContextMode = current.subagentContextMode;
     // The providers added by hand are kept as the page knows them. A patch that names them
-    // replaces the list; one that does not keeps it, with the endpoint kept before the list existed.
-    // A patch of that endpoint alone changes nothing once the list holds its provider: the address
-    // of a provider is corrected through its own route.
-    merged.byokCustomProviders = normalizeByokCustomProviders(
-      merged.byokCustomProviders,
-      patch.byokCustomProviders === undefined ? merged.byokCustomBaseUrl : "",
-    );
-    // The endpoint the settings kept before the list exists follows its first provider.
-    merged.byokCustomBaseUrl = merged.byokCustomProviders.find((provider) => provider.id === "custom")?.baseUrl ?? "";
-    merged.byokEnabled = merged.byokEnabled === true;
-    // An unknown theme falls back to the default one.
-    merged.dashboardTheme = normalizeDashboardTheme(merged.dashboardTheme);
-    merged.experienceMode = normalizeExperienceMode(merged.experienceMode);
-    // An unknown chibi falls back to the Slime.
-    merged.avatar = normalizeAvatarId(merged.avatar);
-    // An unknown theme of the console falls back to the one of its scheme.
-    merged.colorScheme = normalizeColorScheme(merged.colorScheme);
-    merged.themeDark = normalizeConsoleTheme(merged.themeDark, DEFAULT_SETTINGS.themeDark);
-    merged.themeLight = normalizeConsoleTheme(merged.themeLight, DEFAULT_SETTINGS.themeLight);
-    if (consoleThemeMode(merged.themeDark) !== "dark") merged.themeDark = DEFAULT_SETTINGS.themeDark;
-    if (consoleThemeMode(merged.themeLight) !== "light") merged.themeLight = DEFAULT_SETTINGS.themeLight;
-    merged.monthlyBudgetUsd =
-      typeof merged.monthlyBudgetUsd === "number" && Number.isFinite(merged.monthlyBudgetUsd) && merged.monthlyBudgetUsd > 0
-        ? Math.round(merged.monthlyBudgetUsd * 100) / 100
-        : null;
-    merged.goalMaxRounds = normalizeGoalMaxRounds(merged.goalMaxRounds);
-    merged.goalMaxCostUsd = normalizeGoalCap(merged.goalMaxCostUsd, 100) ?? DEFAULT_SETTINGS.goalMaxCostUsd;
-    merged.goalMaxMinutes = normalizeGoalCap(merged.goalMaxMinutes) ?? DEFAULT_SETTINGS.goalMaxMinutes;
-    merged.taskCheckInUsd =
-      typeof merged.taskCheckInUsd === "number" && Number.isFinite(merged.taskCheckInUsd) && merged.taskCheckInUsd > 0
-        ? Math.round(merged.taskCheckInUsd * 100) / 100
-        : null;
-    merged.quietHoursEnabled = merged.quietHoursEnabled === true;
-    // On unless the owner switched it off.
-    merged.projectMemory = merged.projectMemory !== false;
-    merged.autoCompactPercent = normalizeAutoCompactPercent(merged.autoCompactPercent);
-    merged.thinnyApprovals = normalizeThinnyApprovals(merged.thinnyApprovals);
-    merged.thinnyModel = typeof merged.thinnyModel === "string" ? merged.thinnyModel : "";
-    merged.hooksEnabled = merged.hooksEnabled !== false;
-    merged.turnIdleTimeoutMinutes = normalizeTurnIdleTimeoutMinutes(merged.turnIdleTimeoutMinutes);
-    // On unless the owner switched it off.
-    merged.autoRetryFailedTurns = merged.autoRetryFailedTurns !== false;
-    merged.quietHoursStart = normalizeClockTime(merged.quietHoursStart, DEFAULT_SETTINGS.quietHoursStart);
-    merged.quietHoursEnd = normalizeClockTime(merged.quietHoursEnd, DEFAULT_SETTINGS.quietHoursEnd);
-    merged.standingInstruction =
-      typeof merged.standingInstruction === "string" ? merged.standingInstruction.slice(0, 4000) : "";
-    merged.writingStyle = sanitizeWritingStyle(merged.writingStyle);
-    merged.whatsappRecaps = merged.whatsappRecaps === true;
-    merged.whatsappPhoneNumberId = normalizeDigitsSetting(merged.whatsappPhoneNumberId, 30);
-    merged.whatsappRecipient = normalizeDigitsSetting(merged.whatsappRecipient, 15);
-    merged.n8nBaseUrl = normalizeN8nBaseUrlSetting(merged.n8nBaseUrl);
-    merged.openConnectorOrigin = normalizeOpenConnectorOriginSetting(merged.openConnectorOrigin);
-    merged.openConnectorMutatingAllowed = merged.openConnectorMutatingAllowed === true;
-    merged.openConnectorAdded = normalizeOpenConnectorAddedSetting(merged.openConnectorAdded);
-    merged.isolatedBrowserEnabled = merged.isolatedBrowserEnabled === true;
-    merged.isolatedBrowserRunner = merged.isolatedBrowserRunner === "docker" ? "docker" : "chrome";
-    merged.automaticPreparation = merged.automaticPreparation === true;
-    merged.specialistAgents = merged.specialistAgents === true;
-    merged.specialistModelChoice = merged.specialistModelChoice === true;
-    merged.remoteAccessEnabled = merged.remoteAccessEnabled === true;
-    merged.remoteAccessPort = normalizePortSetting(merged.remoteAccessPort, DEFAULT_SETTINGS.remoteAccessPort);
-    // A patch that names an unknown mode changes nothing (D10, D16).
-    merged.computerUseMode = normalizeComputerUseMode(merged.computerUseMode);
-    merged.deciderMode = normalizeDeciderMode(merged.deciderMode);
+    // replaces the list: the endpoint kept before the list existed must not bring its provider
+    // back (the address of a provider is corrected through its own route). A patch that does not
+    // name them keeps the list, and the endpoint kept before the list may still have its say.
+    if (patch.byokCustomProviders !== undefined) delete merged.byokCustomBaseUrl;
+    const updated = normalizeSettings(merged);
     this.db
       .query(
         `INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?)
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
       )
-      .run(JSON.stringify(merged));
-    return merged;
+      .run(JSON.stringify(updated));
+    return updated;
   }
 
   // Vault
