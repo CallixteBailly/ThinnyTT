@@ -187,7 +187,7 @@ export async function subscribeToPush(
   if (!caps.secure) return "insecure";
   const permission = await browserBound(window.Notification.requestPermission(), "the permission", browserTimeoutMs);
   if (permission !== "granted") return "denied";
-  const held = await browserSubscription();
+  const held = await browserBound(browserSubscription(), "the subscription the browser held", browserTimeoutMs);
   if (held) await browserBound(held.unsubscribe(), "the subscription the browser held", browserTimeoutMs);
   const registration = await browserBound(navigator.serviceWorker.ready, "the worker", browserTimeoutMs);
   const subscription = await browserBound(
@@ -211,8 +211,10 @@ export async function subscribeToPush(
   if (response.status === 409) {
     // Push went off on the Mac between the read of the key and this post: the subscription the
     // browser just took would hang there with no row in the daemon. It is let go, so the phone
-    // holds nothing the daemon never stored.
-    await browserBound(subscription.unsubscribe(), "the fresh subscription", browserTimeoutMs);
+    // holds nothing the daemon never stored. That letting go is a best effort: a browser that
+    // refuses it does not hide the answer, which is `off`; what it kept is read as not
+    // subscribed the next time the setting is on.
+    await browserBound(subscription.unsubscribe(), "the fresh subscription", browserTimeoutMs).catch(() => undefined);
     return "off";
   }
   if (!response.ok) throw new PushSubscribeError("daemon", `the daemon refused the subscription: HTTP ${response.status}`);

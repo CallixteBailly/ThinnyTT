@@ -317,6 +317,43 @@ describe("subscribeToPush", () => {
     expect(fresh.unsubscribed).toBe(true);
   });
 
+  test("push off on the daemon (409) and a browser that refuses to let the fresh subscription go: off all the same", async () => {
+    // The owner must hear that push is off on the Mac. What the browser kept against its will is
+    // read the next time the setting is on: a subscription without a row reads as not subscribed.
+    const fresh = makeSubscription();
+    fresh.unsubscribe = async () => {
+      throw new Error("the browser would not let it go");
+    };
+    const registration: FakeRegistration = {
+      pushManager: { subscribe: async () => fresh, getSubscription: async () => null },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => jsonAnswer({ error: "Push notifications are off" }, 409));
+    expect(await subscribeToPush(BASE, TOKEN, PUBLIC_KEY)).toBe("off");
+  });
+
+  test("a read of the subscription the browser holds that never settles: the wait is bounded, and the error names the browser", async () => {
+    install({
+      serviceWorker: {
+        ready: new Promise(() => undefined),
+        getRegistration: () => new Promise(() => undefined),
+      },
+      requestPermission: async () => "granted",
+    });
+    recordFetch(async () => {
+      throw new Error("no daemon should be asked");
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY, 40);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("browser");
+    }
+    expect(calls).toEqual([]);
+  });
+
   test("a subscription the browser already held is let go, and a fresh one is taken with the key of the daemon", async () => {
     // The daemon forgot the old subscription (the setting went off and on): the browser must not
     // keep it, and the key the daemon serves now may not be the one the old one was taken with.
