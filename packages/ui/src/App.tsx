@@ -62,6 +62,12 @@ import { speakReplyInBrowser } from "./tts-client";
 import { ConsoleShell } from "./components/ConsoleShell";
 import { AssistantThread } from "./components/AssistantThread";
 import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
+import { PhoneShell } from "./components/PhoneShell";
+import { PhoneAssistant } from "./components/phone/PhoneAssistant";
+import { PhoneSessions } from "./components/phone/PhoneSessions";
+import { PhoneTasks } from "./components/phone/PhoneTasks";
+import { PhoneSettings } from "./components/phone/PhoneSettings";
+import { usePhoneLayout } from "./phoneLayout";
 import { ProjectView } from "./components/ProjectView";
 import { SimpleProjects } from "./components/SimpleProjects";
 import { createThrottle } from "./journalRefresh";
@@ -220,6 +226,10 @@ export const App: React.FC = () => {
   const [newSessionInitialCwd, setNewSessionInitialCwd] = useState<string | undefined>(undefined);
   // The open tab of the settings: the console keeps it, so they reopen where they were left.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  // The console of a phone: the switch of its shell (see PhoneShell below the nodes), and the
+  // page of its tasks, that the button Planifier of a session opens with its prefill.
+  const phoneLayout = usePhoneLayout();
+  const [phoneTasksOpen, setPhoneTasksOpen] = useState(false);
 
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -1043,6 +1053,14 @@ export const App: React.FC = () => {
       timing: { kind: "daily", time: "09:00" },
       target: "reuse",
     });
+    // The phone: the panel of the tasks opens as its page, with the prefill of this session; no
+    // section of the Simple and no view of the rail is drawn there.
+    if (phoneLayout) {
+      setSelectedSessionId(null);
+      setSelectedRunAt(null);
+      setPhoneTasksOpen(true);
+      return;
+    }
     if (resolveExperienceMode(settingsRef.current.experienceMode) === "simple") {
       setSelectedSessionId(null);
       setSimpleSection("tasks");
@@ -1505,12 +1523,80 @@ export const App: React.FC = () => {
     />
   ) : null;
 
+  // The console of a phone: one shell for both experiences, fed with the nodes the shells of the
+  // Mac already hold. The page of a session is the one built above for the Simple; the page of a
+  // task is the panel of the scheduled tasks; the settings are the column of the console, shown
+  // by the shell itself through its button of the head.
+  const phoneClosePages = () => {
+    setSelectedSessionId(null);
+    setSelectedRunAt(null);
+    setPhoneTasksOpen(false);
+  };
+  const phoneOpenSession = (sessionId: string) => {
+    setSelectedSessionId(sessionId);
+    setSelectedRunAt(null);
+    void fetchSessionDetail(sessionId);
+  };
+  const phonePage = selectedSessionId
+    ? simpleSessionContent
+    : phoneTasksOpen
+      ? schedulesPanelNode
+      : null;
+  const phoneNode = phoneLayout ? (
+    <PhoneShell
+      title={t("appName")}
+      slimeState={slimeState}
+      assistant={
+        <PhoneAssistant
+          settings={settings}
+          slimeState={slimeState}
+          messages={assistantMessages}
+          missions={missions}
+          approvals={approvals}
+          sending={sendingAssistant}
+          resumingMissions={resumingMissions}
+          pendingProposal={pendingProposal}
+          onSend={handleSendAssistantMessage}
+          onDecideProposal={handleDecideProposal}
+          onResolveApproval={handleResolveApproval}
+          onStopMission={handleStopMission}
+          onResumeMission={handleResumeMission}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenSession={phoneOpenSession}
+        />
+      }
+      sessions={
+        <PhoneSessions
+          sessions={listed}
+          approvals={approvals}
+          onOpenSession={phoneOpenSession}
+          onResolveApproval={handleResolveApproval}
+        />
+      }
+      tasks={
+        <PhoneTasks
+          schedules={schedules}
+          sessions={listed}
+          missions={missions}
+          onOpenTasks={() => setPhoneTasksOpen(true)}
+        />
+      }
+      settings={<PhoneSettings>{settingsPanelNode}</PhoneSettings>}
+      // While a page or the settings is shown, the shell gives the body back through these: the
+      // phone holds no other state in step.
+      onOpenSettings={phoneClosePages}
+      page={phonePage}
+      onClosePage={phoneClosePages}
+      lang={uiLang}
+    />
+  ) : null;
+
   // Both shells draw the chibi the owner chose where they drew the Slime: one provider tells them which.
   return createElement(
     AvatarProvider,
     { avatar: settings.avatar },
     <LangProvider lang={uiLang}>
-      {experienceMode === "simple" ? (
+      {phoneNode ?? (experienceMode === "simple" ? (
         <SimpleWorkspace
           lang={uiLang}
           settings={settings}
@@ -1647,7 +1733,7 @@ export const App: React.FC = () => {
           sendingBySession={sendingBySession}
           onCreateProject={handleCreateProject}
         />
-      )}
+      ))}
 
       {newSessionOpen && (
         <NewSessionPanel

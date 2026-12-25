@@ -1,0 +1,530 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { Window } from "happy-dom";
+import { createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import {
+  DEFAULT_SETTINGS,
+  buildSlimeState,
+  type ApprovalRequest,
+  type AssistantMessage,
+  type AssistantMission,
+  type PendingProposal,
+  type ScheduleRecord,
+  type SessionRecord,
+  type SessionStatus,
+} from "@thinnytt/shared";
+import { LangProvider, tr } from "../src/i18n";
+import type { UiSession } from "../src/api";
+import { describeNextRun } from "../src/scheduleLabels";
+import type { PhoneAssistantProps } from "../src/components/phone/PhoneAssistant";
+import { PhoneAssistant } from "../src/components/phone/PhoneAssistant";
+import { PhoneSessions } from "../src/components/phone/PhoneSessions";
+import { PhoneSettings } from "../src/components/phone/PhoneSettings";
+import { PhoneTasks } from "../src/components/phone/PhoneTasks";
+
+// The three panels of the phone console and the page of its settings: what each draws from given
+// records (states, counts, order, a long title cut, the elapsed time), the two controls of an
+// approval that answer at once, a tap that opens, and the composer of the assistant that sends
+// where its handler says. Mounted on a real DOM: rows are opened with a tap, the composer with
+// the Enter key.
+
+// Bun runs the test files of the folder in one process: the DOM this file installs on the
+// globals is saved and given back afterwards, so the files that run after it find the console
+// without a window exactly as they expect it.
+const globalAny = globalThis as unknown as Record<string, unknown>;
+const GLOBAL_NAMES = ["window", "document", "navigator", "HTMLElement", "HTMLIFrameElement", "Element", "Node"];
+const savedGlobals: Record<string, unknown> = {};
+for (const name of GLOBAL_NAMES) savedGlobals[name] = globalAny[name];
+
+afterAll(async () => {
+  // The work React scheduled is let out before the globals go back: a callback of the scheduler
+  // that fired after them would find no window and fall.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const name of GLOBAL_NAMES) {
+    if (savedGlobals[name] === undefined) delete globalAny[name];
+    else globalAny[name] = savedGlobals[name];
+  }
+});
+
+const win = new Window();
+const doc = win.document;
+globalAny.window = win;
+globalAny.document = doc;
+globalAny.navigator = win.navigator;
+globalAny.HTMLElement = win.HTMLElement;
+globalAny.HTMLIFrameElement = win.HTMLIFrameElement;
+globalAny.Element = win.Element;
+globalAny.Node = win.Node;
+
+const NOW = Date.parse("2026-12-18T11:00:00.000Z");
+const OPENED = "2026-12-18T10:00:00.000Z";
+
+const session = (id: string, status: SessionStatus, extra: Partial<SessionRecord> = {}): UiSession =>
+  ({
+    id,
+    projectId: "p",
+    projectName: "Delta",
+    agentType: "zcode",
+    nativeSessionId: `native-${id}`,
+    cwd: "/tmp/delta",
+    worktreePath: null,
+    title: `Title ${id}`,
+    status,
+    origin: "discovered",
+    lastSummary: "",
+    closedAt: null,
+    archivedAt: null,
+    missionId: null,
+    createdAt: OPENED,
+    updatedAt: OPENED,
+    lastActivityAt: OPENED,
+    statusSince: OPENED,
+    ...extra,
+  }) as UiSession;
+
+const approval = (id: string, sessionId: string, extra: Partial<ApprovalRequest> = {}): ApprovalRequest =>
+  ({
+    id,
+    sessionId,
+    agentType: "zcode",
+    toolName: "write_file",
+    description: "Write the report",
+    payloadJson: "{}",
+    status: "pending",
+    createdAt: OPENED,
+    resolvedAt: null,
+    ...extra,
+  }) as ApprovalRequest;
+
+const schedule = (id: string, extra: Partial<ScheduleRecord> = {}): ScheduleRecord =>
+  ({
+    id,
+    title: `Task ${id}`,
+    prompt: "Sweep the folder",
+    agentType: "thinny",
+    projectId: null,
+    cwd: "/tmp/delta",
+    timing: { kind: "daily", time: "09:00" },
+    target: "reuse",
+    goal: null,
+    enabled: true,
+    sessionId: null,
+    lastSessionId: null,
+    lastRunAt: null,
+    nextRunAt: null,
+    runCount: 0,
+    createdAt: OPENED,
+    updatedAt: OPENED,
+    ...extra,
+  }) as ScheduleRecord;
+
+const mission = (id: string, status: AssistantMission["status"]): AssistantMission =>
+  ({
+    id,
+    goal: `Mission ${id}`,
+    language: "fr",
+    status,
+    steps: [],
+    summary: "",
+    createdAt: OPENED,
+    updatedAt: OPENED,
+  }) as AssistantMission;
+
+const message = (id: string, role: AssistantMessage["role"], text: string): AssistantMessage =>
+  ({
+    id,
+    role,
+    source: "text",
+    language: "fr",
+    text,
+    speechText: null,
+    actions: [],
+    missionId: null,
+    createdAt: OPENED,
+  }) as AssistantMessage;
+
+const noop = () => undefined;
+const asyncNoop = async () => undefined;
+
+async function withPanel(
+  node: ReactElement,
+  fn: (container: HTMLElement, root: Root) => Promise<void> | void,
+): Promise<void> {
+  const container = doc.createElement("div");
+  doc.body.appendChild(container);
+  const root = createRoot(container);
+  root.render(createElement(LangProvider, { lang: "fr" }, node));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  try {
+    await fn(container, root);
+  } finally {
+    root.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+function click(container: HTMLElement, selector: string): void {
+  const target = container.querySelector(selector);
+  expect(target, selector).not.toBeNull();
+  (target as HTMLElement).click();
+}
+
+async function tap(container: HTMLElement, selector: string): Promise<void> {
+  click(container, selector);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+}
+
+/**
+ * Types into a controlled field the way React reads it here: the field takes the focus (the
+ * change of its value is watched from the focus on), the value is set under it, and the release
+ * of a key carries the new value to the field. The Enter key that follows then reads it.
+ */
+function type(field: HTMLElement, text: string): void {
+  field.focus();
+  const setter = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value")?.set;
+  setter?.call(field, text);
+  field.dispatchEvent(new win.KeyboardEvent("keyup", { key: text.slice(-1) || "x", bubbles: true }));
+}
+
+const groupHeads = (container: HTMLElement): string[] =>
+  [...container.querySelectorAll(".phone-group-head")].map((head) => head.textContent ?? "");
+
+const rowTitles = (container: HTMLElement): string[] =>
+  [...container.querySelectorAll(".phone-row-title")].map((title) => title.textContent ?? "");
+
+describe("the sessions panel of the phone", () => {
+  test("draws the four states in their order, with their counts, and leaves the archive out", async () => {
+    const sessions = [
+      session("done-2", "completed"),
+      session("run", "running"),
+      session("gone", "idle", { archivedAt: OPENED }),
+      session("err", "error"),
+      session("done-1", "completed", { lastActivityAt: "2026-12-18T10:30:00.000Z", statusSince: "2026-12-18T10:30:00.000Z" }),
+      session("wait", "waiting_approval"),
+    ];
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions,
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async () => undefined,
+      }),
+      (container) => {
+        // One group per state, in the order the console reads the states.
+        expect(groupHeads(container)).toEqual([
+          "En cours1",
+          "En attente d'accord1",
+          "À reprendre1",
+          "Terminées2",
+        ]);
+        // Within a group the latest first; the archived one is away.
+        expect(rowTitles(container)).toEqual([
+          "Title run",
+          "Title wait",
+          "Title err",
+          "Title done-1",
+          "Title done-2",
+        ]);
+      },
+    );
+  });
+
+  test("a row says the agent and how long the state has lasted", async () => {
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: [session("run", "running", { statusSince: "2026-12-18T10:00:00.000Z" })],
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async () => undefined,
+      }),
+      (container) => {
+        const row = container.querySelector(".phone-row");
+        expect(row).not.toBeNull();
+        // The mark of the state, the agent of the session, and one hour in its state.
+        expect(row!.querySelector(".dot-running")).not.toBeNull();
+        expect(row!.querySelector(".phone-row-meta")!.textContent).toContain("ZCode");
+        expect(row!.querySelector(".phone-row-meta")!.textContent).toContain("1 h");
+        // A row of the list is at least a thumb tall: the shell holds the height.
+        expect(row!.querySelector(".phone-row-main")).not.toBeNull();
+      },
+    );
+  });
+
+  test("a long title is drawn whole in the row and cut by the sheet after two lines", async () => {
+    const long = "Refonte du tableau de bord avec les fiches et le filtre des projets ouverts";
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: [session("long", "running", { title: long })],
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async () => undefined,
+      }),
+      (container) => {
+        const title = container.querySelector(".phone-row-title");
+        expect(title!.textContent).toBe(long);
+        // The sheet does the cutting: the rule of the title clamps at two lines.
+        const css = readFileSync(new URL("../src/phone.css", import.meta.url), "utf8");
+        expect(css).toMatch(/\.phone-row-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
+      },
+    );
+  });
+
+  test("a group holds eight rows and See all unfolds the rest, then folds them back", async () => {
+    const done = Array.from({ length: 10 }, (_, index) => session(`d${index}`, "completed"));
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: done,
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async () => undefined,
+      }),
+      async (container) => {
+        expect(container.querySelectorAll(".phone-row").length).toBe(8);
+        const seeAll = container.querySelector(".phone-see-all");
+        expect(seeAll!.textContent).toBe(tr("fr", "phoneSeeAll"));
+        await tap(container, ".phone-see-all");
+        expect(container.querySelectorAll(".phone-row").length).toBe(10);
+        // The control folds back with the word the console already uses.
+        expect(container.querySelector(".phone-see-all")!.textContent).toBe(tr("fr", "sessionsFewer"));
+        await tap(container, ".phone-see-all");
+        expect(container.querySelectorAll(".phone-row").length).toBe(8);
+      },
+    );
+  });
+
+  test("a row waiting for the owner shows Allow and Deny, and they answer at once", async () => {
+    const decisions: Array<[string, string]> = [];
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: [session("wait", "waiting_approval")],
+        approvals: [approval("a1", "wait"), approval("a2", "wait"), approval("other", "elsewhere")],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async (id, decision) => {
+          decisions.push([id, decision]);
+        },
+      }),
+      async (container) => {
+        const row = container.querySelector(".phone-row")!;
+        // Two controls per approval, named as the cards of the console name them.
+        const buttons = [...row.querySelectorAll(".phone-approval-btns button")];
+        expect(buttons.map((button) => button.textContent)).toEqual([
+          tr("fr", "allow"),
+          tr("fr", "deny"),
+          tr("fr", "allow"),
+          tr("fr", "deny"),
+        ]);
+        // Nothing asks twice: the first tap decides.
+        click(container, ".phone-row-actions button");
+        expect(decisions).toEqual([["a1", "allow"]]);
+      },
+    );
+  });
+
+  test("a tap on a row opens the session, and an empty console says so", async () => {
+    const opened: string[] = [];
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: [session("run", "running"), session("done", "completed")],
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: (id) => opened.push(id),
+        onResolveApproval: async () => undefined,
+      }),
+      async (container) => {
+        await tap(container, ".phone-row-main");
+        expect(opened).toEqual(["run"]);
+      },
+    );
+    await withPanel(
+      createElement(PhoneSessions, {
+        sessions: [],
+        approvals: [],
+        nowMs: NOW,
+        onOpenSession: noop,
+        onResolveApproval: async () => undefined,
+      }),
+      (container) => {
+        expect(container.textContent).toContain(tr("fr", "noOpenSessions"));
+      },
+    );
+  });
+});
+
+describe("the tasks panel of the phone", () => {
+  test("draws the scheduled tasks with their next run and the state of their last run", async () => {
+    const tasks = [
+      schedule("t1", {
+        lastSessionId: "wait",
+        lastRunAt: "2026-12-18T10:00:00.000Z",
+        runCount: 3,
+        nextRunAt: "2026-12-18T11:30:00.000Z",
+      }),
+      schedule("t2", { enabled: false }),
+    ];
+    const sessions = [session("wait", "waiting_approval")];
+    await withPanel(
+      createElement(PhoneTasks, {
+        schedules: tasks,
+        sessions,
+        missions: [],
+        nowMs: NOW,
+        onOpenTasks: noop,
+      }),
+      (container) => {
+        const rows = [...container.querySelectorAll(".phone-row")];
+        expect(rows.length).toBe(2);
+        const first = rows[0]!;
+        expect(first.querySelector(".phone-row-title")!.textContent).toBe("Task t1");
+        // The next run, worded by the helper the Mac sheet uses, at the same instant.
+        expect(first.textContent).toContain(describeNextRun(tasks[0]!, "fr", NOW));
+        // The state of the last run: the dot and the word of the session it ran in.
+        expect(first.querySelector(".dot-waiting")).not.toBeNull();
+        expect(first.textContent).toContain(tr("fr", "waiting_approval"));
+        // The last run of the other task is known by its date alone, and a paused task says it.
+        const second = rows[1]!;
+        expect(second.textContent).toContain(tr("fr", "schedulePaused"));
+      },
+    );
+  });
+
+  test("draws the missions with their state, and a tap opens the tasks page", async () => {
+    let opened = 0;
+    await withPanel(
+      createElement(PhoneTasks, {
+        schedules: [schedule("t1")],
+        sessions: [],
+        missions: [mission("m1", "waiting_human"), mission("m2", "running")],
+        nowMs: NOW,
+        onOpenTasks: () => {
+          opened += 1;
+        },
+      }),
+      async (container) => {
+        const missionRows = [...container.querySelectorAll("[data-mission]")];
+        expect(missionRows.map((row) => row.querySelector(".phone-row-title")!.textContent)).toEqual([
+          "Mission m1",
+          "Mission m2",
+        ]);
+        expect(missionRows[0]!.querySelector(".dot-waiting")).not.toBeNull();
+        expect(missionRows[0]!.textContent).toContain(tr("fr", "waiting_human"));
+        expect(missionRows[1]!.querySelector(".dot-running")).not.toBeNull();
+        await tap(container, ".phone-row-main");
+        expect(opened).toBe(1);
+      },
+    );
+  });
+
+  test("says when nothing is planned and nothing runs", async () => {
+    await withPanel(
+      createElement(PhoneTasks, {
+        schedules: [],
+        sessions: [],
+        missions: [],
+        nowMs: NOW,
+        onOpenTasks: noop,
+      }),
+      (container) => {
+        expect(container.textContent).toContain(tr("fr", "schedulesEmpty"));
+        expect(container.textContent).toContain(tr("fr", "phoneNoMissions"));
+      },
+    );
+  });
+});
+
+describe("the assistant panel of the phone", () => {
+  const base: PhoneAssistantProps = {
+    settings: DEFAULT_SETTINGS,
+    slimeState: buildSlimeState({ voiceState: "idle", sessions: [], approvals: [] }),
+    messages: [message("u1", "user", "Lance les tests"), message("a1", "assistant", "Fait.")],
+    missions: [],
+    approvals: [],
+    sending: false,
+    resumingMissions: {},
+    pendingProposal: null,
+    onSend: asyncNoop,
+    onDecideProposal: asyncNoop,
+    onResolveApproval: asyncNoop,
+    onStopMission: asyncNoop,
+    onResumeMission: asyncNoop,
+    onUpdateSettings: asyncNoop,
+    onOpenSession: noop,
+  };
+
+  test("draws the thread with its messages, and the composer under it", async () => {
+    await withPanel(createElement(PhoneAssistant, base), (container) => {
+      // The thread of the assistant, and the order field of the session page.
+      expect(container.querySelector(".thread")).not.toBeNull();
+      expect(container.textContent).toContain("Lance les tests");
+      expect(container.querySelector(".composer .composer-input")).not.toBeNull();
+    });
+  });
+
+  test("an order typed in the composer goes to the handler it was given", async () => {
+    const sent: string[] = [];
+    await withPanel(
+      createElement(PhoneAssistant, { ...base, onSend: async (text) => void sent.push(text) }),
+      async (container) => {
+        const field = container.querySelector<HTMLElement>(".composer-input")!;
+        type(field, "/help est une commande");
+        // The state of the field settles before the key is pressed.
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        field.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(sent).toEqual(["/help est une commande"]);
+        // The field is emptied once the order is on its way.
+        expect((field as HTMLTextAreaElement).value).toBe("");
+      },
+    );
+  });
+
+  test("the proposal of the assistant and the cards of approval are drawn there", async () => {
+    const decided: Array<[string, boolean]> = [];
+    const resolved: Array<[string, string]> = [];
+    const proposal: PendingProposal = {
+      id: "p1",
+      kind: "create",
+      title: "Balayage quotidien",
+      what: "create",
+      detail: "Chaque jour à 09:00",
+      proposedAt: Date.now(),
+      // The card waits against the live clock: ten minutes from now.
+      expiresAt: Date.now() + 600_000,
+    };
+    await withPanel(
+      createElement(PhoneAssistant, {
+        ...base,
+        pendingProposal: proposal,
+        approvals: [approval("a1", "s1")],
+        onDecideProposal: async (id, accepted) => void decided.push([id, accepted]),
+        onResolveApproval: async (id, decision) => void resolved.push([id, decision]),
+      }),
+      async (container) => {
+        expect(container.querySelector(".nod-action-card")).not.toBeNull();
+        expect(container.querySelector(".approval")).not.toBeNull();
+        // The two decisions answer at once, with the handler of the console.
+        await tap(container, ".nod-action-card .btn-go");
+        await tap(container, ".approval .btn-go");
+        expect(decided).toEqual([["p1", true]]);
+        expect(resolved).toEqual([["a1", "allow"]]);
+      },
+    );
+  });
+});
+
+describe("the settings page of the phone", () => {
+  test("names the page and draws the column it was given", async () => {
+    await withPanel(
+      createElement(PhoneSettings, null, createElement("p", { className: "probe-settings" }, "THE-COLUMN")),
+      (container) => {
+        expect(container.querySelector("h2")!.textContent).toBe(tr("fr", "settings"));
+        expect(container.querySelector(".probe-settings")).not.toBeNull();
+      },
+    );
+  });
+});
