@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { GlancePayload } from "@thinnytt/shared";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
-import { WidgetGlanceWriter, widgetGlancePath } from "../src/widget-glance";
+import { WidgetGlanceWriter, widgetGlancePath, type WidgetGlanceWriterOptions } from "../src/widget-glance";
 
 /** A false home per test: the real home of the machine is never touched. */
 let home = "";
@@ -40,6 +40,21 @@ function readGlance(path: string): GlancePayload {
   return JSON.parse(readFileSync(path, "utf8")) as GlancePayload;
 }
 
+/**
+ * A writer built as on a Mac. The gate of the platform is read in the constructor alone, so the
+ * tests of the write run on every system: the runner of Linux proves the same logic, and the
+ * case of the gate is read apart, by the test of a machine that is not a Mac.
+ */
+function macWriter(options: WidgetGlanceWriterOptions): WidgetGlanceWriter {
+  const realPlatform = process.platform;
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  try {
+    return new WidgetGlanceWriter(options);
+  } finally {
+    Object.defineProperty(process, "platform", { value: realPlatform });
+  }
+}
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe("widgetGlancePath", () => {
@@ -53,7 +68,7 @@ describe("widgetGlancePath", () => {
 describe("WidgetGlanceWriter", () => {
   test("the first update creates the folders and writes the glance after the wait", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     expect(existsSync(path)).toBe(false);
 
     writer.update(glanceFixture({ waiting: 1 }));
@@ -68,7 +83,7 @@ describe("WidgetGlanceWriter", () => {
 
   test("a second update with the same glance writes nothing", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     writer.update(glanceFixture());
     await wait(80);
 
@@ -82,7 +97,7 @@ describe("WidgetGlanceWriter", () => {
 
   test("a change is written after the wait, and the last change wins", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     writer.update(glanceFixture({ waiting: 0 }));
     await wait(80);
     const before = statSync(path).mtimeMs;
@@ -110,7 +125,7 @@ describe("WidgetGlanceWriter", () => {
     console.error = (...args: unknown[]) => {
       errors.push(args.map((arg) => String(arg)).join(" "));
     };
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     try {
       writer.update(glanceFixture({ failed: 4 }));
       writer.flush();
@@ -132,7 +147,7 @@ describe("WidgetGlanceWriter", () => {
     console.error = (...args: unknown[]) => {
       errors.push(args.map((arg) => String(arg)).join(" "));
     };
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     try {
       writer.update(glanceFixture({ waiting: 7 }));
       writer.flush();
@@ -165,7 +180,7 @@ describe("WidgetGlanceWriter", () => {
     console.error = (...args: unknown[]) => {
       errors.push(args.map((arg) => String(arg)).join(" "));
     };
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     let failureSeen = false;
     try {
       // The timer fires into the blocker: the write fails and the glance stays pending.
@@ -193,7 +208,7 @@ describe("WidgetGlanceWriter", () => {
 
   test("the folders land at 0700 and the file at 0600, like everything the daemon writes", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     writer.update(glanceFixture({ waiting: 1 }));
     await wait(80);
 
@@ -209,6 +224,7 @@ describe("WidgetGlanceWriter", () => {
     const realPlatform = process.platform;
     Object.defineProperty(process, "platform", { value: "linux" });
     try {
+      // The bare constructor: this test is the one that reads the gate of the platform.
       const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
       writer.update(glanceFixture({ waiting: 1 }));
       writer.flush();
@@ -222,7 +238,7 @@ describe("WidgetGlanceWriter", () => {
 
   test("the file holds the keys of the glance payload and nothing else", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     writer.update(
       glanceFixture({
         running: [{ id: "s-1", title: "At work", agent: "claude", projectName: "ThinnyTT", since: null }],
@@ -245,7 +261,7 @@ describe("WidgetGlanceWriter", () => {
 
   test("the final write at shutdown happens at once, and the timer is not left behind", async () => {
     const path = widgetGlancePath(falseHome());
-    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    const writer = macWriter({ home, delayMs: 20 });
     writer.update(glanceFixture({ waiting: 1 }));
     await wait(80);
 
@@ -266,7 +282,7 @@ describe("the orchestrator wiring", () => {
   test("each emission hands the glance to the writer, and the shutdown flushes it", async () => {
     const path = widgetGlancePath(falseHome());
     // A delay longer than the test: only the flush of the shutdown may write here.
-    const writer = new WidgetGlanceWriter({ home, delayMs: 60_000 });
+    const writer = macWriter({ home, delayMs: 60_000 });
     const db = new ThinnyDatabase(":memory:");
     const orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false, widgetGlance: writer });
     await orchestrator.init();
