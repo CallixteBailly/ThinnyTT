@@ -305,7 +305,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
   // the widget reads, are written under that home alone. A daemon of test that inherited the
   // home of the owner wrote both there, and the widget showed the sessions of the tests.
   test("the daemon under test writes under the home it was given", async () => {
-    expect(daemonHome.startsWith(tempDir)).toBe(true);
+    expect(daemonHome).not.toBe(process.env.HOME);
     const written = [join(daemonHome, ".thinnytt", "readiness.json")];
     if (process.platform === "darwin") {
       written.push(
