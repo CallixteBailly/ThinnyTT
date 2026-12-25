@@ -29,6 +29,32 @@ describe("the settings of the voice", () => {
     expect(server.db.getSettings().ttsVoice).toBe("preset:ryan");
   });
 
+  test("a patch of the settings is refused with the name of its first refused setting", async () => {
+    server = await startQuietServer();
+    // An unknown key is refused with its name.
+    const unknown = await server.call("PATCH", "/api/settings", { notASetting: 1 });
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as { error: string }).error).toBe("Unknown setting: notASetting");
+    // A value of the wrong kind is refused with the name of the setting.
+    const wrongKind = await server.call("PATCH", "/api/settings", { remoteAccessPort: "high" });
+    expect(wrongKind.status).toBe(400);
+    expect(((await wrongKind.json()) as { error: string }).error).toBe("remoteAccessPort must be a number");
+    // The enums the route has always refused keep their refusal, with the setting named.
+    const badMode = await server.call("PATCH", "/api/settings", { subagentContextMode: "invalid" });
+    expect(badMode.status).toBe(400);
+    expect(((await badMode.json()) as { error: string }).error).toBe("subagentContextMode must be all or delegated");
+    // A wrong value of Computer Use is not refused: the settings normalize it as before.
+    const badValue = await server.call("PATCH", "/api/settings", { computerUseMode: "turbo", deciderMode: "magic" });
+    expect(badValue.status).toBe(200);
+    expect(server.db.getSettings().computerUseMode).toBe("live");
+    expect(server.db.getSettings().deciderMode).toBe("model");
+    // A valid patch answers as before.
+    const valid = await server.call("PATCH", "/api/settings", { language: "en", hooksEnabled: false });
+    expect(valid.status).toBe(200);
+    expect(server.db.getSettings().language).toBe("en");
+    expect(server.db.getSettings().hooksEnabled).toBe(false);
+  });
+
   test("a phone is refused everything under /api/tts", async () => {
     server = await startQuietServer();
     expect(isRemotePathAllowed("GET", "/api/tts")).toBe(false);

@@ -378,20 +378,27 @@ describe("the hook useReadiness", () => {
     try {
       await mounted(async (_, root) => {
         root.render(createElement(Probe));
-        await sleep(20);
-        // Null at the first render, then the answer of the mount.
+        // Null at the first render, then the answer of the mount. The hook is read again until
+        // it holds the expected answer, never after a sleep: the test holds on a machine slower
+        // than the one that wrote it.
+        const until = async (done: () => boolean): Promise<void> => {
+          for (let attempt = 0; attempt < 200 && !done(); attempt += 1) {
+            await sleep(10);
+          }
+        };
+        await until(() => seen.length > 0 && seen.at(-1) !== null);
         expect(seen[0]).toBeNull();
         expect(seen.at(-1)).toBe(TWO_PROBLEMS);
         // The event keeps the report current without a read.
         setReadinessReport(ALL_OK);
-        await sleep(10);
+        await until(() => seen.at(-1) === ALL_OK);
         expect(seen.at(-1)).toBe(ALL_OK);
         // The clock of 60 s reads the report again.
         expect(periods).toContain(60000);
         served = TWO_PROBLEMS;
         const tick = ticks.at(-1)!;
         tick();
-        await sleep(10);
+        await until(() => seen.at(-1) === TWO_PROBLEMS);
         expect(seen.at(-1)).toBe(TWO_PROBLEMS);
       });
     } finally {

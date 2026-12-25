@@ -11,7 +11,7 @@ Each line is a deliverable with its proof. A line is done only when its proof ex
 | # | Deliverable | Proof |
 |---|---|---|
 | D1 | One preparation of the order in the orchestrator | A test proves the preview equals the prompt sent |
-| D2 | One way to the model: the assistant goes through `llm-client.ts` | No raw fetch to a provider in `jarvis.ts`, one table of endpoints, a failure told apart from an empty answer |
+| D2 | One way to the model: the assistant goes through `llm-client.ts` | No raw fetch to a provider in `assistant.ts`, one table of endpoints, a failure told apart from an empty answer |
 | D3 | Settings normalized once | One function in `packages/shared`, called by the read, the write and the route |
 | D4 | The daemon runs its commands on a machine without `zsh` | A shell chosen per machine, `zsh` in the container, a Linux build proven by a CI |
 | D5 | A continuous integration | A workflow that typechecks, tests and builds the Linux archive on every push and pull request |
@@ -39,7 +39,8 @@ each gather the inputs of `buildOrder` by hand today, and two of them already di
 `taskRecap`. One step prepares the order (the brief, the skills, the model) and the three call it.
 The preview of an order and the order sent are built from the same preparation.
 
-**A2, one way to the model.** `jarvis.ts` keeps a table of provider endpoints of its own and three
+**A2, one way to the model.** `assistant.ts` (the module of the assistant, named since
+2026-12-25) keeps a table of provider endpoints of its own and three
 raw requests to the Anthropic format, beside a deep `llm-client.ts` that already speaks the three
 formats. The assistant uses that client and that table alone. `askModel` no longer swallows its
 errors: a model that refuses and a model that cannot be reached are told apart by its callers.
@@ -53,8 +54,13 @@ route call it. This is the first slice of the split of `db.ts`, in the style of 
 
 **B1, a shell per machine.** Two executors launch `/bin/zsh -fc` and break on a machine without
 `zsh` (the container shipped today). One helper chooses the shell: the one named by
-`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags that disable the
-globbing of the shell on each. Agents are found with `Bun.which` instead of the `which` command.
+`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags that fit each
+shell: `-fc` for zsh alone (there `-f` only skips its files of start and the joker stays on),
+plain `-c` for every other shell, since under bash `-f` would mean noglob and turn the joker
+off, and the policy of the commands of the built-in agent counts on the joker expanding. A
+command keeps its joker on under every shell (corrected on 2026-12-25 after the first run of
+the continuous integration on Linux). Agents are found with `Bun.which` instead of the
+`which` command.
 The container installs `zsh`, `git` and the certificates of the authorities (without them no
 request reaches a provider over HTTPS). The isolated browser looks for the browsers of Linux too.
 

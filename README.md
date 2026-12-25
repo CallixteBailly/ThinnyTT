@@ -325,7 +325,7 @@ Generated builds and local review captures are excluded from Git.
 
 ## Known limits
 
-- The app is built for macOS. The daemon and the console also run on Linux or in a browser (see the [Linux notes](scripts/linux/README.md)), without the floating chibi and Computer Use; that archive has not been verified on a real Linux machine.
+- The app is built for macOS. The daemon and the console also run on Linux or in a browser (see the [Linux notes](scripts/linux/README.md)), without the floating chibi and Computer Use; that archive has not been verified on a real Linux machine. The container image (`scripts/linux/Dockerfile`) carries `zsh`, `git` and the certificates, and `THINNY_SHELL` names the shell of a machine that has none of the usual ones.
 - Codex is read only: ThinnyTT shows its conversations and does not start a session in it.
 - The running state of a session started elsewhere is read for ZCode only. The adapters of Claude Code and Hermes read no running state, and Hermes has no transcript reader.
 - The fluency of the voice depends on the voices installed on the Mac. Without a Premium or Enhanced voice, the default voice is the one of the system.

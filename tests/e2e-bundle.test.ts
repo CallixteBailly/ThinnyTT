@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -85,18 +95,56 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     }
   });
 
-  test("health endpoint detects local AI CLIs (Claude Code, ZCode, Hermes)", async () => {
-    const res = await fetch(`${baseUrl}/health`);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      ok: boolean;
-      agentsDetected: Array<{ agentType: string; installed: boolean }>;
+  test("health endpoint detects the agents through the programs named in the settings", async () => {
+    // The test does not suppose the machine of the owner: false programs are written in the
+    // temporary folder and named in the settings, so the detection is proven on any Mac, with or
+    // without Claude Code, ZCode or Hermes installed. The settings are put back at the end.
+    const bin = join(tempDir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const program = (name: string): string => {
+      const path = join(bin, name);
+      writeFileSync(path, "#!/bin/sh\necho 9.9.9-e2e\n");
+      chmodSync(path, 0o755);
+      return path;
     };
-    expect(body.ok).toBe(true);
-    const byType = new Map(body.agentsDetected.map((a) => [a.agentType, a.installed]));
-    expect(byType.get("claude")).toBe(true);
-    expect(byType.get("zcode")).toBe(true);
-    expect(byType.get("hermes")).toBe(true);
+    const claude = program("claude-e2e");
+    const node = program("node-e2e");
+    const hermes = program("hermes-e2e");
+    const zcode = join(bin, "zcode-e2e.cjs");
+    writeFileSync(zcode, "// a false script of the agent\n");
+
+    const headers = { Authorization: `Bearer ${testToken}`, "Content-Type": "application/json" };
+    const patchBinaries = async (agentBinaries: Record<string, string>): Promise<Response> =>
+      fetch(`${baseUrl}/api/settings`, { method: "PATCH", headers, body: JSON.stringify({ agentBinaries }) });
+    const detected = async (): Promise<Map<string, { installed: boolean; version: string | null }>> => {
+      const res = await fetch(`${baseUrl}/health`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        ok: boolean;
+        agentsDetected: Array<{ agentType: string; installed: boolean; version: string | null }>;
+      };
+      expect(body.ok).toBe(true);
+      return new Map(body.agentsDetected.map((a) => [a.agentType, { installed: a.installed, version: a.version }]));
+    };
+
+    const read = await fetch(`${baseUrl}/api/settings`, { headers });
+    expect(read.status).toBe(200);
+    const kept = ((await read.json()) as { settings: { agentBinaries: Record<string, string> } }).settings.agentBinaries;
+    try {
+      // The route reads the detection again when the programs of the agents change.
+      expect((await patchBinaries({ claude, node, zcode, hermes })).status).toBe(200);
+      const found = await detected();
+      for (const agentType of ["claude", "zcode", "hermes"]) {
+        expect(found.get(agentType)?.installed).toBe(true);
+        expect(found.get(agentType)?.version).toContain("9.9.9");
+      }
+      // A program that is not there is said missing, and no version is read for it.
+      expect((await patchBinaries({ hermes: join(bin, "gone") })).status).toBe(200);
+      expect((await detected()).get("hermes")).toEqual({ installed: false, version: null });
+    } finally {
+      const restored = await patchBinaries(kept);
+      expect(restored.status).toBe(200);
+    }
   });
 
   test("serves bundled thinny-ui index.html and protects /api/* with Bearer auth", async () => {

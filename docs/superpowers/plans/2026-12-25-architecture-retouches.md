@@ -30,7 +30,7 @@ changes for the owner.
 ## Context the implementer needs
 
 - The walk of 2026-12-25 measured: `orchestrator.ts` 4,689 lines with `sendMessageToSession`
-  from line 2629 to 3308; `previewOrder` at 1534 to 1606; `prepareOrder` at 2499; `jarvis.ts`
+  from line 2629 to 3308; `previewOrder` at 1534 to 1606; `prepareOrder` at 2499; `assistant.ts`
   5,442 lines with `runAnthropicToolLoop` at 4896, `staticEndpointForProvider` at 5021 to 5041,
   `askModel` at 5330, `runByokToolLoop` at 4090, `runOpenAiToolLoop` at 5141; provider
   endpoints in `llm-providers.ts:26-112`; `db.ts` `getSettings` 3783 to 3838 and
@@ -67,14 +67,14 @@ answers 1 (one call site in the orchestrator), the three suites are green.
 
 ## Task 2: one way to the model (D2)
 
-**Files:** `packages/daemon/src/jarvis.ts`, `packages/daemon/src/llm-client.ts`,
+**Files:** `packages/daemon/src/assistant.ts`, `packages/daemon/src/llm-client.ts`,
 `packages/daemon/src/llm-providers.ts` (read, change only if a table must move there);
-tests beside the loops of `jarvis.ts` (find them with `git grep -l "askModel\|runAnthropicToolLoop"
+tests beside the loops of `assistant.ts` (find them with `git grep -l "askModel\|runAnthropicToolLoop"
 packages/daemon/tests`).
 
 **Must:**
-- `jarvis.ts` makes no request of its own to a provider: `git grep -c "api.anthropic.com"
-  packages/daemon/src/jarvis.ts` answers 0, and `staticEndpointForProvider` is gone. The
+- `assistant.ts` makes no request of its own to a provider: `git grep -c "api.anthropic.com"
+  packages/daemon/src/assistant.ts` answers 0, and `staticEndpointForProvider` is gone. The
   endpoints of the providers live in `llm-providers.ts` alone.
 - `askModel` goes through `llm-client.ts` and returns a result that tells a refusal, an empty
   answer and a provider that cannot be reached apart (a discriminated union or a typed error;
@@ -91,7 +91,7 @@ packages/daemon/tests`).
   network failure. Three tests, one per kind.
 - One test of the tool loop through the client: two rounds with a fake `fetch` (a tool call,
   then the final text), the same as the loop asserted before.
-- A test that reads the sources: `jarvis.ts` holds no URL of a provider and no
+- A test that reads the sources: `assistant.ts` holds no URL of a provider and no
   `staticEndpointForProvider`.
 
 **Done when:** the counts answer 0, the tests pass, the three suites are green.

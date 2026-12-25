@@ -179,7 +179,7 @@ import {
 import { listSkills, type AgentSkillRoot } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { closesWithReport } from "./task-recap";
-import { buildOrder } from "./order-brief";
+import { buildOrder, type BuiltOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
 import {
   definitionFromFile,
@@ -1563,8 +1563,127 @@ export class ThinnyOrchestrator {
   public static readonly CONTEXT_FILE_MAX = 65536;
 
   /**
+   * One preparation of the order: everything `buildOrder` takes for a session and an order,
+   * gathered in a single step. The settings, the subagent, the specialist, the tagged order (an
+   * order run again after a failure is told why it comes back, and that line travels inside the
+   * order block of the prompt), the skills chosen and the ones the specialist adds, the project
+   * notes, the scheduled context, and the recap note resolved once: on for an order of a scheduled
+   * task, off for a typed one, unless the caller says otherwise. `previewOrder`, `prepareOrder` and
+   * `sendMessageToSession` call it, so the preview shows what the turn sends. Read-only: nothing
+   * is sent, created or written.
+   */
+  private dressedOrder(
+    session: SessionRecord | null,
+    project: ProjectRecord | null,
+    order: string,
+    options: {
+      /** The tool the order goes to, when no session is there to decide. */
+      agentType?: AgentType;
+      /** The specialist chosen before the turn, as `prepareOrder` resolves it. Left out: the one the session keeps. */
+      specialist?: SpecialistAgent | null;
+      /** The skills chosen before the turn, as `skillsForOrder` resolves them. Left out: the lexical choice. */
+      skills?: readonly BaseSkill[];
+      autoSkills?: boolean;
+      skipSkills?: readonly string[];
+      /** Overrides the rule of the recap: on for a turn launched away from the screen, off for a typed one. */
+      taskRecap?: boolean;
+      /** Set when the daemon itself runs a cut order again, with its cause. */
+      recovery?: FailureKind;
+    } = {},
+  ): {
+    built: BuiltOrder;
+    /** The order without its tag of stage, as the transcript keeps it. */
+    order: string;
+    stage: WorkStage;
+    subagent: SubagentDefinition | null;
+    specialist: SpecialistAgent | null;
+    /** The skills chosen for the order, before the ones of the specialist. */
+    skills: BaseSkill[];
+    /** The skills the order is briefed with, the ones of the specialist first. */
+    attached: BaseSkill[];
+    projectNotes: string[];
+    computerUseMcp: McpServerSpec | null;
+    scheduled: boolean;
+  } {
+    const settings = this.db.getSettings();
+    // The tag of a stage at the head of the order is taken off before anything reads the order:
+    // the agent never sees it, and the specialist and the skills are chosen on the order without
+    // it. The transcript keeps the order as it was typed.
+    const tagged = parseStageTag(order);
+    const bare = tagged.order;
+    const subagent = session ? this.delegatedDefinition(session) : null;
+    // The specialist of the order: the one handed over, else the one the session keeps. It is a
+    // record, not a process: invoking it is briefing the order with it and counting one more run.
+    const specialist = subagent || !settings.specialistAgents
+      ? null
+      : options.specialist !== undefined
+        ? options.specialist
+        : session?.specialistId
+          ? this.db.getSpecialist(session.specialistId) ?? null
+          : null;
+    const chosen = options.skills ??
+      this.lexicalSkillsForOrder(
+        session?.pinnedSkills ?? [],
+        bare,
+        options.autoSkills ?? true,
+        options.skipSkills ?? [],
+        session ? this.scopeOf(session) : project?.skills,
+      );
+    // The skills of the specialist go first among those briefed, while the owner leaves the calling
+    // on. A skill the owner set aside for this order stays out.
+    const attached =
+      specialist && settings.skillAutoSelect
+        ? mergeSpecialistSkills(specialist, chosen, (name) => this.skillBase.find(name) ?? undefined, options.skipSkills ?? [])
+        : chosen;
+    // Every order in a project is briefed with what is kept about that project and with what its
+    // owner wrote on how to work in it, before all the rest. Without a session, the notes of the
+    // project stand, as the preview answers before any session exists.
+    const projectNotes = session
+      ? this.projectNotesOf(session)
+      : project
+        ? this.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS, { projectId: project.id }).map((fact) => fact.text)
+        : [];
+    // A scheduled task reaches the web through Computer Use only, in the Chrome of the user with
+    // their sessions. Its session keeps that rule on every turn, and the browser MCP servers stay
+    // refused even when the agent got no tools to replace them. A session that is not there is not
+    // scheduled.
+    const scheduled = session !== null && this.scheduledSessions.has(session.id);
+    // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
+    // assistant keeps its own access either way.
+    const computerUseMcp = this.computerUseFor(session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent);
+    // An order launched without the user ends with a recap for someone who was away.
+    const built = buildOrder({
+      order: options.recovery ? buildRecoveryOrder(bare, options.recovery) : bare,
+      subagent,
+      specialist,
+      skills: attached,
+      missing: this.skillBase.missingTools(attached),
+      skillNotes: project?.skills?.notes ?? {},
+      projectNotes,
+      instructions: project?.instructions ?? "",
+      businessLogic: project?.businessLogic ?? "",
+      dataSchema: project?.dataSchema ?? "",
+      computerUse: computerUseMcp !== null,
+      scheduled,
+      taskRecap: options.taskRecap ?? scheduled,
+    });
+    return {
+      built,
+      order: bare,
+      stage: tagged.stage ?? detectStage(bare),
+      subagent,
+      specialist,
+      skills: [...chosen],
+      attached: [...attached],
+      projectNotes,
+      computerUseMcp,
+      scheduled,
+    };
+  }
+
+  /**
    * An order as the agent will read it on this project. Nothing is sent, created or written: the
-   * same function dresses it as the turn. Null when the project is not there.
+   * same step dresses it as the turn. Null when the project is not there.
    */
   public previewOrder(
     projectId: string,
@@ -1578,54 +1697,25 @@ export class ThinnyOrchestrator {
     const session = found && found.projectId === projectId ? found : null;
     const agentType = session?.agentType ?? input.agentType ?? project.defaultAgent;
     const settings = this.db.getSettings();
-    const tagged = parseStageTag(input.order);
-    const stage = tagged.stage ?? detectStage(tagged.order);
-    // The specialist the session keeps, as the turn reads it.
-    const subagent = session ? this.delegatedDefinition(session) : null;
-    const specialist =
-      !subagent && settings.specialistAgents && session?.specialistId ? this.db.getSpecialist(session.specialistId) ?? null : null;
-    const chosen = this.lexicalSkillsForOrder(session?.pinnedSkills ?? [], tagged.order, true, [], project.skills);
-    const attached =
-      specialist && settings.skillAutoSelect
-        ? mergeSpecialistSkills(specialist, chosen, (name) => this.skillBase.find(name) ?? undefined, [])
-        : chosen;
-    const specialistModel = specialist ? this.specialistModelFor(specialist, agentType, session?.model, settings) : null;
-    const projectNotes = session
-      ? this.projectNotesOf(session)
-      : this.db.listAssistantFacts(MEMORY_NOTES_MAX_FACTS, { projectId }).map((fact) => fact.text);
-    // A session the daemon marked scheduled ends its turn with a recap, as its turns do: the
-    // preview shows the same block. A session that is not there is not scheduled.
-    const scheduled = session !== null && this.scheduledSessions.has(session.id);
-    const built = buildOrder({
-      order: tagged.order,
-      subagent,
-      specialist,
-      skills: attached,
-      missing: this.skillBase.missingTools(attached),
-      skillNotes: project.skills?.notes ?? {},
-      projectNotes,
-      instructions: project.instructions ?? "",
-      businessLogic: project.businessLogic ?? "",
-      dataSchema: project.dataSchema ?? "",
-      computerUse: this.computerUseFor(agentType) !== null,
-      scheduled,
-      taskRecap: scheduled,
-    });
+    const dressed = this.dressedOrder(session, project, input.order, { agentType: input.agentType });
+    const specialistModel = dressed.specialist
+      ? this.specialistModelFor(dressed.specialist, agentType, session?.model, settings)
+      : null;
     const model = pickTurnModel({
-      stageModel: stageModelsFor(project)[agentType]?.[stage] ?? null,
+      stageModel: stageModelsFor(project)[agentType]?.[dressed.stage] ?? null,
       specialistModel,
       sessionModel: session?.model,
       toolModel: settings.agentModels[agentType],
     });
-    const folded = tagged.order.toLowerCase();
+    const folded = dressed.order.toLowerCase();
     return {
-      order: tagged.order,
-      stage,
+      order: dressed.order,
+      stage: dressed.stage,
       model,
-      specialist: specialist ? { name: specialist.name, domain: specialist.domain } : null,
-      skills: attached.map((skill) => ({
+      specialist: dressed.specialist ? { name: dressed.specialist.name, domain: dressed.specialist.domain } : null,
+      skills: dressed.attached.map((skill) => ({
         name: skill.name,
-        reason: specialist?.skills.includes(skill.name)
+        reason: dressed.specialist?.skills.includes(skill.name)
           ? "specialist"
           : session?.pinnedSkills?.includes(skill.name)
             ? "session"
@@ -1635,8 +1725,8 @@ export class ThinnyOrchestrator {
                 ? "named"
                 : "words",
       })),
-      blocks: built.blocks,
-      prompt: built.prompt,
+      blocks: dressed.built.blocks,
+      prompt: dressed.built.prompt,
     };
   }
 
@@ -2554,9 +2644,16 @@ export class ThinnyOrchestrator {
       options.skipSkills ?? [],
       this.scopeOf(session),
     );
-    return {
-      skills,
+    // One step dresses the order: the routing hands over the specialist and the skills it chose,
+    // and what comes back is what the turn will send, as the preview showed it.
+    const dressed = this.dressedOrder(session, session.projectId ? this.db.getProject(session.projectId) : null, prompt, {
       specialist: routed.specialist,
+      skills,
+      skipSkills: options.skipSkills,
+    });
+    return {
+      skills: dressed.skills,
+      specialist: dressed.specialist,
       specialistNote: routed.changed ? (routed.created ? "written" : "invoked") : undefined,
     };
   }
@@ -2706,72 +2803,22 @@ export class ThinnyOrchestrator {
       session = this.db.reopenSession(sessionId) ?? session;
     }
 
-    // The specialist of the order: the one handed over, else the one the session keeps. It is a
-    // record, not a process: invoking it is briefing the order with it and counting one more run.
+    // One preparation gathers everything the order is sent with, the same step the preview reads.
+    // A turn ends with the recap only when it is launched without the user: a typed conversation
+    // keeps its direct answer, even in the session of a scheduled task.
     const settings = this.db.getSettings();
-    const subagent = this.delegatedDefinition(session);
-    const specialist = subagent || !settings.specialistAgents
-      ? null
-      : options.specialist !== undefined
-        ? options.specialist
-        : session.specialistId
-          ? this.db.getSpecialist(session.specialistId)
-          : null;
-    // The tag of a stage at the head of the order is taken off before anything reads the order:
-    // the agent never sees it. The transcript keeps the order as it was typed. Everything that
-    // reads the words of the order reads `bare`; an order the daemon runs again after a failure is
-    // told why it comes back, and that line travels inside the order block of the prompt.
-    const tagged = parseStageTag(prompt);
-    const bare = tagged.order;
-    const order = options.recovery ? buildRecoveryOrder(bare, options.recovery) : bare;
-    const chosen =
-      options.skills ??
-      this.lexicalSkillsForOrder(
-        session.pinnedSkills ?? [],
-        bare,
-        options.autoSkills ?? true,
-        options.skipSkills ?? [],
-        this.scopeOf(session),
-      );
-    // The skills of the specialist go first among those briefed, while the owner leaves the calling
-    // on. A skill the owner set aside for this order stays out.
-    const attached =
-      specialist && settings.skillAutoSelect
-        ? mergeSpecialistSkills(
-            specialist,
-            chosen,
-            (name) => this.skillBase.find(name) ?? undefined,
-            options.skipSkills ?? [],
-          )
-        : chosen;
-    // Every order in a project is briefed with what is kept about that project and with what its
-    // owner wrote on how to work in it, before all the rest.
-    const projectNotes = this.projectNotesOf(session);
     const project = session.projectId ? this.db.getProject(session.projectId) : null;
-    // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
-    // assistant keeps its own access either way.
-    const adapter = this.adapters[session.agentType];
-    const computerUseMcp = this.computerUseFor(session.agentType);
-    // A scheduled task reaches the web through Computer Use only, in the Chrome of the user with their
-    // sessions. Its session keeps that rule on every turn, and the browser MCP servers stay refused
-    // even when the agent got no tools to replace them.
-    const scheduled = this.scheduledSessions.has(sessionId);
-    // An order launched without the user ends with a recap for someone who was away.
-    const { prompt: effectivePrompt } = buildOrder({
-      order,
-      subagent,
-      specialist,
-      skills: attached,
-      missing: this.skillBase.missingTools(attached),
-      skillNotes: project?.skills?.notes ?? {},
-      projectNotes,
-      instructions: project?.instructions ?? "",
-      businessLogic: project?.businessLogic ?? "",
-      dataSchema: project?.dataSchema ?? "",
-      computerUse: computerUseMcp !== null,
-      scheduled,
+    const dressed = this.dressedOrder(session, project, prompt, {
+      specialist: options.specialist,
+      skills: options.skills,
+      autoSkills: options.autoSkills,
+      skipSkills: options.skipSkills,
       taskRecap: options.taskRecap ?? false,
+      recovery: options.recovery,
     });
+    const { subagent, specialist, attached, projectNotes, computerUseMcp, scheduled } = dressed;
+    const effectivePrompt = dressed.built.prompt;
+    const adapter = this.adapters[session.agentType];
     const userMsg = this.db.addMessage({
       sessionId,
       role: "user",
@@ -2918,9 +2965,9 @@ export class ThinnyOrchestrator {
       ? this.specialistModelFor(specialist, session.agentType, session.model, settings)
       : null;
     // The stage of the order may have chosen a model for this tool on this project: it goes first.
-    // The stage is read on `bare`, the order as the owner typed it: the brief of a recovered order
-    // speaks of the plan that was cut, and its words name no stage of this one.
-    const stage = tagged.stage ?? detectStage(bare);
+    // The stage is read on the order as the owner typed it: the brief of a recovered order speaks
+    // of the plan that was cut, and its words name no stage of this one.
+    const stage = dressed.stage;
     const stageModel = stageModelsFor(project)[session.agentType]?.[stage] ?? null;
     const effective = pickTurnModel({
       stageModel,
