@@ -122,6 +122,88 @@ describe("WidgetGlanceWriter", () => {
     expect(errors.some((line) => line.includes("widget-glance"))).toBe(true);
   });
 
+  test("a write that failed is tried again by the flush, and remembered only once it lands", () => {
+    const path = widgetGlancePath(falseHome());
+    mkdirSync(join(home, "Library"), { recursive: true });
+    writeFileSync(join(home, "Library", "Containers"), "not a folder");
+
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args.map((arg) => String(arg)).join(" "));
+    };
+    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    try {
+      writer.update(glanceFixture({ waiting: 7 }));
+      writer.flush();
+      expect(existsSync(path)).toBe(false);
+
+      // The blocker is gone: the flush writes what still waits, the same glance as before.
+      rmSync(join(home, "Library", "Containers"));
+      writer.flush();
+    } finally {
+      console.error = original;
+    }
+
+    expect(readGlance(path).waiting).toBe(7);
+    expect(errors.filter((line) => line.includes("widget-glance"))).toHaveLength(1);
+
+    // The successful write is the one remembered: the same glance schedules nothing more.
+    const after = statSync(path).mtimeMs;
+    writer.update(glanceFixture({ waiting: 7 }));
+    writer.flush();
+    expect(statSync(path).mtimeMs).toBe(after);
+  });
+
+  test("a write that failed is tried again by the next update, the same content included", async () => {
+    const path = widgetGlancePath(falseHome());
+    mkdirSync(join(home, "Library"), { recursive: true });
+    writeFileSync(join(home, "Library", "Containers"), "not a folder");
+
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args.map((arg) => String(arg)).join(" "));
+    };
+    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    let failureSeen = false;
+    try {
+      // The timer fires into the blocker: the write fails and the glance stays pending.
+      writer.update(glanceFixture({ waiting: 8 }));
+      await wait(80);
+      failureSeen = errors.some((line) => line.includes("widget-glance"));
+    } finally {
+      console.error = original;
+    }
+    expect(existsSync(path)).toBe(false);
+    expect(failureSeen).toBe(true);
+
+    // The blocker is gone: the same content, given again, is written this time.
+    rmSync(join(home, "Library", "Containers"));
+    writer.update(glanceFixture({ waiting: 8 }));
+    await wait(80);
+    expect(readGlance(path).waiting).toBe(8);
+
+    // And from here the usual rule holds again: the same glance writes nothing.
+    const after = statSync(path).mtimeMs;
+    writer.update(glanceFixture({ waiting: 8 }));
+    await wait(80);
+    expect(statSync(path).mtimeMs).toBe(after);
+  });
+
+  test("the folders land at 0700 and the file at 0600, like everything the daemon writes", async () => {
+    const path = widgetGlancePath(falseHome());
+    const writer = new WidgetGlanceWriter({ home, delayMs: 20 });
+    writer.update(glanceFixture({ waiting: 1 }));
+    await wait(80);
+
+    // The rename keeps the mode of the temporary file: the one writeFileSync sets it.
+    const modeOf = (p: string) => statSync(p).mode & 0o777;
+    expect(modeOf(path)).toBe(0o600);
+    expect(modeOf(join(path, ".."))).toBe(0o700);
+    expect(readGlance(path).waiting).toBe(1);
+  });
+
   test("a machine that is not a Mac writes nothing", () => {
     const path = widgetGlancePath(falseHome());
     const realPlatform = process.platform;

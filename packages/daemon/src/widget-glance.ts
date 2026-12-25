@@ -83,7 +83,10 @@ export class WidgetGlanceWriter {
   public update(glance: GlancePayload): void {
     if (!this.target) return;
     const content = glanceContent(glance);
-    if (content === this.lastWritten) return;
+    // The same content as the last write is skipped, unless a glance still waits: a failed
+    // write keeps its glance pending, and the fresh glance decides then, even when its content
+    // is the one already on disk (a session that flapped back while the write was due).
+    if (content === this.lastWritten && !this.pending) return;
     this.pending = glance;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
@@ -107,13 +110,15 @@ export class WidgetGlanceWriter {
   private writeNow(): void {
     if (!this.target || !this.pending) return;
     const glance = this.pending;
-    this.pending = null;
-    this.lastWritten = glanceContent(glance);
     // A temporary file in the same folder, then a rename: the write lands in one piece.
     const temp = `${this.target}.${process.pid}.tmp`;
     try {
-      mkdirSync(dirname(this.target), { recursive: true });
-      writeFileSync(temp, JSON.stringify(glance), "utf8");
+      // The folders and the file follow what the daemon writes under the home of the owner:
+      // folders at 0700 (the base does), files that carry content at 0600 (daemon.json, the
+      // socket of Computer Use). The extension runs as the same user and the file sits in its
+      // own container, so it reads it; the rename keeps the mode of the temporary file.
+      mkdirSync(dirname(this.target), { recursive: true, mode: 0o700 });
+      writeFileSync(temp, JSON.stringify(glance), { encoding: "utf8", mode: 0o600 });
       renameSync(temp, this.target);
     } catch (error) {
       // The temp file is removed when it was written, so no half glance is left behind.
@@ -125,6 +130,12 @@ export class WidgetGlanceWriter {
       console.error(
         `[widget-glance] the glance of the widget was not written: ${error instanceof Error ? error.message : String(error)}`,
       );
+      // The glance stays pending: the next update and the flush at the shutdown try again,
+      // so a widget is not left on an old glance until the content changes once more.
+      return;
     }
+    // Only a write that landed is remembered as written: a failed one keeps its glance pending.
+    this.pending = null;
+    this.lastWritten = glanceContent(glance);
   }
 }
