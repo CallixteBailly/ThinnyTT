@@ -1,7 +1,5 @@
 import {
-  DEFAULT_GOAL_MAX_ROUNDS,
   GOAL_COMPLETION_MARKER,
-  MAX_GOAL_ROUNDS,
   type SessionGoal,
   type SessionUsageSummary,
   type TurnUsage,
@@ -10,18 +8,9 @@ import { commandProblem } from "./computer-use-command";
 
 const OBJECTIVE_MAX_CHARS = 1000;
 
-/** Rounds allowed for an objective: the given count, clamped to what the daemon accepts. */
-export function normalizeGoalMaxRounds(value: unknown): number {
-  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_GOAL_MAX_ROUNDS;
-  return Math.min(MAX_GOAL_ROUNDS, Math.max(1, Math.round(parsed)));
-}
-
-export function normalizeGoalCap(value: unknown, precision = 1): number | null {
-  const numeric = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
-  if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return Math.max(1, Math.round(Math.min(numeric, 1_000_000) * precision)) / precision;
-}
+// The caps of a goal are normalized beside the settings they extend: the same coercion, written
+// once in the shared package, keeps the goal tools and the settings of the goals in agreement.
+export { normalizeGoalCap, normalizeGoalMaxRounds } from "@thinnytt/shared";
 
 export function normalizeGoalVerifyCommand(value: unknown): string | null {
   if (value == null || value === "") return null;
