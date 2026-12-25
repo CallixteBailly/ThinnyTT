@@ -21,8 +21,11 @@ workflow proves the Linux build on every push.
 ## Context the implementer needs
 
 - `/bin/zsh -fc` is written at `packages/daemon/src/local-command.ts:13` and
-  `packages/daemon/src/thinny-agent/tools/shell.ts:151`; the `-f` turns the globbing of the shell
-  off (a command of the policy must not expand `*`).
+  `packages/daemon/src/thinny-agent/tools/shell.ts:151`. Corrected on 2026-12-25 by the
+  implementer of Task 1, and kept as the rule of this plan: under zsh `-f` skips the files of
+  start of the shell, it does not turn the joker off, and the policy of the commands of the
+  built-in agent counts on the joker expanding as it does today. The behaviour of the Mac is
+  kept as it is.
 - Agents are found by spawning `which` in `resolveBinaryPath`
   (`packages/daemon/src/adapters/types.ts:435`); `Bun.which` is already used at
   `thinny-agent/tools/search.ts:392`.
@@ -48,9 +51,11 @@ workflow proves the Linux build on every push.
   and can be run, else the first of `/bin/zsh`, `/bin/bash`, `/bin/sh`, `/usr/bin/zsh`,
   `/usr/bin/bash`, `/usr/bin/sh` that exists. The lookup takes an `exists` function as a
   parameter, so a test chooses the machine.
-- `spawnShellCommand(command, options)` launches that shell with the globbing off: `-fc` for
-  `zsh` and `bash`; for `sh` (POSIX, where `-f` is not guaranteed) the command becomes
-  `set -f` on its own line before the command. It keeps the options the two executors pass today
+- `spawnShellCommand(command, options)` launches that shell with the flags the two executors
+  pass today: `-fc` for `zsh` and `bash`, so a command runs as it does on the Mac; for `sh`
+  (POSIX, where `-f` is not guaranteed) the command becomes `set -f` on its own line before the
+  command, so a machine without zsh nor bash runs with the joker off rather than not at all.
+  It keeps the options the two executors pass today
   (`cwd`, `detached`, `stdio`, the environment). The two executors call it; the string
   `/bin/zsh` is written in the helper alone.
 - `resolveBinaryPath` uses `Bun.which` and no longer spawns `which`; a command that contains a
@@ -70,7 +75,8 @@ workflow proves the Linux build on every push.
 - The flags: `zsh` and `bash` receive `-fc`; `sh` receives `-c` and a command that starts with
   `set -f`.
 - Real run on this Mac: through the helper with `THINNY_SHELL=/bin/sh`, in a folder that holds a
-  file, `echo *` prints `*` (the globbing is off); the same through the default shell.
+  file, `echo *` prints `*` (the joker is off under sh); through the default shell the same
+  command prints the name of the file (the behaviour of today is kept).
 - `resolveBinaryPath("sh")` answers a path; a name that does not exist answers `null`.
 - The Dockerfile contains the three packages (a test reads the file, as the tests of styles read
   a stylesheet).
