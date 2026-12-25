@@ -7,7 +7,7 @@ import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, t
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
-import type { PushEventPayload } from "../src/push-notifier";
+import type { PushSessionEventPayload } from "../src/push-notifier";
 
 /**
  * The three events of the daemon that send a push: a turn of a session run by the daemon that
@@ -81,13 +81,13 @@ function silentAgent(): {
 }
 
 /** A sender that counts what it is handed. */
-function recordingSender(): { sender: (payload: PushEventPayload) => void; events: PushEventPayload[] } {
-  const events: PushEventPayload[] = [];
+function recordingSender(): { sender: (payload: PushSessionEventPayload) => void; events: PushSessionEventPayload[] } {
+  const events: PushSessionEventPayload[] = [];
   return { events, sender: (payload) => events.push(payload) };
 }
 
 /** A sender that throws: a push must never break what raised it. */
-function throwingSender(): (payload: PushEventPayload) => void {
+function throwingSender(): (payload: PushSessionEventPayload) => void {
   return () => {
     throw new Error("the phone is out of reach");
   };
@@ -97,13 +97,13 @@ interface Rig {
   orchestrator: ThinnyOrchestrator;
   db: ThinnyDatabase;
   folder: string;
-  events: PushEventPayload[];
+  events: PushSessionEventPayload[];
 }
 
 const rigs: Rig[] = [];
 
 async function rig(options: {
-  sender: (payload: PushEventPayload) => void;
+  sender: (payload: PushSessionEventPayload) => void;
   adapters?: Partial<Record<AgentType, AgentAdapter>>;
   pushOn?: boolean;
   withSubscription?: boolean;
@@ -127,7 +127,7 @@ async function rig(options: {
   });
   orchestrator.pushSender = options.sender;
   await orchestrator.init();
-  const mounted = { orchestrator, db, folder, events: [] as PushEventPayload[] };
+  const mounted = { orchestrator, db, folder, events: [] as PushSessionEventPayload[] };
   rigs.push(mounted);
   return mounted;
 }
@@ -304,9 +304,9 @@ describe("the push of a turn that ends", () => {
   });
 
   test("a sender that throws does not burn the minute: the next end of the same session is told", async () => {
-    const events: PushEventPayload[] = [];
+    const events: PushSessionEventPayload[] = [];
     let throwNext = true;
-    const sender = (payload: PushEventPayload): void => {
+    const sender = (payload: PushSessionEventPayload): void => {
       if (throwNext) {
         throwNext = false;
         throw new Error("the phone is out of reach");

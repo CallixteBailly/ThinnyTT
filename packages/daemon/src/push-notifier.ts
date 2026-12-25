@@ -384,13 +384,13 @@ function hostOf(endpoint: string): string {
   }
 }
 
-/** The JSON payload of a send, as the bytes the seal takes. An event of the daemon or any shape. */
-export function pushPayloadBytes(payload: PushEventPayload | Record<string, unknown>): Uint8Array<ArrayBuffer> {
+/** The JSON payload of a send, as the bytes the seal takes: the shape the contract declares. */
+export function pushPayloadBytes(payload: PushEventPayload): Uint8Array<ArrayBuffer> {
   return new Uint8Array(new TextEncoder().encode(JSON.stringify(payload)));
 }
 
-// The contract of the events the daemon raises itself (the kinds, the states, the bound of a
-// title) lives in @thinnytt/shared: the phone side reads the same declarations. The notifier
-// re-exports them, so the daemon keeps one name for the contract.
+// The contract of the messages the daemon sends (the kinds, the states, the bound of a title,
+// the test beside the events it raises itself) lives in @thinnytt/shared: the phone side reads
+// the same declarations. The notifier re-exports them, so the daemon keeps one name for it.
 export { clipPushTitle, PUSH_TITLE_MAX } from "@thinnytt/shared";
-export type { PushEventKind, PushEventPayload, PushEventState } from "@thinnytt/shared";
+export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventPayload, PushTestPayload } from "@thinnytt/shared";

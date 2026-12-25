@@ -9,6 +9,7 @@ import {
   type PushFetcher,
   type PushSubscriptionForDelivery,
   type PushSubscriptionStore,
+  type PushTestPayload,
   type VapidKeyStore,
 } from "../src/push-notifier";
 import { assertPublicHostName, clearPublicHostCache, type HostLookup } from "../src/public-host";
@@ -22,6 +23,11 @@ import { generateVapidKeys, type VapidKeys } from "../src/web-push";
  */
 
 beforeEach(() => clearPublicHostCache());
+
+/** The payload of a test, as the route of the console builds it: the contract fixes its shape. */
+function testPayload(): PushTestPayload {
+  return { type: "test", title: "ThinnyTT", state: "completed", at: "2026-01-01T00:00:00.000Z" };
+}
 
 /** Answers what a name resolves to. The tests give the guard one of these. */
 const PUBLIC_DNS: HostLookup = async () => [{ address: "93.184.216.34", family: 4 }];
@@ -115,7 +121,7 @@ describe("PushNotifier.deliver", () => {
       subscriptions: store,
     });
     const subscription = await makeSubscription();
-    const payload = pushPayloadBytes({ type: "test", title: "ThinnyTT", at: 1 });
+    const payload = pushPayloadBytes(testPayload());
 
     expect((await notifier.deliver(subscription, payload)).result).toBe("sent");
     expect(calls.length).toBe(1);
@@ -139,7 +145,7 @@ describe("PushNotifier.deliver", () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(PUBLIC_DNS) });
     const subscription = await makeSubscription("https://127.0.0.1:2299/send/abc");
-    expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("refused");
+    expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("refused");
     expect(calls.length).toBe(0);
   });
 
@@ -147,7 +153,7 @@ describe("PushNotifier.deliver", () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(PRIVATE_DNS) });
     const subscription = await makeSubscription("https://intranet.example.net/send/abc");
-    const outcome = await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(subscription, pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("refused");
     expect(outcome.reason).toBe("not_a_push_service");
     expect(calls.length).toBe(0);
@@ -163,7 +169,7 @@ describe("PushNotifier.deliver", () => {
       "https://push.example.com@169.254.169.254/send/abc",
     ]) {
       const subscription = await makeSubscription(endpoint);
-      expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("refused");
+      expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("refused");
     }
     expect(calls.length).toBe(0);
   });
@@ -177,7 +183,7 @@ describe("PushNotifier.deliver", () => {
       "http://push.example.com/send/abc",
     ]) {
       const subscription = await makeSubscription(endpoint);
-      expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("refused");
+      expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("refused");
     }
     expect(calls.length).toBe(0);
   });
@@ -191,7 +197,7 @@ describe("PushNotifier.deliver", () => {
       guard: guardWith(PUBLIC_DNS),
     });
     const subscription = await makeSubscription("https://updates.push.services.mozilla.com:8443/send/abc");
-    expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("sent");
+    expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("sent");
     expect(calls.length).toBe(1);
     expect(calls[0]?.url).toBe("https://updates.push.services.mozilla.com:8443/send/abc");
   });
@@ -203,7 +209,7 @@ describe("PushNotifier.deliver", () => {
     const short = machine.replace(/\.local\.?$/, "");
     for (const host of new Set([machine, `${short}.local`, short])) {
       const subscription = await makeSubscription(`https://${host}/send/abc`);
-      expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("refused");
+      expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("refused");
     }
     expect(calls.length).toBe(0);
   });
@@ -221,7 +227,7 @@ describe("PushNotifier.deliver", () => {
         subscriptions: store,
       });
       const subscription = await makeSubscription();
-      expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("gone");
+      expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("gone");
       expect(store.forgotten).toEqual(["sub-1"]);
     }
   });
@@ -237,7 +243,7 @@ describe("PushNotifier.deliver", () => {
       subscriptions: store,
     });
     const subscription = await makeSubscription();
-    expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("limited");
+    expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("limited");
     expect(calls.length).toBe(1);
     expect(store.forgotten).toEqual([]);
     expect(store.marks).toEqual([{ id: "sub-1", success: false }]);
@@ -258,7 +264,7 @@ describe("PushNotifier.deliver", () => {
       guard: guardWith(PUBLIC_DNS),
       subscriptions: store,
     });
-    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("failed");
     expect(outcome.reason).toBe("service_status");
     expect(outcome.status).toBe(302);
@@ -279,7 +285,7 @@ describe("PushNotifier.deliver", () => {
       guard: guardWith(PUBLIC_DNS),
       subscriptions: store,
     });
-    expect((await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }))).result).toBe("failed");
+    expect((await notifier.deliver(await makeSubscription(), pushPayloadBytes(testPayload()))).result).toBe("failed");
     expect(store.forgotten).toEqual([]);
 
     const broken = fetchBroken();
@@ -290,7 +296,7 @@ describe("PushNotifier.deliver", () => {
       guard: guardWith(PUBLIC_DNS),
       subscriptions: store2,
     });
-    expect((await notifier2.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }))).result).toBe("failed");
+    expect((await notifier2.deliver(await makeSubscription(), pushPayloadBytes(testPayload()))).result).toBe("failed");
     expect(broken.calls.length).toBe(1);
     expect(store2.marks).toEqual([{ id: "sub-1", success: false }]);
   });
@@ -298,7 +304,7 @@ describe("PushNotifier.deliver", () => {
   test("answers failed when no pair of VAPID keys is there, and posts nothing", async () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(PUBLIC_DNS) });
-    expect((await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }))).result).toBe("failed");
+    expect((await notifier.deliver(await makeSubscription(), pushPayloadBytes(testPayload()))).result).toBe("failed");
     expect(calls.length).toBe(0);
   });
 });
@@ -422,7 +428,7 @@ describe("the list of the push services", () => {
         guard: guardWith(PUBLIC_DNS),
       });
       const subscription = await makeSubscription(`https://${host}/send/abc`);
-      expect((await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }))).result).toBe("sent");
+      expect((await notifier.deliver(subscription, pushPayloadBytes(testPayload()))).result).toBe("sent");
       expect(calls.length).toBe(1);
     }
   });
@@ -432,7 +438,7 @@ describe("the list of the push services", () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(dns) });
     const subscription = await makeSubscription("https://push.example.com/send/abc");
-    const outcome = await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(subscription, pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("refused");
     expect(outcome.reason).toBe("not_a_push_service");
     expect(dns.asked()).toBe(0);
@@ -450,7 +456,7 @@ describe("the list of the push services", () => {
       ".notify.windows.com",
     ]) {
       const subscription = await makeSubscription(`https://${host}/send/abc`);
-      const outcome = await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }));
+      const outcome = await notifier.deliver(subscription, pushPayloadBytes(testPayload()));
       expect(outcome.result).toBe("refused");
       expect(outcome.reason).toBe("not_a_push_service");
     }
@@ -462,7 +468,7 @@ describe("the list of the push services", () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(dns) });
     const subscription = await makeSubscription("https://updates.push.services.mozilla.com/send/abc");
-    const outcome = await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(subscription, pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("refused");
     expect(outcome.reason).toContain("private");
     expect(dns.asked()).toBe(1);
@@ -508,7 +514,7 @@ describe("the keys a send reads", () => {
       save: async () => undefined,
     };
     const notifier = new PushNotifier({ keys: breaking, fetchFn: fetch, guard: guardWith(PUBLIC_DNS) });
-    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("failed");
     expect(outcome.reason).toBe("keys_unreadable");
     expect(calls.length).toBe(0);
@@ -518,7 +524,7 @@ describe("the keys a send reads", () => {
     const counting = countingKeyStore();
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: counting.store, fetchFn: fetch, guard: guardWith(PUBLIC_DNS) });
-    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }));
+    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes(testPayload()));
     expect(outcome.result).toBe("failed");
     expect(outcome.reason).toBe("no_vapid_keys");
     expect(counting.saves.length).toBe(0);

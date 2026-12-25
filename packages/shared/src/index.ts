@@ -33,7 +33,7 @@ export { plainExcerpt, stripMarkdown } from "./plainText";
 // The contract of the push events the daemon sends to the paired phones: the wire shape both
 // sides read, so the phone never restates it.
 export { clipPushTitle, PUSH_TITLE_MAX } from "./push";
-export type { PushEventKind, PushEventPayload, PushEventState } from "./push";
+export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventPayload, PushTestPayload } from "./push";
 
 export * from "./changelog";
 

@@ -87,9 +87,11 @@ import {
   memoryVapidKeyStore,
   pushPayloadBytes,
   type PushFetcher,
+  type PushTestPayload,
   type VapidKeyStore,
 } from "./push-notifier";
 import { ProjectServers, ProjectServerError } from "./project-servers";
+import type { VapidKeys } from "./web-push";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
 import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
@@ -2717,22 +2719,38 @@ async function handleApiRequest(
     return jsonResponse(req, { remote: remote.overview() });
   }
 
-  // The push messages. The key of VAPID goes to a paired phone or to the Mac. A phone keeps and
-  // drops its own subscriptions; the list, the removal and the test stay on the Mac: the second
-  // ear refuses them to a phone before they reach here.
+  // The push messages. The key of VAPID goes to a paired phone or to the Mac. A phone keeps,
+  // drops and reads its own subscriptions; the list, the removal and the test stay on the Mac:
+  // the second ear refuses them to a phone before they reach here.
   if (pathname === "/api/push/public-key" && method === "GET") {
     const on = orchestrator.db.getSettings().pushNotificationsEnabled === true;
-    const keys = on ? await push.ensureKeys(true) : null;
+    let keys: VapidKeys | null = null;
+    if (on) {
+      try {
+        keys = await push.ensureKeys(true);
+      } catch {
+        // The send answers the same word when the store refuses it: the console must not read a
+        // dead store as "push is off".
+        return jsonResponse(req, { error: "keys_unreadable" }, 503);
+      }
+    }
     return jsonResponse(req, { publicKey: keys?.publicKey ?? null });
   }
 
-  if (pathname === "/api/push/subscribe" && (method === "POST" || method === "DELETE")) {
+  if (pathname === "/api/push/subscribe" && (method === "POST" || method === "DELETE" || method === "GET")) {
     // Only the second ear writes the header of a device, with the id of the phone it
     // authenticated. A call from the Mac carries none: subscribing is a phone's business.
     const deviceId = req.headers.get(DEVICE_HEADER) ?? "";
     if (!deviceId) return jsonResponse(req, { error: "A subscription belongs to a paired phone" }, 403);
     const device = orchestrator.db.findRemoteDeviceById(deviceId);
     if (!device || device.revokedAt) return jsonResponse(req, { error: "Unknown device" }, 403);
+    // A phone asks whether the daemon still holds a subscription for it: after the setting went
+    // off and on on the Mac (or a removal from it), the browser of the phone may hold one the
+    // daemon forgot, and the phone must be able to see that before it says "on".
+    if (method === "GET") {
+      const subscribed = orchestrator.db.listPushSubscriptionsOfDevice(deviceId).length > 0;
+      return jsonResponse(req, { subscribed });
+    }
     if (method === "POST") {
       if (orchestrator.db.getSettings().pushNotificationsEnabled !== true) {
         return jsonResponse(req, { error: "Push notifications are off" }, 409);
@@ -2794,17 +2812,18 @@ async function handleApiRequest(
     if (id.length === 0) return jsonResponse(req, { error: "The test needs the id of a subscription" }, 400);
     const row = orchestrator.db.listPushSubscriptions().find((sub) => sub.id === id);
     if (!row) return jsonResponse(req, { error: "Unknown subscription" }, 404);
-    const payload = pushPayloadBytes({
+    const payload: PushTestPayload = {
       type: "test",
       title: "ThinnyTT",
       state: "completed",
       at: new Date().toISOString(),
-    });
+    };
+    const sealed = pushPayloadBytes(payload);
     // The outcome carries the word and, when the send did not go, the reason (and the status the
     // service answered): the console can show what happened without reading the log.
     const outcome = await push.deliver(
       { id: row.id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
-      payload,
+      sealed,
     );
     return jsonResponse(req, outcome);
   }

@@ -5,6 +5,7 @@ import {
   type PushEventKind,
   type PushEventPayload,
   type PushEventState,
+  type PushTestPayload,
 } from "../src/index";
 
 /**
@@ -39,9 +40,25 @@ describe("the push event contract", () => {
     ];
     expect(payloads.map((payload) => payload.type)).toEqual(["turn_ended", "waiting", "schedule_failed"]);
     expect(payloads.map((payload) => payload.state)).toEqual(["completed", "error", "error"]);
-    const kinds: PushEventKind[] = ["turn_ended", "waiting", "schedule_failed"];
+    // The test the Mac sends is a kind of its own, beside the three the daemon raises.
+    const kinds: PushEventKind[] = ["turn_ended", "waiting", "schedule_failed", "test"];
     const states: PushEventState[] = ["completed", "error"];
-    expect(kinds).toHaveLength(3);
+    expect(kinds).toHaveLength(4);
     expect(states).toHaveLength(2);
+  });
+
+  test("the test message names no session and no task: its shape is its own", () => {
+    // Exactly what the route of the console builds, and nothing more: a payload of the test kind
+    // carries the type, the title, the state and the moment, never a session or a task.
+    const payload: PushTestPayload = {
+      type: "test",
+      title: "ThinnyTT",
+      state: "completed",
+      at: "2026-01-01T00:00:00.000Z",
+    };
+    expect(Object.keys(payload).sort()).toEqual(["at", "state", "title", "type"]);
+    // It is a part of the whole the wire may carry, beside the events the daemon raises itself.
+    const wire: PushEventPayload = payload;
+    expect(wire.type).toBe("test");
   });
 });

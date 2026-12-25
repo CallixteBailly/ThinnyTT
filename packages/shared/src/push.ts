@@ -5,8 +5,15 @@
  * into the session (or the task) the payload points at.
  */
 
-/** The kind of a push the daemon raises itself: a turn that ended, an approval that waits, a task that failed. */
-export type PushEventKind = "turn_ended" | "waiting" | "schedule_failed";
+/**
+ * The kind of a push that travels the wire: the three the daemon raises itself (a turn that
+ * ended, an approval that waits, a task that failed), and the test the Mac sends from its
+ * console to say the line works.
+ */
+export type PushEventKind = "turn_ended" | "waiting" | "schedule_failed" | "test";
+
+/** The kinds the daemon raises itself, beside the test the Mac sends. */
+export type PushSessionEventKind = Exclude<PushEventKind, "test">;
 
 /** How the work the push is about stood when it was raised: it ended well, or it did not. */
 export type PushEventState = "completed" | "error";
@@ -27,8 +34,8 @@ export function clipPushTitle(title: string, max: number = PUSH_TITLE_MAX): stri
  * A phone reads `type` first and renders from it, never from `state` alone: `waiting` arrives
  * with the state "error", since the payload knows only "the work completed" and "it did not".
  */
-export interface PushEventPayload {
-  type: PushEventKind;
+export interface PushSessionEventPayload {
+  type: PushSessionEventKind;
   /** The session the event is about, when it is about a session. */
   sessionId?: string;
   /** The scheduled task the event is about, when it is about a task. */
@@ -39,3 +46,18 @@ export interface PushEventPayload {
   /** The moment of the event, ISO 8601, on the clock of the daemon. */
   at: string;
 }
+
+/**
+ * The test the Mac sends from its console ("Envoyer un essai"): it says the line works, and it
+ * names no session and no task. The worker draws its own fixed line for it.
+ */
+export interface PushTestPayload {
+  type: "test";
+  title: string;
+  state: PushEventState;
+  /** The moment of the send, ISO 8601, on the clock of the daemon. */
+  at: string;
+}
+
+/** Everything that may travel the wire to a phone: the events the daemon raises, and the test. */
+export type PushEventPayload = PushSessionEventPayload | PushTestPayload;

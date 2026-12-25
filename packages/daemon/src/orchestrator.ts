@@ -161,7 +161,7 @@ import {
 import { SpecialistRegistry } from "./specialists";
 import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 import { ProjectMemory, type ProjectModelAsk } from "./project-memory";
-import { clipPushTitle, type PushEventPayload, type PushEventState } from "./push-notifier";
+import { clipPushTitle, type PushEventState, type PushSessionEventPayload } from "./push-notifier";
 import { SessionTitler } from "./session-titles";
 import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
 import { MAX_SELECTED } from "./skill-match";
@@ -430,7 +430,7 @@ export class ThinnyOrchestrator {
    * decider. Null sends nothing, and so do the setting off and a base without a subscription.
    * The sender is called after the event is recorded, never awaited by what raised it.
    */
-  public pushSender: ((payload: PushEventPayload) => void) | null = null;
+  public pushSender: ((payload: PushSessionEventPayload) => void) | null = null;
   /** Creates, changes and runs the scheduled tasks. */
   public readonly hooks: HookRunner;
   public readonly schedules: ScheduleRunner;
@@ -3760,7 +3760,7 @@ export class ThinnyOrchestrator {
 
   // Pushes to the phone: three events (a turn that ended, an approval that waits, a task whose
   // run failed), each raised after it is recorded, never awaited by what raised it, and silent
-  // about the work (see PushEventPayload in push-notifier.ts).
+  // about the work (see PushSessionEventPayload in push-notifier.ts).
 
   /** Whether a push may leave now: a sender is wired, the setting is on, a subscription lives. */
   private pushReady(): boolean {
@@ -3777,7 +3777,7 @@ export class ThinnyOrchestrator {
    * silent, and a sender that throws does not count as sent: the next event of the same session
    * within the minute is still told.
    */
-  private sendPushEvent(payload: PushEventPayload, dedupKey: string | null): void {
+  private sendPushEvent(payload: PushSessionEventPayload, dedupKey: string | null): void {
     let stamped: string | null = null;
     try {
       if (!this.pushReady()) return;
