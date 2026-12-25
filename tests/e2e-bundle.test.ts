@@ -1,10 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-const APP_BUNDLE = join(ROOT, "dist", "ThinnyTT.app");
+// A rehearsal build goes to a folder apart through THINNY_BUILD_DIR (the bundle in service is
+// never touched): when the variable is set, the bundle under test is that one, and this file
+// never reads dist/. By default the deployment bundle of dist/ is the one verified.
+const REHEARSAL_DIR = process.env.THINNY_BUILD_DIR?.trim() ?? "";
+const APP_BUNDLE = REHEARSAL_DIR ? join(REHEARSAL_DIR, "ThinnyTT.app") : join(ROOT, "dist", "ThinnyTT.app");
 const DAEMON_BIN = join(APP_BUNDLE, "Contents", "Resources", "thinny-daemon");
 const SHELL_BIN = join(APP_BUNDLE, "Contents", "MacOS", "ThinnyShell");
 const UI_DIR = join(APP_BUNDLE, "Contents", "Resources", "ui");
@@ -352,7 +357,9 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     };
     type Skill = { name: string; source: string; file: string; hasScripts: boolean; needs?: string[] };
     type Source = { id: string; license: string; commit: string; count: number; ready: boolean; requirement: { tools: string[] } | null };
-    const bundledSkills = join(APP_BUNDLE, "Contents", "Resources", "skills");
+    // The daemon answers with the real path of the bundle (a folder under /tmp is a symlink):
+    // both sides are normalized, so a rehearsal build compares equal to its own files.
+    const bundledSkills = realpathSync(join(APP_BUNDLE, "Contents", "Resources", "skills"));
     expect(existsSync(join(bundledSkills, "ecc", "SOURCE.json"))).toBe(true);
     expect(existsSync(join(bundledSkills, "open-design", "SOURCE.json"))).toBe(true);
     expect(existsSync(join(bundledSkills, "skills-cli", "SOURCE.json"))).toBe(true);
@@ -540,4 +547,60 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       expect(await mcp.exited).toBe(0);
     }
   });
+});
+
+// The widget extension lives in the bundle the build script assembled. The suite reads that
+// folder only: nothing is launched, nothing is registered. A rehearsal bundle carries the same
+// identifiers as the application in service, so the script skips its registration when
+// THINNY_BUILD_DIR is set, and the case on pluginkit then says why it stands down.
+const onDarwin = process.platform === "darwin";
+const widgetSuite = onDarwin && REHEARSAL_DIR ? describe : describe.skip;
+const widgetSuiteName = !onDarwin
+  ? "widget extension (skipped: macOS only)"
+  : !REHEARSAL_DIR
+    ? "widget extension (skipped: build a rehearsal first, THINNY_BUILD_DIR=<folder> bun run build:app)"
+    : "widget extension of the rehearsal bundle";
+
+widgetSuite(widgetSuiteName, () => {
+  const APPEX_DIR = join(APP_BUNDLE, "Contents", "PlugIns", "ThinnyWidget.appex");
+  const APPEX_PLIST = join(APPEX_DIR, "Contents", "Info.plist");
+
+  let listedByPluginkit = false;
+  if (onDarwin) {
+    const listing = spawnSync("pluginkit", ["-m", "-p", "com.apple.widgetkit-extension", "-i", "com.thinnytt.app.Widget"], { encoding: "utf8" });
+    listedByPluginkit = listing.status === 0 && listing.stdout.trim().length > 0;
+  }
+
+  test("the appex is in the bundle: its plist says the widgetkit extension point and the identifier of the widget", () => {
+    expect(existsSync(APPEX_DIR)).toBe(true);
+    expect(existsSync(join(APPEX_DIR, "Contents", "MacOS", "ThinnyWidget"))).toBe(true);
+    const plist = readFileSync(APPEX_PLIST, "utf8");
+    expect(plist).toContain("XPC!");
+    expect(plist).toContain("com.thinnytt.app.Widget");
+    expect(plist).toContain("com.apple.widgetkit-extension");
+    expect(plist).toContain("14.0");
+  });
+
+  test("the appex is signed with the sandbox entitlement the widgetkit extension point demands", () => {
+    const dump = spawnSync("codesign", ["-d", "--entitlements", ":-", APPEX_DIR], { encoding: "utf8" });
+    expect(dump.status).toBe(0);
+    expect(dump.stdout + dump.stderr).toContain("com.apple.security.app-sandbox");
+  });
+
+  test("the whole bundle passes the strict deep verification of codesign", () => {
+    const verify = spawnSync("codesign", ["--verify", "--deep", "--strict", APP_BUNDLE], { encoding: "utf8" });
+    expect(verify.status).toBe(0);
+  });
+
+  const pluginkitCase = listedByPluginkit ? test : test.skip;
+  pluginkitCase(
+    listedByPluginkit
+      ? "pluginkit lists the extension once the script registered it"
+      : "pluginkit listing (skipped: the rehearsal bundle carries the identifiers of the app in service, so the script never registers it)",
+    () => {
+      const listing = spawnSync("pluginkit", ["-m", "-p", "com.apple.widgetkit-extension", "-v"], { encoding: "utf8" });
+      expect(listing.status).toBe(0);
+      expect(listing.stdout).toContain("com.thinnytt.app.Widget(1.0)");
+    },
+  );
 });

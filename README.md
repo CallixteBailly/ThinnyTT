@@ -272,6 +272,14 @@ The first time:
 
 No API key is needed to start the app. Agent accounts and subscriptions are configured through the agents themselves.
 
+## The widget of the Mac
+
+The app bundles a WidgetKit extension: a small and a medium widget that show the glance of the sessions.
+
+To place it: right click on the desktop, "Edit Widgets", look for ThinnyTT, then add the small or the medium one.
+
+The small widget shows the three counts (running, waiting, failed) and the title of the last result. The medium one lists the sessions at work (four at most, with their agent), the same three counts and the next scheduled run. A tap opens the console on that session. The words follow the language of the system (French or English). The extension reads a glance file the daemon writes into its container: it refreshes when the state changes, and at least every fifteen minutes. A build on a machine without `swiftc` carries no extension, and the build line says so.
+
 ## Development
 
 Install the dependencies with `bun install`, then start the daemon and the console in two terminals.

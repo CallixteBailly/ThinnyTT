@@ -9,6 +9,7 @@
 #import "ThinnyChibi.h"
 #import "ThinnyChibiArt.h"
 #import "ThinnyInkOverlay.h"
+#import "WidgetGlance.h"
 
 @interface AppDelegate () <
     DaemonBridgeDelegate,
@@ -23,6 +24,8 @@
 @property (nonatomic, strong) MainWindowController *mainWindowController;
 // The marks of the guide mode, drawn over the screen (D14).
 @property (nonatomic, strong) ThinnyInkOverlay *inkOverlay;
+// The widget of the Mac: the gate decides when WidgetKit is asked to reload (D10).
+@property (nonatomic, strong) ThinnyWidgetReloadGate *widgetReloadGate;
 
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSMenuItem *statusSummaryItem;
@@ -82,6 +85,14 @@
 
     // The accent of the controls, the one the rings of the system read with.
     self.inkOverlay = [[ThinnyInkOverlay alloc] initWithAccent:[NSColor controlAccentColor]];
+
+    // The widget of the Mac (D10): the state changes reload its timelines at most once in
+    // fifteen seconds, and a bundle moved by hand has its extension registered again. Both run
+    // away from the launch: the window must not wait for the system tools.
+    self.widgetReloadGate = [[ThinnyWidgetReloadGate alloc] initWithMinimumInterval:15.0];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        ThinnyWidgetEnsureExtensionRegistration([[NSBundle mainBundle] bundlePath]);
+    });
 
     self.hotkeyManager = [[HotkeyManager alloc] init];
     __weak typeof(self) weakSelf = self;
@@ -758,6 +769,21 @@
     self.latestState = state;
     [self.slimeController updateSlimeState:state];
     [self refreshMenuItems];
+    [self reloadWidgetTimelinesIfNeededForState:state];
+}
+
+// The widget of the Mac reads the glance of its own container: the shell only tells WidgetKit
+// to look again, when one of the three counts or the last result changed, at most once in
+// fifteen seconds. Without the Swift helper of the build (no swiftc on the machine) the weak
+// symbol stays nil and nothing happens.
+- (void)reloadWidgetTimelinesIfNeededForState:(ThinnySlimeState *)state {
+    NSString *signature = ThinnyWidgetGlanceSignature(state);
+    if (![self.widgetReloadGate shouldReloadForSignature:signature atTime:[NSDate timeIntervalSinceReferenceDate]]) {
+        return;
+    }
+    if (thinny_widget_reload_timelines) {
+        thinny_widget_reload_timelines();
+    }
 }
 
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveSettings:(ThinnySettingsState *)settings {
