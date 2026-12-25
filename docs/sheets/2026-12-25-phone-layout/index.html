@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThinnyTT sur un téléphone : avant et après (25 décembre 2026)</title>
+<style>
+  body { margin: 0; background: #f5f5f4; color: #1c1917; font-family: -apple-system, system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 650; margin: 40px 0 12px; }
+  p.meta { color: #78716c; font-size: 13px; margin: 0 0 8px; }
+  .row { display: grid; grid-template-columns: 390px 390px; gap: 24px; }
+  @media (max-width: 860px) { .row { grid-template-columns: 390px; } }
+  figure { margin: 0; background: #fff; border: 1px solid #d6d3d1; border-radius: 8px; padding: 12px; }
+  figcaption { font-size: 12px; color: #78716c; margin-bottom: 8px; }
+  img { width: 100%; height: auto; display: block; border-radius: 4px; }
+  .changed { grid-column: 1 / -1; font-size: 13px; color: #57534e; margin: 0; padding: 0 4px; }
+  ul { font-size: 14px; line-height: 1.55; }
+  li { margin: 0 0 8px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: #efeeec; padding: 1px 5px; border-radius: 4px; }
+  footer { margin-top: 48px; font-size: 13px; color: #78716c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ThinnyTT sur un téléphone : avant et après</h1>
+  <p class="meta">Round du 25 décembre 2026, plan pocket 2, tâche 3. Branch <code>feat/phone-layout</code>.</p>
+  <p class="meta">Les captures viennent d'une répétition isolée : un démon lancé sur un port à part, avec une fausse maison et une base semée de données fictives (les projets <code>atlas-api</code>, <code>lumen-website</code> et <code>pulse-mobile</code> n'existent pas, les sessions et les tâches sont écrites à la main). Rien de la base réelle ne paraît ici. Fenêtre de 390 × 844 points, captures à l'échelle 2, en français.</p>
+  <p class="meta">« Avant » est la console du Mac (le commit de base de la branche) rendue à 390 points de large : la fenêtre d'un Mac serrée dans la largeur d'un téléphone. « Après » est la branche : sous 640 points, une coque à trois panneaux (Assistant, Sessions, Tâches) et des pages qui s'ouvrent seules (session, tâche, réglages, projet, consommation).</p>
+
+  <h2>1. L'assistant</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Avant : la console du Mac à 390 points. La barre latérale prend la moitié de la largeur, la colonne du fil tient dans ce qui reste, le champ du composer est coupé.</figcaption>
+      <img src="../../screenshots/phone/before-assistant.png" alt="La console du Mac à 390 points, vue Discuter : la barre latérale à gauche, le fil serré à droite" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après : le panneau Assistant du téléphone. Le fil prend la largeur, la carte d'accord se décide d'un appui, le composer reste sous le pouce, la barre des trois onglets au pied.</figcaption>
+      <img src="../../screenshots/phone/after-assistant.png" alt="Le panneau Assistant du téléphone : le fil, la carte d'accord, le composer et la barre d'onglets" loading="lazy">
+    </figure>
+    <p class="changed">Ce qui a changé : sous 640 points, la coque du téléphone remplace la fenêtre du Mac. Les trois repères de la tête (1 en cours, 1 à valider, 1 en échec) remplacent la barre latérale, et le fil se lit sur toute la largeur.</p>
+  </div>
+
+  <h2>2. La liste des sessions</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Avant : la vue Tâches de la console du Mac, à 390 points. Les cartes sont coupées au bord droit et le texte va à la ligne à chaque mot.</figcaption>
+      <img src="../../screenshots/phone/before-sessions.png" alt="La vue Tâches de la console du Mac à 390 points : des cartes coupées au bord droit" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après : l'onglet Sessions du téléphone. Quatre groupes (En cours, En attente d'accord, À reprendre, Terminées), une rangée par session avec son agent et son temps, et les deux décisions de l'accord sous la rangée qui attend.</figcaption>
+      <img src="../../screenshots/phone/after-sessions.png" alt="L'onglet Sessions du téléphone : quatre groupes avec leurs rangées et l'accord à décider" loading="lazy">
+    </figure>
+    <p class="changed">Ce qui a changé : la liste des sessions a son propre onglet. Chaque rangée tient sur une ou deux lignes, l'accord qui attend se décide depuis la liste, et la même session se lit d'un côté comme de l'autre (celle qui travaille depuis quatre minutes).</p>
+  </div>
+
+  <h2>3. La page d'une session</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Avant : la même session ouverte dans la console du Mac à 390 points. Le titre est réduit à « Ajouter... », le transcript déborde en largeur, une barre de défilement horizontale apparaît sous la page.</figcaption>
+      <img src="../../screenshots/phone/before-session.png" alt="La page d'une session dans la console du Mac à 390 points : titre coupé et défilement horizontal" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après : la même session sur la page du téléphone. Son titre, sa ligne de faits, ses quatre appels d'outils et son composer se lisent sans coupe ; la page défile sous la tête fixe, la fenêtre ne bouge pas.</figcaption>
+      <img src="../../screenshots/phone/after-session.png" alt="La page d'une session sur le téléphone : le transcript, les appels d'outils et le composer, sans coupe" loading="lazy">
+    </figure>
+    <p class="changed">Ce qui a changé : la session s'ouvre comme une page pleine, avec le retour dans la tête. Le transcript, les appels d'outils et le composer passent dans 390 points sans défilement horizontal.</p>
+  </div>
+
+  <h2>4. Les tâches planifiées</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Après seulement : les tâches planifiées sur le téléphone. Le Briefing du matin est armé (point vert, prochaine exécution samedi 8 h 30, dernière terminée) et le test d'export instable porte son échec (point rouge, dernière exécution en Échec).</figcaption>
+      <img src="../../screenshots/phone/after-tasks.png" alt="L'onglet Tâches du téléphone : deux tâches planifiées, l'une armée, l'autre en échec à sa dernière exécution" loading="lazy">
+    </figure>
+    <figure>
+      <figcaption>Après seulement : les réglages, ouverts depuis le bouton de la tête. Toute la colonne des réglages de la console, avec la recherche, les groupes et l'entrée « Voir aussi : Consommation ».</figcaption>
+      <img src="../../screenshots/phone/after-settings.png" alt="La page Réglages du téléphone : recherche, groupes et entrée Consommation" loading="lazy">
+    </figure>
+    <p class="changed">Ce que le téléphone ajoute : la liste des sessions du Mac ne montrait ni les tâches planifiées ni les réglages à cette largeur sans y entrer. Ici les deux ont leur page, atteinte d'un appui.</p>
+  </div>
+
+  <h2>5. Ce qu'une image ne dit pas</h2>
+  <ul>
+    <li>Mesuré sur la répétition, à 390 points : <code>document.documentElement.scrollWidth</code> vaut 390 sur chacun des trois panneaux (Assistant, Sessions, Tâches). Aucun défilement horizontal.</li>
+    <li>Le pied ne cache rien : la tête prend 48 points, le pied 56, le corps du panneau défile entre les deux (740 points). Sur la liste la plus longue de la répétition, la dernière rangée finit à 556 points du haut, le pied commence à 788.</li>
+    <li>La page d'une session défile par elle-même : le corps de la coque est son seul défileur (le corps d'une page de session fait 1333 points de haut pour 796 visibles, la fenêtre reste à scrollY 0), et la tête ne bouge pas pendant le défilement. Sur une page, la barre d'onglets du pied s'efface, le retour de la tête reste.</li>
+    <li>Défaut vu sur la page des réglages (visibles sur la capture) : la bande des groupes et le champ de recherche débordent à 390 points. La bande fait 1803 points de large et la page défile en largeur (scrollWidth 1843 pour 390 visibles) : le champ de recherche est coupé au repos, le dernier groupe (Notifications) est hors cadre. À reprendre dans un tour de code.</li>
+    <li>Le projet ouvert depuis une session et la consommation ouverte depuis les réglages sont lisibles à 390 points : l'onglet Journal tient sans coupe, la page de consommation tient en entier (cartes, graphique, journal). Deux réserves sur le projet : la bande d'onglets du projet est coupée au repos à droite (« Tableau de... ») et se défile en largeur, et une étiquette sur deux lignes (« Compétences et agents ») rend la bande inégale.</li>
+    <li>Les durées (« 4 min », « il y a 2 h ») sont celles de la répétition au moment de la capture ; la session au travail a été semée à quatre minutes et repinchée juste avant.</li>
+    <li>Les deux sessions d'exécution des tâches (celle du briefing, celle du test en échec) sont archivées sur la copie, pour que la liste des sessions ne montre que les cinq sessions du récit ; le pied de la tâche lit quand même leur état dans l'onglet Tâches.</li>
+    <li>Les captures ne montrent pas le défilement du fil de l'assistant jusqu'à son dernier message, ni le clavier du téléphone sur le composer, ni les zones sûres de l'encoche et de la barre du téléphone (l'essai tourne dans un navigateur, sans encoche).</li>
+    <li>Le bouton Planifier d'une session mène à la page des tâches avec son préremplissage : non capturé ici, il demande une session suivie pas à pas.</li>
+  </ul>
+
+  <footer>
+    Captures du 25 décembre 2026 à 19 h 20, dans Chromium sans fenêtre, à l'échelle 2, fenêtre de 390 × 844 points.<br>
+    Avant : console du commit de base de <code>feat/phone-layout</code> (interface du bundle en service, base de répétition). Après : interface de la branche construite à part, même base semée une seconde fois.
+  </footer>
+</main>
+</body>
+</html>
