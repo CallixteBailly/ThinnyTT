@@ -94,7 +94,11 @@ async function mounted(
   const root = createRoot(container);
   try {
     root.render(createElement(LangProvider, { lang }, createElement(VoiceLatencyCard, null)));
-    await sleep(30);
+    // The card draws nothing before the daemon answered: the page is read again until it drew
+    // something, so no assertion depends on the speed of the machine.
+    for (let attempt = 0; attempt < 200 && container.innerHTML === ""; attempt += 1) {
+      await sleep(10);
+    }
     await fn(container, root);
   } finally {
     root.unmount();
