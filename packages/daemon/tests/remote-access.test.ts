@@ -307,7 +307,12 @@ describe("The second ear of the daemon", () => {
     console.error = (message: string) => said.push(message);
     let changed = true;
     try {
-      changed = await server.handle.remote.sync({ remoteAccessEnabled: true, remoteAccessPort: port });
+      changed = await server.handle.remote.sync({
+        remoteAccessEnabled: true,
+        remoteAccessPort: port,
+        remoteAccessTlsCert: "",
+        remoteAccessTlsKey: "",
+      });
     } finally {
       console.error = original;
       taken.stop(true);

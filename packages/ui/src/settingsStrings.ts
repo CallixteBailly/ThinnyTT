@@ -505,6 +505,14 @@ export const SETTINGS_STRINGS = {
     phoneEnabledLabel: "Accepter les téléphones reliés",
     phoneEnabledDesc: "Une seconde porte du démon, ouverte sur le réseau. Éteinte, rien n'écoute hors de ce Mac.",
     phoneNotListening: "Le démon n'écoute pas : le port est sans doute pris par un autre programme.",
+    phoneLineSecure: "Le téléphone parle à ce Mac en HTTPS : la ligne est chiffrée.",
+    phoneLinePlain: "Le téléphone parle à ce Mac en HTTP : la ligne est en clair sur le réseau.",
+    phoneTlsCertLabel: "Certificat TLS (chemin)",
+    phoneTlsKeyLabel: "Clé privée (chemin)",
+    phoneTlsDesc:
+      "Les deux chemins ensemble, et la seconde porte parle HTTPS. Un chemin qui commence par ~ vise ton dossier.",
+    phoneTlsUnreadable: "Le certificat n'a pas pu être lu : rien n'écoute hors de ce Mac. Vérifie les deux chemins.",
+    phoneTlsRejected: "Le certificat a été refusé : la clé ne correspond pas, ou le fichier n'est pas un certificat.",
     phoneAddressLabel: "Adresse à ouvrir sur le téléphone",
     phoneAddressDesc:
       "Sur le réseau de ce Mac. Hors de chez toi, passe par un réseau privé comme Tailscale : les mots circulent en clair sinon.",
@@ -1033,6 +1041,14 @@ export const SETTINGS_STRINGS = {
     phoneEnabledLabel: "Accept linked phones",
     phoneEnabledDesc: "A second door of the daemon, open on the network. Off, nothing listens outside this Mac.",
     phoneNotListening: "The daemon does not listen: the port is most likely taken by another program.",
+    phoneLineSecure: "The phone talks to this Mac over HTTPS: the line is encrypted.",
+    phoneLinePlain: "The phone talks to this Mac over HTTP: the line is in clear on the network.",
+    phoneTlsCertLabel: "TLS certificate (path)",
+    phoneTlsKeyLabel: "Private key (path)",
+    phoneTlsDesc:
+      "Both paths together, and the second door speaks HTTPS. A path that starts with ~ aims at your home folder.",
+    phoneTlsUnreadable: "The certificate could not be read: nothing listens outside this Mac. Check both paths.",
+    phoneTlsRejected: "The certificate was refused: the key does not match, or the file is not a certificate.",
     phoneAddressLabel: "Address to open on the phone",
     phoneAddressDesc:
       "On the network of this Mac. Away from home, go through a private network such as Tailscale: the words travel in clear otherwise.",
