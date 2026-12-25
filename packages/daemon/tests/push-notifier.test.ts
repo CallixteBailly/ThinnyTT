@@ -243,6 +243,32 @@ describe("PushNotifier.deliver", () => {
     expect(store.marks).toEqual([{ id: "sub-1", success: false }]);
   });
 
+  test("a redirect is an ending of its own: the fetch is told redirect manual, and nothing follows", async () => {
+    const keys = await generateVapidKeys();
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetch: PushFetcher = async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      // A 3xx that would land on a host of the service's choosing, if the client followed it.
+      return new Response(null, { status: 302, headers: { Location: "https://elsewhere.example.net/landing" } });
+    };
+    const store = recordingStore();
+    const notifier = new PushNotifier({
+      keys: storeWith(keys),
+      fetchFn: fetch,
+      guard: guardWith(PUBLIC_DNS),
+      subscriptions: store,
+    });
+    const outcome = await notifier.deliver(await makeSubscription(), pushPayloadBytes({ type: "test" }));
+    expect(outcome.result).toBe("failed");
+    expect(outcome.reason).toBe("service_status");
+    expect(outcome.status).toBe(302);
+    // One call only: the landing URL of the answer was never asked.
+    expect(calls.length).toBe(1);
+    expect(calls[0]?.init.redirect).toBe("manual");
+    expect(store.forgotten).toEqual([]);
+    expect(store.marks).toEqual([{ id: "sub-1", success: false }]);
+  });
+
   test("answers failed on a status the service refuses, and on a network that fails", async () => {
     const keys = await generateVapidKeys();
     const refused = fetchAnswering(500);
@@ -413,10 +439,16 @@ describe("the list of the push services", () => {
     expect(calls.length).toBe(0);
   });
 
-  test("the two shapes that imitate a listed host are refused, on the label boundary", async () => {
+  test("the shapes that imitate a listed host are refused, on the label boundary", async () => {
     const { fetch, calls } = fetchAnswering(201);
     const notifier = new PushNotifier({ keys: memoryVapidKeyStore(), fetchFn: fetch, guard: guardWith(PUBLIC_DNS) });
-    for (const host of ["evilpush.services.mozilla.com", "web.push.apple.com.evil.test", "fcm.googleapis.com.evil.test"]) {
+    for (const host of [
+      "evilpush.services.mozilla.com",
+      "web.push.apple.com.evil.test",
+      "fcm.googleapis.com.evil.test",
+      ".push.services.mozilla.com",
+      ".notify.windows.com",
+    ]) {
       const subscription = await makeSubscription(`https://${host}/send/abc`);
       const outcome = await notifier.deliver(subscription, pushPayloadBytes({ type: "test" }));
       expect(outcome.result).toBe("refused");
@@ -456,6 +488,9 @@ describe("the list of the push services", () => {
       "push.example.com",
       "mozilla.com",
       "push.services.mozilla.com.evil.test",
+      // A name whose first label is empty: a dotted spelling of a listed entry is not a host.
+      ".push.services.mozilla.com",
+      ".notify.windows.com",
       "",
     ]) {
       expect(isPushServiceHost(host)).toBe(false);

@@ -50,8 +50,10 @@ export interface VapidKeyStore {
  * carry. This is the first wall, before the guard of the public address (the second one): a host
  * not named here is refused before any name server is asked, with the reason
  * `not_a_push_service`, so no resolution of the daemon ever depends on a name a subscription
- * could plant, and the window of a name that changes its address between the check and the
- * request closes for good.
+ * could plant. What the list buys is that the caller no longer chooses the name; it does not
+ * close the window of a name that changes its address, since the pass of the guard may be up to
+ * a minute old when the client connects, and the client resolves the name again at connect: a
+ * provider name that flips its address in that gap is still followed to the new address.
  *
  * An entry that starts with a dot means "this name and every name under it, on a label boundary":
  * `updates.push.services.mozilla.com` passes, `evilpush.services.mozilla.com` does not, and
@@ -70,6 +72,9 @@ const PUSH_SERVICE_HOSTS: readonly string[] = [
 /** Whether the host of an endpoint is one of the push services of the browsers. */
 export function isPushServiceHost(host: string): boolean {
   const name = host.toLowerCase().replace(/^\[|\]$/g, "");
+  // A name whose first label is empty (a dotted spelling of a listed entry, ".push.services...")
+  // is no host of a service: a dot entry would else match it as a suffix of itself.
+  if (name.startsWith(".")) return false;
   return PUSH_SERVICE_HOSTS.some((entry) =>
     entry.startsWith(".") ? name === entry.slice(1) || name.endsWith(entry) : name === entry,
   );
@@ -260,7 +265,10 @@ export class PushNotifier {
       return refused("host_is_this_machine");
     }
     // The first wall, before any name server is asked: a subscription may only carry the endpoint
-    // of a push service. The second wall, the guard of the public address, stands behind it.
+    // of a push service, so the caller no longer chooses the name. The second wall, the guard of
+    // the public address, stands behind it; it does not pin the address the socket uses, and the
+    // client resolves again at connect, so a provider name that flips its address between the
+    // pass and the connect still lands the send on its new address.
     if (!isPushServiceHost(host)) {
       return refused("not_a_push_service");
     }
@@ -317,6 +325,10 @@ export class PushNotifier {
           Authorization: authorization,
         },
         body: sealed as unknown as BodyInit,
+        // A 3xx is never followed: following one would connect to an address of the answer's
+        // choosing, a host neither the list nor the guard judged. With "manual" the client hands
+        // the status back, and it ends below like any other status the service refused.
+        redirect: "manual",
         signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
       });
       // The status is all the notifier reads: the body of a push service says nothing the base
