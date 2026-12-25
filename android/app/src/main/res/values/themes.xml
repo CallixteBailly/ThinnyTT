@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- The activity holds nothing but the Compose surface: the framework theme only gives
-       it a plain window without an action bar. -->
+       it a plain window without an action bar, on the ground of the light scheme, so that
+       no frame of another colour shows before the composition draws. -->
   <style name="Theme.Pocket" parent="android:Theme.Material.Light.NoActionBar">
-    <item name="android:windowBackground">@android:color/white</item>
+    <item name="android:windowBackground">#F2EFE7</item>
   </style>
 </resources>

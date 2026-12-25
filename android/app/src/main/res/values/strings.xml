@@ -3,6 +3,8 @@
   <string name="app_name">ThinnyTT Pocket</string>
   <string name="widget_label">ThinnyTT glance</string>
   <string name="widget_not_paired">Open the app to pair this device</string>
+  <string name="widget_unreachable">Daemon unreachable</string>
+  <string name="widget_refused">Pair this device again</string>
 
   <string name="pairing_title">Pair this device</string>
   <string name="pairing_address_label">Address of the daemon</string>
@@ -30,4 +32,6 @@
   <string name="pairing_error_too_many">Too many attempts on this code. Ask for a new one.</string>
   <string name="pairing_error_rejected">The daemon answered %1$d</string>
   <string name="glance_error_refused">The daemon no longer accepts this device. Pair again.</string>
+  <string name="error_store_unavailable">The secure store of this device is unavailable. Restart the device, then pair again.</string>
+  <string name="error_store_write">The secure store of this device refused the write. Pair again.</string>
 </resources>

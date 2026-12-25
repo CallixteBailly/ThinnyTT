@@ -15,9 +15,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.thinnytt.pocket.core.Moments
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * The screen of the glance: the sessions at work, the counts, the last result, the next
@@ -110,11 +110,7 @@ fun GlanceScreen(state: PocketState) {
   }
 }
 
-/** The moment of a date in the zone of the device, short. Null reads a dash. */
+/** The moment of a date in the zone and the language of the device. Null reads a dash. */
 private fun moment(at: java.time.Instant?): String {
-  if (at == null) {
-    return "-"
-  }
-  val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
-  return formatter.format(at.atZone(ZoneId.systemDefault()))
+  return Moments.text(at, ZoneId.systemDefault(), Locale.getDefault()) ?: "-"
 }

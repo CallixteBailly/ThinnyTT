@@ -3,6 +3,8 @@
   <string name="app_name">ThinnyTT Poche</string>
   <string name="widget_label">Coup d\'œil ThinnyTT</string>
   <string name="widget_not_paired">Ouvrez l\'application pour appairer cet appareil</string>
+  <string name="widget_unreachable">Démon injoignable</string>
+  <string name="widget_refused">Appairez de nouveau cet appareil</string>
 
   <string name="pairing_title">Appairer cet appareil</string>
   <string name="pairing_address_label">Adresse du démon</string>
@@ -30,4 +32,6 @@
   <string name="pairing_error_too_many">Trop d\'essais sur ce code. Demandez-en un autre.</string>
   <string name="pairing_error_rejected">Le démon a répondu %1$d</string>
   <string name="glance_error_refused">Le démon n\'accepte plus cet appareil. Appairez de nouveau.</string>
+  <string name="error_store_unavailable">Le stockage sécurisé de cet appareil est indisponible. Redémarrez l\'appareil, puis refaites l\'appairage.</string>
+  <string name="error_store_write">Le stockage sécurisé de cet appareil a refusé l\'écriture. Refaites l\'appairage.</string>
 </resources>
