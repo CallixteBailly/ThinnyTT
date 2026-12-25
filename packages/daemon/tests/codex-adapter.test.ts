@@ -629,14 +629,6 @@ describe("CodexAdapter.discoverSessions", () => {
     for (const suffix of ["-wal", "-shm"]) {
       rmSync(join(base.home, "state_5.sqlite" + suffix), { force: true });
     }
-    // A reader alone is refused such a base: that is what the adapter works around.
-    let refused = false;
-    try {
-      new Database(join(base.home, "state_5.sqlite"), { readonly: true }).query("SELECT count(*) FROM sqlite_master").get();
-    } catch {
-      refused = true;
-    }
-    expect(refused).toBe(true);
 
     const answer = await new CodexAdapter({ codexHome: base.home, now: () => NOW }).discoverSessions();
 
@@ -646,6 +638,32 @@ describe("CodexAdapter.discoverSessions", () => {
     expect(existsSync(join(base.home, "state_5.sqlite-shm"))).toBe(false);
     expect(existsSync(join(base.home, "state_5.sqlite-wal"))).toBe(false);
   });
+
+  // On a Mac, a plain reader alone is refused such a base (bun:sqlite holds
+  // its word about the header of WAL): that is what the fallback to the
+  // immutable read works around, and the test above proves the adapter
+  // answers where a bare reader fails. On Linux the same plain reader opens
+  // the base without a word, so the refusal is a case of the Mac alone.
+  test.skipIf(process.platform !== "darwin")(
+    "a plain reader alone is refused the checkpointed base of WAL mode",
+    async () => {
+      const base = createCodexBase(createTempDir());
+      addThread(base, { id: "checkpointed", lines: conversation("checkpointed", "Resume moi le project") });
+      base.db.query("PRAGMA journal_mode = WAL").get();
+      base.db.query("PRAGMA wal_checkpoint(TRUNCATE)").get();
+      base.db.close();
+      for (const suffix of ["-wal", "-shm"]) {
+        rmSync(join(base.home, "state_5.sqlite" + suffix), { force: true });
+      }
+      let refused = false;
+      try {
+        new Database(join(base.home, "state_5.sqlite"), { readonly: true }).query("SELECT count(*) FROM sqlite_master").get();
+      } catch {
+        refused = true;
+      }
+      expect(refused).toBe(true);
+    },
+  );
 });
 
 describe("CodexAdapter.readSessionOpening", () => {

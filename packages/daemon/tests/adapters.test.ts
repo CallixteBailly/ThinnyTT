@@ -874,7 +874,12 @@ describe("Binary lookup and version probe", () => {
   test("returns the first line of a program that answers, and null for one that fails", async () => {
     expect(await readBinaryVersion("/bin/echo", ["2.1.202 (Claude Code)"])).toBe("2.1.202 (Claude Code)");
     expect(await readBinaryVersion("/bin/sh", ["-c", "exit 3"])).toBeNull();
-    expect(await resolveBinaryPath("ls")).toBe("/bin/ls");
+    // Not one absolute path: on Ubuntu /bin is a link to /usr/bin, so ls is
+    // answered there as /usr/bin/ls. The name at the end and the file are
+    // what holds on every machine.
+    const lsPath = await resolveBinaryPath("ls");
+    expect(lsPath).toMatch(/\/ls$/);
+    expect(existsSync(lsPath ?? "/definitely-missing")).toBe(true);
     expect(await resolveBinaryPath("sh")).toMatch(/\/sh$/);
     expect(await resolveBinaryPath("definitely-not-a-binary-on-this-machine")).toBeNull();
   });
