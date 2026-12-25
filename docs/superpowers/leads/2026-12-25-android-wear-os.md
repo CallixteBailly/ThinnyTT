@@ -308,7 +308,7 @@ developer.android.com/tools/agents/android-cli, read 2026-12-25), or any Compose
 template of the gallery serves; either way the wrapper must be committed.
 
 ```sh
-java -version                       # 17, before anything
+"$JAVA_HOME/bin/java" -version      # 17, before anything (verify through JAVA_HOME, see above)
 ./gradlew --version                 # downloads the distribution, prints the JVM it uses
 ./gradlew assembleDebug             # the first real build: the slow one, several GB of caches
 adb install -r app/build/outputs/apk/debug/app-debug.apk

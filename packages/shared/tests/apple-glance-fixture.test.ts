@@ -12,7 +12,9 @@ import {
  * sources (`apple/ThinnyPocketCore`), and nothing else ties it to `GlancePayload`.
  * This test reads the same file from the repository and compares its keys,
  * recursively, with the keys of a glance built by `buildGlance`, so a key the type
- * gains or drops fails here until the fixture moves too.
+ * gains or drops fails here until the fixture moves too. The type of every leaf is
+ * compared as well, so a count that became a word or a moment that became a number
+ * fails here too.
  */
 
 const FIXTURE_PATH = join(import.meta.dir, "..", "..", "..", "apple", "ThinnyPocketCore", "Tests", "Fixtures", "glance.json");
@@ -137,13 +139,34 @@ function compareKeys(expected: unknown, actual: unknown, path: string, problems:
     }
     return;
   }
+  // A leaf: the type of the value is compared too, so a count that became a word, or a
+  // moment that became a number, fails here instead of passing and letting the lenient
+  // reader of Swift answer its fallback on the real answer.
+  if (typeof expected !== typeof actual) {
+    problems.push(`${path || "the glance"}: the type holds a ${typeof expected}, the fixture holds a ${typeof actual}`);
+  }
 }
 
 describe("the glance fixture the apple core reads", () => {
   test("holds the same keys, recursively, as the glance GlancePayload builds", () => {
     const fixture: unknown = JSON.parse(readFileSync(FIXTURE_PATH, "utf8"));
+    const built = fullGlance();
+    // The glance the comparison walks must be full first: a spot the builder leaves
+    // empty (a null `last`, an empty `running`) is a spot the comparison would skip,
+    // and a drift there would pass both this test and the tests of Swift.
+    expect(built.generatedAt).toBeString();
+    expect(built.running.length).toBeGreaterThan(0);
+    for (const item of built.running) {
+      expect(item.since).toBeString();
+    }
+    expect(built.waiting).toBeGreaterThan(0);
+    expect(built.last).not.toBeNull();
+    if (built.last) {
+      expect(built.last.at).toBeString();
+    }
+    expect(built.nextRun).not.toBeNull();
     const problems: string[] = [];
-    compareKeys(fullGlance(), fixture, "", problems);
+    compareKeys(built, fixture, "", problems);
     expect(problems).toEqual([]);
   });
 });
