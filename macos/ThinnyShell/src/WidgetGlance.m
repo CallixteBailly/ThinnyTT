@@ -61,6 +61,29 @@ NSString * _Nullable ThinnyWidgetGlanceSignature(ThinnySlimeState * _Nullable st
 
 #pragma mark - Registration of the extension
 
+NSString * _Nullable ThinnyWidgetRehearsalMarkerPath(NSString *bundlePath) {
+    if (bundlePath.length == 0) {
+        return nil;
+    }
+    return [bundlePath stringByAppendingPathComponent:@"Contents/Resources/rehearsal.txt"];
+}
+
+BOOL ThinnyWidgetBundleIsRehearsal(NSString *bundlePath) {
+    NSString *marker = ThinnyWidgetRehearsalMarkerPath(bundlePath);
+    return marker != nil && [[NSFileManager defaultManager] fileExistsAtPath:marker];
+}
+
+NSString *ThinnyWidgetRegistrationDecision(NSString *bundlePath) {
+    if (ThinnyWidgetBundleIsRehearsal(bundlePath)) {
+        return @"rehearsal";
+    }
+    NSString *appexPath = [bundlePath stringByAppendingPathComponent:@"Contents/PlugIns/ThinnyWidget.appex"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:appexPath]) {
+        return @"missing-appex";
+    }
+    return @"run";
+}
+
 static NSString *ThinnyWidgetStdoutOfTool(NSString *launchPath, NSArray<NSString *> *arguments) {
     NSTask *task = [[NSTask alloc] init];
     task.launchPath = launchPath;
@@ -91,13 +114,20 @@ void ThinnyWidgetEnsureExtensionRegistration(NSString *bundlePath) {
     if (bundlePath.length == 0) {
         return;
     }
-    NSString *appexPath = [bundlePath stringByAppendingPathComponent:@"Contents/PlugIns/ThinnyWidget.appex"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:appexPath]) {
+    NSString *decision = ThinnyWidgetRegistrationDecision(bundlePath);
+    if ([decision isEqualToString:@"rehearsal"]) {
+        // A bundle built with THINNY_BUILD_DIR carries the same identifiers as the app in
+        // service: whoever launches it by hand must not register it under those identifiers.
+        ThinnyVoiceLog(@"widget registration: rehearsal bundle (THINNY_BUILD_DIR), nothing is registered");
+        return;
+    }
+    if ([decision isEqualToString:@"missing-appex"]) {
         // A bundle built without the extension (no swiftc on the machine) registers nothing.
         ThinnyVoiceLog(@"widget registration: no appex in %@, nothing to register", bundlePath);
         return;
     }
 
+    NSString *appexPath = [bundlePath stringByAppendingPathComponent:@"Contents/PlugIns/ThinnyWidget.appex"];
     NSString *listed = ThinnyWidgetStdoutOfTool(@"/usr/bin/pluginkit",
                                                 @[@"-m", @"-p", @"com.apple.widgetkit-extension", @"-i", @"com.thinnytt.app.Widget"]);
     if (listed.length > 0) {

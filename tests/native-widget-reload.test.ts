@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -115,5 +115,39 @@ suite("native widget reload gate", () => {
         ev(1, 2, 0, "completed", "s3", "another run ended", 16),
       ]),
     ).toEqual(["1", "0", "0", "1"]);
+  });
+
+  // The rehearsal marker: a bundle built with THINNY_BUILD_DIR carries Contents/Resources/
+  // rehearsal.txt, and its shell must then neither register the bundle nor reload the widget,
+  // even if someone launches the rehearsal by hand.
+  const bundleIn = (name: string, withAppex: boolean): string => {
+    const bundle = join(workDir, name);
+    mkdirSync(join(bundle, "Contents", "PlugIns", "ThinnyWidget.appex"), { recursive: true });
+    if (!withAppex) rmSync(join(bundle, "Contents", "PlugIns", "ThinnyWidget.appex"), { recursive: true });
+    return bundle;
+  };
+
+  test("a bundle with the marker is a rehearsal: no registration decision, whatever it carries", () => {
+    const marked = bundleIn("marked.app", true);
+    expect(run([`mark\t${marked}`, `rehearsal\t${marked}`, `decision\t${marked}`])).toEqual([
+      "marked",
+      "1",
+      "rehearsal",
+    ]);
+  });
+
+  test("a bundle without the marker decides as before: nothing without an appex, a run with one", () => {
+    const plain = bundleIn("plain.app", false);
+    const withAppex = bundleIn("appex.app", true);
+    expect(run([`decision\t${plain}`, `decision\t${withAppex}`, `rehearsal\t${withAppex}`])).toEqual([
+      "missing-appex",
+      "run",
+      "0",
+    ]);
+  });
+
+  test("the marker path is the one the build writes: Contents/Resources/rehearsal.txt", () => {
+    const bundle = bundleIn("path.app", false);
+    expect(run([`marker\t${bundle}`])).toEqual([join(bundle, "Contents", "Resources", "rehearsal.txt")]);
   });
 });

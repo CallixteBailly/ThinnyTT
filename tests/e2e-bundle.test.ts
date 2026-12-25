@@ -564,12 +564,22 @@ const widgetSuiteName = !onDarwin
 widgetSuite(widgetSuiteName, () => {
   const APPEX_DIR = join(APP_BUNDLE, "Contents", "PlugIns", "ThinnyWidget.appex");
   const APPEX_PLIST = join(APPEX_DIR, "Contents", "Info.plist");
+  const APP_PLIST = join(APP_BUNDLE, "Contents", "Info.plist");
+  const REHEARSAL_MARKER = join(APP_BUNDLE, "Contents", "Resources", "rehearsal.txt");
 
   let listedByPluginkit = false;
   if (onDarwin) {
     const listing = spawnSync("pluginkit", ["-m", "-p", "com.apple.widgetkit-extension", "-i", "com.thinnytt.app.Widget"], { encoding: "utf8" });
     listedByPluginkit = listing.status === 0 && listing.stdout.trim().length > 0;
   }
+
+  const plistValue = (file: string, key: string): string => {
+    const out = spawnSync("plutil", ["-extract", key, "raw", "-o", "-", file], { encoding: "utf8" });
+    if (out.status !== 0) {
+      throw new Error(`plutil failed for ${key} in ${file}: ${out.stderr}`);
+    }
+    return out.stdout.trim();
+  };
 
   test("the appex is in the bundle: its plist says the widgetkit extension point and the identifier of the widget", () => {
     expect(existsSync(APPEX_DIR)).toBe(true);
@@ -592,15 +602,27 @@ widgetSuite(widgetSuiteName, () => {
     expect(verify.status).toBe(0);
   });
 
+  test("the versions of the app and of its extension agree", () => {
+    const appVersion = plistValue(APP_PLIST, "CFBundleShortVersionString");
+    const appBuild = plistValue(APP_PLIST, "CFBundleVersion");
+    expect(plistValue(APPEX_PLIST, "CFBundleShortVersionString")).toBe(appVersion);
+    expect(plistValue(APPEX_PLIST, "CFBundleVersion")).toBe(appBuild);
+  });
+
+  test("the rehearsal bundle carries the marker that keeps its shell from registering itself", () => {
+    expect(existsSync(REHEARSAL_MARKER)).toBe(true);
+  });
+
   const pluginkitCase = listedByPluginkit ? test : test.skip;
   pluginkitCase(
     listedByPluginkit
       ? "pluginkit lists the extension once the script registered it"
       : "pluginkit listing (skipped: the rehearsal bundle carries the identifiers of the app in service, so the script never registers it)",
     () => {
+      const version = plistValue(APPEX_PLIST, "CFBundleShortVersionString");
       const listing = spawnSync("pluginkit", ["-m", "-p", "com.apple.widgetkit-extension", "-v"], { encoding: "utf8" });
       expect(listing.status).toBe(0);
-      expect(listing.stdout).toContain("com.thinnytt.app.Widget(1.0)");
+      expect(listing.stdout).toContain(`com.thinnytt.app.Widget(${version})`);
     },
   );
 });

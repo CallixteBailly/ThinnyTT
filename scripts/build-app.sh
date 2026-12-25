@@ -3,10 +3,15 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
+# One version for the app, its extension and the stamp of the build: an extension whose
+# version differs from its containing app can be refused at the launch path.
+APP_VERSION="0.1.0"
+APP_BUILD="1"
 # THINNY_BUILD_DIR builds a rehearsal bundle somewhere else than dist/. The rehearsal carries
 # the same identifiers as the app in service, so it is never registered with LaunchServices nor
 # with pluginkit: a second registered copy could make the system open the rehearsal when the
-# owner calls ThinnyTT.
+# owner calls ThinnyTT. The script also drops a marker into the rehearsal bundle, so its shell
+# never registers itself nor reloads the widget, even if someone launches it by hand.
 REGISTER_BUNDLE=1
 if [ -n "${THINNY_BUILD_DIR:-}" ]; then
   mkdir -p "$THINNY_BUILD_DIR"
@@ -184,10 +189,22 @@ else
 fi
 
 echo "[ThinnyTT] Writing the stamp of the build..."
-(cd "$ROOT_DIR" && bun scripts/build-stamp.ts "$RESOURCES_DIR/build.json" 0.1.0)
+(cd "$ROOT_DIR" && bun scripts/build-stamp.ts "$RESOURCES_DIR/build.json" "$APP_VERSION")
+
+if [ "$REGISTER_BUNDLE" = "0" ]; then
+  # The marker a rehearsal bundle carries: the shell reads it before registering the bundle or
+  # reloading the widget, and does neither (WidgetGlance.m). The bundle in service is built
+  # without THINNY_BUILD_DIR and never carries it.
+  cat > "$RESOURCES_DIR/rehearsal.txt" << REHEARSAL_EOF
+This bundle is a rehearsal built with THINNY_BUILD_DIR. Its shell must not register it with
+LaunchServices or pluginkit and must not reload the widget timelines: it carries the same
+identifiers as the application in service.
+REHEARSAL_EOF
+fi
 
 echo "[ThinnyTT] Writing Contents/Info.plist..."
-cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
+# The version lines expand from APP_VERSION and APP_BUILD: the extension below must agree.
+cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -209,9 +226,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${APP_BUILD}</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>
@@ -254,7 +271,9 @@ WIDGET_APPEX_BIN="$WIDGET_APPEX/Contents/MacOS/ThinnyWidget"
 WIDGET_EMBEDDED=0
 if command -v swiftc >/dev/null 2>&1 && [ -n "$(xcrun --show-sdk-path 2>/dev/null)" ]; then
   mkdir -p "$WIDGET_APPEX/Contents/MacOS"
-  cat > "$WIDGET_APPEX/Contents/Info.plist" << 'WIDGET_PLIST_EOF'
+  # The version lines expand from APP_VERSION and APP_BUILD, like the app plist above: the
+  # launch path wants the extension at the version of its containing app.
+  cat > "$WIDGET_APPEX/Contents/Info.plist" << WIDGET_PLIST_EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -274,9 +293,9 @@ if command -v swiftc >/dev/null 2>&1 && [ -n "$(xcrun --show-sdk-path 2>/dev/nul
   <key>CFBundlePackageType</key>
   <string>XPC!</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${APP_BUILD}</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSExtension</key>

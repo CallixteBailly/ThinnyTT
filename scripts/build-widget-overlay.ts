@@ -12,11 +12,12 @@ import { join, resolve } from "node:path";
 const CLT_SWIFT_INCLUDE = "/Library/Developer/CommandLineTools/usr/include/swift";
 
 const usage = "Usage: bun scripts/build-widget-overlay.ts <output-dir>";
-const outDir = resolve(process.argv[2] ?? "");
-if (outDir.length === 0) {
+const rawOutDir = process.argv[2];
+if (!rawOutDir || rawOutDir.trim().length === 0) {
   console.error(usage);
   process.exit(1);
 }
+const outDir = resolve(rawOutDir);
 
 const shadowedMap = join(CLT_SWIFT_INCLUDE, "module.modulemap");
 const duplicatedMap = join(CLT_SWIFT_INCLUDE, "bridging.modulemap");

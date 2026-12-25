@@ -32,10 +32,24 @@ extern void thinny_widget_reload_timelines(void) __attribute__((weak_import));
 /// out on purpose: they change too often to be worth a reload. Nil for a nil state.
 NSString * _Nullable ThinnyWidgetGlanceSignature(ThinnySlimeState * _Nullable state);
 
+/// The file a rehearsal build drops into its bundle (THINNY_BUILD_DIR): its presence keeps the
+/// shell from registering the bundle and from reloading the widget, even if someone launches
+/// the rehearsal by hand. Nil for an empty path.
+NSString * _Nullable ThinnyWidgetRehearsalMarkerPath(NSString *bundlePath);
+
+/// YES when the bundle carries the rehearsal marker. A pure read of the bundle folder.
+BOOL ThinnyWidgetBundleIsRehearsal(NSString *bundlePath);
+
+/// The registration decision for a bundle, without any side effect: @"rehearsal" (marker
+/// present, never registered), @"missing-appex" (nothing to register), or @"run" (the bundle
+/// may be registered).
+NSString *ThinnyWidgetRegistrationDecision(NSString *bundlePath);
+
 /// Registers the widget extension of the bundle with LaunchServices and pluginkit when
 /// pluginkit does not list it yet (a bundle moved by hand loses its registration). A bundle
-/// that carries no appex registers nothing. The system tools are slow: call it away from the
-/// main queue, at launch.
+/// that carries no appex registers nothing, and a rehearsal bundle (the marker of
+/// THINNY_BUILD_DIR) never registers anything. The system tools are slow: call it away from
+/// the main queue, at launch.
 void ThinnyWidgetEnsureExtensionRegistration(NSString *bundlePath);
 
 NS_ASSUME_NONNULL_END

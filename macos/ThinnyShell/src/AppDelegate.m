@@ -26,6 +26,8 @@
 @property (nonatomic, strong) ThinnyInkOverlay *inkOverlay;
 // The widget of the Mac: the gate decides when WidgetKit is asked to reload (D10).
 @property (nonatomic, strong) ThinnyWidgetReloadGate *widgetReloadGate;
+// Said once: a rehearsal bundle never reloads the timelines, the first held attempt logs it.
+@property (nonatomic, assign) BOOL widgetRehearsalLogged;
 
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSMenuItem *statusSummaryItem;
@@ -775,8 +777,16 @@
 // The widget of the Mac reads the glance of its own container: the shell only tells WidgetKit
 // to look again, when one of the three counts or the last result changed, at most once in
 // fifteen seconds. Without the Swift helper of the build (no swiftc on the machine) the weak
-// symbol stays nil and nothing happens.
+// symbol stays nil and nothing happens. A rehearsal bundle (the marker of THINNY_BUILD_DIR)
+// does neither: it never registers itself and never drives the timelines.
 - (void)reloadWidgetTimelinesIfNeededForState:(ThinnySlimeState *)state {
+    if (ThinnyWidgetBundleIsRehearsal([[NSBundle mainBundle] bundlePath])) {
+        if (!self.widgetRehearsalLogged) {
+            self.widgetRehearsalLogged = YES;
+            ThinnyVoiceLog(@"widget reload: rehearsal bundle (THINNY_BUILD_DIR), the timelines are left alone");
+        }
+        return;
+    }
     NSString *signature = ThinnyWidgetGlanceSignature(state);
     if (![self.widgetReloadGate shouldReloadForSignature:signature atTime:[NSDate timeIntervalSinceReferenceDate]]) {
         return;
