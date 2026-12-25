@@ -66,15 +66,15 @@ function makeCertificates(): TlsFiles | null {
   const key = join(dir, "key.pem");
   const wrongKey = join(dir, "wrongkey.pem");
   try {
+    // An RSA key: the server of the daemon (BoringSSL, through Bun) refuses an EC key written by
+    // LibreSSL, the openssl of macOS, and this test must pass with whichever openssl it finds.
     execFileSync(
       "openssl",
       [
         "req",
         "-x509",
         "-newkey",
-        "ec",
-        "-pkeyopt",
-        "ec_paramgen_curve:prime256v1",
+        "rsa:2048",
         "-nodes",
         "-keyout",
         key,
@@ -89,7 +89,7 @@ function makeCertificates(): TlsFiles | null {
       ],
       { stdio: "ignore" },
     );
-    execFileSync("openssl", ["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", wrongKey], { stdio: "ignore" });
+    execFileSync("openssl", ["genrsa", "-out", wrongKey, "2048"], { stdio: "ignore" });
     return { dir, cert, key, wrongKey };
   } catch {
     console.warn("[tls] openssl is missing on this machine: the tests of the certificate are skipped");
