@@ -643,7 +643,10 @@ describe("CodexAdapter.discoverSessions", () => {
   // its word about the header of WAL): that is what the fallback to the
   // immutable read works around, and the test above proves the adapter
   // answers where a bare reader fails. On Linux the same plain reader opens
-  // the base without a word, so the refusal is a case of the Mac alone.
+  // the base without a word, so the refusal is a case of the Mac alone. On
+  // Linux it is not refused but it still writes the files of journal beside
+  // the base: the adapter now goes to the immutable read first, which
+  // writes nothing, so the promise holds on every machine.
   test.skipIf(process.platform !== "darwin")(
     "a plain reader alone is refused the checkpointed base of WAL mode",
     async () => {

@@ -160,6 +160,23 @@ function stateDatabaseOf(folder: string): string | null {
   return best === null ? null : best.path;
 }
 
+/**
+ * The base says WAL mode in its header (the two format versions at bytes 18
+ * and 19 of a SQLite file hold 2, against 1 for a base in journal mode) and
+ * neither of its files of journal stands beside it any more. The header is
+ * read alone, which writes nothing, so the check never touches the folder of
+ * Codex.
+ */
+function walBaseWithoutJournals(path: string): boolean {
+  try {
+    if (existsSync(path + "-wal") || existsSync(path + "-shm")) return false;
+    const header = readFileSync(path);
+    return header[18] === 2 && header[19] === 2;
+  } catch {
+    return false;
+  }
+}
+
 interface CodexThreadRow {
   id: string;
   rollout_path: string;
@@ -671,9 +688,13 @@ export class CodexAdapter implements AgentAdapter {
   /**
    * The base of state, opened read-only. Codex keeps it in WAL mode: while its files of journal
    * stand, a reader sees through them what Codex just wrote. Once Codex checkpointed and let them
-   * go, SQLite refuses such a base to a reader alone (it would have to create them): it is then
-   * read as a file nobody changes, which holds for the few milliseconds of a reading. The base is
-   * asked a word at the opening, for it opens wide and fails at its first reading.
+   * go, the plain reader either refuses such a base (a Mac) or answers but writes the files of
+   * journal again beside it (SQLite needs the file of shared memory to read a WAL base, and it
+   * creates it when the folder is writable). The folder is the one of another program: nothing
+   * may be written beside the base, so a base in WAL mode without its files of journal is read as
+   * a file nobody changes, which writes nothing on every machine and holds for the few
+   * milliseconds of a reading. The base is asked a word at the opening, for it opens wide and
+   * fails at its first reading.
    */
   private openBase(path: string | null = stateDatabaseOf(this.codexHome)): { db: Database } | null {
     if (path === null) return null;
@@ -685,6 +706,19 @@ export class CodexAdapter implements AgentAdapter {
         return false;
       }
     };
+    const immutableUrl = "file:" + path.split("?").join("%3f").split("#").join("%23") + "?immutable=1";
+    if (walBaseWithoutJournals(path)) {
+      // The read that writes nothing goes first: on Linux the plain reader
+      // would recreate the files of journal beside the base, and on a Mac it
+      // would be refused all the same.
+      try {
+        const db = new Database(immutableUrl, { readonly: true });
+        if (settled(db)) return { db };
+        db.close();
+      } catch {
+        // Read plainly below: the files of journal may have come back.
+      }
+    }
     try {
       const db = new Database(path, { readonly: true });
       if (settled(db)) return { db };
@@ -693,9 +727,7 @@ export class CodexAdapter implements AgentAdapter {
       // Read as immutable below.
     }
     try {
-      const db = new Database("file:" + path.split("?").join("%3f").split("#").join("%23") + "?immutable=1", {
-        readonly: true,
-      });
+      const db = new Database(immutableUrl, { readonly: true });
       if (settled(db)) return { db };
       db.close();
     } catch {
