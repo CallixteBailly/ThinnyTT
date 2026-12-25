@@ -320,6 +320,20 @@ describe("the sessions panel of the phone", () => {
           tr("fr", "allow"),
           tr("fr", "deny"),
         ]);
+        // The two controls are bound to their approval: the group names the tool and the session
+        // they decide for, and each button points at the description of its own call.
+        const groups = [...row.querySelectorAll(".phone-approval-btns")];
+        expect(groups.map((group) => group.getAttribute("role"))).toEqual(["group", "group"]);
+        expect(groups[0]!.getAttribute("aria-label")).toBe("write_file · Title wait");
+        expect(groups[1]!.getAttribute("aria-label")).toBe("write_file · Title wait");
+        const descriptions = [...row.querySelectorAll(".phone-approval-desc")];
+        expect(descriptions.map((item) => item.id)).toEqual(["phone-approval-a1", "phone-approval-a2"]);
+        groups.forEach((group, index) => {
+          const describedBy = [...group.querySelectorAll("button")].map((button) =>
+            button.getAttribute("aria-describedby"),
+          );
+          expect(describedBy).toEqual([descriptions[index]!.id, descriptions[index]!.id]);
+        });
         // Nothing asks twice: the first tap decides.
         click(container, ".phone-row-actions button");
         expect(decisions).toEqual([["a1", "allow"]]);

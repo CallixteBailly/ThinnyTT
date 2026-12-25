@@ -184,6 +184,37 @@ describe("the shell of the phone", () => {
     });
   });
 
+  test("the tab chosen carries a mark that is not a colour", async () => {
+    await withShell(shell(), async (container) => {
+      // A short bar under the word of the tab chosen, and it alone.
+      const bar = container.querySelector('[data-tab="assistant"] .phone-tab-bar');
+      expect(bar).not.toBeNull();
+      expect(bar!.getAttribute("aria-hidden")).toBe("true");
+      expect(container.querySelector('[data-tab="sessions"] .phone-tab-bar')).toBeNull();
+      expect(container.querySelector('[data-tab="tasks"] .phone-tab-bar')).toBeNull();
+      // A tap moves the bar with the choice.
+      await tap(container, '[data-tab="tasks"]');
+      expect(container.querySelector('[data-tab="tasks"] .phone-tab-bar')).not.toBeNull();
+      expect(container.querySelector('[data-tab="assistant"] .phone-tab-bar')).toBeNull();
+    });
+  });
+
+  test("a count that asks for the owner is announced politely, once, and silence keeps", async () => {
+    await withShell(
+      shell({ slimeState: slime({ pendingApprovalCount: 2 }) }),
+      (container) => {
+        const live = container.querySelector('[role="status"]');
+        expect(live).not.toBeNull();
+        expect(live!.textContent).toBe("2 à valider");
+      },
+    );
+    await withShell(shell(), (container) => {
+      const live = container.querySelector('[role="status"]');
+      expect(live).not.toBeNull();
+      expect(live!.textContent).toBe("");
+    });
+  });
+
   test("shows a page alone, and its back control calls what it was given", async () => {
     let closed = 0;
     const page = createElement("p", { className: "probe-page" }, "THE-PAGE");
@@ -196,9 +227,21 @@ describe("the shell of the phone", () => {
       expect(container.querySelector(".probe-sessions")).toBeNull();
       expect(container.querySelector(".probe-tasks")).toBeNull();
       expect(closed).toBe(0);
+      // The back control says what it returns to, when the caller names it.
+      expect(container.querySelector(".phone-back")!.getAttribute("aria-label")).toBe("Retour");
       await tap(container, ".phone-back");
       expect(closed).toBe(1);
     });
+    await withShell(
+      shell({ page, onClosePage: () => (closed += 1), backLabel: "Retour : Delta" }),
+      async (container) => {
+        expect(container.querySelector(".phone-back")!.getAttribute("aria-label")).toBe(
+          "Retour : Delta",
+        );
+        // The visible word keeps its own: "Retour" reads in the name.
+        expect(container.querySelector(".phone-back")!.textContent).toContain("Retour");
+      },
+    );
   });
 
   test("the button of the settings calls what it was given and shows the settings alone", async () => {

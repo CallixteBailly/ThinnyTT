@@ -89,8 +89,8 @@ export const PhoneSessions: React.FC<PhoneSessionsProps> = ({
         const open = unfolded.has(state);
         const shown = open ? items : items.slice(0, ROWS_SHOWN);
         return (
-          <section key={state} className="phone-group" aria-label={t(GROUP[state])}>
-            <h2 className="phone-group-head">
+          <section key={state} className="phone-group" aria-labelledby={`phone-group-${state}`}>
+            <h2 id={`phone-group-${state}`} className="phone-group-head">
               <i className={`dot ${DOT[state]}`} aria-hidden="true" />
               {t(GROUP[state])}
               <span className="phone-group-count">{items.length}</span>
@@ -98,19 +98,22 @@ export const PhoneSessions: React.FC<PhoneSessionsProps> = ({
             <ul className="phone-list">
               {shown.map((session) => {
                 const waiting = pendingOf(session.id);
+                const title = plainExcerpt(session.title) || session.projectName;
                 return (
                   <li key={session.id} className="phone-row">
                     <button
                       type="button"
                       className="phone-row-main"
+                      title={title}
                       onClick={() => onOpenSession(session.id)}
                     >
                       <i className={`dot ${DOT[state]}`} aria-hidden="true" />
                       <span className="phone-row-text">
+                        {/* The state first, for a reader who walks the buttons: the row says its
+                            group by its word, not by its dot alone. */}
+                        <span className="vh">{t(GROUP[state])}</span>
                         {/* The title and the line under it are the words of an agent: drawn plain. */}
-                        <span className="phone-row-title">
-                          {plainExcerpt(session.title) || session.projectName}
-                        </span>
+                        <span className="phone-row-title">{title}</span>
                         <span className="phone-row-meta">
                           {AGENT_LABELS[session.agentType]} · {elapsedText(session, now, lang, t)}
                         </span>
@@ -118,29 +121,40 @@ export const PhoneSessions: React.FC<PhoneSessionsProps> = ({
                     </button>
                     {waiting.length > 0 && (
                       <div className="phone-row-actions">
-                        {waiting.map((approval) => (
-                          <div key={approval.id} className="phone-approval">
-                            <span className="phone-approval-desc">
-                              {approval.description || approval.toolName}
-                            </span>
-                            <span className="phone-approval-btns">
-                              <button
-                                type="button"
-                                className="btn btn-go btn-sm"
-                                onClick={() => void onResolveApproval(approval.id, "allow")}
+                        {waiting.map((approval) => {
+                          const descriptionId = `phone-approval-${approval.id}`;
+                          return (
+                            <div key={approval.id} className="phone-approval">
+                              <span id={descriptionId} className="phone-approval-desc">
+                                {approval.description || approval.toolName}
+                              </span>
+                              {/* The two controls are bound to their approval: the group names the
+                                  tool and the session, the buttons point at their description. */}
+                              <span
+                                className="phone-approval-btns"
+                                role="group"
+                                aria-label={`${approval.toolName} · ${title}`}
                               >
-                                {t("allow")}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-danger"
-                                onClick={() => void onResolveApproval(approval.id, "deny")}
-                              >
-                                {t("deny")}
-                              </button>
-                            </span>
-                          </div>
-                        ))}
+                                <button
+                                  type="button"
+                                  className="btn btn-go btn-sm"
+                                  aria-describedby={descriptionId}
+                                  onClick={() => void onResolveApproval(approval.id, "allow")}
+                                >
+                                  {t("allow")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-danger"
+                                  aria-describedby={descriptionId}
+                                  onClick={() => void onResolveApproval(approval.id, "deny")}
+                                >
+                                  {t("deny")}
+                                </button>
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </li>

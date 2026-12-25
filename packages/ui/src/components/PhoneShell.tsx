@@ -37,6 +37,8 @@ export interface PhoneShellProps {
   page?: React.ReactNode;
   /** Called by the back control of the head while the page given is shown. */
   onClosePage?: () => void;
+  /** What the back control returns to, said after its word ("Retour : Delta"). */
+  backLabel?: string;
   /** The display language of the interface. */
   lang: UiLang;
 }
@@ -73,6 +75,7 @@ export const PhoneShell: React.FC<PhoneShellProps> = ({
   onOpenSettings,
   page,
   onClosePage,
+  backLabel,
   lang,
 }) => {
   const t = (key: TKey, vars?: Record<string, string | number>): string => tr(lang, key, vars);
@@ -113,6 +116,7 @@ export const PhoneShell: React.FC<PhoneShellProps> = ({
           <button
             type="button"
             className="phone-head-btn phone-back"
+            aria-label={backLabel ?? t("back")}
             onClick={() => {
               if (pageOpen) onClosePage?.();
               else setSettingsOpen(false);
@@ -122,7 +126,9 @@ export const PhoneShell: React.FC<PhoneShellProps> = ({
             <span>{t("back")}</span>
           </button>
         )}
-        <h1 className="phone-title">{title}</h1>
+        <h1 className="phone-title" title={title}>
+          {title}
+        </h1>
         <div className="phone-marks">
           {marks.map((mark) => (
             <span
@@ -136,6 +142,13 @@ export const PhoneShell: React.FC<PhoneShellProps> = ({
             </span>
           ))}
         </div>
+        {/* The count that asks for the owner is said when it appears or changes, politely, and
+           stays silent while nothing waits; the whole bar never speaks */}
+        <span className="vh" role="status">
+          {slimeState.pendingApprovalCount > 0
+            ? t("phoneMarkWaiting", { n: slimeState.pendingApprovalCount })
+            : ""}
+        </span>
         <button
           type="button"
           className="phone-head-btn phone-settings-btn"
@@ -189,6 +202,8 @@ export const PhoneShell: React.FC<PhoneShellProps> = ({
               >
                 <TabIcon size={16} />
                 <span className="phone-tab-word">{t(word)}</span>
+                {/* The mark of the tab chosen, beside the hue: a short bar under the word */}
+                {tab === tabId && <i className="phone-tab-bar" aria-hidden="true" />}
                 {waiting > 0 && (
                   <span className="phone-tab-badge" aria-hidden="true">
                     {waiting}

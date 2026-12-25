@@ -1488,15 +1488,18 @@ export const App: React.FC = () => {
   const experienceMode: ExperienceMode = resolveExperienceMode(settings.experienceMode);
 
   // The page of a session, built once and handed to the Simple shell; the phone asks for it again
-  // with the way into the project (see the phone shell below).
-  const sessionPageNode = (opts?: { onOpenProject?: (projectId: string) => void }) =>
+  // with the way into the project and without the second Retour (the head owns the way back).
+  const sessionPageNode = (opts?: {
+    onOpenProject?: (projectId: string) => void;
+    withBack?: boolean;
+  }) =>
     selectedSession ? (
       <SessionPage
         goalDefaults={settings}
         session={selectedSession}
         schedule={selectedSchedule}
         reportAt={selectedRunAt}
-        onBack={handleBackFromSession}
+        onBack={opts?.withBack === false ? undefined : handleBackFromSession}
         onOpenProject={opts?.onOpenProject}
       messages={messagesBySession[selectedSession.id] ?? []}
       approvals={approvals}
@@ -1530,7 +1533,7 @@ export const App: React.FC = () => {
         />
       ) : null;
 
-  const simpleSessionContent = sessionPageNode();
+  const simpleSessionContent = sessionPageNode({ withBack: true });
 
   // The console of a phone: one shell for both experiences, fed with the nodes the shells of the
   // Mac already hold. The pages stack: the project opens over the page of its session and the
@@ -1570,7 +1573,7 @@ export const App: React.FC = () => {
   const phoneOpenProject = (projectId: string) => {
     setPhoneProjectKey(projectId);
   };
-  const phoneSessionContent = sessionPageNode({ onOpenProject: phoneOpenProject });
+  const phoneSessionContent = sessionPageNode({ onOpenProject: phoneOpenProject, withBack: false });
   const phoneProjectGroup = phoneProjectKey
     ? projectGroups.find((group) => group.project?.id === phoneProjectKey) ?? null
     : null;
@@ -1604,6 +1607,17 @@ export const App: React.FC = () => {
         : phoneTasksOpen
           ? schedulesPanelNode
           : null;
+  // What the back control of the head returns to, said after its word: the page beneath the one
+  // on top (the settings return to the tabs, the Assistant by default).
+  const phoneBackLabel = phoneProjectGroup
+    ? `${t("back")} : ${phoneProjectGroup.project?.name ?? phoneProjectGroup.name}`
+    : selectedSessionId
+      ? `${t("back")} : ${t("sessions")}`
+      : phoneUsageOpen
+        ? `${t("back")} : ${t("usageTitle")}`
+        : phoneTasksOpen
+          ? `${t("back")} : ${t("tasks")}`
+          : `${t("back")} : ${t("assistant")}`;
   const phoneNode = phoneLayout ? (
     <PhoneShell
       title={phoneProjectGroup ? phoneProjectGroup.project?.name ?? phoneProjectGroup.name : t("appName")}
@@ -1651,6 +1665,7 @@ export const App: React.FC = () => {
       onOpenSettings={phoneClosePages}
       page={phonePage}
       onClosePage={phoneClosePage}
+      backLabel={phoneBackLabel}
       lang={uiLang}
     />
   ) : null;

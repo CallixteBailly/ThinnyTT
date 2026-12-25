@@ -49,7 +49,9 @@
     text-overflow: ellipsis;
   }
 
-  /* The marks of the head: the state as a dot, the count as a plain figure, never a pill */
+  /* The marks of the head: the state as a shape and a count. Each state its own shape, so the
+     eye is not left with the hue alone: a filled dot at work, the open ring of the checklist
+     for what waits, the square of the console for what is to resume. */
   .phone-shell .phone-marks {
     flex: none;
     display: flex;
@@ -80,8 +82,10 @@
     box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
   }
 
+  /* To resume: the square, against the two round marks */
   .phone-shell .phone-mark-dot.is-failed {
     background: var(--mark-red);
+    border-radius: var(--radius-sm);
   }
 
   .phone-shell .phone-mark-count {
@@ -95,8 +99,9 @@
     color: var(--mark-yellow);
   }
 
-  /* A mark at zero stays drawn, one step dimmer */
-  .phone-shell .phone-mark.is-zero {
+  /* A mark at zero stays drawn: the shape dims alone, the figure keeps its ink that passes on
+     every theme */
+  .phone-shell .phone-mark.is-zero .phone-mark-dot {
     opacity: 0.45;
   }
 
@@ -196,7 +201,21 @@
     line-height: 1.2;
   }
 
-  /* The badge of the Sessions tab: what asks for the owner, on the dim red of the notices */
+  /* The tab chosen is not told by the hue alone: its word carries a weight, and a short bar is
+     drawn under it, in the tone of the accent */
+  .phone-shell .phone-tab.is-on .phone-tab-word {
+    font-weight: 700;
+  }
+
+  .phone-shell .phone-tab-bar {
+    width: 16px;
+    height: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--mark-yellow);
+  }
+
+  /* The badge of the Sessions tab: what asks for the owner, on the dim red of the notices. Its
+     height is a minimum, so a figure enlarged stays inside its fill. */
   .phone-shell .phone-tab-badge {
     position: absolute;
     top: var(--sp-1);
@@ -205,14 +224,15 @@
     align-items: center;
     justify-content: center;
     min-width: 16px;
-    height: 16px;
+    height: auto;
+    min-height: 16px;
     padding: 0 var(--sp-1);
     border-radius: var(--radius-pill);
     background: var(--signal-red-dim);
     color: var(--signal-red-text);
     font-size: var(--fs-small);
     font-weight: 600;
-    line-height: 1;
+    line-height: 1.2;
   }
 
   /* ===== The panels: the console drawn in one column ===== */
@@ -361,14 +381,19 @@
     padding: var(--sp-2);
   }
 
+  /* The thread is the box that shrinks: a flex column, so the panel inside it becomes the flex
+     item that takes the height left and scrolls, and the composer never leaves the foot */
   .phone-shell .phone-assistant-thread {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
-  /* The panel of the thread keeps its own scroll; the paddings it holds on the Mac step aside */
+  /* The panel of the thread keeps its own scroll; the paddings it holds on the Mac step aside
+     but a step of 4 px stays, so the ring of a focused control is never cut by the edge */
   .phone-shell .phone-assistant-thread .panel {
-    padding: 0;
+    padding: var(--sp-1) var(--sp-1) 0;
     gap: var(--sp-2);
   }
 
@@ -517,5 +542,153 @@
 
   .phone-shell .session-project:active {
     color: var(--console-text-muted);
+  }
+
+  /* The project control is a thumb target: it centres on the line of facts and reaches 44 px
+     with the line it sits on */
+  .phone-shell .session-project {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: calc(-1 * var(--sp-4)) 0;
+  }
+
+  /* ===== The bar of 44 px of the owner ===== */
+
+  /* Every control reused from the Mac grows to a thumb under the phone alone. The heights are
+     minimums, so a label enlarged stays inside its fill, and a row wraps instead of being cut. */
+  .phone-shell .btn,
+  .phone-shell .btn-sm,
+  .phone-shell .mini-btn,
+  .phone-shell .seg-btn,
+  .phone-shell .settings-tab,
+  .phone-shell .session-tab,
+  .phone-shell .icon-btn,
+  .phone-shell .composer-btn {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .phone-shell .mini-btn,
+  .phone-shell .icon-btn {
+    min-width: 44px;
+  }
+
+  /* The send and stop buttons of a composer: a square of the bar, in the corner of the field */
+  .phone-shell .composer-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Allow and Deny of a waiting row: words of the body size, a row of the bar */
+  .phone-shell .phone-approval-btns .btn {
+    padding: 0 var(--sp-4);
+    font-size: var(--fs-body);
+  }
+
+  .phone-shell .phone-see-all {
+    padding: 0 var(--sp-4);
+  }
+
+  /* The rows of pages, the switches by their label, and every field and select of the settings */
+  .phone-shell .settings-tab {
+    padding: var(--sp-1) var(--sp-2);
+  }
+
+  .phone-shell label.set-row-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .phone-shell .field,
+  .phone-shell .cselect-trigger {
+    height: auto;
+    min-height: 44px;
+  }
+
+  /* A field under 16 px makes Safari of the iPhone zoom the page when it takes the focus */
+  .phone-shell input,
+  .phone-shell textarea,
+  .phone-shell select {
+    font-size: 16px;
+  }
+
+  /* At 200 per cent of the text, rows of controls wrap instead of leaving the page */
+  .phone-shell .head-actions,
+  .phone-shell .session-actions {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .session-tabs {
+    height: auto;
+    max-width: 100%;
+    min-height: var(--sp-8);
+    overflow-x: auto;
+  }
+
+  /* The card of an approval: one column on the phone, its two controls under its text */
+  .phone-shell .approval {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phone-shell .approval-actions {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: var(--sp-2);
+    padding-left: 0;
+  }
+
+  /* ===== The page of the settings at 390 px ===== */
+
+  /* The column of the pages of the Mac stands back above the panes, as the console lays it at
+     its own narrow widths: the strip of the groups wraps, the search takes the width of the
+     page, and a pane wider than the page scrolls inside itself alone. */
+  .phone-shell .phone-settings .settings {
+    flex-direction: column;
+    max-width: 100%;
+  }
+
+  .phone-shell .phone-settings .settings-tabs {
+    width: auto;
+    max-width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    overflow: visible;
+    padding: var(--sp-2) var(--sp-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-settings .settings-nav-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .phone-shell .phone-settings .settings-nav-heading,
+  .phone-shell .phone-settings .settings-nav-words {
+    display: none;
+  }
+
+  .phone-shell .phone-settings .settings-tab {
+    width: auto;
+  }
+
+  .phone-shell .phone-settings .settings-tab > span:first-child::before {
+    display: none;
+  }
+
+  .phone-shell .phone-settings .settings-body,
+  .phone-shell .phone-settings .settings-pane {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* The fixed tracks of the rows of a pane stay inside the page */
+  .phone-shell .phone-settings .settings-pane {
+    --set-track: min(320px, 100%);
+    --set-track-wide: min(440px, 100%);
+    overflow-x: auto;
   }
 }

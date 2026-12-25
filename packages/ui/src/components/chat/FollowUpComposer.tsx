@@ -209,6 +209,7 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
         ref={fieldRef}
         className="composer-input"
         rows={1}
+        enterKeyHint="send"
         value={value}
         placeholder={t("followUpPlaceholderAgent", { agent: agentName })}
         aria-label={t("followUpPlaceholderAgent", { agent: agentName })}
