@@ -13,7 +13,6 @@ import { plainSnippet, plainText } from "./search-snippet";
 import { readFailure } from "./turn-recovery";
 import {
   AGENT_TIERS,
-  DEFAULT_SETTINGS,
   normalizeSettings,
   type ActionStatus,
   type AgentTier,

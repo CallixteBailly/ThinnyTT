@@ -476,7 +476,6 @@ async function chatOpenAi(
     stream,
   };
   if (request.tools?.length) body.tools = toOpenAiTools(request.tools);
-  if (request.tools?.length) body.tools = toOpenAiTools(request.tools);
   // The field of Z.ai that switches the reasoning off; no other dialect carries one.
   if (request.disableThinking) body.thinking = { type: "disabled" };
   const res = await send(url, { authorization: `Bearer ${apiKey}` }, body, request.signal);

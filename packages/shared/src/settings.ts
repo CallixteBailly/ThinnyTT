@@ -194,7 +194,7 @@ export function settingsPatchRefusal(raw: unknown): string | null {
   }
   const input = raw as Record<string, unknown>;
   for (const key of Object.keys(input)) {
-    if (!(key in DEFAULT_SETTINGS)) return `Unknown setting: ${key}`;
+    if (!Object.hasOwn(DEFAULT_SETTINGS, key)) return `Unknown setting: ${key}`;
   }
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     if (key in input && !kindAllows(key, input[key])) {
