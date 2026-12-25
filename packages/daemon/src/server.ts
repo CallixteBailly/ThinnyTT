@@ -74,6 +74,7 @@ import { validateOutboundLlmUrl } from "./net-guard";
 import { SESSION_COMMANDS } from "./commands";
 import { commandDraft, hookDraft } from "./automations";
 import { SessionBusyError, SessionDeletedError, ThinnyOrchestrator, type VoiceState } from "./orchestrator";
+import { WidgetGlanceWriter } from "./widget-glance";
 import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
 import { isSubagentExportTool } from "./subagents";
@@ -356,6 +357,10 @@ export async function createDaemonServer(
       discoverIntervalMs: 30_000,
       scheduler: true,
       skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
+      // The glance the widget of the Mac reads: written under the home the daemon holds, at
+      // most two seconds after a change. Only a daemon built here carries a writer; an
+      // orchestrator handed over (a test) keeps the behavior it was built with.
+      widgetGlance: new WidgetGlanceWriter(),
     });
   // A base in memory is a daemon of test: its engine of the voice stays out of the home of the
   // owner. On a base on disk the voices sit next to the base, like the workspace and the socket

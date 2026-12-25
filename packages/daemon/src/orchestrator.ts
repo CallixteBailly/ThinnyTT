@@ -1,5 +1,6 @@
 import { MarketplaceService } from "./marketplace-service";
 import type { FetchImpl } from "./marketplace";
+import type { WidgetGlanceWriter } from "./widget-glance";
 import { closeSync, constants, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -311,6 +312,12 @@ export interface OrchestratorOptions {
   powerProbe?: PowerProbe;
   /** What the app in service was built from. Read beside the binary when not given. */
   buildStamp?: BuildStamp | null;
+  /**
+   * The writer of the glance the widget of the Mac reads. The server hands one when it builds
+   * the daemon for real; left out (a test, an orchestrator handed over) it stays null and no
+   * glance is ever written to a home.
+   */
+  widgetGlance?: WidgetGlanceWriter | null;
 }
 
 export interface CreateSessionInput {
@@ -473,6 +480,8 @@ export class ThinnyOrchestrator {
   private readonly discoverIntervalMs: number;
   /** What the app in service was built from. Null in a test and in a binary built alone. */
   private readonly buildStamp: BuildStamp | null;
+  /** The glance of the widget of the Mac. Null in a test: nothing is written to a home then. */
+  private readonly widgetGlance: WidgetGlanceWriter | null;
   private discoverTimer: ReturnType<typeof setInterval> | null = null;
   private discovering = false;
   private agentsCache: AgentAvailability[] = [];
@@ -522,6 +531,7 @@ export class ThinnyOrchestrator {
     this.skillBase.extraSources = () => this.marketplace.extraSources();
     this.specialists = new SpecialistRegistry(this.db, { now: () => this.now() });
     this.buildStamp = options.buildStamp === undefined ? readBuildStamp() : options.buildStamp;
+    this.widgetGlance = options.widgetGlance ?? null;
     this.projectMemory = new ProjectMemory(this.db, { now: () => this.now() });
     this.awake = new AwakeWatch(options.powerProbe ?? readMacPower, 60, () => this.now());
     // The model that writes a profile is the one the daemon gives; it may come after this build.
@@ -1029,6 +1039,10 @@ export class ThinnyOrchestrator {
   public emitSlimeState(): SlimeStatePayload {
     const state = this.getSlimeState();
     this.emit({ type: "slime.state", payload: state });
+    // The widget of the Mac reads the same state the Slime shows: the writer keeps its own
+    // account of what changed and writes at most two seconds after the last change. The read
+    // adds the four narrow queries of getGlance, no more.
+    this.widgetGlance?.update(this.getGlance());
     return state;
   }
 
@@ -4704,6 +4718,10 @@ export class ThinnyOrchestrator {
       resolver("deny");
       this.pendingApprovalResolvers.delete(id);
     }
+
+    // The glance waits on a timer of two seconds: a daemon that stops now writes what changed,
+    // so the widget keeps the last state of the session until the daemon comes back.
+    this.widgetGlance?.flush();
 
     this.db.close();
   }
