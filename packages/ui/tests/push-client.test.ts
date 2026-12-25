@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   PUSH_WORKER_URL,
+  PushSubscribeError,
   pushState,
   registerPushWorker,
   subscribeToPush,
@@ -134,6 +135,22 @@ function jsonAnswer(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+/**
+ * The daemon of a test that answers the two routes of the push by name: the key of VAPID, and
+ * whether it holds a subscription for this phone (the question the second ear alone may ask).
+ */
+function answerDaemon(routes: { publicKey?: string | null; subscribed?: boolean; subscribeStatus?: number }): void {
+  recordFetch(async (url) => {
+    if (url.endsWith("/api/push/public-key")) {
+      return jsonAnswer({ publicKey: routes.publicKey ?? null });
+    }
+    if (url.endsWith("/api/push/subscribe")) {
+      return jsonAnswer({ subscribed: routes.subscribed === true }, routes.subscribeStatus ?? 200);
+    }
+    throw new Error(`the test holds no answer for ${url}`);
+  });
+}
+
 /** The service worker container a test holds: a ready it controls, and a register it counts. */
 function workerWithRegistration(registration: FakeRegistration | null): {
   serviceWorker: Partial<ServiceWorkerContainer>;
@@ -191,17 +208,41 @@ describe("pushState", () => {
     expect(bearerOf(calls[0]!.init)).toBe(`Bearer ${TOKEN}`);
   });
 
-  test("push on and no subscription on the phone: off_for_the_phone", async () => {
+  test("push on and no subscription on the phone: off_for_the_phone, and the daemon is not asked about the phone", async () => {
     install({ worker: undefined });
-    recordFetch(async () => jsonAnswer({ publicKey: PUBLIC_KEY }));
+    answerDaemon({ publicKey: PUBLIC_KEY });
+    expect(await pushState(BASE, TOKEN)).toBe("off_for_the_phone");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`${BASE}/api/push/public-key`);
+  });
+
+  test("push on, a subscription in the browser and one in the daemon: on", async () => {
+    const registration = { pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => makeSubscription() } };
+    install({ serviceWorker: { ready: Promise.resolve(registration as unknown as ServiceWorkerRegistration), getRegistration: async () => registration as unknown as ServiceWorkerRegistration } });
+    answerDaemon({ publicKey: PUBLIC_KEY, subscribed: true });
+    expect(await pushState(BASE, TOKEN)).toBe("on");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.url).toBe(`${BASE}/api/push/subscribe`);
+    expect(bearerOf(calls[1]!.init)).toBe(`Bearer ${TOKEN}`);
+  });
+
+  test("a subscription the browser kept and the daemon lost: off_for_the_phone, and the row may subscribe again", async () => {
+    // The setting went off and on on the Mac (or a removal from it): the browser holds its
+    // subscription, the daemon holds none. The phone is not subscribed as far as the daemon
+    // knows, and the state says so instead of reading the browser alone.
+    const registration = { pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => makeSubscription() } };
+    install({ serviceWorker: { ready: Promise.resolve(registration as unknown as ServiceWorkerRegistration), getRegistration: async () => registration as unknown as ServiceWorkerRegistration } });
+    answerDaemon({ publicKey: PUBLIC_KEY, subscribed: false });
     expect(await pushState(BASE, TOKEN)).toBe("off_for_the_phone");
   });
 
-  test("push on and a subscription held by the worker: on", async () => {
+  test("the daemon refuses the question about the phone: the error reaches the caller, no state is guessed", async () => {
     const registration = { pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => makeSubscription() } };
     install({ serviceWorker: { ready: Promise.resolve(registration as unknown as ServiceWorkerRegistration), getRegistration: async () => registration as unknown as ServiceWorkerRegistration } });
-    recordFetch(async () => jsonAnswer({ publicKey: PUBLIC_KEY }));
-    expect(await pushState(BASE, TOKEN)).toBe("on");
+    answerDaemon({ publicKey: PUBLIC_KEY, subscribeStatus: 403 });
+    expect(async () => {
+      await pushState(BASE, TOKEN);
+    }).toThrow();
   });
 
   test("a daemon that does not answer: the error reaches the caller", async () => {
@@ -264,14 +305,177 @@ describe("subscribeToPush", () => {
     expect(calls).toEqual([]);
   });
 
-  test("push off on the daemon (409): off", async () => {
+  test("push off on the daemon (409): off, and the browser keeps no subscription the daemon never stored", async () => {
+    const fresh = makeSubscription();
     const registration: FakeRegistration = {
-      pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => null },
+      pushManager: { subscribe: async () => fresh, getSubscription: async () => null },
     };
     const { serviceWorker } = workerWithRegistration(registration);
     install({ serviceWorker });
     recordFetch(async () => jsonAnswer({ error: "Push notifications are off" }, 409));
     expect(await subscribeToPush(BASE, TOKEN, PUBLIC_KEY)).toBe("off");
+    expect(fresh.unsubscribed).toBe(true);
+  });
+
+  test("a subscription the browser already held is let go, and a fresh one is taken with the key of the daemon", async () => {
+    // The daemon forgot the old subscription (the setting went off and on): the browser must not
+    // keep it, and the key the daemon serves now may not be the one the old one was taken with.
+    const held = makeSubscription();
+    held.endpoint = "https://fcm.googleapis.com/fcm/send/old";
+    const fresh = makeSubscription();
+    let subscribeOptions: Record<string, unknown> | null = null;
+    const registration: FakeRegistration = {
+      pushManager: {
+        subscribe: async (options) => {
+          subscribeOptions = options;
+          return fresh;
+        },
+        getSubscription: async () => held,
+      },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => jsonAnswer({ ok: true, id: "s2" }));
+    expect(await subscribeToPush(BASE, TOKEN, PUBLIC_KEY)).toBe("on");
+    expect(held.unsubscribed).toBe(true);
+    expect(fresh.unsubscribed).toBe(false);
+    expect(subscribeOptions).toEqual({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
+    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual(fresh.toJSON());
+  });
+
+  test("the permission itself fails in the browser: the error names the browser, and nothing is subscribed", async () => {
+    let subscribed = false;
+    const registration: FakeRegistration = {
+      pushManager: {
+        subscribe: async () => {
+          subscribed = true;
+          return makeSubscription();
+        },
+        getSubscription: async () => null,
+      },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({
+      serviceWorker,
+      requestPermission: async () => {
+        throw new Error("the prompt could not be shown");
+      },
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("browser");
+    }
+    expect(subscribed).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  test("a worker that never becomes ready: the wait is bounded, and the error names the browser", async () => {
+    let asked = false;
+    install({
+      serviceWorker: {
+        ready: new Promise(() => undefined),
+        getRegistration: async () => null,
+      },
+      requestPermission: async () => {
+        asked = true;
+        return "granted";
+      },
+    });
+    recordFetch(async () => {
+      throw new Error("no daemon should be asked");
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY, 40);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("browser");
+    }
+    expect(asked).toBe(true);
+  });
+
+  test("the browser refuses the subscription (a private window): the error names the browser", async () => {
+    const registration: FakeRegistration = {
+      pushManager: {
+        subscribe: async () => {
+          throw new Error("the Push API is not available here");
+        },
+        getSubscription: async () => null,
+      },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => {
+      throw new Error("no daemon should be asked");
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("browser");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a subscription that never comes: the wait is bounded, and the error names the browser", async () => {
+    const registration: FakeRegistration = {
+      pushManager: {
+        subscribe: async () => new Promise(() => undefined),
+        getSubscription: async () => null,
+      },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => {
+      throw new Error("no daemon should be asked");
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY, 40);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("browser");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("an answer of the daemon that is not ok: the error names the daemon", async () => {
+    const registration: FakeRegistration = {
+      pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => null },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => jsonAnswer({ error: "Unknown device" }, 403));
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("daemon");
+      expect((err as PushSubscribeError).message).toContain("403");
+    }
+  });
+
+  test("a fetch that cannot leave: the error names the network", async () => {
+    const registration: FakeRegistration = {
+      pushManager: { subscribe: async () => makeSubscription(), getSubscription: async () => null },
+    };
+    const { serviceWorker } = workerWithRegistration(registration);
+    install({ serviceWorker });
+    recordFetch(async () => {
+      throw new Error("the network is down");
+    });
+    try {
+      await subscribeToPush(BASE, TOKEN, PUBLIC_KEY);
+      throw new Error("the test should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PushSubscribeError);
+      expect((err as PushSubscribeError).side).toBe("network");
+    }
   });
 
   test("an insecure page: insecure, and the permission is never asked", async () => {
@@ -387,11 +591,30 @@ describe("registerPushWorker", () => {
 });
 
 describe("the worker file", () => {
+  const workerSource = (): string => readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+
   test("sw.js asks nothing, sends nothing, holds no key: no fetch( in it", () => {
-    const source = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+    const source = workerSource();
     expect(source.includes("fetch(")).toBe(false);
     // It listens to the two events it lives for: the push, and the tap on its notification.
     expect(source).toContain('"push"');
     expect(source).toContain("notificationclick");
+  });
+
+  test("lineFor reads the kind before the state: payload.type comes before payload.state", () => {
+    // The contract of the wire says it and the review proved what a state read alone would show:
+    // a waiting push arrives with the state "error", and must never read as a failure. A lineFor
+    // that reads the state first, or that drops the kind, turns this pin red.
+    const source = workerSource();
+    const kindAt = source.indexOf("payload.type");
+    const stateAt = source.indexOf("payload.state");
+    expect(kindAt).toBeGreaterThan(-1);
+    expect(stateAt).toBeGreaterThan(kindAt);
+  });
+
+  test("urlFor builds the address of a tap with the session encoded: encodeURIComponent( is there", () => {
+    // The session id is the one free string an id could carry: encoded, no &, no path, no scheme
+    // can pass through, and the tap stays on the origin. Dropping the encoding turns this red.
+    expect(workerSource()).toContain("encodeURIComponent(");
   });
 });

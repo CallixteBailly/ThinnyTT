@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { isPairedPhone } from "../../api";
 import { useT, type TKey } from "../../i18n";
 import {
+  PushSubscribeError,
   pushBase,
   pushPublicKey,
   pushState,
@@ -43,6 +44,8 @@ export interface PhoneSettingsProps {
   push?: PushState;
   /** True when the daemon did not answer: the row says so and offers nothing. */
   pushUnread?: boolean;
+  /** True when the browser refused the subscription: the row names the browser, not the daemon. */
+  pushBrowserRefused?: boolean;
   /** Given, the action of the row calls these instead of the client (a test holds the count). */
   onPushTurnOn?: () => void;
   onPushTurnOff?: () => void;
@@ -52,12 +55,14 @@ export interface PhoneSettingsProps {
 const PhonePushRow: React.FC<{
   given?: PushState;
   givenUnread?: boolean;
+  givenBrowserRefused?: boolean;
   onTurnOn?: () => void;
   onTurnOff?: () => void;
-}> = ({ given, givenUnread, onTurnOn, onTurnOff }) => {
+}> = ({ given, givenUnread, givenBrowserRefused, onTurnOn, onTurnOff }) => {
   const t = useT();
   const [state, setState] = useState<PushState | null>(given ?? null);
   const [unread, setUnread] = useState(givenUnread === true);
+  const [browserRefused, setBrowserRefused] = useState(givenBrowserRefused === true);
   const [busy, setBusy] = useState(false);
   // A state handed to the row is the truth it shows: it reads the phone only when none was given.
   const reads = given === undefined;
@@ -95,8 +100,14 @@ const PhonePushRow: React.FC<{
       }
       setUnread(false);
       setState(await subscribeToPush(pushBase(), pushToken(), publicKey));
-    } catch {
-      setUnread(true);
+    } catch (err) {
+      if (err instanceof PushSubscribeError && err.side === "browser") {
+        // A private window, a worker that never came: the browser is named, not the daemon.
+        setUnread(false);
+        setBrowserRefused(true);
+      } else {
+        setUnread(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -119,10 +130,22 @@ const PhonePushRow: React.FC<{
     }
   };
 
-  const sentence = unread || state === null ? t("pushUnread") : t(SENTENCE[state]);
+  const sentence = browserRefused
+    ? t("pushBrowserRefused")
+    : unread || state === null
+      ? t("pushUnread")
+      : t(SENTENCE[state]);
   // The one action the state allows: subscribe while the phone is not, unsubscribe while it is.
-  // The other states are fixed elsewhere (the browser, the address, the Mac): no button here.
-  const action = unread || state === null ? null : state === "off_for_the_phone" ? "on" : state === "on" ? "off" : null;
+  // The other answers are fixed elsewhere (the browser, the address, the Mac, a daemon that did
+  // not answer): no button here.
+  const action =
+    browserRefused || unread || state === null
+      ? null
+      : state === "off_for_the_phone"
+        ? "on"
+        : state === "on"
+          ? "off"
+          : null;
 
   return (
     <div className="phone-more">
@@ -155,6 +178,7 @@ export const PhoneSettings: React.FC<PhoneSettingsProps> = ({
   onOpenUsage,
   push,
   pushUnread,
+  pushBrowserRefused,
   onPushTurnOn,
   onPushTurnOff,
 }) => {
@@ -165,7 +189,15 @@ export const PhoneSettings: React.FC<PhoneSettingsProps> = ({
       <h2 className="phone-page-title">{t("settings")}</h2>
       <p className="phone-page-hint">{t("settingsApplyAtOnce")}</p>
       {children}
-      {rowShown && <PhonePushRow given={push} givenUnread={pushUnread} onTurnOn={onPushTurnOn} onTurnOff={onPushTurnOff} />}
+      {rowShown && (
+        <PhonePushRow
+          given={push}
+          givenUnread={pushUnread}
+          givenBrowserRefused={pushBrowserRefused}
+          onTurnOn={onPushTurnOn}
+          onTurnOff={onPushTurnOff}
+        />
+      )}
       {onOpenUsage && (
         <div className="phone-more">
           <h3 className="phone-more-title">{t("phoneMoreTitle")}</h3>

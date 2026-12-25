@@ -22,6 +22,30 @@ export type PushState =
   | "off_for_the_phone"
   | "on";
 
+/** Which side of the subscription failed: the browser refused, or the daemon did not take it. */
+export type PushSubscribeSide = "browser" | "daemon" | "network";
+
+/**
+ * The failure a subscription can meet, said apart: the side that failed, so the row names the
+ * browser (a private window, a worker that never came) instead of blaming the daemon.
+ */
+export class PushSubscribeError extends Error {
+  readonly side: PushSubscribeSide;
+
+  constructor(side: PushSubscribeSide, message: string) {
+    super(message);
+    this.name = "PushSubscribeError";
+    this.side = side;
+  }
+}
+
+/**
+ * How long the phone waits for the browser to answer one step of the subscription (the
+ * permission, the worker, the subscription itself): a browser that never settles must not leave
+ * the row busy for good. Handed in by the tests, so a bound is proven without waiting for it.
+ */
+export const PUSH_BROWSER_TIMEOUT_MS = 20_000;
+
 /** The worker this client serves, at the root of the console: its scope then covers every page. */
 export const PUSH_WORKER_URL = "/sw.js";
 
@@ -74,6 +98,26 @@ function routeUrl(base: string, path: string): string {
   return new URL(path, base).toString();
 }
 
+/**
+ * One wait on the browser, bounded: a promise that never settles is cut at `ms` and reads as a
+ * refusal of the browser. Any other throw of the wait is said as one too: whatever the browser
+ * answered, the side it failed on is the browser.
+ */
+function browserBound<T>(wait: Promise<T>, what: string, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new PushSubscribeError("browser", `${what} did not answer within ${ms} ms`)), ms);
+  });
+  // A failure after the cut must not stand as an unhandled rejection: it is already said.
+  wait.catch(() => undefined);
+  return Promise.race([wait, cut])
+    .catch((err: unknown) => {
+      if (err instanceof PushSubscribeError) throw err;
+      throw new PushSubscribeError("browser", `${what}: ${err instanceof Error ? err.message : String(err)}`);
+    })
+    .finally(() => clearTimeout(timer));
+}
+
 /** The subscription the browser of this phone holds, or null when it holds none. */
 async function browserSubscription(): Promise<PushSubscription | null> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
@@ -97,9 +141,11 @@ export async function pushPublicKey(baseUrl?: string, token?: string): Promise<s
 
 /**
  * Where the phone stands, in one word. The cheap answers come first (the browser, the address,
- * the permission), then the daemon (push on or off), then the worker of this page (subscribed or
- * not). A page that is not secure answers before anything is asked: a browser refuses the push
- * there, whatever the daemon and the phone would say.
+ * the permission), then the daemon (push on or off), then the subscription, read on both sides:
+ * `on` only when the browser holds one AND the daemon holds one for this phone. A browser that
+ * kept a subscription the daemon lost (the setting went off and on on the Mac, a removal from
+ * it) reads as not subscribed, and the row offers to subscribe again. A daemon that does not
+ * answer raises: the caller says the daemon did not answer, it does not guess a state.
  */
 export async function pushState(baseUrl?: string, token?: string): Promise<PushState> {
   const caps = capabilities();
@@ -109,34 +155,67 @@ export async function pushState(baseUrl?: string, token?: string): Promise<PushS
   const publicKey = await pushPublicKey(baseUrl, token);
   if (!publicKey) return "off";
   const subscription = await browserSubscription();
-  return subscription ? "on" : "off_for_the_phone";
+  if (!subscription) return "off_for_the_phone";
+  const base = baseUrl ?? pushBase();
+  const bearer = token ?? pushToken();
+  const response = await fetch(routeUrl(base, "/api/push/subscribe"), { headers: authHeaders(bearer) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body = (await response.json()) as { subscribed?: unknown };
+  return body.subscribed === true ? "on" : "off_for_the_phone";
 }
 
 /**
  * Subscribes this phone: the permission is asked, the browser takes a subscription for the key of
- * the daemon, and what the browser gave goes to the daemon under the token of the phone. Answers
- * the state the row shows: `denied` when the permission was refused, `off` when the daemon keeps
- * push off (409), `on` once the subscription is kept. Anything else raises: the caller says the
- * daemon did not answer.
+ * the daemon, and what the browser gave goes to the daemon under the token of the phone. A
+ * subscription the browser already held is let go first, and a fresh one is taken with the key
+ * the daemon serves now (the key may have changed since): a browser must not keep a subscription
+ * the daemon never stored. Answers the state the row shows: `denied` when the permission was
+ * refused, `off` when the daemon keeps push off (409, and the fresh subscription is let go, so
+ * both sides agree), `on` once the daemon kept it. Every wait on the browser is bounded (twenty
+ * seconds); a failure raises `PushSubscribeError` and says which side failed: `browser` (the
+ * permission beyond a plain refusal, the worker, the subscription), `daemon` (an answer that is
+ * not ok), `network` (the call could not leave).
  */
-export async function subscribeToPush(baseUrl: string, token: string, publicKey: string): Promise<PushState> {
+export async function subscribeToPush(
+  baseUrl: string,
+  token: string,
+  publicKey: string,
+  browserTimeoutMs: number = PUSH_BROWSER_TIMEOUT_MS,
+): Promise<PushState> {
   const caps = capabilities();
   if (!caps.supported) return "unsupported";
   if (!caps.secure) return "insecure";
-  const permission = await window.Notification.requestPermission();
+  const permission = await browserBound(window.Notification.requestPermission(), "the permission", browserTimeoutMs);
   if (permission !== "granted") return "denied";
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: publicKey,
-  });
-  const response = await fetch(routeUrl(baseUrl, "/api/push/subscribe"), {
-    method: "POST",
-    headers: { ...authHeaders(token), "Content-Type": "application/json" },
-    body: JSON.stringify(subscription.toJSON()),
-  });
-  if (response.status === 409) return "off";
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const held = await browserSubscription();
+  if (held) await browserBound(held.unsubscribe(), "the subscription the browser held", browserTimeoutMs);
+  const registration = await browserBound(navigator.serviceWorker.ready, "the worker", browserTimeoutMs);
+  const subscription = await browserBound(
+    registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: publicKey,
+    }),
+    "the subscription",
+    browserTimeoutMs,
+  );
+  let response: Response;
+  try {
+    response = await fetch(routeUrl(baseUrl, "/api/push/subscribe"), {
+      method: "POST",
+      headers: { ...authHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify(subscription.toJSON()),
+    });
+  } catch (err) {
+    throw new PushSubscribeError("network", `the subscription could not be sent: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (response.status === 409) {
+    // Push went off on the Mac between the read of the key and this post: the subscription the
+    // browser just took would hang there with no row in the daemon. It is let go, so the phone
+    // holds nothing the daemon never stored.
+    await browserBound(subscription.unsubscribe(), "the fresh subscription", browserTimeoutMs);
+    return "off";
+  }
+  if (!response.ok) throw new PushSubscribeError("daemon", `the daemon refused the subscription: HTTP ${response.status}`);
   return "on";
 }
 
