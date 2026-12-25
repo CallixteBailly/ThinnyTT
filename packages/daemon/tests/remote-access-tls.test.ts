@@ -13,6 +13,7 @@ import {
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
+import { certificateHosts } from "../src/remote-access";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
 /**
@@ -307,9 +308,10 @@ describe("The second ear under TLS", () => {
       expect(await ear.sync(tlsSettings(port, TLS.cert, TLS.key))).toBe(true);
       expect(ear.overview().problem).toBeNull();
       expect(ear.overview().secure).toBe(true);
-      // Off on purpose drops the reason too.
+      // Both files go away: the ear restarts in plain HTTP, still without a reason.
       expect(await ear.sync(tlsSettings(port, "", ""))).toBe(true);
       expect(ear.overview().problem).toBeNull();
+      expect(ear.overview().secure).toBe(false);
     },
   );
 
@@ -366,6 +368,39 @@ describe("The second ear under TLS", () => {
     expect((await fetch(`${loopback(server)}/api/state`, { headers: owner(server) })).status).toBe(200);
   });
 
+  test("switched off on purpose, the ear drops the reason a failure left", async () => {
+    const server = await build();
+    const ear = server.handle.remote;
+    const taken = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("occupied") });
+    const port = taken.port ?? 0;
+    const said: string[] = [];
+    const original = console.error;
+    console.error = (message: string) => said.push(message);
+    let changed = true;
+    try {
+      changed = await ear.sync(tlsSettings(port, "", ""));
+    } finally {
+      console.error = original;
+      taken.stop(true);
+    }
+    expect(changed).toBe(false);
+    expect(ear.overview().problem).toBe("port_taken");
+
+    // The owner turns the ear off: no reason is kept, he closed it himself. Nothing else
+    // changed: the ear was already closed, so the switch alone answers nothing to redo.
+    expect(
+      await ear.sync({
+        remoteAccessEnabled: false,
+        remoteAccessPort: port,
+        remoteAccessTlsCert: "",
+        remoteAccessTlsKey: "",
+      }),
+    ).toBe(false);
+    expect(ear.listening).toBe(false);
+    expect(ear.overview().problem).toBeNull();
+    expect(said.some((line) => line.includes("[remote]"))).toBe(true);
+  });
+
   test.skipIf(!TLS)(
     "the ear restarts when one of its four settings changes while it listens",
     async () => {
@@ -397,6 +432,74 @@ describe("The second ear under TLS", () => {
       const second = await freePort();
       expect(await ear.sync(tlsSettings(second, "", ""))).toBe(true);
       expect(ear.overview().port).toBe(second);
+    },
+  );
+});
+
+describe("The names taken from a certificate", () => {
+  /** A certificate whose subject alternative names are the given line, in a folder made for it. */
+  function certificateWith(san: string): { cert: string; dir: string } | null {
+    const dir = mkdtempSync(join(tmpdir(), "thinny-san-"));
+    const cert = join(dir, "cert.pem");
+    try {
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "ec",
+          "-pkeyopt",
+          "ec_paramgen_curve:prime256v1",
+          "-nodes",
+          "-keyout",
+          join(dir, "key.pem"),
+          "-out",
+          cert,
+          "-days",
+          "2",
+          "-subj",
+          "/CN=thinny-test",
+          "-addext",
+          `subjectAltName=${san}`,
+        ],
+        { stdio: "ignore" },
+      );
+      return { cert, dir };
+    } catch {
+      rmSync(dir, { recursive: true, force: true });
+      return null;
+    }
+  }
+
+  test.skipIf(!TLS)(
+    "keep the names a phone could type, and skip an IP literal, a wildcard, a port, a path, a space, a name too long or not ASCII",
+    async () => {
+      if (!TLS) throw new Error("unreachable");
+      const made = certificateWith(
+        [
+          "DNS:mac.example.test",
+          "DNS:bad name",
+          "DNS:*.wild.example.test",
+          "DNS:host.example.test:8443",
+          "DNS:host.example.test/path",
+          "DNS:127.0.0.1",
+          "DNS:::1",
+          "DNS:münchen.example.test",
+          `DNS:${"a".repeat(254)}.example.test`,
+          "DNS:good.example.test",
+          "DNS:0.0.0.0",
+        ].join(","),
+      );
+      if (!made) throw new Error("openssl refused the certificate of the shapes");
+      try {
+        const hosts = certificateHosts(await Bun.file(made.cert).text());
+        // The two addresses written as literals (IPv4 and IPv6) are skipped like the rest, and
+        // the good names keep their order.
+        expect(hosts).toEqual(["mac.example.test", "good.example.test"]);
+      } finally {
+        rmSync(made.dir, { recursive: true, force: true });
+      }
     },
   );
 });

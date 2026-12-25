@@ -118,11 +118,17 @@ function expandHome(path: string): string {
   return path;
 }
 
-/** A name a phone could type as it is: letters, digits, dots and hyphens, 253 characters at most. */
+/**
+ * A name a phone could type as it is: letters, digits, dots and hyphens, 253 characters at most,
+ * no dot out of place. A name with a space, a wildcard, a port, a path or letters outside the
+ * ASCII of a host name carries a character this shape refuses; a name of digits and dots alone
+ * is an address written as a literal (an IPv4 that sits in a DNS entry), not a name to type.
+ */
 function isHostName(name: string): boolean {
   if (!name || name.length > 253) return false;
   if (!/^[A-Za-z0-9.-]+$/.test(name)) return false;
-  return !name.startsWith(".") && !name.endsWith(".") && !name.includes("..");
+  if (name.startsWith(".") || name.endsWith(".") || name.includes("..")) return false;
+  return !name.split(".").every((label) => /^\d+$/.test(label));
 }
 
 /**
