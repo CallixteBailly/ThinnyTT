@@ -317,7 +317,7 @@ Les constructions générées et les captures locales de revue sont exclues de G
 
 ## Limites connues
 
-- L'application est faite pour macOS. Le démon et la console tournent aussi sous Linux ou dans un navigateur (voir [les notes Linux](scripts/linux/README.md)), sans le chibi flottant ni le contrôle du Mac ; cette archive n'a pas été vérifiée sur une vraie machine Linux.
+- L'application est faite pour macOS. Le démon et la console tournent aussi sous Linux ou dans un navigateur (voir [les notes Linux](scripts/linux/README.md)), sans le chibi flottant ni le contrôle du Mac ; cette archive n'a pas été vérifiée sur une vraie machine Linux. L'image de conteneur (`scripts/linux/Dockerfile`) embarque `zsh`, `git` et les certificats, et `THINNY_SHELL` désigne le shell d'une machine qui n'en a aucun des usuels.
 - Codex est en lecture seule : ThinnyTT montre ses conversations et ne démarre pas de session dedans.
 - L'état en cours d'une session ouverte ailleurs n'est lu que pour ZCode. Les adaptateurs de Claude Code et d'Hermes ne lisent aucun état en cours, et Hermes n'a pas de lecteur de relevé.
 - La fluidité de la voix dépend des voix installées sur le Mac. Sans voix Premium ou Améliorée, la voix par défaut est celle du système.

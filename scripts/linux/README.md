@@ -46,7 +46,10 @@ See `thinnytt.service` (systemd, user service).
 
 ## In a container
 
-See `Dockerfile`. The base lives in the volume `/data`; the phone is the console.
+See `Dockerfile`. The image holds `zsh`, `git` and the certificates of the authorities: the
+daemon finds its shell there and reads the conversations of the agents. On a machine that has
+none of the usual shells, `THINNY_SHELL` names the one to use (for example
+`THINNY_SHELL=/bin/bash`). The base lives in the volume `/data`; the phone is the console.
 
 ## What to know
 

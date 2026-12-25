@@ -875,6 +875,7 @@ describe("Binary lookup and version probe", () => {
     expect(await readBinaryVersion("/bin/echo", ["2.1.202 (Claude Code)"])).toBe("2.1.202 (Claude Code)");
     expect(await readBinaryVersion("/bin/sh", ["-c", "exit 3"])).toBeNull();
     expect(await resolveBinaryPath("ls")).toBe("/bin/ls");
+    expect(await resolveBinaryPath("sh")).toMatch(/\/sh$/);
     expect(await resolveBinaryPath("definitely-not-a-binary-on-this-machine")).toBeNull();
   });
 });

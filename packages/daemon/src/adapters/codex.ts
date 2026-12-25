@@ -394,7 +394,7 @@ function toolEntry(item: Record<string, unknown>, createdAt: string): ImportedMe
   switch (kind) {
     case "commandexecution": {
       const parts = listDocumentOf(item.command).map((part) => String(part));
-      // ["/bin/zsh", "-lc", "<the command>"]: what the shell was told is the command, not the shell.
+      // [the shell, "-lc", "<the command>"]: what the shell was told is the command, not the shell.
       const told = parts.length > 2 && /sh$/.test(basename(parts[0] ?? ""));
       const exit = numberOf(item.exit_code);
       return entry(
