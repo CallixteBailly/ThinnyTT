@@ -39,7 +39,8 @@ each gather the inputs of `buildOrder` by hand today, and two of them already di
 `taskRecap`. One step prepares the order (the brief, the skills, the model) and the three call it.
 The preview of an order and the order sent are built from the same preparation.
 
-**A2, one way to the model.** `assistant.ts` keeps a table of provider endpoints of its own and three
+**A2, one way to the model.** `assistant.ts` (the module of the assistant, named since
+2026-12-25) keeps a table of provider endpoints of its own and three
 raw requests to the Anthropic format, beside a deep `llm-client.ts` that already speaks the three
 formats. The assistant uses that client and that table alone. `askModel` no longer swallows its
 errors: a model that refuses and a model that cannot be reached are told apart by its callers.
@@ -53,8 +54,11 @@ route call it. This is the first slice of the split of `db.ts`, in the style of 
 
 **B1, a shell per machine.** Two executors launch `/bin/zsh -fc` and break on a machine without
 `zsh` (the container shipped today). One helper chooses the shell: the one named by
-`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags that disable the
-globbing of the shell on each. Agents are found with `Bun.which` instead of the `which` command.
+`THINNY_SHELL` when it exists, else `zsh`, else `bash`, else `sh`, with the flags the executors
+pass today on the Mac, so a command runs there exactly as it does today (corrected on
+2026-12-25: `-f` of zsh skips its files of start, it does not turn the joker off). Under `sh`,
+where that flag means something else, the command starts with `set -f`. Agents are found with
+`Bun.which` instead of the `which` command.
 The container installs `zsh`, `git` and the certificates of the authorities (without them no
 request reaches a provider over HTTPS). The isolated browser looks for the browsers of Linux too.
 
