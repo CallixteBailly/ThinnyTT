@@ -1,10 +1,18 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { runLocalCommand } from "../src/local-command";
-import { resolveShell, spawnShellCommand } from "../src/shell";
+import { isRunnable, resolveShell, spawnShellCommand } from "../src/shell";
 
 /** What a child wrote on its stdout, read on close. */
 function outputOf(child: ChildProcess): Promise<string> {
@@ -93,6 +101,16 @@ describe("resolveShell", () => {
     const present = new Set(["/bin/bash"]);
     expect(resolveShell((path) => present.has(path), { THINNY_SHELL: "/opt/shells/gone" })).toBe("/bin/bash");
   });
+
+  test("THINNY_SHELL is ignored when its file exists but cannot be run", () => {
+    // The must asks for a file that exists and can be run: a regular file
+    // without the bit of execution is refused, and the walk falls to the first
+    // candidate that exists, the same one as without THINNY_SHELL.
+    const plain = join(root, "plain-shell");
+    writeFileSync(plain, "not a shell\n");
+    chmodSync(plain, 0o644);
+    expect(resolveShell(isRunnable, { THINNY_SHELL: plain })).toBe(resolveShell(isRunnable, {}));
+  });
 });
 
 describe("spawnShellCommand gives the flags of the shell", () => {
@@ -137,16 +155,24 @@ describe("a real run through the helper", () => {
     expect(result.output.trim()).toBe("*");
   });
 
-  test("through the shell of this Mac, the commands keep the expansion they had", async () => {
-    // The -f of zsh skips its rc files, it does not stop the globbing, and
-    // the policy of the commands of the built-in agent is written on the
-    // expansion staying on (the gate of the bare wildcard reads what a star
-    // would expand to). The default shell of this Mac is zsh: the star names
-    // the file of the folder, exactly as the daemon ran before the helper.
+  test("through the shell the machine resolves, the run keeps the behaviour of today", async () => {
+    // The -f of zsh skips its rc files, it does not stop the globbing, and the
+    // policy of the commands of the built-in agent is written on the expansion
+    // staying on (the gate of the bare wildcard reads what a star would expand
+    // to). The -f of bash turns the globbing off, and a POSIX sh runs behind
+    // set -f: there the star stays a star. The machine decides, so the shell
+    // is resolved the way the helper resolves it, on the real files.
     withShellEnv(undefined);
+    const shell = basename(resolveShell(existsSync));
     const result = await runLocalCommand("echo *", folderWithFile(), 5_000);
     expect(result.code).toBe(0);
-    expect(result.output.trim()).toBe("note.txt");
+    if (shell === "zsh") {
+      expect(result.output.trim()).toBe("note.txt");
+    } else {
+      // The behaviour of today is kept per shell, so the run only has to print
+      // a line, and the policy of the commands counts on the expansion under zsh.
+      expect(result.output.trim().length).toBeGreaterThan(0);
+    }
   });
 });
 

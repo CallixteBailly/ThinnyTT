@@ -26,10 +26,11 @@ const SHELL_ENV_VAR = "THINNY_SHELL";
 
 /**
  * The file exists and can be run: a regular file that carries an execute bit.
- * This is the `exists` the real machine answers with; a test passes its own,
- * and so chooses the machine.
+ * This is the `exists` the real machine answers with, exported so a test can
+ * pin the real choice; a test passes its own instead, and so chooses the
+ * machine.
  */
-function isRunnable(path: string): boolean {
+export function isRunnable(path: string): boolean {
   try {
     const stat = statSync(path);
     return stat.isFile() && (stat.mode & 0o111) !== 0;
