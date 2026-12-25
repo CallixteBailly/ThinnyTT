@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { SessionMessage, SessionStatus, ThinnySettings } from "@thinnytt/shared";
-import { DEFAULT_SETTINGS, isSessionVisibleInSlime } from "@thinnytt/shared";
+import { DEFAULT_SETTINGS, isSessionVisibleInSlime, normalizeSettings } from "@thinnytt/shared";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -444,6 +444,97 @@ describe("ThinnyDatabase", () => {
     expect(db.updateSettings({ avatar: "cat" }).avatar).toBe("cat");
     expect(db.getSettings().avatar).toBe("cat");
     expect(db.updateSettings({ avatar: "dragon" } as unknown as Partial<ThinnySettings>).avatar).toBe("slime");
+  });
+
+  test("reads a row of the wrong shape back to the defaults, and never throws", () => {
+    db = new ThinnyDatabase(":memory:");
+    const writeRow = (valueJson: string): void => {
+      (db as unknown as { db: { query: (sql: string) => { run: (value: string) => void } } }).db
+        .query(
+          "INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        )
+        .run(valueJson);
+    };
+    // Values of the wrong shape, on the keys the read normalizes, and on the rest.
+    writeRow(
+      JSON.stringify({
+        computerUseMode: "turbo",
+        deciderMode: 5,
+        subagentContextMode: 7,
+        telegramChats: "no",
+        thinnyMcpServers: 4,
+        thinnyModel: 9,
+        thinnyApprovals: 1,
+        byokFlash: "oops",
+        byokDeep: [],
+        byokCustomProviders: 3,
+        openConnectorAdded: "no",
+        avatar: "dragon",
+        hooksEnabled: "off",
+        remoteAccessPort: 80,
+        quietHoursStart: "bad",
+        assistantName: 42,
+      }),
+    );
+    const settings = db.getSettings();
+    expect(settings.computerUseMode).toBe(DEFAULT_SETTINGS.computerUseMode);
+    expect(settings.deciderMode).toBe(DEFAULT_SETTINGS.deciderMode);
+    expect(settings.subagentContextMode).toBe(DEFAULT_SETTINGS.subagentContextMode);
+    expect(settings.telegramChats).toEqual(DEFAULT_SETTINGS.telegramChats);
+    expect(settings.thinnyMcpServers).toEqual(DEFAULT_SETTINGS.thinnyMcpServers);
+    expect(settings.thinnyModel).toBe(DEFAULT_SETTINGS.thinnyModel);
+    expect(settings.thinnyApprovals).toBe(DEFAULT_SETTINGS.thinnyApprovals);
+    expect(settings.byokFlash).toEqual(DEFAULT_SETTINGS.byokFlash);
+    expect(settings.byokDeep).toEqual(DEFAULT_SETTINGS.byokDeep);
+    expect(settings.byokCustomProviders).toEqual(DEFAULT_SETTINGS.byokCustomProviders);
+    expect(settings.openConnectorAdded).toEqual(DEFAULT_SETTINGS.openConnectorAdded);
+    expect(settings.avatar).toBe(DEFAULT_SETTINGS.avatar);
+    expect(settings.hooksEnabled).toBe(DEFAULT_SETTINGS.hooksEnabled);
+    expect(settings.remoteAccessPort).toBe(DEFAULT_SETTINGS.remoteAccessPort);
+    expect(settings.quietHoursStart).toBe(DEFAULT_SETTINGS.quietHoursStart);
+    expect(settings.assistantName).toBe(DEFAULT_SETTINGS.assistantName);
+    // The keys the row did not carry keep their default.
+    expect(settings.language).toBe(DEFAULT_SETTINGS.language);
+  });
+
+  test("reads a row that is not JSON back to the defaults", () => {
+    db = new ThinnyDatabase(":memory:");
+    (db as unknown as { db: { query: (sql: string) => { run: (value: string) => void } } }).db
+      .query(
+        "INSERT INTO settings (key, value_json) VALUES ('thinny_settings', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+      )
+      .run("{not json");
+    expect(db.getSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  test("answers the same settings as the normalizer applied to the merged patch", () => {
+    db = new ThinnyDatabase(":memory:");
+    const before = db.getSettings();
+    const patch = {
+      language: "en",
+      avatar: "cat",
+      goalMaxRounds: 30,
+      telegramChats: [7, 8, "x"],
+      agentModels: { claude: "claude-x" },
+      hooksEnabled: false,
+      quietHoursStart: "23:30",
+      writingStyle: "Concis. Mail bob@example.com",
+    } as unknown as Partial<ThinnySettings>;
+    const updated = db.updateSettings(patch);
+    const after = db.getSettings();
+    expect(after).toEqual(updated);
+    const merged = {
+      ...before,
+      ...patch,
+      agentModels: { ...before.agentModels, ...(patch.agentModels ?? {}) },
+      agentBinaries: { ...before.agentBinaries, ...(patch.agentBinaries ?? {}) },
+      byokFlash: patch.byokFlash ?? before.byokFlash,
+      byokDeep: patch.byokDeep ?? before.byokDeep,
+    };
+    if (patch.byokCustomProviders !== undefined) delete (merged as Record<string, unknown>).byokCustomBaseUrl;
+    expect(after).toEqual(normalizeSettings(merged));
+    expect(after.telegramChats).toEqual([7, 8]);
+    expect(after.writingStyle).toBe("Concis. Mail");
   });
 
   test("reads the last messages of a session, answered in ascending date", () => {

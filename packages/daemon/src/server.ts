@@ -17,6 +17,7 @@ import {
   normalizeMemoryArea,
   normalizeMemoryStage,
   normalizeRuleCategory,
+  settingsPatchRefusal,
   type AgentType,
   type AgentsPayload,
   type AssistantMemoryPayload,
@@ -2608,11 +2609,11 @@ async function handleApiRequest(
 
   if (method === "PATCH" && pathname === "/api/settings") {
     const body = (await parseJsonBody(req)) as Partial<ThinnySettings>;
-    if ("hooksEnabled" in body && typeof body.hooksEnabled !== "boolean") {
-      return jsonResponse(req, { error: "Invalid hooks switch" }, 400);
-    }
-    if ("subagentContextMode" in body && body.subagentContextMode !== "all" && body.subagentContextMode !== "delegated") {
-      return jsonResponse(req, { error: "Invalid subagent context mode" }, 400);
+    // One validation for every setting: an unknown key, a value of the wrong kind, and the two
+    // enums that answer by name are refused here, with the name of the first setting refused.
+    const refusal = settingsPatchRefusal(body);
+    if (refusal) {
+      return jsonResponse(req, { error: refusal }, 400);
     }
     if (typeof body.assistantBaseUrl === "string" && body.assistantBaseUrl.trim().length > 0) {
       try {
