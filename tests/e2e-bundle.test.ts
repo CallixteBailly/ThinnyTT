@@ -28,6 +28,7 @@ const INFO_PLIST = join(APP_BUNDLE, "Contents", "Info.plist");
 
 describe("ThinnyTT.app end-to-end bundle verification", () => {
   let tempDir = "";
+  let daemonHome = "";
   let proc: ReturnType<typeof Bun.spawn> | null = null;
   let port = 47391;
   let testToken = "";
@@ -42,6 +43,11 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     expect(existsSync(INFO_PLIST)).toBe(true);
 
     tempDir = mkdtempSync(join(tmpdir(), "thinnytt-e2e-"));
+    // The daemon under test gets a home of its own: everything it writes under a home (its page
+    // of readiness, the glance the widget of the Mac reads) lands there, never in the home of
+    // the one who runs the suite, where the daemon in service writes the same files.
+    daemonHome = join(tempDir, "home");
+    mkdirSync(daemonHome, { recursive: true });
     testToken = `e2e-${crypto.randomUUID()}`;
     const randBuf = new Uint16Array(1);
     crypto.getRandomValues(randBuf);
@@ -53,6 +59,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
       cwd: tempDir,
       env: {
         ...process.env,
+        HOME: daemonHome,
         THINNY_PORT: String(port),
         THINNY_TOKEN: testToken,
         THINNY_DB_PATH: join(tempDir, "e2e.sqlite"),
@@ -292,6 +299,36 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     });
     state = (await stateRes.json()) as { slimeState: { activeSessions: Array<{ id: string }> } };
     expect(state.slimeState.activeSessions.some((s) => s.id === session.id)).toBe(false);
+  });
+
+  // The daemon keeps to the home it was given: its page of readiness, and on a Mac the glance
+  // the widget reads, are written under that home alone. A daemon of test that inherited the
+  // home of the owner wrote both there, and the widget showed the sessions of the tests.
+  test("the daemon under test writes under the home it was given", async () => {
+    expect(daemonHome).not.toBe(process.env.HOME);
+    const written = [join(daemonHome, ".thinnytt", "readiness.json")];
+    if (process.platform === "darwin") {
+      written.push(
+        join(
+          daemonHome,
+          "Library",
+          "Containers",
+          "com.thinnytt.app.Widget",
+          "Data",
+          "Library",
+          "Application Support",
+          "ThinnyTT",
+          "glance.json",
+        ),
+      );
+    }
+    // The writer lands a glance two seconds after a change at the latest: the wait follows it.
+    for (let i = 0; i < 40 && written.some((file) => !existsSync(file)); i += 1) {
+      await Bun.sleep(150);
+    }
+    for (const file of written) {
+      expect(existsSync(file)).toBe(true);
+    }
   });
 
   test("WebSocket /ws delivers initial snapshot over authenticated loopback socket", async () => {
