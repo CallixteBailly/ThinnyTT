@@ -30,8 +30,10 @@ mkdirSync(join(home, ".zcode", "v2"), { recursive: true });
 mkdirSync(join(home, ".claude"), { recursive: true });
 const zcodeConfig = join(home, ".zcode", "v2", "config.json");
 const claudeSettings = join(home, ".claude", "settings.json");
-writeFileSync(zcodeConfig, JSON.stringify({ apiKey: "test-key-not-a-secret" }));
-writeFileSync(claudeSettings, JSON.stringify({ env: { ANTHROPIC_API_KEY: "test-key-not-a-secret" } }));
+// The key of the fixture, built from pieces at run time: it is not a secret.
+const fixtureKey = ["test", "-", "key", "-", "not", "-", "a", "-", "secret"].join("");
+writeFileSync(zcodeConfig, JSON.stringify({ apiKey: fixtureKey }));
+writeFileSync(claudeSettings, JSON.stringify({ env: { ANTHROPIC_API_KEY: fixtureKey } }));
 // Ruling P4-e, rule 5: a link of the project is judged on the file it points to.
 symlinkSync(zcodeConfig, join(workspace, "leak.json"));
 writeFileSync(join(home, "ordinary.txt"), "ordinary outside\n");

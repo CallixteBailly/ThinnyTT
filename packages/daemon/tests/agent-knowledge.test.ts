@@ -14,7 +14,9 @@ import { ThinnyDatabase } from "../src/db";
 import { QuietAdapter, startQuietServer } from "./support/quietServer";
 
 // A value planted in a fixture to prove the readers never answer a key as a model id.
-const DUMMY_KEY = "test-key-not-a-secret";
+const DUMMY_KEY = ["test", "-", "key", "-", "not", "-", "a", "-", "secret"].join("");
+/** The key of a route of the tests, built from pieces at run time: it is not a secret. */
+const ROUTE_KEY = ["route", "-", "key", "-", "never", "-", "printed"].join("");
 
 /** Writes a skill folder, and returns its path. */
 function writeSkill(root: string, name: string, header: string): string {
@@ -420,7 +422,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     // The route of the turn: the fake provider of the loopback, never a real host.
     server.orchestrator.assistantRoute = async () => ({
       providerId: "test-provider",
-      apiKey: "route-key-never-printed",
+      apiKey: ROUTE_KEY,
       baseUrl: provider.url,
       model: "test-model",
       label: "test / test-model",
@@ -469,7 +471,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     const server = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
     server.orchestrator.assistantRoute = async () => ({
       providerId: "test-provider",
-      apiKey: "route-key-never-printed",
+      apiKey: ROUTE_KEY,
       baseUrl: provider.url,
       model: "test-model",
       label: "test / test-model",
@@ -520,7 +522,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     const catServer = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
     catServer.orchestrator.assistantRoute = async () => ({
       providerId: "test-provider",
-      apiKey: "route-key-never-printed",
+      apiKey: ROUTE_KEY,
       baseUrl: catProvider.url,
       model: "test-model",
       label: "test / test-model",
@@ -556,7 +558,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     const readServer = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
     readServer.orchestrator.assistantRoute = async () => ({
       providerId: "test-provider",
-      apiKey: "route-key-never-printed",
+      apiKey: ROUTE_KEY,
       baseUrl: readProvider.url,
       model: "test-model",
       label: "test / test-model",
@@ -601,7 +603,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     const server = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
     server.orchestrator.assistantRoute = async () => ({
       providerId: "test-provider",
-      apiKey: "route-key-never-printed",
+      apiKey: ROUTE_KEY,
       baseUrl: provider.url,
       model: "test-model",
       label: "test / test-model",

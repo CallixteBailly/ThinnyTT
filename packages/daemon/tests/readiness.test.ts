@@ -96,6 +96,31 @@ describe("ReadinessService", () => {
     expect(JSON.stringify(good).includes(key)).toBe(false);
   });
 
+  test("assistant_key awaits the answer: a route resolved late (a key in the Keychain) says ok", async () => {
+    const routeAnswers = new ReadinessService({
+      getSettings: settingsWith(false),
+      probeHelper: async () => null,
+      helperInstalled: () => true,
+      // The providers of the page Fournisseurs: the answer comes from an await, never at once.
+      assistantConfigured: async () => true,
+      now: () => 1_000_000,
+    });
+    const report = await routeAnswers.report();
+    expect(byId(report).assistant_key.state).toBe("ok");
+    expect(report.ok).toBe(true);
+
+    const routeFails = new ReadinessService({
+      getSettings: settingsWith(false),
+      probeHelper: async () => null,
+      helperInstalled: () => true,
+      assistantConfigured: async () => false,
+      now: () => 1_000_000,
+    });
+    const bad = await routeFails.report();
+    expect(byId(bad).assistant_key.state).toBe("problem");
+    expect(bad.ok).toBe(false);
+  });
+
   test("helper is a problem when the helper is not installed", async () => {
     const service = new ReadinessService({
       getSettings: settingsWith(false),

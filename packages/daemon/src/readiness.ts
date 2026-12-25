@@ -36,7 +36,11 @@ export interface ReadinessServiceOptions {
   /** What the helper says of its permissions; null when it cannot be asked. */
   probeHelper: () => Promise<HelperProbe | null>;
   helperInstalled: () => boolean;
-  assistantConfigured: () => boolean;
+  /**
+   * Whether an assistant model stands behind the app. It may await: the route the built-in
+   * agent uses reads the providers of the page Fournisseurs, whose keys live in the Keychain.
+   */
+  assistantConfigured: () => boolean | Promise<boolean>;
   now?: () => number;
   /** Where the report is written when it changes. No path, no write. */
   filePath?: string;
@@ -171,7 +175,7 @@ export class ReadinessService {
     if (this.computerUseOn()) {
       await this.probeNow();
     }
-    return this.computeAndPublish();
+    return this.computeAndPublish(await this.gatherFacts());
   }
 
   /**
@@ -182,7 +186,7 @@ export class ReadinessService {
     if (this.computerUseOn() && !this.probeIsFresh()) {
       await this.probeNow();
     }
-    return this.computeAndPublish();
+    return this.computeAndPublish(await this.gatherFacts());
   }
 
   /** The ids in a state of problem, from the last computed report. */
@@ -231,13 +235,14 @@ export class ReadinessService {
     return value ? "ok" : "problem";
   }
 
-  private gatherFacts(): Facts {
+  private async gatherFacts(): Promise<Facts> {
     return {
       computerUseEnabled: this.computerUseOn(),
       // Without Computer Use the helper is never asked: the two checks are optional.
       helper: this.computerUseOn() ? (this.lastProbe?.value ?? null) : null,
       helperInstalled: this.options.helperInstalled(),
-      assistantConfigured: this.options.assistantConfigured(),
+      // The key of the assistant may live in the Keychain of a provider: the answer may await.
+      assistantConfigured: await this.options.assistantConfigured(),
       shell: this.shellIsFresh() ? this.shell : null,
     };
   }
@@ -286,8 +291,8 @@ export class ReadinessService {
   }
 
   /** Computes the report, writes it when it differs from the last one published, and gives it. */
-  private computeAndPublish(): ReadinessReport {
-    const report = this.buildReport(this.gatherFacts());
+  private computeAndPublish(facts: Facts): ReadinessReport {
+    const report = this.buildReport(facts);
     const key = this.stableKey(report);
     if (this.lastPublished === null || this.stableKey(this.lastPublished) !== key) {
       this.write(report);

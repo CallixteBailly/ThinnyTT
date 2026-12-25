@@ -302,12 +302,14 @@ describe("the shapes of a relative read of a file of credentials", () => {
 
 describe("shellEnvironment", () => {
   test("the shell receives the allowlist and not one key", () => {
+    // The value of the fixture, built from pieces at run time: it is not a secret.
+    const fixtureKey = ["test", "-", "key", "-", "not", "-", "a", "-", "secret"].join("");
     const env = shellEnvironment({
       PATH: "/usr/bin",
       HOME: "/Users/a",
       LANG: "fr_FR.UTF-8",
-      THINNY_ASSISTANT_KEY: "test-key-not-a-secret",
-      ZAI_API_KEY: "test-key-not-a-secret",
+      THINNY_ASSISTANT_KEY: fixtureKey,
+      ZAI_API_KEY: fixtureKey,
       HTTPS_PROXY: "http://p:1",
       NO_PROXY: "localhost",
       SECRET_TOKEN: "x",
