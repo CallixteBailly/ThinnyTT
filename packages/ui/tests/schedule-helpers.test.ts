@@ -55,8 +55,10 @@ describe("Scheduled task texts", () => {
     expect(describeRun(missed, "fr")).toBe("Manquée");
     expect(describeRun(missed, "en")).toBe("Missed");
     // The sentence of the daemon is never shown raw: the interface says when the run was due.
+    // The text between the date and the time comes from ICU ("à" on a Mac, a comma on Linux):
+    // the promise is the day and the hour in the words of the language, not the glue of ICU.
     expect(describeRunReason(missed, "fr")).toMatch(
-      /^Manquée pendant la fermeture de ThinnyTT \(prévue le 7 déc\. .*07:26\)\.$/,
+      /^Manquée pendant la fermeture de ThinnyTT \(prévue le 7 déc\.[^0-9]*07:26\)\.$/,
     );
     expect(describeRunReason(missed, "en")).toMatch(
       /^Missed while ThinnyTT was closed \(planned for 7 Dec.*07:26\)\.$/,
