@@ -16,7 +16,6 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.color.isNightMode
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Spacer
@@ -35,26 +34,17 @@ import com.thinnytt.pocket.app.WidgetFailure
 import com.thinnytt.pocket.app.WidgetGlance
 import com.thinnytt.pocket.app.glanceLanguage
 
-/** The colours of the widget in one mode of the device. */
-private class WidgetPalette(val ground: Color, val text: Color, val textMuted: Color, val failure: Color)
-
 /**
- * The day and the night, in the tones of the console of ThinnyTT (`packages/ui/src/themes.css`,
- * the themes `light` and `night`): flat, sober, readable on the ground of either.
+ * The colours of the widget, one value for the day and one for the night, in the tones of
+ * the console of ThinnyTT (`packages/ui/src/themes.css`, the themes `light` and `night`):
+ * flat, sober, readable on the ground of either.
  */
-private val DayPalette = WidgetPalette(
-  ground = Color(0xFFFAF7F1),
-  text = Color(0xFF22221F),
-  textMuted = Color(0xFF4F4D48),
-  failure = Color(0xFF860F23),
-)
-
-private val NightPalette = WidgetPalette(
-  ground = Color(0xFF1C2535),
-  text = Color(0xFFEEF1F7),
-  textMuted = Color(0xFFB2B6BE),
-  failure = Color(0xFFF4A3A6),
-)
+private object WidgetColors {
+  val ground = androidx.glance.color.ColorProvider(day = Color(0xFFFAF7F1), night = Color(0xFF1C2535))
+  val text = androidx.glance.color.ColorProvider(day = Color(0xFF22221F), night = Color(0xFFEEF1F7))
+  val textMuted = androidx.glance.color.ColorProvider(day = Color(0xFF4F4D48), night = Color(0xFFB2B6BE))
+  val failure = androidx.glance.color.ColorProvider(day = Color(0xFF860F23), night = Color(0xFFF4A3A6))
+}
 
 /**
  * The widget of the home screen: the counts as a title, the first session at work as a
@@ -66,10 +56,9 @@ class GlanceWidget : GlanceAppWidget() {
   override suspend fun provideGlance(context: Context, id: GlanceId) {
     val state = PocketState.of(context)
     val data = state.widgetGlance()
-    val palette = if (context.isNightMode) NightPalette else DayPalette
     provideContent {
       GlanceTheme {
-        WidgetSurface(context, data, palette)
+        WidgetSurface(context, data)
       }
     }
   }
@@ -91,11 +80,11 @@ class GlanceWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun WidgetSurface(context: Context, data: WidgetGlance, palette: WidgetPalette) {
+private fun WidgetSurface(context: Context, data: WidgetGlance) {
   Column(
     modifier = GlanceModifier
       .fillMaxSize()
-      .background(ColorProvider(palette.ground))
+      .background(WidgetColors.ground)
       .padding(8.dp)
       .clickable(actionStartActivity<MainActivity>()),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -104,7 +93,7 @@ private fun WidgetSurface(context: Context, data: WidgetGlance, palette: WidgetP
     when (data) {
       WidgetGlance.NotPaired -> WidgetLine(
         context.getString(R.string.widget_not_paired),
-        palette.textMuted,
+        WidgetColors.textMuted,
         13.sp,
         null,
         maxLines = 2,
@@ -114,7 +103,7 @@ private fun WidgetSurface(context: Context, data: WidgetGlance, palette: WidgetP
           WidgetFailure.REFUSED -> R.string.widget_refused
           WidgetFailure.UNREACHABLE -> R.string.widget_unreachable
         }
-        WidgetLine(context.getString(words), palette.textMuted, 13.sp, null, maxLines = 2)
+        WidgetLine(context.getString(words), WidgetColors.textMuted, 13.sp, null, maxLines = 2)
       }
       is WidgetGlance.Content -> {
         val glance = data.glance
@@ -122,14 +111,14 @@ private fun WidgetSurface(context: Context, data: WidgetGlance, palette: WidgetP
         // One line high (40 dp), the widget holds the counts alone; taller, the first
         // session at work and the last result follow.
         val height = LocalSize.current.height
-        val countsColor = if (glance.failed > 0) palette.failure else palette.text
+        val countsColor = if (glance.failed > 0) WidgetColors.failure else WidgetColors.text
         WidgetLine(glance.countsText(language), countsColor, 16.sp, FontWeight.Medium, maxLines = 1)
         if (height >= 64.dp) {
           Spacer(modifier = GlanceModifier.height(4.dp))
           glance.running.firstOrNull()?.let { first ->
-            WidgetLine(first.line, palette.textMuted, 13.sp, null, maxLines = 1)
+            WidgetLine(first.line, WidgetColors.textMuted, 13.sp, null, maxLines = 1)
           }
-          WidgetLine(glance.lastStateText(language), palette.textMuted, 12.sp, null, maxLines = 1)
+          WidgetLine(glance.lastStateText(language), WidgetColors.textMuted, 12.sp, null, maxLines = 1)
         }
       }
     }
@@ -140,7 +129,7 @@ private fun WidgetSurface(context: Context, data: WidgetGlance, palette: WidgetP
 @Composable
 private fun WidgetLine(
   words: String,
-  color: Color,
+  color: ColorProvider,
   size: TextUnit,
   weight: FontWeight?,
   maxLines: Int,
@@ -149,6 +138,6 @@ private fun WidgetLine(
     text = words,
     modifier = GlanceModifier.fillMaxWidth(),
     maxLines = maxLines,
-    style = TextStyle(color = ColorProvider(color), fontSize = size, fontWeight = weight),
+    style = TextStyle(color = color, fontSize = size, fontWeight = weight),
   )
 }
