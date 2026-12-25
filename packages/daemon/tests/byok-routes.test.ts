@@ -3,7 +3,7 @@ import { BYOK_CUSTOM_PROVIDERS_MAX, DEFAULT_CAPABILITIES, type AgentAvailability
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { MemoryByokKeyStore, type ByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { MemorySecretStore } from "../src/secrets";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
@@ -94,13 +94,13 @@ async function startServer(settings: Partial<ThinnySettings> = {}, keyStore?: By
   });
   const orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false });
   const byokKeys = keyStore ?? new MemoryByokKeyStore();
-  const jarvis = new JarvisSupervisor(orchestrator, { byokKeys });
+  const assistant = new AssistantSupervisor(orchestrator, { byokKeys });
   handle = await createDaemonServer({
     port: 0,
     writeDaemonJson: false,
     uiDir: "",
     orchestrator,
-    jarvis,
+    assistant,
     secrets: new MemorySecretStore(),
     byokKeys,
     computerUseSocket: false,

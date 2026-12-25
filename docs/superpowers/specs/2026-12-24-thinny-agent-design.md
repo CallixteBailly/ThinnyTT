@@ -19,7 +19,7 @@ the knowledge of the tools read outside the adapters, the capabilities never dec
 
 | What he asks | What exists | What this adds |
 |---|---|---|
-| An agent of its own: ThinnyTT must work with no Claude Code, ZCode, Codex or Hermes installed | Every session is run by the program of a third-party tool. Jarvis has a tool loop of ten rounds, no file tool, no shell. | An agent that runs inside the daemon, built as one more adapter, so a session, a scheduled task, a goal and a subagent work with nothing else installed. |
+| An agent of its own: ThinnyTT must work with no Claude Code, ZCode, Codex or Hermes installed | Every session is run by the program of a third-party tool. The assistant has a tool loop of ten rounds, no file tool, no shell. | An agent that runs inside the daemon, built as one more adapter, so a session, a scheduled task, a goal and a subagent work with nothing else installed. |
 | The knowledge of each tool behind its adapter | The orchestrator, the catalogue of models and the skills name `.claude`, `.zcode`, `.hermes` and test the name of the agent to decide a feature. | Every adapter declares what it truly does. The orchestrator, the scheduler and the server read that. A matrix function by agent, shown and tested. |
 | The tools of ThinnyTT for every agent | Only Claude Code receives the MCP server of the daemon. | Every agent whose protocol takes MCP servers receives it. The built-in agent takes it through the same channel. |
 | The references | T3 Code, Paseo, DeepSeek Harness, OpenSky, OpenJarvis were read (briefs beside the ledger). | What they teach, taken by hand. |
@@ -68,7 +68,7 @@ the knowledge of the tools read outside the adapters, the capabilities never dec
   (`llm-providers.ts:7`), never from a value of the settings.
 - On this machine on 2026-12-24 at 01:10: no key of the BYOK page is saved, the key of the
   assistant is saved, and the chat of the assistant goes to the third branch of `chatRoute`
-  (`jarvis.ts:3568`, the provider `auto`): the forfait Z.ai, on the light model `glm-5.3-flash`.
+  (`assistant.ts:3568`, the provider `auto`): the forfait Z.ai, on the light model `glm-5.3-flash`.
 - `AgentAdapter` is implemented by the adapters and by three adapters of tests
   (`tests/support/quietServer.ts:14`, `computer-use-sessions.test.ts:549`,
   `task-recap.test.ts:57`).
@@ -96,7 +96,7 @@ the knowledge of the tools read outside the adapters, the capabilities never dec
 3. **An existing harness embedded** (OpenJarvis, DeepSeek Harness, OpenCode). Their weight
    (Python and Rust, pnpm) in a bundle of the Mac, and their loop to fit to a turn of ThinnyTT.
    T3 Code and Paseo, whose job it is, chose not to.
-4. **The loop of Jarvis with tools of files added**. Ten rounds at most, no compaction, no
+4. **The loop of the assistant with tools of files added**. Ten rounds at most, no compaction, no
    store of its own, and a loop written for a chat.
 
 ## Design
@@ -147,7 +147,7 @@ holds its parts, one file each:
 
 | File | What it does |
 |---|---|
-| `loop.ts` | The turn: builds the messages, calls the model, runs the tools, ends. At most 150 steps by turn (`MAX_STEPS_PER_TURN`); the third identical call is refused by the `ToolLoopGuard` that Jarvis already uses. |
+| `loop.ts` | The turn: builds the messages, calls the model, runs the tools, ends. At most 150 steps by turn (`MAX_STEPS_PER_TURN`); the third identical call is refused by the `ToolLoopGuard` that the assistant already uses. |
 | `model-route.ts` | The provider and the key: those of the chat of the assistant (the lane `deep` of the BYOK page when it is on, else `chatRoute`), read through one public method of the assistant. The model: the one the session asks for, else `thinnyModel`, else the strong model of that provider (`STRONG_MODELS`: `glm-5.4` on Z.ai, `claude-sonnet-4-6` on Anthropic, `gpt-5.4` on OpenAI), else the model of the chat. The chat of the assistant takes a light model made for the voice: the agent does not follow it there. |
 | `prompt.ts` | The system prompt, in English: the folder of work, the date, the tools and their rules, the answer short and in the language of the order. The blocks of the order (memory of the project, instructions, skills) arrive in the order itself, as for the other agents. |
 | `transcript.ts` | The store of the agent: one JSONL file by session under `~/.thinnytt/sessions/thinny/`, where nothing is written but at the end of the file, one line by entry (message, step, compaction). `deriveMessages()` rebuilds what the model saw. Nothing is written that the model did not see. |

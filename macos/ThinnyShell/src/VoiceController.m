@@ -41,7 +41,7 @@ static const NSTimeInterval ONE_SHOT_WINDOW = 12.0;
 static const NSTimeInterval AFTER_WAKE_WINDOW = 12.0;
 // After a reply, a follow-up is accepted for this long without the wake phrase.
 static const NSTimeInterval FOLLOW_UP_WINDOW = 20.0;
-// The microphone is re-armed this long after Jarvis stops speaking, so it never hears its last word.
+// The microphone is re-armed this long after the assistant stops speaking, so it never hears its last word.
 static const NSTimeInterval REARM_GUARD = 0.35;
 // Audio kept before the wake, so that an order started right after the phrase keeps its first words.
 static const NSTimeInterval PRE_ROLL = 1.5;
@@ -309,7 +309,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
         _language = @"fr";
         _voiceMode = @"local";
         _ttsEnabled = YES;
-        _assistantName = @"Jarvis";
+        _assistantName = @"Thinny";
         _wakeWordEnabled = YES;
         _state = @"idle";
         _latestTranscript = @"";
@@ -747,7 +747,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     // Hard guard before touching ANY privacy-sensitive API. On macOS 26 creating an
     // SFSpeechRecognizer or starting the mic while TCC has no valid grant for this process
     // does not just fail: TCC aborts the whole app (EXC_CRASH, namespace TCC). This path can
-    // also run long after launch (always-on mic re-arming after Jarvis speaks), so the grant
+    // also run long after launch (always-on mic re-arming after the assistant speaks), so the grant
     // is re-checked here every time instead of trusting a check done once at startup.
     if (enableLocalSTT && [SFSpeechRecognizer authorizationStatus] != SFSpeechRecognizerAuthorizationStatusAuthorized) {
         [self teardownAudioPipeline];
@@ -896,7 +896,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
 
 - (NSMutableArray<NSString *> *)recognitionHints {
     NSMutableArray<NSString *> *hints = [NSMutableArray arrayWithArray:@[
-        @"ThinnyTT", @"Thinny TT", @"Thinny", @"Jarvis",
+        @"ThinnyTT", @"Thinny TT", @"Thinny",
         @"Claude", @"Claude Code", @"ZCode", @"Hermes", @"ACP",
         @"SNCF Connect", @"Google Chrome", @"git diff",
         @"anyDash", @"deskpat", @"pick-colors", @"Rennes", @"Paris"
@@ -1408,7 +1408,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
         return;
     }
 
-    // Jarvis must never hear itself. In continuous mode the mic is armed between orders, so
+    // The assistant must never hear itself. In continuous mode the mic is armed between orders, so
     // pause it while speaking and re-arm it when the utterance is done (see resumeListeningIfContinuous).
     if ([self.state isEqualToString:@"listening"] || [self.state isEqualToString:@"standby"]) {
         if (!self.continuousListening) {
@@ -1739,7 +1739,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     return result;
 }
 
-// Pauses the microphone without committing (no transcript submitted) while Jarvis speaks.
+// Pauses the microphone without committing (no transcript submitted) while the assistant speaks.
 - (void)pauseListeningForSpeech {
     if (![self.state isEqualToString:@"listening"] && ![self.state isEqualToString:@"standby"]) {
         return;
@@ -1751,7 +1751,7 @@ static NSData *WAVDataFromPCM(NSData *pcmData, uint32_t sampleRate) {
     self.state = @"idle";
 }
 
-// Re-arms the microphone after Jarvis finished speaking, only when it stays armed. In wake mode
+// Re-arms the microphone after the assistant finished speaking, only when it stays armed. In wake mode
 // a follow-up is taken for a while, then the standby comes back; otherwise the mic stays open.
 - (void)resumeListeningIfContinuous {
     if (self.isTearingDown) {
@@ -1986,7 +1986,7 @@ static NSRegularExpression *ThinnyPreviewPathRegex(void) {
         ThinnyVoiceLog(@"preview: refused, a reply is being spoken");
         return;
     }
-    // The rule of speakText: Jarvis must never hear a sample. With the microphone armed, a
+    // The rule of speakText: the assistant must never hear a sample. With the microphone armed, a
     // preview is refused when listening is not continuous (the order being taken wins), and
     // pauses it otherwise; the pause is torn down, the state "speaking" holds the re-arms back.
     if ([self.state isEqualToString:@"listening"] || [self.state isEqualToString:@"standby"]) {

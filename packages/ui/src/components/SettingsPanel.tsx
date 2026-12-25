@@ -75,7 +75,7 @@ export function tabAttention(
   switch (tab) {
     case "providers": {
       // The key of the assistant comes first: without it the assistant does not answer.
-      if (keyMissing(settings.jarvisProvider, status.catalog, status.assistantKeySaved)) {
+      if (keyMissing(settings.assistantProvider, status.catalog, status.assistantKeySaved)) {
         return { kind: "missing", reason: "attentionKey" };
       }
       // Then the page wears the dot while BYOK is asked for and no key answers it.

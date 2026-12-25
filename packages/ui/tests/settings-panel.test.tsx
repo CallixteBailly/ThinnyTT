@@ -268,20 +268,20 @@ describe("what a tab holds that waits for the reader", () => {
       catalog: catalog({ configuredEnvKeys }),
     });
     const missing = { kind: "missing", reason: "attentionKey" } as const;
-    for (const jarvisProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
-      const settings = { ...DEFAULT_SETTINGS, jarvisProvider };
+    for (const assistantProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
+      const settings = { ...DEFAULT_SETTINGS, assistantProvider };
       expect(tabAttention("providers", settings, [], { ...nothing, catalog: catalog() })).toEqual(missing);
       expect(tabAttention("providers", settings, [], withKey)).toBeNull();
     }
     // Each provider stands on its own key in the environment.
-    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, jarvisProvider: "openai-compatible" }, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
-    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, jarvisProvider: "anthropic" }, [], envKeys({ anthropic: false, openai: true, openaiCompatible: true }))).toEqual(missing);
+    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, assistantProvider: "openai-compatible" }, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
+    expect(tabAttention("providers", { ...DEFAULT_SETTINGS, assistantProvider: "anthropic" }, [], envKeys({ anthropic: false, openai: true, openaiCompatible: true }))).toEqual(missing);
     // The provider "auto" stands on the Anthropic key or on the one of the compatible endpoint.
     expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: false, openaiCompatible: true }))).toBeNull();
     expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: true, openai: false, openaiCompatible: false }))).toBeNull();
     expect(tabAttention("providers", DEFAULT_SETTINGS, [], envKeys({ anthropic: false, openai: true, openaiCompatible: false }))).toEqual(missing);
-    for (const jarvisProvider of ["deterministic", "local-cli"] as const) {
-      const settings = { ...DEFAULT_SETTINGS, jarvisProvider };
+    for (const assistantProvider of ["deterministic", "local-cli"] as const) {
+      const settings = { ...DEFAULT_SETTINGS, assistantProvider };
       expect(tabAttention("providers", settings, [], { ...nothing, catalog: catalog() })).toBeNull();
     }
     // The page of the assistant, which no longer holds the model, wears no dot for the key.
@@ -458,12 +458,12 @@ describe("the way to the settings", () => {
             sessions: [],
             approvals: [],
             missions: [],
-            jarvisMessages: [],
+            assistantMessages: [],
             schedules: [],
             computerUseSteps: [],
             pendingProposal: null,
             usageReport: null,
-            sendingJarvis: false,
+            sendingAssistant: false,
             resumingMissions: {},
             section,
             selectedSessionId: null,
@@ -475,7 +475,7 @@ describe("the way to the settings", () => {
             onChangeSection: () => undefined,
             onChangeMode: () => undefined,
             onToggleLanguage: () => undefined,
-            onSendJarvis: async () => undefined,
+            onSendAssistant: async () => undefined,
             onDecideProposal: async () => undefined,
             onResolveApproval: async () => undefined,
             onOpenSession: () => undefined,
@@ -502,8 +502,8 @@ describe("the way to the settings", () => {
 
 describe("settings page and the key of the assistant", () => {
   test("offers the key field, and its button, on the page of the providers, for the providers that need a key", () => {
-    for (const jarvisProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
-      const html = render("providers", { settings: { jarvisProvider } });
+    for (const assistantProvider of ["auto", "anthropic", "openai", "openai-compatible"] as const) {
+      const html = render("providers", { settings: { assistantProvider } });
       expect(html).toContain('id="set-assistant-key"');
       expect(html).toContain('type="password"');
       // Rendered once, the apostrophe of the label comes as an HTML entity.
@@ -511,15 +511,15 @@ describe("settings page and the key of the assistant", () => {
       // The button is there from the start, and waits for something to be typed.
       expect(html).toMatch(/<button[^>]*type="button"[^>]*disabled=""[^>]*>Enregistrer<\/button>/);
       // The page of the assistant keeps the name and the behaviour, not the model.
-      const assistant = pane(render("assistant", { settings: { jarvisProvider } }), "assistant");
+      const assistant = pane(render("assistant", { settings: { assistantProvider } }), "assistant");
       expect(assistant).toContain('id="set-assistant-name"');
       expect(assistant).not.toContain('id="set-provider"');
     }
   });
 
   test("hides the field for the command router and the local agent, which need no key", () => {
-    for (const jarvisProvider of ["deterministic", "local-cli"] as const) {
-      const html = render("providers", { settings: { jarvisProvider } });
+    for (const assistantProvider of ["deterministic", "local-cli"] as const) {
+      const html = render("providers", { settings: { assistantProvider } });
       expect(html).not.toContain('id="set-assistant-key"');
       expect(html).not.toContain("Clé API de l&#x27;assistant");
     }

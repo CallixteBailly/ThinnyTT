@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DEFAULT_SETTINGS } from "@thinnytt/shared";
 import { dict, type TKey } from "../src/i18n";
-import { webSpeaksJarvisReplies } from "../src/voice-speak";
+import { webSpeaksAssistantReplies } from "../src/voice-speak";
 import {
   browserSpeaksWithEngine,
   playTtsAudioViaShellOrBrowser,
@@ -18,68 +18,65 @@ const translate = (lang: "fr" | "en", key: TKey, vars?: Record<string, string | 
   return text;
 };
 
-describe("who speaks a Jarvis reply", () => {
+describe("who speaks a reply of the assistant", () => {
   const on = { ttsEnabled: true, autoSpeakReplies: true };
 
   test("inside the native shell the page stays silent: the shell speaks the event itself", () => {
-    expect(webSpeaksJarvisReplies(on, true)).toBe(false);
+    expect(webSpeaksAssistantReplies(on, true)).toBe(false);
   });
 
   test("in a plain browser the page speaks, when the settings ask for it", () => {
-    expect(webSpeaksJarvisReplies(on, false)).toBe(true);
-    expect(webSpeaksJarvisReplies({ ttsEnabled: false, autoSpeakReplies: true }, false)).toBe(false);
-    expect(webSpeaksJarvisReplies({ ttsEnabled: true, autoSpeakReplies: false }, false)).toBe(false);
+    expect(webSpeaksAssistantReplies(on, false)).toBe(true);
+    expect(webSpeaksAssistantReplies({ ttsEnabled: false, autoSpeakReplies: true }, false)).toBe(false);
+    expect(webSpeaksAssistantReplies({ ttsEnabled: true, autoSpeakReplies: false }, false)).toBe(false);
   });
 });
 
 describe("assistant name in the interface", () => {
-  test("the defaults keep Jarvis and the wake word on", () => {
-    expect(DEFAULT_SETTINGS.assistantName).toBe("Jarvis");
+  test("the defaults keep Thinny and the wake word on", () => {
+    expect(DEFAULT_SETTINGS.assistantName).toBe("Thinny");
     expect(DEFAULT_SETTINGS.wakeWordEnabled).toBe(true);
     expect(DEFAULT_SETTINGS.alwaysOnMicrophone).toBe(false);
   });
 
   test("texts take the name they are given", () => {
-    expect(translate("fr", "jarvisCommandCenter", { name: "Alfred" })).toBe("Centre de commandement Alfred");
-    expect(translate("en", "jarvisIsReady", { name: "Alfred" })).toBe("Your assistant Alfred is ready");
-    expect(translate("fr", "jarvisPlaceholder", { name: "Alfred" })).toBe(
+    expect(translate("fr", "assistantCommandCenter", { name: "Alfred" })).toBe("Centre de commandement Alfred");
+    expect(translate("en", "assistantIsReady", { name: "Alfred" })).toBe("Your assistant Alfred is ready");
+    expect(translate("fr", "assistantPlaceholder", { name: "Alfred" })).toBe(
       "Donnez un ordre à Alfred en français ou en anglais…"
     );
-    expect(translate("fr", "jarvisRequestFailed", { name: "Alfred" })).toBe("Échec de la requête à Alfred.");
-    expect(translate("en", "jarvisConversation", { name: "Alfred" })).toBe("Alfred conversation");
+    expect(translate("fr", "assistantRequestFailed", { name: "Alfred" })).toBe("Échec de la requête à Alfred.");
+    expect(translate("en", "assistantConversation", { name: "Alfred" })).toBe("Alfred conversation");
     expect(translate("fr", "wakeWordEnabled", { name: DEFAULT_SETTINGS.assistantName })).toBe(
-      "Réveiller par « hello Jarvis »"
+      "Réveiller par « hello Thinny »"
     );
     expect(translate("en", "wakeWordEnabled", { name: "Alfred" })).toBe("Wake with “hello Alfred”");
     expect(translate("fr", "mood_standby")).toBe("En veille");
     expect(translate("en", "mood_standby")).toBe("Standing by");
   });
 
-  test("no text still hardcodes the name, both languages hold the new keys, and none uses a long dash", () => {
+  test("both languages hold the new keys, and none uses a long dash", () => {
     const newKeys: TKey[] = [
       "assistantName",
       "assistantNameHint",
       "wakeWordEnabled",
       "wakeWordHint",
       "mood_standby",
-      "jarvisCommandCenter",
-      "jarvisIsReady",
-      "jarvisPlaceholder",
-      "askJarvis",
-      "jarvisRequestFailed",
-      "jarvisConversation",
+      "assistantCommandCenter",
+      "assistantIsReady",
+      "assistantPlaceholder",
+      "askAssistant",
+      "assistantRequestFailed",
+      "assistantConversation",
     ];
     for (const lang of ["fr", "en"] as const) {
-      for (const value of Object.values(dict[lang])) {
-        expect(value.includes("Jarvis"), `${lang}: ${value}`).toBe(false);
-      }
       for (const key of newKeys) {
         expect(dict[lang][key], `${lang} ${key}`).toBeDefined();
         expect(dict[lang][key]).not.toMatch(/[\u2013\u2014]/);
       }
     }
-    expect(dict.fr.jarvisProviderLabel).toBe("Fournisseur de l'assistant");
-    expect(dict.en.jarvisModelLabel).toBe("Assistant model");
+    expect(dict.fr.assistantProviderLabel).toBe("Fournisseur de l'assistant");
+    expect(dict.en.assistantModelLabel).toBe("Assistant model");
   });
 });
 

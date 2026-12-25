@@ -111,7 +111,7 @@ const OWN_ROWS: Record<SettingsTab, string[]> = {
   ],
   assistant: [
     'id="set-assistant-name"',
-    'id="set-jarvis-autonomous"',
+    'id="set-assistant-autonomous"',
     'id="set-retries"',
     'id="set-memory"',
     'id="set-memory-fact"',

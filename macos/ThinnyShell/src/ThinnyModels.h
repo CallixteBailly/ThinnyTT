@@ -131,14 +131,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-@interface ThinnyJarvisSpeech : NSObject
+@interface ThinnyAssistantSpeech : NSObject
 
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy) NSString *speechText;
 @property (nonatomic, copy) NSString *language;
 @property (nonatomic, copy, nullable) NSString *messageId;
-// Stable per-reply identifier shared by the HTTP response and the WebSocket jarvis.speak event,
-// so the shell speaks each Jarvis reply exactly once whichever channel arrives first.
+// Stable per-reply identifier shared by the HTTP response and the WebSocket assistant.speak event,
+// so the shell speaks each assistant reply exactly once whichever channel arrives first.
 @property (nonatomic, copy, nullable) NSString *speakId;
 
 + (nullable instancetype)fromDictionary:(NSDictionary *)dict;
@@ -154,7 +154,7 @@ FOUNDATION_EXPORT BOOL ThinnySafeBool(id _Nullable value, BOOL fallback);
 typedef NSString * ThinnyTextKey NS_TYPED_ENUM;
 
 // Shared keys for every user-facing string of the native shell (drawer, menus, errors).
-// The active language follows the Jarvis language setting (fr / en / auto).
+// The active language follows the language setting of the assistant (fr / en / auto).
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextIdle;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextListening;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSpeaking;
@@ -164,17 +164,17 @@ FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextWorking;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextError;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextDashboard;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextClose;
-FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextJarvis;
+FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAssistant;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSpeak;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextStop;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextInterrupt;
-FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAskJarvis;
+FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAskAssistant;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSend;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAgent;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAllow;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextDeny;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextOpen;
-FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextTalkToJarvis;
+FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextTalkToAssistant;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextOpenWindow;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSwitchFrench;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSwitchEnglish;
@@ -187,7 +187,7 @@ FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextConnecting;
 /// The count of the menu bar: "%@" permissions wait.
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextApprovalCount;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextListeningWith;
-FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextJarvisError;
+FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextAssistantError;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextApprovalNeededFor;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextMicDenied;
 FOUNDATION_EXPORT ThinnyTextKey const ThinnyTextSpeechDenied;

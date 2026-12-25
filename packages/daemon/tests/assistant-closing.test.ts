@@ -5,13 +5,13 @@ import {
   type AgentAvailability,
   type AgentCapabilities,
   type AgentType,
-  type JarvisProvider,
+  type AssistantProvider,
   type ThinnySettings,
 } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { MemoryByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { readOpenAiAssistantMessage } from "../src/model-stream";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
@@ -62,12 +62,12 @@ afterEach(async () => {
 });
 
 const KEY_VARS = [
-  "JARVIS_LLM_API_KEY",
+  "THINNY_LLM_API_KEY",
   "ZAI_API_KEY",
   "OPENROUTER_API_KEY",
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
-  "JARVIS_LLM_BASE_URL",
+  "THINNY_LLM_BASE_URL",
   "THINNY_FAST_MODEL",
   "THINNY_DEEP_MODEL",
   "THINNY_ROUTE_LLM_FALLBACK",
@@ -90,13 +90,13 @@ async function withoutKeyVariables<T>(run: () => Promise<T>): Promise<T> {
 }
 
 async function start(
-  options: { provider?: JarvisProvider; settings?: Partial<ThinnySettings>; byokKeys?: MemoryByokKeyStore } = {},
+  options: { provider?: AssistantProvider; settings?: Partial<ThinnySettings>; byokKeys?: MemoryByokKeyStore } = {},
 ) {
   const db = new ThinnyDatabase(":memory:");
   db.updateSettings({
-    jarvisProvider: options.provider ?? "auto",
+    assistantProvider: options.provider ?? "auto",
     language: "fr",
-    jarvisModel: "glm-5.3-flash",
+    assistantModel: "glm-5.3-flash",
     ...options.settings,
   });
   orchestrator = new ThinnyOrchestrator({
@@ -105,7 +105,7 @@ async function start(
     adapters: { claude: new MockAdapter("claude"), hermes: new MockAdapter("hermes") },
   });
   await orchestrator.init();
-  return { db, jarvis: new JarvisSupervisor(orchestrator, { byokKeys: options.byokKeys }) };
+  return { db, assistant: new AssistantSupervisor(orchestrator, { byokKeys: options.byokKeys }) };
 }
 
 /** What the model answered, turn by turn, as the provider gives a plain JSON body. */
@@ -200,8 +200,8 @@ describe("the end of a turn of the assistant", () => {
         { content: "Tes Documents ne font que 22 Go : les 203 Go sont ailleurs." },
       ]);
       try {
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Voila la sortie du terminal", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Voila la sortie du terminal", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Tes Documents ne font que 22 Go : les 203 Go sont ailleurs.");
         expect(model.calls.length).toBe(2);
         // The second ask leaves the reasoning out and gives the answer room.
@@ -223,8 +223,8 @@ describe("the end of a turn of the assistant", () => {
       ]);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Les 203 Go viennent de ton dossier Library.");
       } finally {
         model.restore();
@@ -237,8 +237,8 @@ describe("the end of a turn of the assistant", () => {
       const model = modelServer([{ content: "", finishReason: "length" }]);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Voila la sortie du terminal", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Voila la sortie du terminal", source: "text", language: "fr" });
         expect(reply.replyText).not.toBe("OK");
         expect(reply.replyText).not.toContain("OK");
         expect(reply.replyText.length).toBeGreaterThan(40);
@@ -254,8 +254,8 @@ describe("the end of a turn of the assistant", () => {
       const model = modelServer([{ content: "Tout va bien." }]);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Tout va bien.");
         expect(model.calls.length).toBe(1);
       } finally {
@@ -271,8 +271,8 @@ describe("the end of a turn of the assistant", () => {
       const model = modelServer(script);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("J'ai lu tes projets dix fois : il y en a deux.");
         expect(model.calls.length).toBe(11);
         expect(model.calls[10]!.hasTools).toBe(false);
@@ -288,8 +288,8 @@ describe("the end of a turn of the assistant", () => {
       const model = modelServer(Array.from({ length: 12 }, () => orderTool("list_projects", "{}")));
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
         expect(reply.replyText).not.toContain("Actions executees.");
         // The last ask stays inside the budget of turns of tools.
         expect(model.calls.filter((call) => call.hasTools).length).toBe(10);
@@ -310,8 +310,8 @@ describe("the end of a turn of the assistant", () => {
       );
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Continue la session aucune", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Continue la session aucune", source: "text", language: "fr" });
         expect(reply.replyText).toContain("continue_session");
         expect(reply.replyText).toMatch(/Session not found|Refused/);
         expect(reply.replyText).not.toContain("Actions executees.");
@@ -331,8 +331,8 @@ describe("the arguments of a tool call", () => {
       ]);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "Continue la session aucune", source: "text", language: "fr" });
+        const { assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "Continue la session aucune", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Je n'ai pas pu envoyer l'ordre.");
         // The tool was not run on an empty request, and the model was told why it got nothing.
         expect(reply.actions).toHaveLength(1);
@@ -355,9 +355,9 @@ describe("the budget of a turn", () => {
       const model = modelServer([{ content: "Réponse." }]);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start();
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
-        await jarvis.handleMessage({
+        const { assistant } = await start();
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await assistant.handleMessage({
           text: "Analyse l'architecture du démon et propose une refonte",
           source: "text",
           language: "fr",
@@ -415,8 +415,8 @@ describe("the end of a turn on the other routes", () => {
       const model = modelServer([{ content: "" }, { content: "Voila la reponse entiere." }]);
       try {
         process.env.ANTHROPIC_API_KEY = "fake-anthropic-key-for-tests";
-        const { jarvis } = await start({ provider: "anthropic" });
-        const reply = await jarvis.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
+        const { assistant } = await start({ provider: "anthropic" });
+        const reply = await assistant.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Voila la reponse entiere.");
         expect(model.calls.length).toBe(2);
         expect(model.calls[1]!.hasTools).toBe(false);
@@ -432,8 +432,8 @@ describe("the end of a turn on the other routes", () => {
       const model = modelServer([{ content: "" }]);
       try {
         process.env.ANTHROPIC_API_KEY = "fake-anthropic-key-for-tests";
-        const { jarvis } = await start({ provider: "anthropic" });
-        const reply = await jarvis.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
+        const { assistant } = await start({ provider: "anthropic" });
+        const reply = await assistant.handleMessage({ text: "Alors ?", source: "text", language: "fr" });
         expect(reply.replyText).not.toBe("OK");
         expect(reply.replyText.length).toBeGreaterThan(40);
       } finally {
@@ -448,11 +448,11 @@ describe("the end of a turn on the other routes", () => {
       try {
         const byokKeys = new MemoryByokKeyStore();
         await byokKeys.set("openai", "sk-openai-key-for-tests-0001");
-        const { jarvis } = await start({
+        const { assistant } = await start({
           settings: { byokEnabled: true, byokFlash: { providerId: "openai", model: "gpt-4o-mini" } },
           byokKeys,
         });
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Reponse de la voie BYOK.");
         expect(model.calls.length).toBe(2);
         expect(model.calls[1]!.hasTools).toBe(false);
@@ -469,11 +469,11 @@ describe("the end of a turn on the other routes", () => {
       try {
         const byokKeys = new MemoryByokKeyStore();
         await byokKeys.set("openai", "sk-openai-key-for-tests-0001");
-        const { jarvis } = await start({
+        const { assistant } = await start({
           settings: { byokEnabled: true, byokFlash: { providerId: "openai", model: "gpt-4o-mini" } },
           byokKeys,
         });
-        const reply = await jarvis.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Quels sont mes projets ?", source: "text", language: "fr" });
         expect(reply.replyText).not.toContain("Actions executees.");
         expect(reply.replyText).toContain("list_projects");
         // The last ask carries no tool: the model can only answer.

@@ -61,7 +61,7 @@ describe("the word of the stage in the composer", () => {
           approvals: [],
           diffBySession: {},
           retryingSessions: {},
-          sendingJarvis: false,
+          sendingAssistant: false,
           lang: "fr",
           experienceMode: "expert",
           onSelectProject: () => undefined,
@@ -73,7 +73,7 @@ describe("the word of the stage in the composer", () => {
           onCancelSession: () => undefined,
           onResolveApproval: () => undefined,
           onOpenNewSession: () => undefined,
-          onSubmitJarvis: () => undefined,
+          onSubmitAssistant: () => undefined,
           onDiscoverSessions: () => undefined,
           onSendSessionMessage: () => undefined,
           stageOf: (order) => {

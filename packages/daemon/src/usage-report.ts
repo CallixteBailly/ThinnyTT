@@ -42,7 +42,7 @@ export interface UsageTurnInput {
   isScheduled?: boolean;
 }
 
-export interface UsageJarvisInput {
+export interface UsageAssistantInput {
   id: string;
   text: string;
   createdAt: string;
@@ -150,11 +150,11 @@ export function estimateMonthlyRuns(timing: ScheduleTiming): number {
   }
 }
 
-/** Builds a complete monthly UsageReport from turn usage rows and optional Jarvis messages. */
+/** Builds a complete monthly UsageReport from turn usage rows and optional messages of the assistant. */
 export function buildUsageReport(params: {
   month?: string | null;
   turns: readonly UsageTurnInput[];
-  jarvisMessages?: readonly UsageJarvisInput[];
+  assistantMessages?: readonly UsageAssistantInput[];
   monthlyBudgetUsd: number | null;
   taskCheckInUsd: number | null;
   now?: Date;
@@ -202,14 +202,14 @@ export function buildUsageReport(params: {
     });
   }
 
-  for (const msg of params.jarvisMessages ?? []) {
+  for (const msg of params.assistantMessages ?? []) {
     const day = localDayOf(msg.createdAt);
     entries.push({
-      id: `jarvis-${msg.id}`,
-      kind: "jarvis",
+      id: `assistant-${msg.id}`,
+      kind: "assistant",
       sessionId: null,
       title: ledgerExcerpt(msg.text, 72),
-      agentType: "jarvis",
+      agentType: "assistant",
       costUsd: 0,
       inputTokens: 0,
       outputTokens: 0,

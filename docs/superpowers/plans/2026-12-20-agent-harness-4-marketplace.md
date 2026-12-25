@@ -24,7 +24,7 @@
 - No em dash (U+2014) in any source, test or text of this plan. The French of the interface says "tu", with the straight apostrophe (U+2019 is refused). No emoji in a heading, a label, a badge nor a button; no Lucide (icons of `Icons.tsx` and `NodIcons.tsx` alone); neutral borders; no glass; no badge nor pill above or beside a title; a transition of 200 ms at most; the tokens of spacing (4, 8, 16, 24, 32, 48, 64) and the tokens of `mac.css`; a button stays visible and readable at rest; on the hover a colour or an opacity alone; what is typed or copied in monospace (`code.is-code`); the rules of the page go in `packages/ui/src/console.css` as plain class selectors beside those of `skill-sources` (near :5257).
 - The Expert console is closed by a flag: the Simple workspace is the interface to serve.
 - Tests run by path with `./`: `bun test --timeout 20000 ./packages/daemon/tests/<file>.test.ts`; in the interface `bun test --cwd packages/ui --timeout 20000 ./tests/<file>`. A test builds a temporary home with synthetic files and gives it through `process.env.HOME` before the server starts, restored in a hook that always runs (the road of `harness-routes.test.ts`): never a test on the real home, never a date that leaves a window of hours (build it from the clock).
-- An Edit keeps its hunks away from the model requests of `jarvis.ts` and away from any `Bun.spawn` line (the hunk of the small file of Task 5 is the one exception, held alone).
+- An Edit keeps its hunks away from the model requests of `assistant.ts` and away from any `Bun.spawn` line (the hunk of the small file of Task 5 is the one exception, held alone).
 
 ## File structure
 
@@ -41,7 +41,7 @@
 | `packages/daemon/src/adapters/types.ts`, `adapters/claude.ts` | `StartTurnOptions.pluginDirs`, `--plugin-dir` on the line of a turn. |
 | `packages/daemon/src/server.ts` | The routes of the marketplace. |
 | `packages/daemon/src/remote-access.ts` | A phone reads the marketplace and changes none. |
-| `packages/daemon/src/jarvis.ts` | The tools `search_skills`, `read_skill`, `install_skill` (a proposal). |
+| `packages/daemon/src/assistant.ts` | The tools `search_skills`, `read_skill`, `install_skill` (a proposal). |
 | `packages/daemon/tests/support/quietServer.ts` | An option `fetchImpl`; `QuietAdapter` records the `pluginDirs` of a turn. |
 | `packages/ui/src/api.ts` | The methods of the marketplace. |
 | `packages/ui/src/marketplace.ts` | Pure helpers: the words of the rank, the shapes of the install input. |
@@ -738,7 +738,7 @@ Ruling of the controller, to confirm at the reading of this plan: a marketplace 
 - Modify: `packages/daemon/src/adapters/claude.ts` (`buildClaudeArgs` :111-154)
 - Modify: `packages/daemon/src/orchestrator.ts` (the turn options beside the `subagents` of plan 3; the method `addToClaudeCode`)
 - Modify: `packages/daemon/src/server.ts` (the route `POST /api/marketplace/installed/:id/claude`)
-- Modify: `packages/daemon/src/jarvis.ts` (the three schemas in `getToolSchemas` beside `create_session` :3644; the three cases beside `create_schedule` :1823; the member `install` of `ProposedAction` :154-167; the branch of `runPending` :1205; the ternary of `settlePending` :1273)
+- Modify: `packages/daemon/src/assistant.ts` (the three schemas in `getToolSchemas` beside `create_session` :3644; the three cases beside `create_schedule` :1823; the member `install` of `ProposedAction` :154-167; the branch of `runPending` :1205; the ternary of `settlePending` :1273)
 - Modify: `packages/daemon/tests/support/quietServer.ts` (`QuietAdapter` records the `pluginDirs` of a turn, as plan 3 records the `subagents`)
 - Test: `packages/daemon/tests/marketplace-claude.test.ts` (new), `packages/daemon/tests/adapters.test.ts`
 
@@ -801,7 +801,7 @@ for (const dir of input.pluginDirs ?? []) {
 ```
 (`--plugin-dir` is repeatable, read in `claude --help` on the machine of the owner.)
 
-- Jarvis, the three schemas beside `create_session`:
+- The assistant, the three schemas beside `create_session`:
 ```ts
 {
   name: "search_skills",
@@ -867,12 +867,12 @@ Ruling of the controller, to confirm at the reading of this plan: `search_skills
 2. "the sessions receive the plugins switched on": a quiet server, a plugin installed (the road of Task 3) with the switch on: an order sent to a session of Claude Code: the turn recorded by `QuietAdapter` holds `pluginDirs` with the store folder; the switch off: an empty list; a session of Hermes: the field absent.
 3. "the two commands of Claude Code run with fixed arguments": `runClaudePluginCommands("claude", "owner/repo", "plugin@marketplace", recorder)`: the recorder holds `[["plugin", "marketplace", "add", "owner/repo"], ["plugin", "install", "plugin@marketplace"]]`; a first call that fails stops with its output tail in the error; the output kept is clipped to 2000 characters.
 4. "the button refuses what has no marketplace": `addToClaudeCode` on a plugin whose marketplace row was removed: `ok: false` with the error in words; on an unknown id: the error.
-5. "the assistant searches and reads": `jarvis.executeTool("search_skills", { query: "figma" })` with the fake fetch of the support: the results in the answer; `read_skill`: the rank in words and the facts of the scan in the result, nothing installed (`GET /api/marketplace/installed` still empty).
-6. "the assistant proposes the install and it runs on a yes": `install_skill` answers `waiting` with the note; the agreement is arranged the way `jarvis.test.ts` arranges a proposal (read it before writing the test: a message of the user after the proposal); `confirm_action` with `accepted: true` runs the install: the row held, the store written; a `confirm_action` on a proposal already spent answers the refusal in words.
+5. "the assistant searches and reads": `assistant.executeTool("search_skills", { query: "figma" })` with the fake fetch of the support: the results in the answer; `read_skill`: the rank in words and the facts of the scan in the result, nothing installed (`GET /api/marketplace/installed` still empty).
+6. "the assistant proposes the install and it runs on a yes": `install_skill` answers `waiting` with the note; the agreement is arranged the way `assistant.test.ts` arranges a proposal (read it before writing the test: a message of the user after the proposal); `confirm_action` with `accepted: true` runs the install: the row held, the store written; a `confirm_action` on a proposal already spent answers the refusal in words.
 7. (`tests/adapters.test.ts`) the line of Claude Code without plugins is unchanged (the pin of the args of a plain call still holds).
 
 **Steps:**
-- [ ] Tests RED; then the small file `claude-plugins.ts` (its hunk alone, the spawn read from `adapters/claude.ts` first), the types and the args of Claude, the orchestrator, the route, the three tools and the proposal; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/adapters.test.ts ./packages/daemon/tests/jarvis.test.ts` and `bun run typecheck`
+- [ ] Tests RED; then the small file `claude-plugins.ts` (its hunk alone, the spawn read from `adapters/claude.ts` first), the types and the args of Claude, the orchestrator, the route, the three tools and the proposal; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/adapters.test.ts ./packages/daemon/tests/assistant.test.ts` and `bun run typecheck`
 - [ ] Commit: `feat: les plugins donnes aux sessions et l'installation par la voix` (explicit paths, never pushed)
 
 ### Task 6: The page Marketplace of the settings, and the README

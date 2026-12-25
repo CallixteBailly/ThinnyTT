@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 // The language provider is rendered by the app component itself (App.tsx): a context read
 // (`useT`, `useLang`, `useContext(LangContext)`) in that component gets the default language,
-// "fr", whatever the interface shows. F33 of the polish pass: the title of the Jarvis and
+// "fr", whatever the interface shows. F33 of the polish pass: the title of the assistant and
 // schedules views, the connection banner and its two buttons stayed in French with the
 // interface in English.
 describe("The strings of the app component", () => {

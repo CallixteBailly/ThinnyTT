@@ -293,8 +293,8 @@ describe("what the owner sets on a project for its context", () => {
     writeFileSync(join(path, "prisma", "schema.prisma"), "model Client {\n  id String @id\n}\n");
     const asked: Array<{ system: string; user: string; maxTokens: number }> = [];
     // A model is there (the route of the chat is not read in a test), and it writes.
-    server.jarvis.hasAssistantModel = () => true;
-    server.jarvis.askModelText = async (system, user, maxTokens) => {
+    server.assistant.hasAssistantModel = () => true;
+    server.assistant.askModelText = async (system, user, maxTokens) => {
       asked.push({ system, user, maxTokens });
       return "## Le projet\n\nLa gestion des dossiers.";
     };
@@ -318,8 +318,8 @@ describe("what the owner sets on a project for its context", () => {
     expect(asked[1]!.system).toContain("English");
     // Without a model for the assistant the draft is not asked for: said as such, and the folder is not read.
     const readBefore = asked.length;
-    server.jarvis.hasAssistantModel = () => false;
-    server.jarvis.askModelText = async () => {
+    server.assistant.hasAssistantModel = () => false;
+    server.assistant.askModelText = async () => {
       throw new Error("asked without a model");
     };
     const noModel = await server.call("POST", `/api/projects/${record.id}/knowledge-draft`, { part: "dataSchema" });
@@ -328,8 +328,8 @@ describe("what the owner sets on a project for its context", () => {
     expect(asked).toHaveLength(readBefore);
     // A model that is there and answers nothing (a limit of use, a cut of the network) is another
     // failure: it is not said as a missing model.
-    server.jarvis.hasAssistantModel = () => true;
-    server.jarvis.askModelText = async () => null;
+    server.assistant.hasAssistantModel = () => true;
+    server.assistant.askModelText = async () => null;
     const failed = await server.call("POST", `/api/projects/${record.id}/knowledge-draft`, { part: "dataSchema" });
     expect(failed.status).toBe(502);
     expect(((await failed.json()) as { code?: string }).code).toBe("failed");

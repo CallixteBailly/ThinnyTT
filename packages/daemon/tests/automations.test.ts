@@ -7,7 +7,7 @@ import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { hookDraft, commandDraft } from "../src/automations";
 import { matches, runHookCommand, type HookContext } from "../src/hooks";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { isRemotePathAllowed } from "../src/remote-access";
 import { QuietAdapter } from "./support/quietServer";
 
@@ -204,20 +204,20 @@ test("templates are data, preserve raw arguments, and cannot shadow any built-in
 
 test("voice proposals display the command, require subsequent approval and cannot be replayed", async () => {
   const { db, orch, store } = start();
-  const jarvis = new JarvisSupervisor(orch, { now: () => clock });
+  const assistant = new AssistantSupervisor(orch, { now: () => clock });
   const approve = async (id: string) => {
     const args = { id, accepted: true };
-    expect((await jarvis.executeTool("confirm_action", args)).ok).toBe(false);
+    expect((await assistant.executeTool("confirm_action", args)).ok).toBe(false);
     clock += 1000;
-    db.addJarvisMessage({ role: "user", source: "text", language: "en", text: "Yes", speechText: null });
-    expect((await jarvis.executeTool("confirm_action", args)).ok).toBe(true);
-    expect((await jarvis.executeTool("confirm_action", args)).ok).toBe(false);
+    db.addAssistantMessage({ role: "user", source: "text", language: "en", text: "Yes", speechText: null });
+    expect((await assistant.executeTool("confirm_action", args)).ok).toBe(true);
+    expect((await assistant.executeTool("confirm_action", args)).ok).toBe(false);
   };
-  expect((await jarvis.executeTool("create_hook", note)).ok).toBe(true);
+  expect((await assistant.executeTool("create_hook", note)).ok).toBe(true);
   expect(store.hooks()[0]?.createdFrom).toBe("voice");
-  const proposal = await jarvis.executeTool("create_hook", { ...note, name: "Test", action: { kind: "command", command: "pwd" } });
+  const proposal = await assistant.executeTool("create_hook", { ...note, name: "Test", action: { kind: "command", command: "pwd" } });
   expect(proposal.result).toMatchObject({ waiting: true });
-  expect(jarvis.getPendingProposal()?.detail).toContain("pwd");
+  expect(assistant.getPendingProposal()?.detail).toContain("pwd");
   expect(store.hooks()).toHaveLength(1);
   await approve((proposal.result as { id: string }).id);
   expect(store.hooks()).toHaveLength(2);
@@ -226,7 +226,7 @@ test("voice proposals display the command, require subsequent approval and canno
     ["delete_hook", { hook: "Test" }],
     ["delete_command", { command: "review" }],
   ] as const) {
-    const result = await jarvis.executeTool(name, input);
+    const result = await assistant.executeTool(name, input);
     expect(result.result).toMatchObject({ waiting: true });
     await approve((result.result as { id: string }).id);
   }

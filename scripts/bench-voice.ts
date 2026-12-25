@@ -20,7 +20,7 @@ import { join } from "node:path";
 import type { AgentAdapter, AgentAvailability, AgentType, StartTurnOptions, TurnHandle, TurnResult } from "../packages/daemon/src/adapters/types";
 import { ComputerUseService } from "../packages/daemon/src/computer-use";
 import { ThinnyDatabase } from "../packages/daemon/src/db";
-import { JarvisSupervisor } from "../packages/daemon/src/jarvis";
+import { AssistantSupervisor } from "../packages/daemon/src/assistant";
 import { ThinnyOrchestrator } from "../packages/daemon/src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../packages/daemon/src/server";
 import { TtsEngine } from "../packages/daemon/src/tts";
@@ -55,7 +55,7 @@ const requestsPerScenario = Math.max(1, numberFlag("--requests", REQUESTS_PER_SC
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
-/** The lane of the supervisor, faked: one JSON reply after MODEL_DELAY_MS (as jarvis.test.ts does). */
+/** The lane of the supervisor, faked: one JSON reply after MODEL_DELAY_MS (as assistant.test.ts does). */
 class StubModelAdapter implements AgentAdapter {
   public readonly agentType: AgentType = "claude";
   public calls = 0;
@@ -143,8 +143,8 @@ async function main(): Promise<void> {
     const db = new ThinnyDatabase(join(tmpDir, "bench.sqlite"));
     db.updateSettings({
       computerUseEnabled: true,
-      jarvisProvider: "local-cli",
-      jarvisModel: "claude",
+      assistantProvider: "local-cli",
+      assistantModel: "claude",
       defaultAgent: "claude",
     });
     const stubModel = new StubModelAdapter();
@@ -162,13 +162,13 @@ async function main(): Promise<void> {
       adapters: { claude: stubModel },
       voiceRunsDir: runsDir,
     });
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const tts = new TtsEngine({
       homeDir: tmpDir,
       voices: new TtsVoiceStore(orchestrator.db, join(tmpDir, "tts")),
       settings: () => orchestrator.db.getSettings(),
     });
-    handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator, jarvis, tts });
+    handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator, assistant, tts });
     const headers = { Authorization: `Bearer ${handle.token}`, "Content-Type": "application/json" };
 
     // The socket, for the partials: never opened in --no-live, so a daemon without the live
@@ -210,7 +210,7 @@ async function main(): Promise<void> {
           ws.send(JSON.stringify({ type: "voice.partial", requestId, text: scenario.order, seq: 1, at: start }));
         }
         await sleep(commitAt - Date.now());
-        const res = await fetch(`${handle.baseUrl}/api/jarvis/message`, {
+        const res = await fetch(`${handle.baseUrl}/api/assistant/message`, {
           method: "POST",
           headers,
           body: JSON.stringify({

@@ -515,16 +515,16 @@ didOpenWithProtocol:(nullable NSString *)protocol {
             if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
                 [self.delegate daemonBridge:self didReceiveSettings:settings];
             }
-        } else if ([type isEqualToString:@"jarvis.speak"]) {
-            ThinnyJarvisSpeech *speech = [ThinnyJarvisSpeech fromDictionary:payloadDict];
-            if (speech && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveJarvisSpeech:)]) {
-                [self.delegate daemonBridge:self didReceiveJarvisSpeech:speech];
+        } else if ([type isEqualToString:@"assistant.speak"]) {
+            ThinnyAssistantSpeech *speech = [ThinnyAssistantSpeech fromDictionary:payloadDict];
+            if (speech && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveAssistantSpeech:)]) {
+                [self.delegate daemonBridge:self didReceiveAssistantSpeech:speech];
             }
-        } else if ([type isEqualToString:@"jarvis.message"]) {
-            ThinnyJarvisSpeech *msg = [ThinnyJarvisSpeech fromDictionary:payloadDict];
-            NSString *role = ThinnySafeString(payloadDict[@"role"], @"jarvis");
-            if (msg && [role isEqualToString:@"jarvis"] && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveJarvisMessage:)]) {
-                [self.delegate daemonBridge:self didReceiveJarvisMessage:msg];
+        } else if ([type isEqualToString:@"assistant.message"]) {
+            ThinnyAssistantSpeech *msg = [ThinnyAssistantSpeech fromDictionary:payloadDict];
+            NSString *role = ThinnySafeString(payloadDict[@"role"], @"assistant");
+            if (msg && [role isEqualToString:@"assistant"] && [self.delegate respondsToSelector:@selector(daemonBridge:didReceiveAssistantMessage:)]) {
+                [self.delegate daemonBridge:self didReceiveAssistantMessage:msg];
             }
         } else if ([type isEqualToString:@"approval.created"]) {
             ThinnyApprovalItem *approval = [ThinnyApprovalItem fromDictionary:payloadDict];
@@ -539,7 +539,7 @@ didOpenWithProtocol:(nullable NSString *)protocol {
             }
         } else if ([type isEqualToString:@"schedule.updated"] ||
                    [type isEqualToString:@"schedule.deleted"] ||
-                   [type isEqualToString:@"jarvis.mission_updated"] ||
+                   [type isEqualToString:@"assistant.mission_updated"] ||
                    [type isEqualToString:@"approval.resolved"]) {
             // The event of the Slime does not follow the tasks, the missions or a permission that
             // was answered elsewhere: the state is asked for again.
@@ -763,7 +763,7 @@ static void ThinnyAddVoiceMeta(NSMutableDictionary *body, NSDictionary *meta) {
     }
 }
 
-- (void)sendJarvisMessage:(NSString *)text
+- (void)sendAssistantMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
                      meta:(nullable NSDictionary *)meta
@@ -775,7 +775,7 @@ static void ThinnyAddVoiceMeta(NSMutableDictionary *body, NSDictionary *meta) {
         body[@"language"] = language;
     }
     ThinnyAddVoiceMeta(body, meta);
-    NSURLRequest *req = [self authorizedRequestForPath:@"/api/jarvis/message" method:@"POST" body:body];
+    NSURLRequest *req = [self authorizedRequestForPath:@"/api/assistant/message" method:@"POST" body:body];
     [self performJSONRequest:req completion:completion];
 }
 

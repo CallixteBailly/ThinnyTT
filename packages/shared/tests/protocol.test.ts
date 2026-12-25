@@ -16,7 +16,7 @@ import {
   type HarnessKind,
   type HarnessScope,
   type HarnessTool,
-  type JarvisMission,
+  type AssistantMission,
   type OrderBlockName,
   type ReadinessReport,
   type SubagentDefinition,
@@ -115,7 +115,7 @@ describe("shared slime protocol helpers", () => {
     // No line of its own: like idle, standby shows nothing that would sit under the slime for hours.
     expect(standby.subtitle).toBe("Ready");
     // A line given by the shell (the wake word test result) is shown as is.
-    expect(buildSlimeState({ voiceState: "standby", sessions: [], approvals: [], subtitle: "hello Jarvis" }).subtitle).toBe("hello Jarvis");
+    expect(buildSlimeState({ voiceState: "standby", sessions: [], approvals: [], subtitle: "hello Thinny" }).subtitle).toBe("hello Thinny");
     // Default subtitles no longer name the assistant: the name is a setting.
     expect(buildSlimeState({ voiceState: "speaking", sessions: [], approvals: [] }).subtitle).toBe("Speaking...");
   });
@@ -142,7 +142,7 @@ describe("shared slime protocol helpers", () => {
     expect(state.status).toEqual({ kind: "approvals", count: 1 });
     // A line that came from the daemon or from the voice is free text: no status behind it.
     expect(
-      buildSlimeState({ voiceState: "standby", sessions: [], approvals: [], subtitle: "hello Jarvis" }).status
+      buildSlimeState({ voiceState: "standby", sessions: [], approvals: [], subtitle: "hello Thinny" }).status
     ).toBeNull();
   });
 
@@ -161,7 +161,7 @@ describe("shared slime protocol helpers", () => {
       runCount: 0,
       lastRun: null,
     };
-    const mission = (status: JarvisMission["status"]): JarvisMission => ({
+    const mission = (status: AssistantMission["status"]): AssistantMission => ({
       id: `mis-${status}`,
       goal: "Trie mes messages",
       language: "fr",
@@ -171,7 +171,7 @@ describe("shared slime protocol helpers", () => {
       createdAt: "2026-12-14T07:00:00.000Z",
       updatedAt: "2026-12-14T07:00:00.000Z",
     });
-    const statuses: JarvisMission["status"][] = ["running", "completed", "waiting_human", "failed", "planning", "stopped"];
+    const statuses: AssistantMission["status"][] = ["running", "completed", "waiting_human", "failed", "planning", "stopped"];
     const state = buildSlimeState({
       voiceState: "idle",
       sessions: [],

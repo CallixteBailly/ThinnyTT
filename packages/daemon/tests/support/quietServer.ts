@@ -9,7 +9,7 @@ import { ZCodeAdapter } from "../../src/adapters/zcode";
 import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnHandle, TurnResult } from "../../src/adapters/types";
 import type { AgentSkillRoot } from "../../src/skills";
 import { ThinnyDatabase } from "../../src/db";
-import { JarvisSupervisor } from "../../src/jarvis";
+import { AssistantSupervisor } from "../../src/assistant";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
 import { ProjectServers } from "../../src/project-servers";
 import { TtsEngine, TtsError } from "../../src/tts";
@@ -95,7 +95,7 @@ export interface QuietServer {
   /** The quiet agents, by type: their `turns` say what was sent. */
   adapters: Partial<Record<AgentType, QuietAdapter>>;
   /** The assistant the server runs, for its tools to be called without a model. */
-  jarvis: JarvisSupervisor;
+  assistant: AssistantSupervisor;
   baseUrl: string;
   headers: Record<string, string>;
   /** The engine of the voice, on a temporary home: no test reads or writes the real one. */
@@ -181,7 +181,7 @@ export async function startQuietServer(
     });
   }
   await orchestrator.init();
-  const jarvis = new JarvisSupervisor(orchestrator, { memory: true });
+  const assistant = new AssistantSupervisor(orchestrator, { memory: true });
   const ttsFixture: TtsEngineFixture = makeTtsEngine({ settings: () => db.getSettings() });
   // The installation of the engine is replaced: it answers at once when the fake says "ok", and
   // waits until the owner cancels when it says "never", so a test holds the server in the state
@@ -225,7 +225,7 @@ export async function startQuietServer(
     uiDir: "",
     orchestrator,
     // An assistant handed over is taken as it is: the daemon builds one only when asked.
-    ...(options.ownAssistant ? {} : { jarvis }),
+    ...(options.ownAssistant ? {} : { assistant }),
     ...(options.projectServers ? { projectServers: options.projectServers } : {}),
     computerUseSocket: false,
     tts: ttsFixture.engine,
@@ -235,7 +235,7 @@ export async function startQuietServer(
     db,
     orchestrator,
     adapters,
-    jarvis: options.ownAssistant ? handle.jarvis : jarvis,
+    assistant: options.ownAssistant ? handle.assistant : assistant,
     baseUrl: handle.baseUrl,
     headers,
     tts: ttsFixture.engine,

@@ -1248,7 +1248,7 @@ export type LanguageCode = "fr" | "en" | "auto";
 export type ResolvedLanguage = "fr" | "en";
 /** `local`: the voice of macOS. `qwen`: the local engine Qwen3-TTS. `cloud`: a synthesis by key API. */
 export type VoiceMode = "local" | "qwen" | "cloud";
-export type JarvisProvider =
+export type AssistantProvider =
   | "auto"
   | "anthropic"
   | "openai"
@@ -1721,7 +1721,7 @@ export interface MissionStep {
   lastOutput: string;
 }
 
-export interface JarvisMission {
+export interface AssistantMission {
   id: string;
   goal: string;
   language: ResolvedLanguage;
@@ -1732,19 +1732,19 @@ export interface JarvisMission {
   updatedAt: string;
 }
 
-export interface JarvisMessage {
+export interface AssistantMessage {
   id: string;
-  role: "user" | "jarvis";
+  role: "user" | "assistant";
   source: "voice" | "text" | "autonomous";
   language: ResolvedLanguage;
   text: string;
   speechText: string | null;
-  actions: JarvisActionResult[];
+  actions: AssistantActionResult[];
   missionId: string | null;
   createdAt: string;
 }
 
-export interface JarvisActionResult {
+export interface AssistantActionResult {
   tool: string;
   ok: boolean;
   summary: string;
@@ -1882,10 +1882,10 @@ export interface UsageDailyPoint {
 /** One row in the unified activity & spending ledger. */
 export interface UsageLedgerEntry {
   id: string;
-  kind: "session" | "schedule" | "jarvis";
+  kind: "session" | "schedule" | "assistant";
   sessionId: string | null;
   title: string;
-  agentType: AgentType | "jarvis";
+  agentType: AgentType | "assistant";
   costUsd: number;
   inputTokens: number;
   outputTokens: number;
@@ -2421,11 +2421,11 @@ export interface ThinnySettings {
   /** An instruction of style for the preset voices of Qwen3-TTS (at most 200 characters, often empty). */
   ttsInstruct: string;
   defaultAgent: AgentType;
-  jarvisAutonomousEnabled: boolean;
-  jarvisMaxRetries: number;
-  jarvisProvider: JarvisProvider;
-  jarvisBaseUrl: string;
-  jarvisModel: string;
+  assistantAutonomousEnabled: boolean;
+  assistantMaxRetries: number;
+  assistantProvider: AssistantProvider;
+  assistantBaseUrl: string;
+  assistantModel: string;
   /**
    * When true, each lane of the routing reads its provider and its model from the keys BYOK below,
    * and falls back on another provider configured when a key is missing or an API fails.
@@ -2594,7 +2594,7 @@ export interface ThinnySettings {
 export const ASSISTANT_KEY_VAR = "THINNY_ASSISTANT_KEY";
 
 export interface ModelsCatalogPayload {
-  providers: Record<JarvisProvider, string[]>;
+  providers: Record<AssistantProvider, string[]>;
   agents: Record<AgentType, string[]>;
   configuredEnvKeys: {
     anthropic: boolean;
@@ -3005,7 +3005,7 @@ export interface SlimeStatePayload {
   /** The scheduled tasks, each with how its last run ended. */
   routines?: SlimeRoutineItem[];
   /** The missions of the assistant still at work: planning, running, or waiting for the owner. */
-  activeMissions?: JarvisMission[];
+  activeMissions?: AssistantMission[];
 }
 
 export interface AgentAvailability {
@@ -3077,8 +3077,8 @@ export interface DaemonSnapshot {
   projects: ProjectRecord[];
   sessions: SessionRecord[];
   approvals: ApprovalRequest[];
-  missions: JarvisMission[];
-  jarvisMessages: JarvisMessage[];
+  missions: AssistantMission[];
+  assistantMessages: AssistantMessage[];
   settings: ThinnySettings;
   slimeState: SlimeStatePayload;
   agents: AgentAvailability[];
@@ -3090,12 +3090,12 @@ export interface DaemonSnapshot {
 }
 
 /**
- * Speech payload emitted on `jarvis.speak` WebSocket events.
- * Both the WebSocket event and the `POST /api/jarvis/message` HTTP response
+ * Speech payload emitted on `assistant.speak` WebSocket events.
+ * Both the WebSocket event and the `POST /api/assistant/message` HTTP response
  * carry the identical `speakId` (fresh UUID per reply, independent of `messageId`)
  * so native shells can deduplicate spoken playback across channels.
  */
-export interface JarvisSpeakPayload {
+export interface AssistantSpeakPayload {
   speakId: string;
   text: string;
   speechText: string;
@@ -3104,12 +3104,12 @@ export interface JarvisSpeakPayload {
 }
 
 /**
- * A piece of a Jarvis reply as it leaves the model, before the whole reply exists. The pieces of
- * one reply come in order, in the language of the reply; the `jarvis.speak` event that follows
+ * A piece of the assistant's reply as it leaves the model, before the whole reply exists. The pieces of
+ * one reply come in order, in the language of the reply; the `assistant.speak` event that follows
  * carries the whole speech text and stays the one the voice reads in full. `reset` says the
  * pieces sent before were the model talking to its tools, not the reply: the buffer starts over.
  */
-export interface JarvisReplyDelta {
+export interface AssistantReplyDelta {
   delta: string;
   language: ResolvedLanguage;
   reset?: boolean;
@@ -3148,16 +3148,16 @@ export type ServerEvent =
   | { type: "schedule.deleted"; payload: { id: string } }
   | { type: "approval.created"; payload: ApprovalRequest }
   | { type: "approval.resolved"; payload: ApprovalRequest }
-  | { type: "jarvis.message"; payload: JarvisMessage }
-  | { type: "jarvis.mission_updated"; payload: JarvisMission }
-  | { type: "jarvis.proposal"; payload: PendingProposal | null }
+  | { type: "assistant.message"; payload: AssistantMessage }
+  | { type: "assistant.mission_updated"; payload: AssistantMission }
+  | { type: "assistant.proposal"; payload: PendingProposal | null }
   | { type: "rules.updated"; payload: AssistantRule[] }
   | { type: "learned_skills.updated"; payload: LearnedSkill[] }
   | {
-      type: "jarvis.speak";
-      payload: JarvisSpeakPayload;
+      type: "assistant.speak";
+      payload: AssistantSpeakPayload;
     }
-  | { type: "jarvis.reply_delta"; payload: JarvisReplyDelta }
+  | { type: "assistant.reply_delta"; payload: AssistantReplyDelta }
   | { type: "slime.state"; payload: SlimeStatePayload }
   | { type: "settings.updated"; payload: ThinnySettings }
   | { type: "computer_use.step"; payload: ComputerUseStepEvent }
@@ -3171,7 +3171,7 @@ export function isSessionVisibleInSlime(session: Pick<SessionRecord, "status" | 
 }
 
 /** True while a mission of the assistant still has work: it plans, it runs, or it waits for the owner. */
-export function isMissionActive(mission: Pick<JarvisMission, "status">): boolean {
+export function isMissionActive(mission: Pick<AssistantMission, "status">): boolean {
   return mission.status === "planning" || mission.status === "running" || mission.status === "waiting_human";
 }
 
@@ -3210,7 +3210,7 @@ export function buildSlimeState(params: {
   approvals: ApprovalRequest[];
   subtitle?: string;
   routines?: SlimeRoutineItem[];
-  missions?: JarvisMission[];
+  missions?: AssistantMission[];
 }): SlimeStatePayload {
   const openSessions = params.sessions.filter(isSessionVisibleInSlime);
   const pendingApprovals = params.approvals.filter((a) => a.status === "pending");
@@ -3278,7 +3278,7 @@ export function buildSlimeState(params: {
 
 export const DEFAULT_DAEMON_PORT = 47321;
 
-export const PROVIDER_MODEL_PRESETS: Record<JarvisProvider, string[]> = {
+export const PROVIDER_MODEL_PRESETS: Record<AssistantProvider, string[]> = {
   auto: [
     "claude-sonnet-4-6",
     "claude-sonnet-4-20250514",
@@ -3443,7 +3443,7 @@ export interface RemoteAccessPayload {
 }
 
 /** The assistant's name when the setting is empty or invalid. */
-export const DEFAULT_ASSISTANT_NAME = "Jarvis";
+export const DEFAULT_ASSISTANT_NAME = "Thinny";
 /** Longest assistant name kept by `normalizeAssistantName`. */
 export const ASSISTANT_NAME_MAX_LENGTH = 24;
 
@@ -3854,11 +3854,11 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   ttsVoice: DEFAULT_TTS_VOICE,
   ttsInstruct: "",
   defaultAgent: "thinny",
-  jarvisAutonomousEnabled: true,
-  jarvisMaxRetries: 2,
-  jarvisProvider: "auto",
-  jarvisBaseUrl: "",
-  jarvisModel: "claude-sonnet-4-6",
+  assistantAutonomousEnabled: true,
+  assistantMaxRetries: 2,
+  assistantProvider: "auto",
+  assistantBaseUrl: "",
+  assistantModel: "claude-sonnet-4-6",
   byokEnabled: false,
   byokFlash: { providerId: "auto", model: "" },
   byokDeep: { providerId: "auto", model: "" },

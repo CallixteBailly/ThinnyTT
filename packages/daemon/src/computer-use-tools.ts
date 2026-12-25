@@ -12,7 +12,7 @@ export interface ComputerUseToolSchema {
 }
 
 /**
- * The Computer Use tools, as Jarvis and the MCP server given to the agents both expose them.
+ * The Computer Use tools, as the assistant and the MCP server given to the agents both expose them.
  * A tool call ends in `ComputerUseService.executeAction`, which checks and clamps every field.
  * `vision` false for a model that cannot read an image (the assistant): the screenshot then says
  * what it is worth to it, instead of telling it to look at a file it will never see.

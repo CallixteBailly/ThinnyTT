@@ -188,7 +188,7 @@ describe("the Telegram channel of the daemon", () => {
     await orchestrator.init();
     // The assistant answers by its command router here: no model is called.
     db.updateSettings({
-      jarvisProvider: "deterministic",
+      assistantProvider: "deterministic",
       language: "fr",
       telegramRecaps: options.recaps ?? false,
       telegramChats: options.chats ?? [42],
@@ -263,7 +263,7 @@ describe("the Telegram channel of the daemon", () => {
       inbox: [message(1, 42, "Anthony", "relance-moi plus tard")],
       prepare: (_db, orch) => {
         orch.onEvent((event) => {
-          if (event.type === "jarvis.speak") spoken.push(event.payload);
+          if (event.type === "assistant.speak") spoken.push(event.payload);
         });
       },
     });
@@ -423,7 +423,7 @@ describe("the Telegram channel of the daemon", () => {
     expect(inbox.body.messages).toHaveLength(1);
     expect(inbox.body.messages[0].subject).toBe("Devis client");
 
-    const toolRes = await handle.jarvis.executeTool("read_inbox", { limit: 5, unreadOnly: true });
+    const toolRes = await handle.assistant.executeTool("read_inbox", { limit: 5, unreadOnly: true });
     expect(toolRes.ok).toBe(true);
     expect(toolRes.action.summary).toBe("1 email(s)");
 
@@ -432,7 +432,7 @@ describe("the Telegram channel of the daemon", () => {
 
     // Disconnecting forgets tokens and makes read_inbox fall back cleanly with a message mentioning Computer Use.
     expect((await call("/api/connectors/outlook", { method: "DELETE" })).body).toEqual({ connected: false });
-    const disconnectedTool = await handle.jarvis.executeTool("read_inbox", {});
+    const disconnectedTool = await handle.assistant.executeTool("read_inbox", {});
     expect(disconnectedTool.ok).toBe(false);
     expect(String((disconnectedTool.result as { error: string }).error)).toContain("Computer Use");
 

@@ -118,7 +118,7 @@ Régénération : bouton « Régénérer le rapport » de l'inspection du projet
 │   │   │   ├── index.ts
 │   │   │   ├── integrations.ts
 │   │   │   ├── isolated-browser.ts
-│   │   │   └── jarvis.ts
+│   │   │   └── assistant.ts
 │   │   │   └── … (41 autres)
 │   │   ├── tests/
 │   │   │   ├── support/

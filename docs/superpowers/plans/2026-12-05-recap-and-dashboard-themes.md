@@ -187,7 +187,7 @@ Expected: errors only where a `ThinnySettings` object is written without `dashbo
 ### Task 2: The summary of a finished turn leads with the recap
 
 **Files:**
-- Modify: `packages/daemon/src/adapters/types.ts` (after `truncateSummary`, near line 212), `packages/daemon/src/adapters/claude.ts:522`, `packages/daemon/src/adapters/zcode.ts:336` and `:415`, `packages/daemon/src/adapters/hermes.ts:233` and `:400`, `packages/daemon/src/adapters/acp-client.ts:702`, `packages/daemon/src/jarvis.ts:1085`
+- Modify: `packages/daemon/src/adapters/types.ts` (after `truncateSummary`, near line 212), `packages/daemon/src/adapters/claude.ts:522`, `packages/daemon/src/adapters/zcode.ts:336` and `:415`, `packages/daemon/src/adapters/hermes.ts:233` and `:400`, `packages/daemon/src/adapters/acp-client.ts:702`, `packages/daemon/src/assistant.ts:1085`
 - Test: `packages/daemon/tests/task-recap.test.ts` (create)
 
 **Interfaces:**
@@ -239,7 +239,7 @@ In the four adapters (`claude.ts`, `zcode.ts`, `hermes.ts`, `acp-client.ts`), ad
 Run: `grep -n 'truncateSummary(outputText' packages/daemon/src/adapters/*.ts`
 Expected after the change: nothing.
 
-In `packages/daemon/src/jarvis.ts`, change the import line 14 to `import { summarizeTurnOutput, truncateSummary } from "./adapters/types";` and line 1085 to:
+In `packages/daemon/src/assistant.ts`, change the import line 14 to `import { summarizeTurnOutput, truncateSummary } from "./adapters/types";` and line 1085 to:
 
 ```ts
           step.lastOutput = summarizeTurnOutput(result.outputText || result.summary, 240);
@@ -256,7 +256,7 @@ Expected: PASS.
 
 **Files:**
 - Create: `packages/daemon/src/task-recap.ts`
-- Modify: `packages/daemon/src/orchestrator.ts` (signature near 688, prompt near 718, `deliverSchedule` near 1762 and 1777), `packages/daemon/src/jarvis.ts:1080`
+- Modify: `packages/daemon/src/orchestrator.ts` (signature near 688, prompt near 718, `deliverSchedule` near 1762 and 1777), `packages/daemon/src/assistant.ts:1080`
 - Test: `packages/daemon/tests/task-recap.test.ts` (append)
 
 **Interfaces:**
@@ -422,7 +422,7 @@ In `packages/daemon/src/orchestrator.ts`:
       this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true });
 ```
 
-In `packages/daemon/src/jarvis.ts`, line 1080:
+In `packages/daemon/src/assistant.ts`, line 1080:
 
 ```ts
         const { turnPromise } = this.orchestrator.sendMessageToSession(sessionId, currentPrompt, { taskRecap: true });
@@ -430,12 +430,12 @@ In `packages/daemon/src/jarvis.ts`, line 1080:
 
 - [ ] **Step 4: Run the tests**
 
-Run: `bun test packages/daemon/tests/task-recap.test.ts`, then `bun test packages/daemon/tests/computer-use-sessions.test.ts`, `bun test packages/daemon/tests/jarvis.test.ts`
+Run: `bun test packages/daemon/tests/task-recap.test.ts`, then `bun test packages/daemon/tests/computer-use-sessions.test.ts`, `bun test packages/daemon/tests/assistant.test.ts`
 Expected: PASS everywhere (the denied tools are unchanged).
 
 Found while executing, on 2026-12-05: eight assertions of two test files pin the exact text of a scheduled order, `computer-use-sessions.test.ts` (three) and `harness-commands-schedules.test.ts` (five). The note makes them false by construction. Each now expects `withRecapNote(<order>)` (or the order followed by `RECAP_NOTE`), with the same exact comparison as before, so each test still verifies what it verified: that nothing else rides along on a scheduled order.
 
-Run: `grep -n "taskRecap: true" packages/daemon/src/orchestrator.ts packages/daemon/src/jarvis.ts`
+Run: `grep -n "taskRecap: true" packages/daemon/src/orchestrator.ts packages/daemon/src/assistant.ts`
 Expected: three lines (two in `deliverSchedule`, one in the mission loop).
 
 ---
@@ -2092,7 +2092,7 @@ function renderShell(dashboardTheme: "simple" | "advanced"): string {
         approvals: [],
         diffBySession: {},
         retryingSessions: {},
-        sendingJarvis: false,
+        sendingAssistant: false,
         lang: "fr",
         dashboardTheme,
         onSelectProject: () => undefined,
@@ -2105,7 +2105,7 @@ function renderShell(dashboardTheme: "simple" | "advanced"): string {
         onResolveApproval: () => undefined,
         onOpenNewSession: () => undefined,
         onOpenSettings: () => undefined,
-        onSubmitJarvis: () => undefined,
+        onSubmitAssistant: () => undefined,
         onDiscoverSessions: () => undefined,
       })
     )

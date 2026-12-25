@@ -3,7 +3,7 @@ import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, t
 import type { AgentAdapter, StartTurnOptions, TurnResult } from "../src/adapters/types";
 import { MemoryByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class QuietAdapter implements AgentAdapter {
@@ -150,9 +150,9 @@ function modelStandIn(
 async function start(
   patch: Parameters<ThinnyDatabase["updateSettings"]>[0],
   keys: Record<string, string>,
-): Promise<{ db: ThinnyDatabase; jarvis: JarvisSupervisor; byokKeys: MemoryByokKeyStore }> {
+): Promise<{ db: ThinnyDatabase; assistant: AssistantSupervisor; byokKeys: MemoryByokKeyStore }> {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ language: "fr", jarvisModel: "glm-5.3-flash", ...patch });
+  db.updateSettings({ language: "fr", assistantModel: "glm-5.3-flash", ...patch });
   orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
@@ -161,7 +161,7 @@ async function start(
   await orchestrator.init();
   const byokKeys = new MemoryByokKeyStore();
   for (const [providerId, key] of Object.entries(keys)) await byokKeys.set(providerId, key);
-  return { db, jarvis: new JarvisSupervisor(orchestrator, { byokKeys }), byokKeys };
+  return { db, assistant: new AssistantSupervisor(orchestrator, { byokKeys }), byokKeys };
 }
 
 describe("the two lanes of a turn with keys BYOK", () => {
@@ -172,7 +172,7 @@ describe("the two lanes of a turn with keys BYOK", () => {
         [ANTHROPIC_URL]: { content: "Voici comment je réorganiserais le routage." },
       });
       try {
-        const { jarvis } = await start(
+        const { assistant } = await start(
           {
             byokEnabled: true,
             byokFlash: { providerId: "openai", model: "gpt-4o-mini" },
@@ -181,13 +181,13 @@ describe("the two lanes of a turn with keys BYOK", () => {
           { openai: OPENAI_KEY, anthropic: ANTHROPIC_KEY },
         );
 
-        const short = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const short = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(short.replyText).toBe("Ça va très bien, merci !");
         expect(model.calls).toHaveLength(1);
         expect(model.calls[0]).toMatchObject({ url: OPENAI_URL, model: "gpt-4o-mini" });
         expect(model.calls[0]!.authorization).toBe(`Bearer ${OPENAI_KEY}`);
 
-        const deep = await jarvis.handleMessage({ text: LONG_BRIEF, source: "text", language: "fr" });
+        const deep = await assistant.handleMessage({ text: LONG_BRIEF, source: "text", language: "fr" });
         expect(deep.replyText).toBe("Voici comment je réorganiserais le routage.");
         expect(model.calls).toHaveLength(2);
         expect(model.calls[1]).toMatchObject({ url: ANTHROPIC_URL, model: "claude-sonnet-4-6" });
@@ -206,7 +206,7 @@ describe("the two lanes of a turn with keys BYOK", () => {
         [GROQ_URL]: { content: "Répondu par le fournisseur de secours." },
       });
       try {
-        const { jarvis } = await start(
+        const { assistant } = await start(
           {
             byokEnabled: true,
             byokFlash: { providerId: "openai", model: "gpt-4o-mini" },
@@ -215,7 +215,7 @@ describe("the two lanes of a turn with keys BYOK", () => {
           { openai: OPENAI_KEY, groq: GROQ_KEY },
         );
 
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Répondu par le fournisseur de secours.");
         // Two calls: the primary refused, the fallback answered with its own model.
         expect(model.calls).toHaveLength(2);
@@ -232,9 +232,9 @@ describe("the two lanes of a turn with keys BYOK", () => {
     await withoutKeyVariables(async () => {
       const model = modelStandIn({ [OPENAI_URL]: { content: "Dit par OpenAI." } });
       try {
-        const { jarvis } = await start(
+        const { assistant } = await start(
           {
-            jarvisProvider: "openai",
+            assistantProvider: "openai",
             byokEnabled: true,
             byokFlash: { providerId: "auto", model: "" },
             byokDeep: { providerId: "auto", model: "" },
@@ -242,7 +242,7 @@ describe("the two lanes of a turn with keys BYOK", () => {
           { openai: OPENAI_KEY, anthropic: ANTHROPIC_KEY },
         );
 
-        const reply = await jarvis.handleMessage({ text: "Bonjour !", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Bonjour !", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Dit par OpenAI.");
         expect(model.calls).toHaveLength(1);
         expect(model.calls[0]).toMatchObject({ url: OPENAI_URL, model: "gpt-4o-mini" });
@@ -256,16 +256,16 @@ describe("the two lanes of a turn with keys BYOK", () => {
     await withoutKeyVariables(async () => {
       const model = modelStandIn({});
       try {
-        const { jarvis } = await start(
+        const { assistant } = await start(
           {
-            jarvisProvider: "openai",
+            assistantProvider: "openai",
             byokEnabled: true,
             byokFlash: { providerId: "openai", model: "gpt-4o-mini" },
             byokDeep: { providerId: "anthropic", model: "" },
           },
           {},
         );
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         // No provider to go to: the assistant says it cannot chat, and no request left.
         expect(model.calls).toHaveLength(0);
         expect(reply.replyText.length).toBeGreaterThan(0);
@@ -281,15 +281,15 @@ describe("the two lanes of a turn with keys BYOK", () => {
       process.env.OPENAI_API_KEY = OPENAI_KEY;
       const model = modelStandIn({ [OPENAI_URL]: { content: "Le chemin d'avant." } });
       try {
-        const { jarvis } = await start(
+        const { assistant } = await start(
           {
-            jarvisProvider: "openai",
+            assistantProvider: "openai",
             byokEnabled: false,
             byokFlash: { providerId: "openai", model: "gpt-4o-mini" },
           },
           { openai: OPENAI_KEY },
         );
-        const reply = await jarvis.handleMessage({ text: "Bonjour !", source: "text", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Bonjour !", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Le chemin d'avant.");
         expect(model.calls).toHaveLength(1);
         // The settings name the model, and the fast lane keeps the light model of the provider.

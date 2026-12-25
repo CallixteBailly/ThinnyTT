@@ -1,4 +1,4 @@
-import type { JarvisActionResult, ThinnySettings } from "@thinnytt/shared";
+import type { AssistantActionResult, ThinnySettings } from "@thinnytt/shared";
 import type { LinearConnector } from "./linear-connector";
 import type { NotionConnector } from "./notion-connector";
 import type { N8nConnector } from "./n8n-connector";
@@ -27,7 +27,7 @@ export interface ToolSchema {
 export interface ToolOutcome {
   ok: boolean;
   result: unknown;
-  action: JarvisActionResult;
+  action: AssistantActionResult;
 }
 
 /** What the supervisor needs from the tools of the outside services. */

@@ -8,7 +8,7 @@ import {
   DEFAULT_SETTINGS,
   READINESS_CHECK_IDS,
   readinessSentence,
-  type JarvisMessage,
+  type AssistantMessage,
   type ReadinessCheck,
   type ReadinessCheckId,
   type ReadinessCheckState,
@@ -16,7 +16,7 @@ import {
   type ReadinessReport,
 } from "@thinnytt/shared";
 import { api, openSystemSettingsPage } from "../src/api";
-import { JarvisThread } from "../src/components/JarvisThread";
+import { AssistantThread } from "../src/components/AssistantThread";
 import { SimpleWorkspace } from "../src/components/SimpleWorkspace";
 import { SettingsPanel, SETTINGS_TABS, tabAttention, type SettingsTab } from "../src/components/SettingsPanel";
 import {
@@ -154,12 +154,12 @@ function workspace(section: string): string {
           sessions: [],
           approvals: [],
           missions: [],
-          jarvisMessages: [],
+          assistantMessages: [],
           schedules: [],
           computerUseSteps: [],
           pendingProposal: null,
           usageReport: null,
-          sendingJarvis: false,
+          sendingAssistant: false,
           resumingMissions: {},
           section,
           selectedSessionId: null,
@@ -172,7 +172,7 @@ function workspace(section: string): string {
           onChangeSection: () => undefined,
           onChangeMode: () => undefined,
           onToggleLanguage: () => undefined,
-          onSendJarvis: async () => undefined,
+          onSendAssistant: async () => undefined,
           onDecideProposal: async () => undefined,
           onResolveApproval: async () => undefined,
           onOpenSession: () => undefined,
@@ -452,9 +452,9 @@ describe("the notice of the workspaces", () => {
 
 describe("the button of the thread", () => {
   test("the action open_settings draws a button that opens the page of its target", async () => {
-    const message: JarvisMessage = {
+    const message: AssistantMessage = {
       id: "m1",
-      role: "jarvis",
+      role: "assistant",
       source: "voice",
       language: "fr",
       text: "Je ne peux pas écouter pour l'instant.",
@@ -469,7 +469,7 @@ describe("the button of the thread", () => {
           createElement(
             LangProvider,
             { lang: "fr" },
-            createElement(JarvisThread, {
+            createElement(AssistantThread, {
               slimeState: buildSlimeState({ voiceState: "idle", sessions: [], approvals: [] }),
               settings: DEFAULT_SETTINGS,
               messages: [message],

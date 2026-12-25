@@ -54,7 +54,7 @@ Follow [plan 3](../superpowers/plans/2026-12-20-agent-harness-3-definitions.md).
 
 1. Add shared types, SQLite storage, validation and create, edit and retire operations. Keep definitions distinct from running child sessions.
 2. Add the Agents editor. Support conversion from a specialist, import from the inventory and export to Claude Code or ZCode. Refuse collisions with files ThinnyTT does not own.
-3. Add Claude Code inline definitions and Jarvis delegation. Measure the launch payload with 0, 1 and 25 definitions. The current design passes every eligible profile up to the cap. If this materially increases routine context, compare explicit selection with that design before changing the default.
+3. Add Claude Code inline definitions and delegation through the assistant. Measure the launch payload with 0, 1 and 25 definitions. The current design passes every eligible profile up to the cap. If this materially increases routine context, compare explicit selection with that design before changing the default.
 
 **Exit test.** Import a profile, delegate to it through a fake agent, verify the recorded arguments and retire it. The next launch omits the retired profile. Unsupported adapters keep their existing behavior.
 

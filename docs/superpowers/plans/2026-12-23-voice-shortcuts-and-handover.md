@@ -4,7 +4,7 @@
 
 **Goal:** A short spoken order runs with no model call, a Computer Use run stops when the owner takes the keyboard or the mouse back, and the assistant is told when an input changed nothing on screen.
 
-**Architecture:** The phrase table and its matcher live in the shared package (pure functions). The daemon maps a match onto the existing Computer Use actions and hooks it at the top of `JarvisService.handleMessage`, after the guard against the echo of its own replies. The native helper gains two read-only commands (`activity`, `screen-signature`) and a pointer check while it types; `ComputerUseService` reads them before each step of a batch and around each action that should change the screen.
+**Architecture:** The phrase table and its matcher live in the shared package (pure functions). The daemon maps a match onto the existing Computer Use actions and hooks it at the top of `AssistantService.handleMessage`, after the guard against the echo of its own replies. The native helper gains two read-only commands (`activity`, `screen-signature`) and a pointer check while it types; `ComputerUseService` reads them before each step of a batch and around each action that should change the screen.
 
 **Tech Stack:** Bun 1.3.14, strict TypeScript, React (settings and feed), Objective-C helper compiled by `scripts/build-app.sh`, ScreenCaptureKit (weakly linked, minimum macOS 13.0 kept), `bun:test`.
 
@@ -241,11 +241,11 @@ Route: `POST /api/computer-use/cancel` answers `{ cancelled: <boolean> }`.
 - [ ] **Step 3: Write the module and the changes of the service**, the route and the subtitle.
 - [ ] **Step 4: Run the two files, then the three files of Computer Use already there** (`computer-use-and-providers.test.ts`, `computer-use-command.test.ts`, `computer-use-sessions.test.ts`), then `bun run --cwd packages/daemon typecheck`.
 
-### Task 4: Jarvis runs a spoken shortcut
+### Task 4: The assistant runs a spoken shortcut
 
 **Files:**
 - Create: `packages/daemon/src/local-commands-runner.ts`
-- Modify: `packages/daemon/src/jarvis.ts` (`handleMessage`, lines 691 to 710)
+- Modify: `packages/daemon/src/assistant.ts` (`handleMessage`, lines 691 to 710)
 - Test: `packages/daemon/tests/local-commands-runner.test.ts`
 
 **Interfaces:**
@@ -266,7 +266,7 @@ export interface LocalCommandOutcome {
   replyText: string;
   /** Said aloud only when the shortcut failed or was blocked. */
   speechText: string;
-  action: JarvisActionResult;
+  action: AssistantActionResult;
 }
 export class LocalCommandRunner {
   constructor(deps: LocalCommandDeps);
@@ -291,10 +291,10 @@ if (input.source === "voice" && settings.voiceLocalCommands !== false) {
 
 `runVoiceShortcut` stores the order as a message of the user (as the main path does), sets the voice state to `thinking`, runs the shortcut, and calls `finalizeReply` with `quiet: true` when the outcome is `ok` (nothing is said aloud) and `quiet: false` otherwise. The tool name of the policy is that of the mapped action (`computer_scroll`, `computer_key`, `computer_open_app`, `computer_click`); `decision: "deny"` answers, spoken, "Cette action est bloquée par tes règles." / "This action is blocked by your rules."; `decision: "confirm"` goes on.
 
-- [ ] **Step 1: Write the failing test** `local-commands-runner.test.ts`, on the pattern of `jarvis.test.ts` (a supervisor built bare, a `globalThis.fetch` stub that fails the test if a model is called, a fake `computerUse` that records its calls). It asserts: "Onglet suivant." by voice runs `key` `ctrl+tab`, answers `Onglet suivant`, emits no `jarvis.speak` event and keeps one action `local_command`; "Onglet suivant." typed goes to the model; the same by voice with `voiceLocalCommands: false` goes to the model; "Ouvre Chrome" runs `open_app` with `Chrome`; "Clique" runs `click` at the pointer the fake answers; an action that fails answers with a `jarvis.speak` event a text that holds the reason; a policy that denies answers exactly "Cette action est bloquée par tes règles." and runs no action; a policy that confirms runs the action; "Stoppe" with a batch in progress answers "C'est arrêté." after `cancelRun`, and with none goes to the model; "Encore" within 15 s of a shortcut scroll repeats it, and 16 s later goes to the model; "Descends." five times in a row runs five scrolls.
+- [ ] **Step 1: Write the failing test** `local-commands-runner.test.ts`, on the pattern of `assistant.test.ts` (a supervisor built bare, a `globalThis.fetch` stub that fails the test if a model is called, a fake `computerUse` that records its calls). It asserts: "Onglet suivant." by voice runs `key` `ctrl+tab`, answers `Onglet suivant`, emits no `assistant.speak` event and keeps one action `local_command`; "Onglet suivant." typed goes to the model; the same by voice with `voiceLocalCommands: false` goes to the model; "Ouvre Chrome" runs `open_app` with `Chrome`; "Clique" runs `click` at the pointer the fake answers; an action that fails answers with a `assistant.speak` event a text that holds the reason; a policy that denies answers exactly "Cette action est bloquée par tes règles." and runs no action; a policy that confirms runs the action; "Stoppe" with a batch in progress answers "C'est arrêté." after `cancelRun`, and with none goes to the model; "Encore" within 15 s of a shortcut scroll repeats it, and 16 s later goes to the model; "Descends." five times in a row runs five scrolls.
 - [ ] **Step 2: Run it to see it fail**: `cd <export>/packages/daemon && bun test --timeout 20000 ./tests/local-commands-runner.test.ts`. Expected: a failed import.
 - [ ] **Step 3: Write the runner and the hook.**
-- [ ] **Step 4: Run the file, then `jarvis.test.ts` and `jarvis-speech.test.ts`, then the typecheck of the daemon.**
+- [ ] **Step 4: Run the file, then `assistant.test.ts` and `assistant-speech.test.ts`, then the typecheck of the daemon.**
 
 ### Task 5: Interface
 

@@ -14,7 +14,7 @@
 
 - Never commit or push: the owner commits himself (Mimosa commit gate). A task that ends leaves its change in the working tree.
 - No em dash (U+2014) in any file, tests, Python and plans included. A hyphen or a colon instead.
-- Another ZCode session edits the same tree and deploys from it: read a file again right before each edit, keep each hunk small, and never leave the tree with a red test or a typecheck that fails at the end of a task (the other session runs everything before its deployments). The files it touches the most: `server.ts`, `db.ts`, `jarvis.ts`, `orchestrator.ts`, `packages/shared/src/index.ts`, `App.tsx`, `api.ts`, `i18n.ts`, `console.css`. Put everything that can live apart in a new file.
+- Another ZCode session edits the same tree and deploys from it: read a file again right before each edit, keep each hunk small, and never leave the tree with a red test or a typecheck that fails at the end of a task (the other session runs everything before its deployments). The files it touches the most: `server.ts`, `db.ts`, `assistant.ts`, `orchestrator.ts`, `packages/shared/src/index.ts`, `App.tsx`, `api.ts`, `i18n.ts`, `console.css`. Put everything that can live apart in a new file.
 - Tests: one file with `bun test ./packages/<name>/tests/<file>.test.ts` from the repo root (a path that starts with `./` or `/`; never a bare relative path nor a pattern). Never a bare `bun test`. A test never reads or writes the real `~/.thinnytt`: a temporary folder stands in (a fake engine is injected in every server of the tests).
 - The Mimosa hook: a source file is written with the Write or Edit tool, never by the shell; every SQL value is a bound parameter; never write a key literal; no argument of a program in a path that a file is written to without a check.
 - The Fact-Forcing Gate denies the first edit or creation of every file once: state the facts it asks for in the text, then retry the identical call.
@@ -51,7 +51,7 @@ The sixteen rules of the interface of `~/.zcode/AGENTS.md`, binding for every li
 |---|---|---|
 | `packages/ui/src/i18n.ts` | The mode names change (`localVoice`, `cloudVoice`) and `qwenVoice` joins. | modified |
 | `packages/ui/src/components/settings/primitives.tsx` | `VOICE_MODE_OPTIONS` gains `qwen`. | modified |
-| `packages/ui/src/components/JarvisThread.tsx` | Its own copy of `VOICE_MODE_OPTIONS` gains `qwen`. | modified |
+| `packages/ui/src/components/AssistantThread.tsx` | Its own copy of `VOICE_MODE_OPTIONS` gains `qwen`. | modified |
 | `packages/ui/src/settingsStrings.ts` | The words of the tab Voix, both languages. | modified |
 | `packages/ui/tests/voice-helpers.test.ts` | The mode names, the paths and the playback of the page. | modified |
 | `packages/ui/src/api.ts` | Six functions on the routes under `/api/tts`. | modified |
@@ -74,7 +74,7 @@ The sixteen rules of the interface of `~/.zcode/AGENTS.md`, binding for every li
 ### Task 1: The three modes in the page
 
 **Files:**
-- Modify: `packages/ui/src/i18n.ts` (search `localVoice`), `packages/ui/src/components/settings/primitives.tsx` (search `VOICE_MODE_OPTIONS`), `packages/ui/src/components/JarvisThread.tsx` (search `VOICE_MODE_OPTIONS`, a private copy near the top)
+- Modify: `packages/ui/src/i18n.ts` (search `localVoice`), `packages/ui/src/components/settings/primitives.tsx` (search `VOICE_MODE_OPTIONS`), `packages/ui/src/components/AssistantThread.tsx` (search `VOICE_MODE_OPTIONS`, a private copy near the top)
 - Modify: `packages/ui/tests/voice-helpers.test.ts`
 
 **Interfaces:**
@@ -82,7 +82,7 @@ The sixteen rules of the interface of `~/.zcode/AGENTS.md`, binding for every li
 - Produces:
 
 ```ts
-// primitives.tsx and JarvisThread.tsx, the same three entries in the same order
+// primitives.tsx and AssistantThread.tsx, the same three entries in the same order
 export const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey }> = [
   { mode: "local", labelKey: "localVoice" },
   { mode: "qwen", labelKey: "qwenVoice" },
@@ -118,7 +118,7 @@ Expected: FAIL (`qwenVoice` undefined; the old names "Local" and "Cloud").
 
 1. `packages/ui/src/i18n.ts`: in `dict.fr`, `localVoice: "Voix du Mac"`, `cloudVoice: "En ligne"`, and next to them `qwenVoice: "Qwen3-TTS"`; in `dict.en`, `localVoice: "Mac voice"`, `cloudVoice: "Cloud"`, `qwenVoice: "Qwen3-TTS"`.
 2. `packages/ui/src/components/settings/primitives.tsx`: insert `{ mode: "qwen", labelKey: "qwenVoice" }` between `local` and `cloud` in `VOICE_MODE_OPTIONS`.
-3. `packages/ui/src/components/JarvisThread.tsx`: the same insertion in its private `VOICE_MODE_OPTIONS` (the header of the thread shows the same three choices; without it, a page set on `qwen` would show no selection there).
+3. `packages/ui/src/components/AssistantThread.tsx`: the same insertion in its private `VOICE_MODE_OPTIONS` (the header of the thread shows the same three choices; without it, a page set on `qwen` would show no selection there).
 4. `packages/ui/src/settingsStrings.ts`: rewrite `voiceModeDesc` in both languages so it names the three modes. French: `"Voix du Mac garde la voix sur ce Mac : reconnaissance et synthèse du système. Qwen3-TTS fait parler une voix locale du démon, installée depuis l'onglet. En ligne envoie l'audio de tes ordres et le texte des réponses au démon, qui les fait transcrire et synthétiser en ligne."` English: `"Mac voice keeps the voice on this Mac: system recognition and synthesis. Qwen3-TTS has a local voice of the daemon speak, installed from the tab. Cloud sends the audio of your orders and the text of the replies to the daemon, which has them transcribed and synthesized online."`
 
 - [ ] **Step 4: Run the tests**
@@ -482,7 +482,7 @@ static NSRegularExpression *ThinnyPreviewPathRegex(void) {
         ThinnyVoiceLog(@"preview: refused, a reply is being spoken");
         return;
     }
-    // The rule of speakText: Jarvis must never hear a sample. With the microphone armed, a
+    // The rule of speakText: the assistant must never hear a sample. With the microphone armed, a
     // preview is refused when listening is not continuous (the order being taken wins), and
     // pauses it otherwise; the pause is torn down, the state "speaking" holds the re-arms back.
     if ([self.state isEqualToString:@"listening"] || [self.state isEqualToString:@"standby"]) {
@@ -939,7 +939,7 @@ Expected: clean on the three packages.
 - Modify: `packages/ui/tests/voice-helpers.test.ts`
 - Modify: `packages/ui/src/api.ts` (the `api` object near line 494, and the import of shared types near line 1)
 - Create: `packages/ui/src/tts-client.ts`
-- Modify: `packages/ui/src/App.tsx` (the `jarvis.speak` case near line 419, and the imports near line 41)
+- Modify: `packages/ui/src/App.tsx` (the `assistant.speak` case near line 419, and the imports near line 41)
 
 **Interfaces:**
 - Consumes: `requestJson` (private of `api.ts`), `getStoredToken`, `resolveApiUrl`, `postNativeCommand`, `isNativeShellAvailable`, `speakInBrowser` (all exported of `api.ts`), the routes of part 1.
@@ -1179,7 +1179,7 @@ export function speakSampleViaShellOrBrowser(
 
 - [ ] **Step 5: The replies of a plain browser go through the engine**
 
-In `packages/ui/src/App.tsx`, in the `jarvis.speak` case, replace `speakInBrowser(event.payload.speechText || event.payload.text, event.payload.language);` with:
+In `packages/ui/src/App.tsx`, in the `assistant.speak` case, replace `speakInBrowser(event.payload.speechText || event.payload.text, event.payload.language);` with:
 
 ```ts
               void speakReplyInBrowser(
@@ -1728,7 +1728,7 @@ In French: what speaks now (a reply of the shell sentence by sentence with the e
 27. **The tab splits into `VoicePane` (hook) + `VoicePaneBody` + `TtsStudio` + `TtsVoicesGroup`**, all exported, so the static tests render each part in each state without a browser, like `ServicesPaneBody`. Cost if wrong: a single component with internal phases could only be tested through a DOM.
 28. **The polling reads every 2 s while installing, every 15 s otherwise**, one read when the tab opens, `reload` reading once; no pause when the tab hides (the tab is mounted only while open). Cost if wrong: a shorter idle interval would keep the worker's status read spinning for nothing.
 29. **The studio's language follows the settings**: `en` when `settings.language === "en"`, else `fr`; `auto` counts as `fr`. Cost if wrong: a voice described in French heard with an English sample, or the reverse; one ternary to change.
-30. **The mode option `qwen` is added to JarvisThread's private copy as well**, so the header of the thread shows the same three choices and never shows no selection. Cost if wrong: dropping it leaves the header with two choices and a `qwen` setting invisible there; it is one array.
+30. **The mode option `qwen` is added to AssistantThread's private copy as well**, so the header of the thread shows the same three choices and never shows no selection. Cost if wrong: dropping it leaves the header with two choices and a `qwen` setting invisible there; it is one array.
 31. **The words of the tab live in `settingsStrings.ts`; only the three mode names and `qwenVoice` live in `i18n.ts`** (they predate the strings file and are reused by the thread). Cost if wrong: a key in the wrong table fails the parity test of `settings-panel.test.tsx`.
 32. **The numbers of the tab carry one decimal, with the comma in French**, formatted in the pane from `gigabytes`. Cost if wrong: a locale call would differ between the two builds; the test pins "9,3" and "9.3".
 33. **The whole Qwen group (engine, voice, style), the studio and "Mes voix" render only once the status answered and while the mode is `qwen`**, so the tab claims nothing before the daemon answered. Cost if wrong: a "Non installé" shown before any answer would be a claim the daemon never made.
@@ -1741,5 +1741,5 @@ In French: what speaks now (a reply of the shell sentence by sentence with the e
 ## Open questions of the writer, resolved by the controller
 
 1. The sentences of the table of errors: the daemon of part 1 stores a code and an English sentence; the tab composes `uv_missing` and `disk_full` itself (decision 35).
-2. The header of the Jarvis thread keeps its third mode (decision 30 stands): the two places show the same three choices.
+2. The header of the assistant thread keeps its third mode (decision 30 stands): the two places show the same three choices.
 3. A preview clicked while the microphone is armed follows `speakText` (decision 22 amended): refused without continuous listening, pausing otherwise, and never over a reply.

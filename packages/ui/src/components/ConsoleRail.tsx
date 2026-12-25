@@ -22,10 +22,10 @@ export interface ConsoleRailProps {
   /** True while the settings are the active centre view. */
   settingsActive?: boolean;
   onOpenNewSession: () => void;
-  /** Opens the Jarvis conversation thread (the console is the default view). */
-  onSelectJarvis?: () => void;
-  /** True while the Jarvis thread is the active centre view. */
-  jarvisActive?: boolean;
+  /** Opens the conversation thread of the assistant (the console is the default view). */
+  onSelectAssistant?: () => void;
+  /** True while the thread of the assistant is the active centre view. */
+  assistantActive?: boolean;
   /** Opens the list of scheduled tasks. */
   onSelectSchedules?: () => void;
   /** True while the scheduled tasks are the active centre view. */
@@ -58,8 +58,8 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
   onSelectSettings,
   settingsActive = false,
   onOpenNewSession,
-  onSelectJarvis,
-  jarvisActive = false,
+  onSelectAssistant,
+  assistantActive = false,
   onSelectSchedules,
   schedulesActive = false,
   onSelectUsage,
@@ -70,7 +70,7 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
   dashboardActive = false,
 }) => {
   const t = useT();
-  // "Ja" for Jarvis, "Al" for Alfred: the first two letters of the name as it is written.
+  // "Th" for Thinny, "Al" for Alfred: the first two letters of the name as it is written.
   const initials = assistantName.trim().slice(0, 2);
 
   return (
@@ -88,14 +88,14 @@ export const ConsoleRail: React.FC<ConsoleRailProps> = ({
         TT
       </button>
 
-      {onSelectJarvis && (
+      {onSelectAssistant && (
         <button
           type="button"
-          className={`rail-btn ${jarvisActive ? "is-on" : ""}`}
-          onClick={onSelectJarvis}
-          title={t("jarvisCommandCenter", { name: assistantName })}
-          aria-label={t("jarvisCommandCenter", { name: assistantName })}
-          aria-pressed={jarvisActive}
+          className={`rail-btn ${assistantActive ? "is-on" : ""}`}
+          onClick={onSelectAssistant}
+          title={t("assistantCommandCenter", { name: assistantName })}
+          aria-label={t("assistantCommandCenter", { name: assistantName })}
+          aria-pressed={assistantActive}
         >
           {initials}
         </button>

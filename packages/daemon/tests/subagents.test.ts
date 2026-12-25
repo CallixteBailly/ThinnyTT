@@ -119,12 +119,12 @@ test("delegation briefs a main session, reapplies its definition on follow-up, a
   const definition = fixture.db.createSubagent({
     slug: "reviewer", name: "Reviewer", description: "Review fixture changes", instructions: "Check each changed line.", model: "sonnet",
   });
-  const unknown = await fixture.jarvis.executeTool("delegate", { name: "unknown", task: "Inspect" });
+  const unknown = await fixture.assistant.executeTool("delegate", { name: "unknown", task: "Inspect" });
   expect(unknown.ok).toBe(false);
   expect(unknown.result).toMatchObject({ error: expect.stringContaining("Reviewer") });
-  expect((await fixture.jarvis.executeTool("delegate", { name: "Reviewer" })).ok).toBe(false);
+  expect((await fixture.assistant.executeTool("delegate", { name: "Reviewer" })).ok).toBe(false);
   const args = { name: "Reviewer", task: "Review the fixture", project: project.name, agentType: "claude" };
-  const exec = await fixture.jarvis.executeTool("delegate", args);
+  const exec = await fixture.assistant.executeTool("delegate", args);
   expect(exec.ok).toBe(true);
   const session = exec.result as SessionRecord;
   expect(session).toMatchObject({ subagentType: "reviewer", title: expect.stringContaining("Reviewer : Review the fixture") });
@@ -133,7 +133,7 @@ test("delegation briefs a main session, reapplies its definition on follow-up, a
   expect(adapter.turns[0]?.model).toBe("sonnet");
   expect(adapter.turns[0]?.prompt).toContain("Check each changed line.");
   expect(adapter.turns[0]?.subagents).toMatchObject([{ slug: "reviewer", prompt: "Check each changed line." }]);
-  expect((await fixture.jarvis.executeTool("delegate", args)).ok).toBe(false);
+  expect((await fixture.assistant.executeTool("delegate", args)).ok).toBe(false);
   const followUp = await fixture.orchestrator.dispatchOrder(session.id, "Review the second change");
   await followUp.turnPromise;
   expect(adapter.turns[1]?.prompt).toContain("[ThinnyTT subagent]");
@@ -189,7 +189,7 @@ test("inline subagent arguments carry 0, 1, or 25 definitions", async () => {
       });
     }
     adapter.acceptsInlineSubagents = count > 0;
-    const exec = await fixture.jarvis.executeTool("delegate", { name: "Reviewer 1", task, project: project.name, agentType: "claude" },
+    const exec = await fixture.assistant.executeTool("delegate", { name: "Reviewer 1", task, project: project.name, agentType: "claude" },
       { skipConfirmPolicy: true });
     expect(exec.ok).toBe(true);
     const turn = adapter.turns.at(-1)!;
@@ -233,7 +233,7 @@ test("inline subagent arguments carry 0, 1, or 25 definitions", async () => {
   expect(argvSize(allArgs) - argvSize(noArgs)).toBe(2_311);
   benchmark("ordinary-order-delegated", 0, ordinaryDelegated, noArgs, -1);
 
-  const delegated = await fixture.jarvis.executeTool("delegate", { name: "Reviewer 1", task, project: project.name, agentType: "claude" },
+  const delegated = await fixture.assistant.executeTool("delegate", { name: "Reviewer 1", task, project: project.name, agentType: "claude" },
     { skipConfirmPolicy: true });
   expect(delegated.ok).toBe(true);
   const limited = adapter.turns.at(-1)!;

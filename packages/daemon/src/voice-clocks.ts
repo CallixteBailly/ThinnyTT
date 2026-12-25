@@ -17,7 +17,7 @@ import type {
 } from "@thinnytt/shared";
 
 /** A requestId names a file: letters, digits and dashes alone, never a path. The socket messages
- * and the route of Jarvis use the same shape, so a foreign id is dropped before any file. */
+ * and the route of the assistant use the same shape, so a foreign id is dropped before any file. */
 export const VOICE_REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 export const VOICE_CLOCK_NAMES: readonly VoiceClockName[] = [

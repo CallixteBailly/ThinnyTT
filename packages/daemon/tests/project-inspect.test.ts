@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ProjectInspection, type ProjectRecord } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { projectReportPath } from "../src/project-report";
 import { SkillBase } from "../src/skill-base";
@@ -249,7 +249,7 @@ describe("the inspection of a project", () => {
       writeDaemonJson: false,
       uiDir: "",
       orchestrator,
-      jarvis: new JarvisSupervisor(orchestrator, { memory: true }),
+      assistant: new AssistantSupervisor(orchestrator, { memory: true }),
       computerUseSocket: false,
     });
     handles.push(handle);

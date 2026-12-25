@@ -8,7 +8,7 @@ import {
   SpokenReplies,
 } from "../src/voice-echo";
 
-// What Jarvis said and what the microphone sent back as a new order, on 2026-12-04 at 21:48.
+// What the assistant said and what the microphone sent back as a new order, on 2026-12-04 at 21:48.
 const MISSION_REPLY = "Je m'en occupe. Mission autonome lancee, je te previens des que c'est termine.";
 const HEARD_MISSION = "Mission autonome lancée je te préviens dès que c'est terminé";
 const HELP_REPLY = "Je suis pret. Dis-moi quel projet ou quel agent lancer.";
@@ -17,7 +17,7 @@ const PAUSE_REPLY =
   "Mission en pause. L'etape Mission autonome lancée je te préviens dès que c'est terminé a echoue apres 3 tentatives et demande ton intervention.";
 const HEARD_PAUSE = "L'état de mission autonome je te préviens dès que c'est terminé à écho tentative demande";
 
-describe("Jarvis's own voice coming back through the microphone", () => {
+describe("the assistant's own voice coming back through the microphone", () => {
   test("puts accents, punctuation and case aside", () => {
     expect(normalizeSpoken("  Mission autonome lancée, je te préviens : c'est terminé ! ")).toBe(
       "mission autonome lancee je te previens c est termine",

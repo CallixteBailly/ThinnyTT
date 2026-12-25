@@ -14,7 +14,7 @@ import type {
   AgentType,
   ByokProvidersPayload,
   ComputerUseStatus,
-  JarvisProvider,
+  AssistantProvider,
   LanguageCode,
   ModelsCatalogPayload,
   ThinnySettings,
@@ -406,7 +406,7 @@ export function agentLabel(type: AgentType, t: Translate): string {
  * known yet: the daemon has not answered.
  */
 export function keyMissing(
-  provider: JarvisProvider,
+  provider: AssistantProvider,
   catalog: ModelsCatalogPayload | null,
   keySaved: boolean,
 ): boolean | null {

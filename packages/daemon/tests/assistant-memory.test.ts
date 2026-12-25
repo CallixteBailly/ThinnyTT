@@ -5,7 +5,7 @@ import {
   type AgentAvailability,
   type AgentCapabilities,
   type AgentType,
-  type JarvisMessage,
+  type AssistantMessage,
   type ServerEvent,
 } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
@@ -30,7 +30,7 @@ import {
   parseFacts,
 } from "../src/assistant-memory";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 
@@ -74,7 +74,7 @@ afterEach(async () => {
 });
 
 // A message as the thread keeps it.
-function message(role: "user" | "jarvis", text: string, extra: Partial<JarvisMessage> = {}): JarvisMessage {
+function message(role: "user" | "assistant", text: string, extra: Partial<AssistantMessage> = {}): AssistantMessage {
   return {
     id: extra.id ?? `${role}-${Math.random().toString(36).slice(2)}`,
     role,
@@ -94,7 +94,7 @@ describe("conversation history of the assistant", () => {
     const history = buildConversationHistory(
       [
         message("user", "Quel est le statut ?"),
-        message("jarvis", "2 sessions ouvertes."),
+        message("assistant", "2 sessions ouvertes."),
         message("user", "Et le projet ThinnyTT ?"),
       ],
       "an-id-that-is-not-there",
@@ -109,7 +109,7 @@ describe("conversation history of the assistant", () => {
   test("leaves out the message being answered", () => {
     const current = message("user", "Et maintenant ?", { id: "current" });
     const history = buildConversationHistory(
-      [message("user", "Un point ?"), message("jarvis", "Voila."), current],
+      [message("user", "Un point ?"), message("assistant", "Voila."), current],
       "current",
     );
     expect(history).toEqual([
@@ -123,8 +123,8 @@ describe("conversation history of the assistant", () => {
     const history = buildConversationHistory(
       [
         message("user", "Lance la mission"),
-        message("jarvis", "Mission terminee.", { source: "autonomous" }),
-        message("jarvis", "Le rapport est pret.", { source: "autonomous" }),
+        message("assistant", "Mission terminee.", { source: "autonomous" }),
+        message("assistant", "Le rapport est pret.", { source: "autonomous" }),
       ],
       null,
     );
@@ -135,9 +135,9 @@ describe("conversation history of the assistant", () => {
   });
 
   test("keeps the latest turns only, inside the count and the size agreed, and starts on a message of the user", () => {
-    const stored: JarvisMessage[] = [];
+    const stored: AssistantMessage[] = [];
     for (let i = 1; i <= 20; i += 1) {
-      stored.push(message("user", `Question ${i}`), message("jarvis", `Reponse ${i}`));
+      stored.push(message("user", `Question ${i}`), message("assistant", `Reponse ${i}`));
     }
     const history = buildConversationHistory(stored, null);
     expect(history.length).toBe(HISTORY_MAX_MESSAGES);
@@ -147,7 +147,7 @@ describe("conversation history of the assistant", () => {
 
     // A narration left alone at the start is dropped: the model providers want a user first.
     const trimmed = buildConversationHistory(
-      [message("jarvis", "Mission terminee.", { source: "autonomous" }), ...stored.slice(-2)],
+      [message("assistant", "Mission terminee.", { source: "autonomous" }), ...stored.slice(-2)],
       null,
     );
     expect(trimmed[0]!.role).toBe("user");
@@ -155,7 +155,7 @@ describe("conversation history of the assistant", () => {
 
   test("cuts a long answer instead of sending a whole listing", () => {
     const listing = "session\n".repeat(600);
-    const history = buildConversationHistory([message("user", "Statut"), message("jarvis", listing)], null);
+    const history = buildConversationHistory([message("user", "Statut"), message("assistant", listing)], null);
     expect(history[1]!.content.length).toBeLessThanOrEqual(HISTORY_MESSAGE_MAX_CHARS);
     expect(history[1]!.content.endsWith("…")).toBe(true);
   });
@@ -164,8 +164,8 @@ describe("conversation history of the assistant", () => {
     const history = buildConversationHistory(
       [
         message("user", "Meteo a Rennes"),
-        message("jarvis", "12 C.", { actions: [{ tool: "get_weather", ok: true, summary: "12 C" }] }),
-        message("jarvis", "J'ai entendu ma propre reponse.", {
+        message("assistant", "12 C.", { actions: [{ tool: "get_weather", ok: true, summary: "12 C" }] }),
+        message("assistant", "J'ai entendu ma propre reponse.", {
           actions: [{ tool: "ignored_echo", ok: false, summary: "12 C" }],
         }),
       ],
@@ -416,10 +416,10 @@ describe("exchange handed to the extraction", () => {
     const db = new ThinnyDatabase(":memory:");
     const at = "2026-12-13T10:00:00.000Z";
     const base = { source: "text" as const, language: "fr" as const, createdAt: at };
-    db.addJarvisMessage({ ...base, role: "user", text: "Et sur quoi d'autre ?", speechText: null });
-    db.addJarvisMessage({ ...base, role: "jarvis", text: "Sur ThinnyTT.", speechText: "Sur ThinnyTT." });
-    expect(db.listJarvisMessages().map((item) => item.role)).toEqual(["user", "jarvis"]);
-    expect(buildConversationHistory(db.listJarvisMessages(), null)).toEqual([
+    db.addAssistantMessage({ ...base, role: "user", text: "Et sur quoi d'autre ?", speechText: null });
+    db.addAssistantMessage({ ...base, role: "assistant", text: "Sur ThinnyTT.", speechText: "Sur ThinnyTT." });
+    expect(db.listAssistantMessages().map((item) => item.role)).toEqual(["user", "assistant"]);
+    expect(buildConversationHistory(db.listAssistantMessages(), null)).toEqual([
       { role: "user", content: "Et sur quoi d'autre ?" },
       { role: "assistant", content: "Sur ThinnyTT." },
     ]);
@@ -503,12 +503,12 @@ describe("memory of the assistant in the base", () => {
     expect(db.deleteAssistantFact(target.id)).toBe(false);
     expect(db.listAssistantFacts().map((f) => f.text)).toEqual(["The user lives in Rennes"]);
 
-    db.addJarvisMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
-    db.addJarvisMessage({ role: "jarvis", source: "text", language: "fr", text: "Bonjour.", speechText: "Bonjour." });
-    expect(db.countJarvisMessages()).toBe(2);
-    expect(db.clearJarvisMessages()).toBe(2);
-    expect(db.listJarvisMessages()).toEqual([]);
-    expect(db.clearJarvisMessages()).toBe(0);
+    db.addAssistantMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
+    db.addAssistantMessage({ role: "assistant", source: "text", language: "fr", text: "Bonjour.", speechText: "Bonjour." });
+    expect(db.countAssistantMessages()).toBe(2);
+    expect(db.clearAssistantMessages()).toBe(2);
+    expect(db.listAssistantMessages()).toEqual([]);
+    expect(db.clearAssistantMessages()).toBe(0);
 
     expect(db.clearAssistantFacts()).toBe(1);
     expect(db.listAssistantFacts()).toEqual([]);
@@ -565,16 +565,16 @@ describe("memory of the assistant in the base", () => {
   });
 });
 
-describe("JarvisSupervisor and its memory", () => {
+describe("AssistantSupervisor and its memory", () => {
   // An invented key: the requests of these tests stop at the stand-in below.
   const SAVED = "fake-saved-key-for-tests";
   const KEY_VARS = [
-    "JARVIS_LLM_API_KEY",
+    "THINNY_LLM_API_KEY",
     "ZAI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
-    "JARVIS_LLM_BASE_URL",
+    "THINNY_LLM_BASE_URL",
     ASSISTANT_KEY_VAR,
   ] as const;
 
@@ -620,9 +620,9 @@ describe("JarvisSupervisor and its memory", () => {
   async function start(memory = true, memorySetting = true) {
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "auto",
+      assistantProvider: "auto",
       language: "fr",
-      jarvisModel: "glm-5.3-flash",
+      assistantModel: "glm-5.3-flash",
       assistantMemory: memorySetting,
     });
     orchestrator = new ThinnyOrchestrator({
@@ -631,7 +631,7 @@ describe("JarvisSupervisor and its memory", () => {
       adapters: { claude: new QuietAdapter("claude"), hermes: new QuietAdapter("hermes") },
     });
     await orchestrator.init();
-    return { db, jarvis: new JarvisSupervisor(orchestrator, { memory }) };
+    return { db, assistant: new AssistantSupervisor(orchestrator, { memory }) };
   }
 
   test("sends the earlier exchanges with the new message", async () => {
@@ -639,10 +639,10 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer(() => "D'accord.");
       try {
-        const { jarvis } = await start();
-        await jarvis.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
-        await jarvis.handleMessage({ text: "Et sur quoi d'autre ?", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        const { assistant } = await start();
+        await assistant.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
+        await assistant.handleMessage({ text: "Et sur quoi d'autre ?", source: "text", language: "fr" });
+        await assistant.memoryIdle();
 
         const second = model.requests.find((r) => r.messages.some((m) => m.content === "Et sur quoi d'autre ?"))!;
         expect(second.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
@@ -659,10 +659,10 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer(() => "Bien.");
       try {
-        const { db, jarvis } = await start();
+        const { db, assistant } = await start();
         db.addAssistantFacts(["The user lives in Rennes"], "auto");
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await assistant.memoryIdle();
 
         const system = String(model.requests[0]!.messages[0]!.content);
         expect(system.indexOf("Reply concisely in French.")).toBeLessThan(system.indexOf("What you remember about the user"));
@@ -683,14 +683,14 @@ describe("JarvisSupervisor and its memory", () => {
         call === 0 ? "Rennes, une belle ville." : '["The user lives in Rennes"]',
       );
       try {
-        const { db, jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
+        const { db, assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
         // The reply does not wait for the extraction.
         expect(reply.replyText).toBe("Rennes, une belle ville.");
         expect(db.listAssistantFacts()).toEqual([]);
         expect(model.requests.length).toBe(1);
 
-        await jarvis.memoryIdle();
+        await assistant.memoryIdle();
         expect(model.requests.length).toBe(2);
         const extraction = model.requests[1]!;
         expect(String(extraction.messages[0]!.content)).toContain("durable, long-term facts about the user");
@@ -710,10 +710,10 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer((_request, call) => (call === 0 ? "Compris." : "[]"));
       try {
-        const { db, jarvis } = await start();
+        const { db, assistant } = await start();
         db.addAssistantFacts(["The user lives in Rennes"], "auto");
-        await jarvis.handleMessage({ text: "J'habite à côté de la gare", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        await assistant.handleMessage({ text: "J'habite à côté de la gare", source: "text", language: "fr" });
+        await assistant.memoryIdle();
 
         const request = String(model.requests[1]!.messages.at(-1)!.content);
         expect(request.startsWith("Already known about the user:\n- The user lives in Rennes\n\n")).toBe(true);
@@ -729,9 +729,9 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer((_request, call) => (call === 0 ? "Noted." : "[]"), (call) => (call === 0 ? 200 : 500));
       try {
-        const { db, jarvis } = await start();
-        const reply = await jarvis.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        const { db, assistant } = await start();
+        const reply = await assistant.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
+        await assistant.memoryIdle();
         expect(reply.replyText).toBe("Noted.");
         expect(reply.actions).toEqual([]);
         expect(db.listAssistantFacts()).toEqual([]);
@@ -749,9 +749,9 @@ describe("JarvisSupervisor and its memory", () => {
         call === 0 ? "Noted." : '["His API key is sk-abcdefghijklmnopqrstuvwxyz0123456789"]',
       );
       try {
-        const { db, jarvis } = await start();
-        await jarvis.handleMessage({ text: "Voici ma cle", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        const { db, assistant } = await start();
+        await assistant.handleMessage({ text: "Voici ma cle", source: "text", language: "fr" });
+        await assistant.memoryIdle();
         expect(model.requests.length).toBe(2);
         expect(db.listAssistantFacts()).toEqual([]);
       } finally {
@@ -765,11 +765,11 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer(() => "Bien.");
       try {
-        const { db, jarvis } = await start(true, false);
+        const { db, assistant } = await start(true, false);
         db.addAssistantFacts(["The user lives in Rennes"], "auto");
-        await jarvis.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
-        await jarvis.handleMessage({ text: "Et sinon ?", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        await assistant.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
+        await assistant.handleMessage({ text: "Et sinon ?", source: "text", language: "fr" });
+        await assistant.memoryIdle();
 
         expect(model.requests.length).toBe(2);
         const second = model.requests[1]!.messages;
@@ -786,11 +786,11 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer(() => "Bien.");
       try {
-        const { db, jarvis } = await start(false);
+        const { db, assistant } = await start(false);
         db.addAssistantFacts(["The user lives in Rennes"], "auto");
-        await jarvis.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
-        await jarvis.handleMessage({ text: "Et sinon ?", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        await assistant.handleMessage({ text: "Je travaille sur ThinnyTT", source: "text", language: "fr" });
+        await assistant.handleMessage({ text: "Et sinon ?", source: "text", language: "fr" });
+        await assistant.memoryIdle();
         // One request per message, and nothing else.
         expect(model.requests.length).toBe(2);
         expect(model.requests[1]!.messages.map((m) => m.role)).toEqual(["system", "user"]);
@@ -806,12 +806,12 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer((_request, call) => (call === 0 ? "Bien." : "[]"));
       try {
-        const { jarvis } = await start();
-        await jarvis.handleMessage({ text: "Un premier message", source: "text", language: "fr" });
+        const { assistant } = await start();
+        await assistant.handleMessage({ text: "Un premier message", source: "text", language: "fr" });
         // The reply is in, the extraction is still waiting for its delay.
         expect(model.requests.length).toBe(1);
-        jarvis.stopMemory();
-        await jarvis.memoryIdle();
+        assistant.stopMemory();
+        await assistant.memoryIdle();
         expect(model.requests.length).toBe(1);
       } finally {
         model.restore();
@@ -824,11 +824,11 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer((_request, call) => (call === 0 ? "Bien." : "[]"));
       try {
-        const { jarvis } = await start();
+        const { assistant } = await start();
         const before = Date.now();
-        await jarvis.handleMessage({ text: "Un message", source: "text", language: "fr" });
+        await assistant.handleMessage({ text: "Un message", source: "text", language: "fr" });
         expect(Date.now() - before).toBeLessThan(FACT_EXTRACTION_DELAY_MS);
-        await jarvis.memoryIdle();
+        await assistant.memoryIdle();
         expect(Date.now() - before).toBeGreaterThanOrEqual(FACT_EXTRACTION_DELAY_MS);
       } finally {
         model.restore();
@@ -841,13 +841,13 @@ describe("JarvisSupervisor and its memory", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer((_request, call) => (call === 0 ? "Bien." : "[]"));
       try {
-        const { jarvis } = await start();
+        const { assistant } = await start();
         const events: string[] = [];
         orchestrator!.onEvent((event: ServerEvent) => events.push(event.type));
-        await jarvis.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
-        expect(events).not.toContain("jarvis.mission_updated");
-        expect(events.filter((type) => type === "jarvis.message")).toEqual(["jarvis.message", "jarvis.message"]);
+        await assistant.handleMessage({ text: "J'habite a Rennes", source: "text", language: "fr" });
+        await assistant.memoryIdle();
+        expect(events).not.toContain("assistant.mission_updated");
+        expect(events.filter((type) => type === "assistant.message")).toEqual(["assistant.message", "assistant.message"]);
       } finally {
         model.restore();
       }
@@ -864,17 +864,17 @@ describe("JarvisSupervisor and its memory", () => {
             '"forget": ["The user prefers long answers", "The user asked to keep this"]}',
       );
       try {
-        const { db, jarvis } = await start();
+        const { db, assistant } = await start();
         // Learned this morning: still far from the ninety days that would forget it first.
         const first = new Date(Date.now() - 3_600_000);
         db.addAssistantFacts(["The user lives in Rennes", "The user prefers long answers"], "auto", first);
         db.addAssistantFacts(["The user asked to keep this"], "user", first);
-        await jarvis.handleMessage({
+        await assistant.handleMessage({
           text: "J'habite toujours à Rennes, et je préfère les réponses courtes",
           source: "text",
           language: "fr",
         });
-        await jarvis.memoryIdle();
+        await assistant.memoryIdle();
 
         // The false fact is gone; the one said again kept its first date and got a new last one;
         // the one written by hand is never forgotten on what the model says.
@@ -900,12 +900,12 @@ describe("JarvisSupervisor and its memory", () => {
       try {
         const { db } = await start();
         const clock = new Date("2026-12-13T16:00:00Z").getTime();
-        const jarvis = new JarvisSupervisor(orchestrator!, { memory: true, now: () => clock });
+        const assistant = new AssistantSupervisor(orchestrator!, { memory: true, now: () => clock });
         db.addAssistantFacts(["The user lived in Paris"], "auto", new Date(clock - FACT_TTL_MS));
         db.addAssistantFacts(["The user lives in Rennes"], "auto", new Date(clock - FACT_TTL_MS + 60_000));
         db.addAssistantFacts(["The user asked to keep this"], "user", new Date("2026-01-01T00:00:00Z"));
-        await jarvis.handleMessage({ text: "Bonjour", source: "text", language: "fr" });
-        await jarvis.memoryIdle();
+        await assistant.handleMessage({ text: "Bonjour", source: "text", language: "fr" });
+        await assistant.memoryIdle();
 
         expect(db.listAssistantFacts().map((f) => f.text).sort()).toEqual([
           "The user asked to keep this",
@@ -938,7 +938,7 @@ describe("memory routes of the daemon", () => {
       writeDaemonJson: false,
       uiDir: "",
       orchestrator,
-      jarvis: new JarvisSupervisor(orchestrator, { memory: true }),
+      assistant: new AssistantSupervisor(orchestrator, { memory: true }),
       computerUseSocket: false,
     });
     handles.push(handle);
@@ -952,7 +952,7 @@ describe("memory routes of the daemon", () => {
   test("reads the memory: the setting, the facts, the size of the conversation", async () => {
     const { db, baseUrl, headers } = await startServer();
     db.addAssistantFacts(["The user lives in Rennes"], "auto");
-    db.addJarvisMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
+    db.addAssistantMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
 
     const res = await fetch(`${baseUrl}/api/assistant/memory`, { headers });
     expect(res.status).toBe(200);
@@ -1002,7 +1002,7 @@ describe("memory routes of the daemon", () => {
   test("forgets one fact, then all of them, then the conversation", async () => {
     const { db, baseUrl, headers } = await startServer();
     db.addAssistantFacts(["The user lives in Rennes", "The user has a Mac"], "auto");
-    db.addJarvisMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
+    db.addAssistantMessage({ role: "user", source: "text", language: "fr", text: "Bonjour", speechText: null });
 
     const target = db.listAssistantFacts().find((f) => f.text === "The user has a Mac")!;
     const one = await fetch(`${baseUrl}/api/assistant/memory/${target.id}`, { method: "DELETE", headers });
@@ -1016,10 +1016,10 @@ describe("memory routes of the daemon", () => {
     expect(((await all.json()) as { cleared: number }).cleared).toBe(1);
     expect(db.listAssistantFacts()).toEqual([]);
 
-    const thread = await fetch(`${baseUrl}/api/jarvis/messages`, { method: "DELETE", headers });
+    const thread = await fetch(`${baseUrl}/api/assistant/messages`, { method: "DELETE", headers });
     expect(thread.status).toBe(200);
     expect(((await thread.json()) as { cleared: number }).cleared).toBe(1);
-    expect(db.listJarvisMessages()).toEqual([]);
+    expect(db.listAssistantMessages()).toEqual([]);
   });
 
   test("follows the setting of the memory", async () => {
@@ -1049,7 +1049,7 @@ describe("memory routes of the daemon", () => {
     expect(write.status).toBe(401);
     const clear = await fetch(`${baseUrl}/api/assistant/memory`, { method: "DELETE" });
     expect(clear.status).toBe(401);
-    const thread = await fetch(`${baseUrl}/api/jarvis/messages`, { method: "DELETE" });
+    const thread = await fetch(`${baseUrl}/api/assistant/messages`, { method: "DELETE" });
     expect(thread.status).toBe(401);
     expect(db.listAssistantFacts().map((f) => f.text)).toEqual(["The user lives in Rennes"]);
   });

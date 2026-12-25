@@ -62,7 +62,7 @@ function fakeService() {
   return { service, actions, batches };
 }
 
-describe("Computer Use tools shared by Jarvis and the agents", () => {
+describe("Computer Use tools shared by the assistant and the agents", () => {
   test("lists fifteen tools whose names map to the actions they stand for", () => {
     const tools = computerUseToolSchemas();
     expect(tools).toHaveLength(15);

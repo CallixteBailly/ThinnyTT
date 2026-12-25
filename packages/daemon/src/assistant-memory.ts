@@ -5,7 +5,7 @@
  * of the thread, and the durable facts read from what was said. Pure functions only: the
  * supervisor makes the calls and the base keeps the facts.
  */
-import type { JarvisMessage, ResolvedLanguage } from "@thinnytt/shared";
+import type { AssistantMessage, ResolvedLanguage } from "@thinnytt/shared";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -85,7 +85,7 @@ export function foldFact(text: string): string {
  * role that follow each other are joined (a mission narrates on its own), what the assistant
  * heard of its own voice is left out, and the latest turns win when the room runs out.
  */
-export function buildConversationHistory(messages: JarvisMessage[], currentId: string | null): ChatTurn[] {
+export function buildConversationHistory(messages: AssistantMessage[], currentId: string | null): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const item of messages) {
     if (currentId !== null && item.id === currentId) continue;
@@ -93,7 +93,7 @@ export function buildConversationHistory(messages: JarvisMessage[], currentId: s
     if (item.actions.some((action) => action.tool === "ignored_echo")) continue;
     const content = item.text.trim();
     if (!content) continue;
-    const role: ChatTurn["role"] = item.role === "jarvis" ? "assistant" : "user";
+    const role: ChatTurn["role"] = item.role === "assistant" ? "assistant" : "user";
     const last = turns.at(-1);
     if (last && last.role === role) last.content = `${last.content}\n${content}`;
     else turns.push({ role, content });

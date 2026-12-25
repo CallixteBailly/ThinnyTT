@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { buildClaudeArgs } from "../src/adapters/claude";
 import { runClaudePluginCommands } from "../src/claude-plugins";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ensureStoreMarker, fetchMarketplaceJson, type FetchImpl, skillsStoreDir, storePathUnder, validateMarketplaceUrl } from "../src/marketplace";
 import { marketplaceRoute } from "../src/marketplace-routes";
 import { scanMarketplaceFiles } from "../src/marketplace-scan";
@@ -221,13 +221,13 @@ describe("Marketplace lifecycle", () => {
   });
 
   test("uses a single-spend approval for an assistant proposal pinned to the preview", async () => {
-    const assistant = new JarvisSupervisor(orchestrator, { memory: true });
+    const assistant = new AssistantSupervisor(orchestrator, { memory: true });
     const proposal = await assistant.executeTool("install_skill", skill);
     expect(proposal.result).toMatchObject({ waiting: true });
     const id = assistant.getPendingProposal()!.id;
     expect((await assistant.executeTool("confirm_action", { id, accepted: true })).ok).toBe(false);
     expect(db.marketplace.listInstalledExtensions()).toEqual([]);
-    db.addJarvisMessage({ role: "user", source: "voice", language: "en", text: "Yes", speechText: null });
+    db.addAssistantMessage({ role: "user", source: "voice", language: "en", text: "Yes", speechText: null });
     expect((await assistant.executeTool("confirm_action", { id, accepted: true })).ok).toBe(true);
     expect(db.marketplace.listInstalledExtensions()).toMatchObject([{ commit: first }]);
     expect((await assistant.executeTool("confirm_action", { id, accepted: true })).ok).toBe(false);

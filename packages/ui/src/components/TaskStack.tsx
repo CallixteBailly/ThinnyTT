@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import type { ApprovalRequest, JarvisMission, SessionStatus } from "@thinnytt/shared";
+import type { ApprovalRequest, AssistantMission, SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../api";
 import { AGENT_LABELS, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
@@ -11,7 +11,7 @@ export interface TaskStackProps {
   lang: UiLang;
   sessions: readonly UiSession[];
   approvals: readonly ApprovalRequest[];
-  missions: readonly JarvisMission[];
+  missions: readonly AssistantMission[];
   onOpenSession: (sessionId: string) => void;
   onCancelSession: (sessionId: string) => void | Promise<void>;
   onStopMission: (missionId: string) => void | Promise<void>;

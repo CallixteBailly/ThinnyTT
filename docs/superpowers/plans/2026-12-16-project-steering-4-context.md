@@ -586,8 +586,8 @@ In `packages/daemon/src/orchestrator.ts`, replace lines 1084 to 1122 (from `cons
     // owner wrote on how to work in it, before all the rest.
     const projectNotes = this.projectNotesOf(session);
     const project = session.projectId ? this.db.getProject(session.projectId) : null;
-    // The agent gets the Computer Use tools when they are on and it can start MCP servers. Jarvis
-    // keeps its own access either way.
+    // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
+    // assistant keeps its own access either way.
     const adapter = this.adapters[session.agentType];
     // A scheduled task reaches the web through Computer Use only, in the Chrome of the user with their
     // sessions. Its session keeps that rule on every turn, and the browser MCP servers stay refused

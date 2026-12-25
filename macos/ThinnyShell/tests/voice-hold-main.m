@@ -421,7 +421,7 @@ int main(void) {
             double silenceMs = 0.0;
             NSString *problem = OpenHotkeyRequest(controller, delegate);
             if (!problem) {
-                FeedPartial(@"bonjour Jarvis", NO);
+                FeedPartial(@"bonjour Thinny", NO);
                 Feed(0.5f, 20);
                 Spin(0.10);
                 CFAbsoluteTime lastVoice = delegate.lastVoicedLevelAt;
@@ -457,7 +457,7 @@ int main(void) {
             VoiceController *controller = [[VoiceController alloc] init];
             NSString *problem = OpenHotkeyRequest(controller, delegate);
             if (!problem) {
-                FeedPartial(@"bonjour Jarvis", NO);
+                FeedPartial(@"bonjour Thinny", NO);
                 Feed(0.5f, 8);
                 Spin(0.05);
                 WaitFor(^{ return delegate.finals > 0; }, 0.45);
@@ -492,7 +492,7 @@ int main(void) {
             VoiceController *controller = [[VoiceController alloc] init];
             NSString *problem = OpenHotkeyRequest(controller, delegate);
             if (!problem) {
-                FeedPartial(@"bonjour Jarvis", NO);
+                FeedPartial(@"bonjour Thinny", NO);
                 Feed(0.5f, 20);
                 Spin(0.10);
                 CFAbsoluteTime lastVoice = delegate.lastVoicedLevelAt;
@@ -522,7 +522,7 @@ int main(void) {
             VoiceController *controller = [[VoiceController alloc] init];
             NSString *problem = OpenHotkeyRequest(controller, delegate);
             if (!problem) {
-                FeedPartial(@"bonjour Jarvis", NO);
+                FeedPartial(@"bonjour Thinny", NO);
                 Feed(0.5f, 6);
                 Spin(0.50);
                 if (delegate.finals > 0) {
@@ -602,7 +602,7 @@ int main(void) {
             NSString *problem = OpenHotkeyRequest(controller, delegate);
             if (!problem) {
                 requestId = RequestIdOf(controller);
-                FeedPartial(@"bonjour Jarvis", NO);
+                FeedPartial(@"bonjour Thinny", NO);
                 Feed(0.5f, 20);
                 Spin(0.10);
                 Feed(0.0f, 4);

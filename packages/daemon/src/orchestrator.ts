@@ -409,13 +409,13 @@ export class ThinnyOrchestrator {
   /** The four questions of the decider (D15): around the steps and before a turn of the voice. */
   public readonly decider: Decider;
   /**
-   * The lane the decider asks its questions on: the server sets it once Jarvis exists. Without
+   * The lane the decider asks its questions on: the server sets it once the assistant exists. Without
    * it (a test, a deterministic assistant) every verdict of the decider is local.
    */
   public deciderAsker: ((kind: DeciderKind, facts: string) => Promise<string | null>) | null = null;
   /**
    * What tells the readiness whether an assistant lane is configured: the server sets it once
-   * Jarvis exists. Null in a test without Jarvis, and then only the providers that need no key
+   * the assistant exists. Null in a test without the assistant, and then only the providers that need no key
    * count as configured.
    */
   public assistantConfiguredProbe: (() => boolean) | null = null;
@@ -526,7 +526,7 @@ export class ThinnyOrchestrator {
     this.specialists.designer = (order, candidates) =>
       this.specialistDesigner ? this.specialistDesigner(order, candidates) : Promise.resolve(null);
     // D15: the decider is built before Computer Use so the service can ask it around the steps.
-    // The lane of the assistant is attached later, when the server creates Jarvis; until then,
+    // The lane of the assistant is attached later, when the server creates the assistant; until then,
     // and for a deterministic assistant, every verdict is local.
     this.decider = new Decider({
       getMode: () => this.db.getSettings().deciderMode ?? "model",
@@ -571,7 +571,7 @@ export class ThinnyOrchestrator {
       },
       helperInstalled: () => this.computerUse.resolvedHelperPath() !== null,
       assistantConfigured: async () => {
-        const provider = this.db.getSettings().jarvisProvider;
+        const provider = this.db.getSettings().assistantProvider;
         // A provider that needs no key is configured on its own.
         if (provider === "deterministic" || provider === "local-cli") return true;
         if (this.assistantConfiguredProbe?.()) return true;
@@ -1033,7 +1033,7 @@ export class ThinnyOrchestrator {
       sessions,
       approvals,
       missions: this.db.listMissions(),
-      jarvisMessages: this.db.listJarvisMessages(),
+      assistantMessages: this.db.listAssistantMessages(),
       settings: this.db.getSettings(),
       slimeState:
         this.computerUseActive && baseSlime.mood === "idle"
@@ -1072,7 +1072,7 @@ export class ThinnyOrchestrator {
   }
 
   /**
-   * The id of the voice request that committed and may still be acting (D4, D11): Jarvis sets it
+   * The id of the voice request that committed and may still be acting (D4, D11): the assistant sets it
    * at the commit and clears it when the request ends, so the clocks of Computer Use land in the
    * file of that request.
    */
@@ -2713,8 +2713,8 @@ export class ThinnyOrchestrator {
     // owner wrote on how to work in it, before all the rest.
     const projectNotes = this.projectNotesOf(session);
     const project = session.projectId ? this.db.getProject(session.projectId) : null;
-    // The agent gets the Computer Use tools when they are on and it can start MCP servers. Jarvis
-    // keeps its own access either way.
+    // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
+    // assistant keeps its own access either way.
     const adapter = this.adapters[session.agentType];
     const computerUseMcp = this.computerUseFor(session.agentType);
     // A scheduled task reaches the web through Computer Use only, in the Chrome of the user with their

@@ -22,7 +22,7 @@
         "curseurs",
         "voyants lumineux"
       ],
-      "viewport": "Rail gaucheetroite avec les projets, le centre en voies verticales une par session ouverte, chaque voie avec son curseur d'etat et son niveau, la voix Jarvis en bandeau en bas.",
+      "viewport": "Rail gaucheetroite avec les projets, le centre en voies verticales une par session ouverte, chaque voie avec son curseur d'etat et son niveau, la voix de l'assistant en bandeau en bas.",
       "risk": "Le geste peut prendre trop de place et repousser les transcrirets hors du premier ecran.",
       "raised": [
         {
@@ -56,7 +56,7 @@
         "colonnes gravees",
         "tampons encreurs"
       ],
-      "viewport": "Quatre colonnes (en cours, en attente, termine, en echec) occupant tout l'ecran, une carte par session avec son resume, le rail Jarvis en bandeau.",
+      "viewport": "Quatre colonnes (en cours, en attente, termine, en echec) occupant tout l'ecran, une carte par session avec son resume, le rail de l'assistant en bandeau.",
       "risk": "Familier: c'est un kanban, et beaucoup d'outils de ce type en proposent un.",
       "comp": ".impeccable/mocks/decision/model-pick.webp",
       "html": ".impeccable/mocks/decision/model-pick.html"
@@ -81,7 +81,7 @@
         "filet blanc autour de chaque figure",
         "ruban sature par personnage"
       ],
-      "viewport": "Une grille de mascottes, une par session ouverte, le Slime en personne en premier, chaque cellule avec son ruban de couleur et une ligne d'etat dessous, Jarvis en bandeau en bas.",
+      "viewport": "Une grille de mascottes, une par session ouverte, le Slime en personne en premier, chaque cellule avec son ruban de couleur et une ligne d'etat dessous, l'assistant en bandeau en bas.",
       "case": "Fusionne tres bien: le Slime est deja une mascotte et le produit a un visage. Gagne sur l'identification, egale sur la clarte.",
       "risk": "Une grille de mascottes n'a pas de place pour les transcrits longs ni la vue par projet.",
       "comp": ".impeccable/mocks/decision/challenger-goods-catalog.webp",
@@ -109,7 +109,7 @@
         "chiffres carbone violets",
         "tampon VOID rouge"
       ],
-      "viewport": "Un portefeuille de coupons, une session par coupon avec ses champs rules (projet, agent, etat), le tampon rouge sur les sessions annulees, Jarvis en bandeau en bas.",
+      "viewport": "Un portefeuille de coupons, une session par coupon avec ses champs rules (projet, agent, etat), le tampon rouge sur les sessions annulees, l'assistant en bandeau en bas.",
       "case": "Fusionne tres bien: le cycle de vie d'une session (ouverte, fermee, archivee) est exactement celui d'un coupon, et rien ne disparait. Gagne sur la clarte, egale sur l'identification.",
       "risk": "Le vocabulaire aerien est eloigne du quotidien d'un developpeur et le fond papier refuse l'obscurite.",
       "comp": ".impeccable/mocks/decision/challenger-ticket-wallet.webp",

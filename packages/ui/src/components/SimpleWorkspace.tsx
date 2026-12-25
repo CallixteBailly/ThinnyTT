@@ -8,8 +8,8 @@ import {
   type ApprovalRequest,
   type ComputerUseStepEvent,
   type ExperienceMode,
-  type JarvisMessage,
-  type JarvisMission,
+  type AssistantMessage,
+  type AssistantMission,
   type PendingProposal,
   type ProjectRecord,
   type ResolvedLanguage,
@@ -62,13 +62,13 @@ export interface SimpleWorkspaceProps {
   projects: readonly ProjectRecord[];
   sessions: readonly UiSession[];
   approvals: readonly ApprovalRequest[];
-  missions: readonly JarvisMission[];
-  jarvisMessages: readonly JarvisMessage[];
+  missions: readonly AssistantMission[];
+  assistantMessages: readonly AssistantMessage[];
   schedules: readonly ScheduleRecord[];
   computerUseSteps: readonly ComputerUseStepEvent[];
   pendingProposal: PendingProposal | null;
   usageReport: UsageReport | null;
-  sendingJarvis: boolean;
+  sendingAssistant: boolean;
   resumingMissions: Record<string, boolean>;
   section: SimpleSection;
   selectedSessionId: string | null;
@@ -88,7 +88,7 @@ export interface SimpleWorkspaceProps {
   /** Whether the Expert is open. While it is closed, the Simple draws neither its switch nor its Expert button. */
   expertModeAvailable?: boolean;
   onToggleLanguage: (lang: UiLang) => void;
-  onSendJarvis: (text: string, source: "voice" | "text") => Promise<void>;
+  onSendAssistant: (text: string, source: "voice" | "text") => Promise<void>;
   onDecideProposal: (id: string, accepted: boolean) => Promise<void>;
   onResolveApproval: (id: string, decision: "allow" | "deny") => Promise<void>;
   onOpenSession: (sessionId: string) => void;
@@ -112,12 +112,12 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   sessions,
   approvals,
   missions,
-  jarvisMessages,
+  assistantMessages,
   schedules,
   computerUseSteps,
   pendingProposal,
   usageReport,
-  sendingJarvis,
+  sendingAssistant,
   resumingMissions,
   section,
   selectedSessionId,
@@ -133,7 +133,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   onOpenSettingsTab,
   expertModeAvailable = EXPERT_MODE_AVAILABLE,
   onToggleLanguage,
-  onSendJarvis,
+  onSendAssistant,
   onDecideProposal,
   onResolveApproval,
   onOpenSession,
@@ -223,7 +223,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
     if (section === "chat" && !selectedSessionId) {
       endRef.current?.scrollIntoView({ behavior: "auto" });
     }
-  }, [jarvisMessages.length, pendingProposal?.id, section, selectedSessionId]);
+  }, [assistantMessages.length, pendingProposal?.id, section, selectedSessionId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -256,10 +256,10 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
 
   const sendText = async (text: string, source: "voice" | "text" = "text") => {
     const clean = text.trim();
-    if (!clean || sendingJarvis) return;
+    if (!clean || sendingAssistant) return;
     setInput("");
     setVoiceError("");
-    await onSendJarvis(clean, source);
+    await onSendAssistant(clean, source);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -302,7 +302,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   // A batch of Computer Use runs: the live line wakes for it, even with no session of its own.
   // A running step older than two minutes no longer counts: the daemon is gone.
   const batchRunning = computerUseSteps.some((step) => batchStillRunning(step, Date.now()));
-  const liveActive = sendingJarvis || runningSessions.length > 0 || activeMissions.length > 0 || batchRunning;
+  const liveActive = sendingAssistant || runningSessions.length > 0 || activeMissions.length > 0 || batchRunning;
   const showSessionPage = Boolean(selectedSessionId);
 
   return (
@@ -540,7 +540,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
               </div>
               <div className="nod-chat-scroll">
                 <div className="nod-chat-column">
-                  {jarvisMessages.length === 0 ? (
+                  {assistantMessages.length === 0 ? (
                     <section className="nod-welcome">
                       <div className="nod-welcome-orb">
                         <Chibi mood={slimeState.mood} listening={listening} live size={48} />
@@ -571,7 +571,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                     </section>
                   ) : (
                     <div className="nod-thread" ref={threadRef}>
-                      {jarvisMessages.map((msg) => {
+                      {assistantMessages.map((msg) => {
                         const isUser = msg.role === "user";
                         const sessionActions = msg.actions.filter((a) => Boolean(a.sessionId));
                         // The grammar of the thread of DESIGN.md: your message is a bubble, the
@@ -699,7 +699,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                   <LiveLine
                     active={liveActive}
                     lang={lang}
-                    sending={sendingJarvis}
+                    sending={sendingAssistant}
                     runningSessions={runningSessions}
                     activeMissions={activeMissions}
                     computerUseSteps={computerUseSteps}
@@ -753,7 +753,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                       aria-label={ntr(lang, "composerMic")}
                       aria-pressed={listening}
                       title={ntr(lang, "composerMic")}
-                      disabled={sendingJarvis}
+                      disabled={sendingAssistant}
                       onClick={toggleVoice}
                     >
                       <IconMic size={16} />
@@ -770,7 +770,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                       aria-label={ntr(lang, "composerInputLabel")}
                       value={input}
                       placeholder={ntr(lang, "composerPlaceholder", { name: assistantName })}
-                      disabled={sendingJarvis}
+                      disabled={sendingAssistant}
                       onChange={(e) => {
                         setInput(e.target.value);
                         setSlashIndex(0);
@@ -782,7 +782,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                     <button
                       type="submit"
                       className="btn btn-go nod-composer-send"
-                      disabled={sendingJarvis || !input.trim()}
+                      disabled={sendingAssistant || !input.trim()}
                     >
                       <IconSend size={14} />
                       <span>{ntr(lang, "composerSend")}</span>

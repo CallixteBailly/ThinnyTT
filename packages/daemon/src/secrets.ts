@@ -1,4 +1,5 @@
 import { ASSISTANT_KEY_VAR } from "@thinnytt/shared";
+import { LEGACY_KEYCHAIN_SERVICE } from "./legacy-assistant-names";
 
 /**
  * The API key of the assistant, kept in the login Keychain of macOS. An app launched from the
@@ -19,7 +20,7 @@ export interface SecretStore {
 }
 
 /** Service and account of the Keychain item of the assistant. */
-export const KEYCHAIN_SERVICE = "thinnytt.jarvis";
+export const KEYCHAIN_SERVICE = "thinnytt.assistant";
 const KEYCHAIN_ACCOUNT = "assistant";
 
 /**
@@ -80,6 +81,12 @@ const runSecurity: CommandRunner = async (args, stdin) => {
 };
 
 export class KeychainSecretStore implements SecretStore {
+  /**
+   * The services to read, the one of today first: a key saved under the name the assistant wore
+   * before is still found, and the next save writes it under the service of today.
+   */
+  private readonly services: readonly string[];
+
   constructor(
     private readonly run: CommandRunner = runSecurity,
     private readonly service: string = KEYCHAIN_SERVICE,
@@ -88,19 +95,22 @@ export class KeychainSecretStore implements SecretStore {
     if (!/^[A-Za-z0-9._-]+$/.test(service) || !/^[A-Za-z0-9._-]+$/.test(account)) {
       throw new Error("invalid keychain entry");
     }
+    this.services = service === KEYCHAIN_SERVICE ? [service, LEGACY_KEYCHAIN_SERVICE] : [service];
   }
 
   public async get(): Promise<string | null> {
-    const { exitCode, stdout } = await this.run([
-      "find-generic-password",
-      "-s",
-      this.service,
-      "-a",
-      this.account,
-      "-w",
-    ]);
-    if (exitCode !== 0) return null;
-    return stdout.replace(/\r?\n$/, "").trim() || null;
+    for (const service of this.services) {
+      const { exitCode, stdout } = await this.run([
+        "find-generic-password",
+        "-s",
+        service,
+        "-a",
+        this.account,
+        "-w",
+      ]);
+      if (exitCode === 0) return stdout.replace(/\r?\n$/, "").trim() || null;
+    }
+    return null;
   }
 
   public async set(value: string): Promise<void> {
@@ -111,24 +121,29 @@ export class KeychainSecretStore implements SecretStore {
       ["-i"],
       `add-generic-password -U -s "${this.service}" -a "${this.account}" -w "${value}"\n`,
     );
-    // The interactive mode does not report a failed line by its exit code: the write is checked.
-    if (exitCode !== 0 || !(await this.saved())) {
+    // The interactive mode does not report a failed line by its exit code: the write is checked
+    // on the service it was written to, whatever an older entry says.
+    if (exitCode !== 0 || !(await this.existsOn(this.service))) {
       throw new Error("keychain write failed");
     }
   }
 
   public async delete(): Promise<void> {
-    await this.run(["delete-generic-password", "-s", this.service, "-a", this.account]);
+    for (const service of this.services) {
+      await this.run(["delete-generic-password", "-s", service, "-a", this.account]);
+    }
   }
 
   public async saved(): Promise<boolean> {
-    const { exitCode } = await this.run([
-      "find-generic-password",
-      "-s",
-      this.service,
-      "-a",
-      this.account,
-    ]);
+    for (const service of this.services) {
+      if (await this.existsOn(service)) return true;
+    }
+    return false;
+  }
+
+  /** Says whether an item exists for a service, without reading it. */
+  private async existsOn(service: string): Promise<boolean> {
+    const { exitCode } = await this.run(["find-generic-password", "-s", service, "-a", this.account]);
     return exitCode === 0;
   }
 }

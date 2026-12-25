@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readinessSentence } from "@thinnytt/shared";
 import { ComputerUseService } from "../src/computer-use";
-import { GUIDE_TURN_PROMPT, JarvisSupervisor } from "../src/jarvis";
+import { GUIDE_TURN_PROMPT, AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { ThinnyDatabase } from "../src/db";
 
@@ -19,9 +19,9 @@ afterEach(async () => {
   }
 });
 
-function makeJarvis(options: { computerUse?: ComputerUseService } = {}): { db: ThinnyDatabase; orchestrator: ThinnyOrchestrator; jarvis: JarvisSupervisor } {
+function makeAssistant(options: { computerUse?: ComputerUseService } = {}): { db: ThinnyDatabase; orchestrator: ThinnyOrchestrator; assistant: AssistantSupervisor } {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "deterministic", language: "fr", computerUseEnabled: true });
+  db.updateSettings({ assistantProvider: "deterministic", language: "fr", computerUseEnabled: true });
   const orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
@@ -31,57 +31,57 @@ function makeJarvis(options: { computerUse?: ComputerUseService } = {}): { db: T
     ...(options.computerUse ? { computerUse: options.computerUse } : {}),
   });
   open.push(orchestrator);
-  const jarvis = new JarvisSupervisor(orchestrator);
-  return { db, orchestrator, jarvis };
+  const assistant = new AssistantSupervisor(orchestrator);
+  return { db, orchestrator, assistant };
 }
 
 describe("the guide order of one turn", () => {
   test("a montre moi turn refuses the acting tools for that turn alone", async () => {
-    const { jarvis } = makeJarvis();
-    const pending = jarvis.handleMessage({
+    const { assistant } = makeAssistant();
+    const pending = assistant.handleMessage({
       text: "montre moi où est le bouton envoyer",
       source: "voice",
       language: "fr",
       voice: { requestId: "guide-turn-1", wakeWord: true },
     });
     // The flag of the turn is set as the request begins.
-    expect(jarvis.guideTurnActive).toBe(true);
-    const during = await jarvis.executeTool("computer_click", { x: 10, y: 20 });
+    expect(assistant.guideTurnActive).toBe(true);
+    const during = await assistant.executeTool("computer_click", { x: 10, y: 20 });
     expect(during.ok).toBe(false);
     expect(during.result).toMatchObject({ refused: true, reason: "guide_mode" });
     await pending;
-    expect(jarvis.guideTurnActive).toBe(false);
+    expect(assistant.guideTurnActive).toBe(false);
     // The next turn acts again: the refusal held for that turn alone.
-    const after = await jarvis.executeTool("computer_click", { x: 30, y: 40 });
+    const after = await assistant.executeTool("computer_click", { x: 30, y: 40 });
     expect(after.result).not.toMatchObject({ reason: "guide_mode" });
     expect(after.result).not.toMatchObject({ refused: true });
   });
 
   test("the prompt of the guide turn carries the sentence, and an ordinary turn does not", async () => {
-    const { jarvis } = makeJarvis();
-    const pending = jarvis.handleMessage({
+    const { assistant } = makeAssistant();
+    const pending = assistant.handleMessage({
       text: "montre moi où est le bouton envoyer",
       source: "voice",
       language: "fr",
       voice: { requestId: "guide-turn-2", wakeWord: true },
     });
-    expect(jarvis.buildSystemPrompt("fr", [])).toContain(GUIDE_TURN_PROMPT);
+    expect(assistant.buildSystemPrompt("fr", [])).toContain(GUIDE_TURN_PROMPT);
     await pending;
 
-    const plain = jarvis.handleMessage({
+    const plain = assistant.handleMessage({
       text: "quelle heure est-il",
       source: "voice",
       language: "fr",
       voice: { requestId: "plain-turn-1", wakeWord: true },
     });
-    expect(jarvis.guideTurnActive).toBe(false);
-    expect(jarvis.buildSystemPrompt("fr", [])).not.toContain(GUIDE_TURN_PROMPT);
+    expect(assistant.guideTurnActive).toBe(false);
+    expect(assistant.buildSystemPrompt("fr", [])).not.toContain(GUIDE_TURN_PROMPT);
     await plain;
   });
 
   test("for_me false: the order ends without a turn and the clocks count it as ignored", async () => {
-    const { jarvis, orchestrator } = makeJarvis();
-    const reply = await jarvis.handleMessage({
+    const { assistant, orchestrator } = makeAssistant();
+    const reply = await assistant.handleMessage({
       text: "je pense que oui",
       source: "voice",
       language: "fr",
@@ -95,15 +95,15 @@ describe("the guide order of one turn", () => {
   });
 
   test("for_me is not asked with the wake word or the key", async () => {
-    const { jarvis } = makeJarvis();
-    const byWake = await jarvis.handleMessage({
+    const { assistant } = makeAssistant();
+    const byWake = await assistant.handleMessage({
       text: "je pense que oui",
       source: "voice",
       language: "fr",
       voice: { requestId: "wake-1", wakeWord: true },
     });
     expect(byWake.replyText).not.toBe("Je ne crois pas que c'etait pour moi.");
-    const byKey = await jarvis.handleMessage({
+    const byKey = await assistant.handleMessage({
       text: "je pense que oui",
       source: "voice",
       language: "fr",
@@ -138,8 +138,8 @@ describe("the guide order of one turn", () => {
         };
       },
     });
-    const { jarvis } = makeJarvis({ computerUse: service });
-    const reply = await jarvis.handleMessage({ text: "ouvre Notes", source: "text", language: "fr" });
+    const { assistant } = makeAssistant({ computerUse: service });
+    const reply = await assistant.handleMessage({ text: "ouvre Notes", source: "text", language: "fr" });
     expect(reply.replyText).toContain(readinessSentence("accessibility", "fr"));
     const action = reply.actions.find((entry) => entry.tool === "open_settings");
     expect(action).toMatchObject({ tool: "open_settings", ok: true, summary: "Ouvrir Réglages", target: "accessibility" });

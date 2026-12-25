@@ -15,7 +15,7 @@ static NSArray<NSArray<NSString *> *> *Greetings(void) {
 // How many words at the end of a transcript are looked at. A standby transcript grows for as
 // long as the request lives, so only its tail can hold the phrase being said.
 static const NSInteger TAIL_WORDS = 10;
-// Words allowed between the greeting and the name ("hello euh Jarvis").
+// Words allowed between the greeting and the name ("hello euh Thinny").
 static const NSInteger FILLER_WORDS = 1;
 // Stray words allowed before the phrase when it is stripped from an order.
 static const NSInteger LEAD_WORDS = 2;
@@ -169,8 +169,8 @@ static NSInteger NameAt(NSArray<NSString *> *words, NSInteger index, NSArray<NSS
             return span;
         }
     }
-    // Two words of the name heard as one ("misterbean"), or one heard as two ("jar vis"): the
-    // first piece has to open the name, so that "b jarvis" is not taken for a cut "jarvis".
+    // Two words of the name heard as one ("misterbean"), or one heard as two ("thin ny"): the
+    // first piece has to open the name, so that "b thinny" is not taken for a cut "thinny".
     if (span == 2 && index < count) {
         if (WordAlike(words[index], [nameWords componentsJoinedByString:@""])) {
             return 1;

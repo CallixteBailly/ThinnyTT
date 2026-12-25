@@ -55,7 +55,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.z.ai",
     path: "/api/paas/v4/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["ZAI_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["ZAI_API_KEY", "THINNY_LLM_API_KEY"],
   },
   "zai-coding-plan": {
     id: "zai-coding-plan",
@@ -63,7 +63,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.z.ai",
     path: "/api/coding/paas/v4/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["ZAI_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["ZAI_API_KEY", "THINNY_LLM_API_KEY"],
   },
   openrouter: {
     id: "openrouter",
@@ -71,7 +71,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "openrouter.ai",
     path: "/api/v1/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["OPENROUTER_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["OPENROUTER_API_KEY", "THINNY_LLM_API_KEY"],
   },
   mistral: {
     id: "mistral",
@@ -79,7 +79,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.mistral.ai",
     path: "/v1/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["MISTRAL_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["MISTRAL_API_KEY", "THINNY_LLM_API_KEY"],
   },
   groq: {
     id: "groq",
@@ -87,7 +87,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.groq.com",
     path: "/openai/v1/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["GROQ_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["GROQ_API_KEY", "THINNY_LLM_API_KEY"],
   },
   deepseek: {
     id: "deepseek",
@@ -95,7 +95,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.deepseek.com",
     path: "/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["DEEPSEEK_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["DEEPSEEK_API_KEY", "THINNY_LLM_API_KEY"],
   },
   together: {
     id: "together",
@@ -103,7 +103,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.together.xyz",
     path: "/v1/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["TOGETHER_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["TOGETHER_API_KEY", "THINNY_LLM_API_KEY"],
   },
   xai: {
     id: "xai",
@@ -111,7 +111,7 @@ export const LLM_PROVIDERS: Readonly<
     host: "api.x.ai",
     path: "/v1/chat/completions",
     apiStyle: "openai-chat",
-    keyEnvVars: ["XAI_API_KEY", "JARVIS_LLM_API_KEY"],
+    keyEnvVars: ["XAI_API_KEY", "THINNY_LLM_API_KEY"],
   },
 };
 

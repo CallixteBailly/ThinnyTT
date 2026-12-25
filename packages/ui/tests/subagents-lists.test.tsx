@@ -72,7 +72,7 @@ describe("the lists and the subagents", () => {
           approvals: [],
           diffBySession: {},
           retryingSessions: {},
-          sendingJarvis: false,
+          sendingAssistant: false,
           lang: "fr",
           experienceMode: "expert",
           onSelectProject: () => undefined,
@@ -85,7 +85,7 @@ describe("the lists and the subagents", () => {
           onResolveApproval: () => undefined,
           onOpenNewSession: () => undefined,
           onSelectSettings: () => undefined,
-          onSubmitJarvis: () => undefined,
+          onSubmitAssistant: () => undefined,
           onDiscoverSessions: () => undefined,
           searchQuery: "titre",
           searchResults: [

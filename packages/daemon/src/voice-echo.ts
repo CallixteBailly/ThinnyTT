@@ -1,7 +1,7 @@
 /**
- * What Jarvis just said aloud. After a reply the microphone stays open for a follow-up, and the
- * speakers send the reply back: a sentence heard again that repeats what was just said is Jarvis's
- * own voice, not an order. On 2026-12-04 that echo started six agent sessions in a row.
+ * What the assistant just said aloud. After a reply the microphone stays open for a follow-up, and
+ * the speakers send the reply back: a sentence heard again that repeats what was just said is the
+ * assistant's own voice, not an order. On 2026-12-04 that echo started six agent sessions in a row.
  */
 
 /** Shortest run of characters, accents and punctuation aside, that marks a sentence as an echo. */
@@ -73,7 +73,7 @@ export class SpokenReplies {
     return best;
   }
 
-  /** True when `heard` repeats a sentence Jarvis said aloud and may still be speaking. */
+  /** True when `heard` repeats a sentence the assistant said aloud and may still be speaking. */
   echoes(heard: string, now: number = this.now()): boolean {
     return this.echoedRun(heard, now) >= ECHO_MIN_RUN;
   }

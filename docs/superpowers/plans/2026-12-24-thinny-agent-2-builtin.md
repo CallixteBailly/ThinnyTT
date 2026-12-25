@@ -4,7 +4,7 @@
 
 **Goal:** An agent that runs inside the daemon (`agentType: "thinny"`), reads and edits files, searches, runs commands, compacts its context, asks before it leaves the folder of the project, and works with no other coding tool installed.
 
-**Architecture:** One more adapter on the contract of a turn, so sessions, scheduled tasks, goals, approvals and the pages of the console work unchanged. Its parts live in `packages/daemon/src/thinny-agent/`: a loop over the client of models that Jarvis already uses, seven tools of its own, a pure classifier of commands, an append-only transcript by session, and its own compaction. Its model is the route of the chat of the assistant.
+**Architecture:** One more adapter on the contract of a turn, so sessions, scheduled tasks, goals, approvals and the pages of the console work unchanged. Its parts live in `packages/daemon/src/thinny-agent/`: a loop over the client of models that the assistant already uses, seven tools of its own, a pure classifier of commands, an append-only transcript by session, and its own compaction. Its model is the route of the chat of the assistant.
 
 **Tech Stack:** Bun 1.2+, TypeScript strict, `bun:test`, Node's `fs`, `child_process`; React for the three controls of the console.
 
@@ -97,7 +97,7 @@ Expected: 0 error.
 
 **Files:**
 - Create: `packages/daemon/src/thinny-agent/types.ts`
-- Modify: `packages/daemon/src/jarvis.ts` (a public method beside `chatRoute`, 3568)
+- Modify: `packages/daemon/src/assistant.ts` (a public method beside `chatRoute`, 3568)
 - Modify: `packages/daemon/src/server.ts` (`GET /api/models`)
 - Test: `packages/daemon/tests/thinny-model-route.test.ts` (new)
 
@@ -105,7 +105,7 @@ Expected: 0 error.
 - Produces:
   - `interface AgentModelRoute { providerId: string; apiKey: string; baseUrl?: string; model: string; label: string }`
   - `interface AgentModelClient { chat(request: LlmChatRequest): Promise<LlmChatResult> }`
-  - `JarvisSupervisor.chatModelRoute(): Promise<AgentModelRoute | null>`
+  - `AssistantSupervisor.chatModelRoute(): Promise<AgentModelRoute | null>`
   - In a new file `packages/daemon/src/thinny-agent/model-route.ts`: `STRONG_MODELS: Readonly<Record<string, string>>` (`anthropic: "claude-sonnet-4-6"`, `openai: "gpt-5.4"`, `google: "gemini-2.5-pro"`, `deepseek: "deepseek-reasoner"`, `mistral: "mistral-large-latest"`, `groq: "moonshotai/kimi-k2-instruct"`, `openrouter: "anthropic/claude-sonnet-4.6"`, `xai: "grok-4"`, `zai: "glm-5.4"`, `zai-coding-plan: "glm-5.4"`) and `builtinModel(route: AgentModelRoute, thinnyModel: string, sessionModel = ""): string`: the model the session asks for when it names one, else `thinnyModel` when it is not blank, else the strong model of the provider, else the model of the route. The chat of the assistant takes a light model made for the voice (`glm-5.3-flash` on this machine): the agent does not follow it there.
   - `GET /api/models` gives `agents.thinny` = `[builtinModel(route, settings.thinnyModel)]` (nothing when there is no route).
 
@@ -123,9 +123,9 @@ describe("the route of the model of the built-in agent", () => {
     try {
       const store = new MemoryByokKeyStore();
       await store.set("deepseek", "test-key-not-a-secret");
-      server.jarvis.setByokKeysForTest(store);
+      server.assistant.setByokKeysForTest(store);
       await server.db.updateSettings({ byokEnabled: true, byokDeep: { providerId: "deepseek", model: "deepseek-reasoner" } });
-      const route = await server.jarvis.chatModelRoute();
+      const route = await server.assistant.chatModelRoute();
       expect(route).toEqual({ providerId: "deepseek", apiKey: "test-key-not-a-secret", model: "deepseek-reasoner", label: "deepseek / deepseek-reasoner" });
     } finally {
       await server.stop();
@@ -135,11 +135,11 @@ describe("the route of the model of the built-in agent", () => {
   test("the chat route of the settings otherwise, and null when none is configured", async () => {
     const server = await startQuietServer({ ownAssistant: true });
     try {
-      expect(await server.jarvis.chatModelRoute()).toBeNull();
-      await server.db.updateSettings({ jarvisProvider: "auto", jarvisModel: "glm-5.3-flash" });
+      expect(await server.assistant.chatModelRoute()).toBeNull();
+      await server.db.updateSettings({ assistantProvider: "auto", assistantModel: "glm-5.3-flash" });
       process.env.THINNY_ASSISTANT_KEY = "test-key-not-a-secret";
       try {
-        expect(await server.jarvis.chatModelRoute()).toEqual({ providerId: "zai-coding-plan", apiKey: "test-key-not-a-secret", model: "glm-5.3-flash", label: "zai-coding-plan / glm-5.3-flash" });
+        expect(await server.assistant.chatModelRoute()).toEqual({ providerId: "zai-coding-plan", apiKey: "test-key-not-a-secret", model: "glm-5.3-flash", label: "zai-coding-plan / glm-5.3-flash" });
       } finally {
         delete process.env.THINNY_ASSISTANT_KEY;
       }
@@ -158,7 +158,7 @@ describe("the route of the model of the built-in agent", () => {
 });
 ```
 
-Read `startQuietServer`, `JarvisSupervisor` and `byok.ts` for how the keys are injected into the assistant (`this.byokKeys`): add the smallest public seam the test needs (a setter named for tests, or an option of the constructor), and nothing more. The chat route reads `process.env` and the home through `homedir()`: read `chatRoute` and `pickCompatProviderId`, and make the test hold whatever they read (the variables of the environment are set and removed by the test itself).
+Read `startQuietServer`, `AssistantSupervisor` and `byok.ts` for how the keys are injected into the assistant (`this.byokKeys`): add the smallest public seam the test needs (a setter named for tests, or an option of the constructor), and nothing more. The chat route reads `process.env` and the home through `homedir()`: read `chatRoute` and `pickCompatProviderId`, and make the test hold whatever they read (the variables of the environment are set and removed by the test itself).
 
 - [ ] **Step 2: Run it and see it fail**
 
@@ -183,13 +183,13 @@ export interface AgentModelRoute {
   label: string;
 }
 
-/** The client of models the loop talks to: the one of Jarvis, or one written by a test. */
+/** The client of models the loop talks to: the one of the assistant, or one written by a test. */
 export interface AgentModelClient {
   chat(request: LlmChatRequest): Promise<LlmChatResult>;
 }
 ```
 
-In `jarvis.ts`, beside `chatRoute`:
+In `assistant.ts`, beside `chatRoute`:
 
 ```ts
   /**
@@ -716,7 +716,7 @@ The order of a turn:
 | `readSessionOpening(id)` after a turn | `{ text: the order, parentTitle: null }`; null for an unknown id |
 | the model chosen | `getSettings` gives `thinnyModel: "a"`, the turn asks `"b"`: the request carries `"b"`; the turn asks `""`: `"a"`; `thinnyModel` empty and the turn asks `""`: the strong model of the provider of the route (`builtinModel(route, "")`) |
 | the tools given | the request of the first step carries `read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `glob`, `bash`, and not `bash` when `deniedTools: ["bash"]` |
-| `startQuietServer` with its own assistant: `GET /api/agents` | holds an entry `thinny` with `reason: "no-model"`; after `THINNY_ASSISTANT_KEY` is set and `jarvisProvider` is `openai-compatible`, `installed: true` and `reason: null` |
+| `startQuietServer` with its own assistant: `GET /api/agents` | holds an entry `thinny` with `reason: "no-model"`; after `THINNY_ASSISTANT_KEY` is set and `assistantProvider` is `openai-compatible`, `installed: true` and `reason: null` |
 | `GET /api/models` with that key | `agents.thinny` holds the model of the settings |
 
 - [ ] **Step 2: Run it and see it fail**

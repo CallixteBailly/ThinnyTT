@@ -405,7 +405,7 @@ describe("the column of the settings", () => {
   });
 
   test("renders the whole page with the keys in it, and never a key", () => {
-    const bag = makeBag({ jarvisProvider: "anthropic" });
+    const bag = makeBag({ assistantProvider: "anthropic" });
     const el: ReactElement = createElement(SettingsPanel, {
       settings: bag.settings,
       agents: [],

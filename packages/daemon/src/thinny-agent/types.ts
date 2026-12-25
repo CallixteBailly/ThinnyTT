@@ -72,7 +72,7 @@ export interface AgentModelRoute {
   label: string;
 }
 
-/** The client of models the loop talks to: the one of Jarvis, or one written by a test. */
+/** The client of models the loop talks to: the one of the assistant, or one written by a test. */
 export interface AgentModelClient {
   chat(request: LlmChatRequest): Promise<LlmChatResult>;
 }

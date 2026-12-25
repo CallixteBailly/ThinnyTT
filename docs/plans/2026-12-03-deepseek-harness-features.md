@@ -34,7 +34,7 @@ dsh est un harness complet: il fait tourner son propre modèle, ses outils, son 
 | `approval` | Déjà présent (cartes d'approbation, hooks Claude, permission ACP) | existant |
 | `jobs` | Déjà présent sous forme de sessions en arrière-plan (état en direct, annulation) | existant |
 | `worktrees`, `workspace` | Déjà présent (`useWorktree`, projets) | existant |
-| `subagent` (arbre d'activation), `agent-team`, `workflow` | Partiellement présent (missions Jarvis, cartes "Agent invoqué"); le DAG d'équipe n'est pas porté | F1 pour la liste |
+| `subagent` (arbre d'activation), `agent-team`, `workflow` | Partiellement présent (missions de l'assistant, cartes "Agent invoqué"); le DAG d'équipe n'est pas porté | F1 pour la liste |
 | `voice-input`, `read-aloud`, `computer-use` | Déjà présent (voix native, assistant de Computer Use) | existant |
 | `credentials` | Déjà respecté (clés lues dans l'environnement uniquement) | existant |
 | `compaction`, `system-prompt`, `slots`, `scope`, `core`, `llm-streaming` | Écarté: internes de la boucle de modèle, l'agent piloté les possède déjà | non porté |
@@ -42,7 +42,7 @@ dsh est un harness complet: il fait tourner son propre modèle, ses outils, son 
 | `tools`, `shell`, `filesystem`, `subprocess`, `terminal`, `lsp`, `ptc-runtime` | Écarté: ce sont les outils du harness, fournis ici par les agents pilotés | non porté |
 | `mcp` | Écarté dans cette passe: l'inventaire exigerait de lire des fichiers de configuration qui contiennent des clés en clair | non porté |
 | `extensions`, boot, `storage`, `persistence`, `typert`, `settings` | Écarté: architecture propre à dsh; les adaptateurs et la commande ACP couvrent l'extensibilité de ThinnyTT | non porté |
-| `webhook`, `im`, `ssh`, `forge`, `liveshare`, `account`, `office-kit`, `browser-use`, `attachment`, `translation`, `feedback`, `session-title`, `session-reference` | Écarté dans cette passe: sans objet pour un poste local seul, ou déjà couvert (le fil Jarvis tient lieu de messagerie) | non porté |
+| `webhook`, `im`, `ssh`, `forge`, `liveshare`, `account`, `office-kit`, `browser-use`, `attachment`, `translation`, `feedback`, `session-title`, `session-reference` | Écarté dans cette passe: sans objet pour un poste local seul, ou déjà couvert (le fil de l'assistant tient lieu de messagerie) | non porté |
 
 ## 4. Périmètre retenu
 

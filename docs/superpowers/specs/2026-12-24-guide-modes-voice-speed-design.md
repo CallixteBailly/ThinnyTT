@@ -27,7 +27,7 @@ by his standing rule, and each decision below says where it lives so it can be c
 - The hotkey Option+Space is a click (`HotkeyManager.m`, Carbon, key pressed only): no hold exists.
 - The end of a request is energy only: an RMS threshold, a timer every 0.15 s, a commit after 1.8 s of
   silence (`VoiceController.m`). With a cloud key the whole recording goes once to
-  `/api/voice/transcribe`, then the text to `/api/jarvis/message`. The partial transcripts of Apple are
+  `/api/voice/transcribe`, then the text to `/api/assistant/message`. The partial transcripts of Apple are
   shown and never matched. `voice.ts` has no timeout.
 - A click by element finds the element through Accessibility, then brings the app to the front and
   simulates a mouse move and a click at its center (`macos/ThinnyCUA/main.m`, `performClickAtPoint`).
@@ -94,7 +94,7 @@ hotkey, the argument of the commit), `AppDelegate.m` (`handleVoiceToggle`).
 
 Where: `VoiceController.m` (the hook on partial results, the request id), `DaemonBridge.m`
 (`sendVoicePartial:`), `server.ts` (the socket message), `packages/daemon/src/voice-shortcuts-live.ts`
-(the grace, pure), `jarvis.ts` (`considerVoicePartial`), `packages/shared/src/local-commands.ts`.
+(the grace, pure), `assistant.ts` (`considerVoicePartial`), `packages/shared/src/local-commands.ts`.
 
 ### D3. What each request carries
 
@@ -103,7 +103,7 @@ The shell creates `requestId` at the first sample and sends, with each partial a
 the request), `startedBy` (`hotkey_tap`, `hotkey_hold`, `wake_word`, `always_on`), `stt` (`local` or
 `cloud`), `wakeWord` (boolean). All optional on the wire: an older shell is still served.
 
-Where: `packages/shared/src/index.ts` (`VoiceRequestMeta`), `/api/jarvis/message`, `DaemonBridge.m`.
+Where: `packages/shared/src/index.ts` (`VoiceRequestMeta`), `/api/assistant/message`, `DaemonBridge.m`.
 
 ### D4. Six clocks, and the time of the transcript beside them
 
@@ -131,7 +131,7 @@ In ms since the end of speech, one JSONL file per request, `~/.thinnytt/runs/voi
 - A failure of the recorder (folder missing, disk full) never fails a request.
 
 Where: `packages/daemon/src/voice-clocks.ts` (recorder, summary, percentiles, retention), the hooks in
-`server.ts`, `jarvis.ts`, `local-commands-runner.ts`, `computer-use.ts` (action, pointer);
+`server.ts`, `assistant.ts`, `local-commands-runner.ts`, `computer-use.ts` (action, pointer);
 `VoiceController.m`, `DaemonBridge.m`.
 
 ### D5. The replay table
@@ -191,8 +191,8 @@ Where: `packages/daemon/src/readiness.ts`, `server.ts`, `orchestrator.ts` (wirin
   `Privacy_ScreenCapture`, `Privacy_Microphone`, `Privacy_SpeechRecognition`.
 - The model receives the same fact in English with the name of the page.
 
-Where: `readiness.ts`, `jarvis.ts`, `computer-use.ts` (the error of the helper),
-`packages/ui/src/components/JarvisThread.tsx`, `api.ts` (`openExternalUrl`).
+Where: `readiness.ts`, `assistant.ts`, `computer-use.ts` (the error of the helper),
+`packages/ui/src/components/AssistantThread.tsx`, `api.ts` (`openExternalUrl`).
 
 ### D9. Where the readiness shows
 
@@ -218,7 +218,7 @@ Where: `packages/ui/src/components/settings/ReadinessPane.tsx`, `SettingsPanel.t
   an opening says what it would open; a wait runs (it changes nothing).
 - The setting `computerUseMode` (default `live`) is changed in Settings > Mac, on the live line, by the
   voice (`mode_guide`, `mode_dry_run`, `mode_live`, which run in every mode: they are the way out) and by
-  `PATCH /api/settings`. Jarvis has no tool to change it: a mode is the word of the owner.
+  `PATCH /api/settings`. The assistant has no tool to change it: a mode is the word of the owner.
 - A spoken shortcut that acts is refused in `guide`, with one spoken sentence.
 
 Where: `packages/shared/src/index.ts`, `computer-use.ts` (`executeAction`, `executeBatch`),
@@ -257,9 +257,9 @@ Where: `packages/shared/src/index.ts`, `computer-use-tools.ts`, `computer-use.ts
 
 A voice order that begins, after `normalizeSpokenOrder`, with one of `GUIDE_ORDER_PREFIXES` ("montre
 moi", "show me", "ou est", "ou se trouve", "where is", "how do i") runs that turn in guide even in
-`live`: Jarvis is told to guide, and the acting tools are refused for that turn alone.
+`live`: The assistant is told to guide, and the acting tools are refused for that turn alone.
 
-Where: `packages/shared/src/local-commands.ts` (`isGuideOrder`), `jarvis.ts`.
+Where: `packages/shared/src/local-commands.ts` (`isGuideOrder`), `assistant.ts`.
 
 ### D14. The ink window
 
@@ -317,7 +317,7 @@ Where: `packages/daemon/src/decider.ts`, `packages/shared/src/index.ts` (`Decide
 - `for_me`: only for a request that began without the wake word and without the key. False drops the
   order: no turn, a count on the table of latency.
 
-Where: `decider.ts`, `computer-use.ts` (`executeBatch`, `executeAction`), `jarvis.ts` (`executeTool`,
+Where: `decider.ts`, `computer-use.ts` (`executeBatch`, `executeAction`), `assistant.ts` (`executeTool`,
 `handleMessage`), the existing proposal of the approval card.
 
 ### D17. What the decider costs

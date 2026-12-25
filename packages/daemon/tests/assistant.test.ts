@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type JarvisProvider, type JarvisReplyDelta, type ServerEvent } from "@thinnytt/shared";
+import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type AssistantProvider, type AssistantReplyDelta, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor, answerNameQuestion, detectLanguage } from "../src/jarvis";
+import { AssistantSupervisor, answerNameQuestion, detectLanguage } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { CLOSING_NOTE } from "../src/task-recap";
 
@@ -73,7 +73,7 @@ afterEach(async () => {
   }
 });
 
-describe("JarvisSupervisor", () => {
+describe("AssistantSupervisor", () => {
   test("detects French and English accurately", () => {
     expect(detectLanguage("Lance Claude Code sur ThinnyTT pour ajouter les tests", "auto")).toBe("fr");
     expect(detectLanguage("Start Claude on ThinnyTT to fix the login test", "auto")).toBe("en");
@@ -83,21 +83,21 @@ describe("JarvisSupervisor", () => {
 
   test("answers a question about its name with the setting, in both languages, and thinks under that name", async () => {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "auto" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "auto" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
       adapters: { claude: new MockAdapter("claude"), hermes: new MockAdapter("hermes") },
     });
     await orchestrator.init();
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const thinkingSubtitles: string[] = [];
     orchestrator.onEvent((ev: ServerEvent) => {
       if (ev.type === "slime.state" && ev.payload.mood === "thinking") thinkingSubtitles.push(ev.payload.subtitle);
     });
 
-    const byDefault = await jarvis.handleMessage({ text: "Comment tu t'appelles ?", source: "voice", language: "fr" });
-    expect(byDefault.replyText).toBe("Je m'appelle Jarvis, l'assistant de ThinnyTT.");
+    const byDefault = await assistant.handleMessage({ text: "Comment tu t'appelles ?", source: "voice", language: "fr" });
+    expect(byDefault.replyText).toBe("Je m'appelle Thinny, l'assistant de ThinnyTT.");
     expect(byDefault.speechText).toBe(byDefault.replyText);
     expect(byDefault.actions).toEqual([]);
 
@@ -105,23 +105,23 @@ describe("JarvisSupervisor", () => {
     db.updateSettings({ assistantName: "  R2;D2  " });
     expect(db.getSettings().assistantName).toBe("R2 D2");
 
-    const renamed = await jarvis.handleMessage({ text: "what is your name?", source: "text", language: "en" });
+    const renamed = await assistant.handleMessage({ text: "what is your name?", source: "text", language: "en" });
     expect(renamed.replyText).toBe("I am R2 D2, the ThinnyTT assistant.");
-    expect(thinkingSubtitles).toEqual(["Jarvis reflechit...", "R2 D2 thinking..."]);
+    expect(thinkingSubtitles).toEqual(["Thinny reflechit...", "R2 D2 thinking..."]);
   });
 
   test("leaves a text that only looks like a question about the name to the other routes", () => {
-    expect(answerNameQuestion("quel est le nom du projet ThinnyTT", "fr", "Jarvis")).toBeNull();
-    expect(answerNameQuestion("renomme Jarvis dans les reglages", "fr", "Jarvis")).toBeNull();
-    expect(answerNameQuestion("What is the status?", "en", "Jarvis")).toBeNull();
+    expect(answerNameQuestion("quel est le nom du projet ThinnyTT", "fr", "Thinny")).toBeNull();
+    expect(answerNameQuestion("renomme Thinny dans les reglages", "fr", "Thinny")).toBeNull();
+    expect(answerNameQuestion("What is the status?", "en", "Thinny")).toBeNull();
     expect(answerNameQuestion("Quel est ton nom ?", "fr", "Zoé")).toBe("Je m'appelle Zoé, l'assistant de ThinnyTT.");
     expect(answerNameQuestion("tu t'appelles comment", "fr", "Zoé")).toBe("Je m'appelle Zoé, l'assistant de ThinnyTT.");
     expect(answerNameQuestion("Who are you?", "en", "Zoé")).toBe("I am Zoé, the ThinnyTT assistant.");
   });
 
-  test("handles FR and EN voice commands with dual text+speech output and jarvis.speak events", async () => {
+  test("handles FR and EN voice commands with dual text+speech output and assistant.speak events", async () => {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "auto" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "auto" });
 
     const claudeMock = new MockAdapter("claude");
     const hermesMock = new MockAdapter("hermes");
@@ -133,10 +133,10 @@ describe("JarvisSupervisor", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const speakEvents: Array<{ speakId: string; messageId: string; speechText: string; language: string }> = [];
     orchestrator.onEvent((ev: ServerEvent) => {
-      if (ev.type === "jarvis.speak") {
+      if (ev.type === "assistant.speak") {
         speakEvents.push({
           speakId: ev.payload.speakId,
           messageId: ev.payload.messageId,
@@ -147,7 +147,7 @@ describe("JarvisSupervisor", () => {
     });
 
     // FR launch command
-    const frReply = await jarvis.handleMessage({
+    const frReply = await assistant.handleMessage({
       text: "Lance Claude Code sur ThinnyTT pour ajouter les tests unitaires",
       source: "voice",
       language: "fr",
@@ -170,7 +170,7 @@ describe("JarvisSupervisor", () => {
     expect(claudeMock.calls[0]!.prompt).toContain("tests unitaires");
 
     // EN status command
-    const enStatus = await jarvis.handleMessage({
+    const enStatus = await assistant.handleMessage({
       text: "What is running right now?",
       source: "voice",
       language: "en",
@@ -179,7 +179,7 @@ describe("JarvisSupervisor", () => {
     expect(enStatus.replyText).toContain("open session");
     expect(enStatus.speechText).toContain("open");
 
-    // Approval command via Jarvis
+    // Approval command via the assistant
     const session = orchestrator.listSessions()[0]!;
     const { approval, decisionPromise } = orchestrator.createApproval({
       sessionId: session.id,
@@ -189,7 +189,7 @@ describe("JarvisSupervisor", () => {
     });
     expect(approval.status).toBe("pending");
 
-    const approveReply = await jarvis.handleMessage({
+    const approveReply = await assistant.handleMessage({
       text: "Valide",
       source: "voice",
       language: "fr",
@@ -197,8 +197,8 @@ describe("JarvisSupervisor", () => {
     expect(approveReply.actions[0]?.ok).toBe(true);
     expect(await decisionPromise).toBe("allow");
 
-    // Close and archive via Jarvis
-    const closeReply = await jarvis.handleMessage({
+    // Close and archive via the assistant
+    const closeReply = await assistant.handleMessage({
       text: `Close session ${session.title}`,
       source: "text",
       language: "en",
@@ -206,7 +206,7 @@ describe("JarvisSupervisor", () => {
     expect(closeReply.actions[0]?.ok).toBe(true);
     expect(orchestrator.db.getSession(session.id)?.closedAt).not.toBeNull();
 
-    const archiveReply = await jarvis.handleMessage({
+    const archiveReply = await assistant.handleMessage({
       text: `Archive la session ${session.title}`,
       source: "text",
       language: "fr",
@@ -218,9 +218,9 @@ describe("JarvisSupervisor", () => {
   test("executes multi-step autonomous mission with retry and succeeds after transient failure", async () => {
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "deterministic",
-      jarvisAutonomousEnabled: true,
-      jarvisMaxRetries: 2,
+      assistantProvider: "deterministic",
+      assistantAutonomousEnabled: true,
+      assistantMaxRetries: 2,
       language: "en",
     });
 
@@ -253,22 +253,22 @@ describe("JarvisSupervisor", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "Backend", path: "/tmp/backend", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const speakEvents: string[] = [];
     orchestrator.onEvent((ev) => {
-      if (ev.type === "jarvis.speak") {
+      if (ev.type === "assistant.speak") {
         speakEvents.push(ev.payload.speechText);
       }
     });
 
-    const reply = await jarvis.handleMessage({
+    const reply = await assistant.handleMessage({
       text: "Autonomous mission: run claude tests on Backend then ask hermes to summarize Backend changes",
       source: "text",
       language: "en",
     });
     expect(reply.missionId).not.toBeNull();
 
-    const missionDone = await jarvis.waitForMission(reply.missionId!)!;
+    const missionDone = await assistant.waitForMission(reply.missionId!)!;
     expect(missionDone.status).toBe("completed");
     expect(missionDone.steps.length).toBe(2);
     expect(missionDone.steps[0]!.attempts).toBe(2);
@@ -291,9 +291,9 @@ describe("JarvisSupervisor", () => {
   test("escalates autonomous mission to waiting_human when retries are exhausted", async () => {
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "deterministic",
-      jarvisAutonomousEnabled: true,
-      jarvisMaxRetries: 1,
+      assistantProvider: "deterministic",
+      assistantAutonomousEnabled: true,
+      assistantMaxRetries: 1,
       language: "fr",
     });
 
@@ -313,27 +313,27 @@ describe("JarvisSupervisor", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "WebApp", path: "/tmp/webapp", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
-    const reply = await jarvis.handleMessage({
+    const assistant = new AssistantSupervisor(orchestrator);
+    const reply = await assistant.handleMessage({
       text: "Mission autonome : corriger la compilation de WebApp",
       source: "voice",
       language: "fr",
     });
     expect(reply.missionId).not.toBeNull();
 
-    const missionDone = await jarvis.waitForMission(reply.missionId!)!;
+    const missionDone = await assistant.waitForMission(reply.missionId!)!;
     expect(missionDone.status).toBe("waiting_human");
     expect(missionDone.steps[0]!.status).toBe("failed");
     expect(missionDone.steps[0]!.attempts).toBe(2); // initial + 1 retry
     expect(missionDone.summary).toContain("Intervention requise");
   });
 
-  test("emits exactly one jarvis.speak event per handleMessage with matching unique speakId and includes speakId on autonomous mission narrations", async () => {
+  test("emits exactly one assistant.speak event per handleMessage with matching unique speakId and includes speakId on autonomous mission narrations", async () => {
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "deterministic",
-      jarvisAutonomousEnabled: true,
-      jarvisMaxRetries: 0,
+      assistantProvider: "deterministic",
+      assistantAutonomousEnabled: true,
+      assistantMaxRetries: 0,
       language: "en",
       ttsEnabled: true,
       autoSpeakReplies: true,
@@ -348,10 +348,10 @@ describe("JarvisSupervisor", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt-speak", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const speakEvents: Array<{ speakId: string; messageId: string; speechText: string }> = [];
     orchestrator.onEvent((ev: ServerEvent) => {
-      if (ev.type === "jarvis.speak") {
+      if (ev.type === "assistant.speak") {
         speakEvents.push({
           speakId: ev.payload.speakId,
           messageId: ev.payload.messageId,
@@ -360,7 +360,7 @@ describe("JarvisSupervisor", () => {
       }
     });
 
-    const first = await jarvis.handleMessage({
+    const first = await assistant.handleMessage({
       text: "Status",
       source: "voice",
       language: "en",
@@ -371,7 +371,7 @@ describe("JarvisSupervisor", () => {
     expect(speakEvents[0]!.speakId).toBe(first.speakId);
     expect(speakEvents[0]!.messageId).toBe(first.message.id);
 
-    const second = await jarvis.handleMessage({
+    const second = await assistant.handleMessage({
       text: "Autonomous mission: run claude tests on ThinnyTT",
       source: "text",
       language: "en",
@@ -381,7 +381,7 @@ describe("JarvisSupervisor", () => {
     // Exactly one speak event for the start reply (plus completion narration once mission ends)
     expect(speakEvents[1]!.speakId).toBe(second.speakId);
 
-    const done = await jarvis.waitForMission(second.missionId!)!;
+    const done = await assistant.waitForMission(second.missionId!)!;
     expect(done.status).toBe("completed");
     // Total: 1 for status, 1 for mission start, 1 for mission completion
     expect(speakEvents.length).toBe(3);
@@ -395,7 +395,7 @@ describe("JarvisSupervisor", () => {
 
   test("does not take its own spoken reply for an order when the microphone sends it back", async () => {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "fr", ttsEnabled: true, autoSpeakReplies: true, defaultAgent: "claude" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "fr", ttsEnabled: true, autoSpeakReplies: true, defaultAgent: "claude" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
@@ -404,15 +404,15 @@ describe("JarvisSupervisor", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "runtime", path: "/tmp/thinny-runtime", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     const spoken: string[] = [];
     orchestrator.onEvent((ev: ServerEvent) => {
-      if (ev.type === "jarvis.speak") spoken.push(ev.payload.speechText);
+      if (ev.type === "assistant.speak") spoken.push(ev.payload.speechText);
     });
 
     // What happened on 2026-12-04 at 21:48: an order nobody recognises. It is now proposed as a
-    // mission, and Jarvis asks: nothing runs before a yes.
-    const first = await jarvis.handleMessage({ text: "Dis-moi quel projet ou quel agent lancé", source: "voice" });
+    // mission, and the assistant asks: nothing runs before a yes.
+    const first = await assistant.handleMessage({ text: "Dis-moi quel projet ou quel agent lancé", source: "voice" });
     expect(first.speechText).toBe(
       "Je peux lancer une mission pour : Dis-moi quel projet ou quel agent lancé. Dis « oui » pour confirmer.",
     );
@@ -422,7 +422,7 @@ describe("JarvisSupervisor", () => {
     const spokenBefore = spoken.length;
 
     // The speakers send the question back: nothing is launched and nothing is answered aloud.
-    const echo = await jarvis.handleMessage({
+    const echo = await assistant.handleMessage({
       text: "Je peux lancer une mission pour : dis-moi quel projet ou quel agent lancé, dis oui pour confirmer",
       source: "voice",
     });
@@ -431,30 +431,30 @@ describe("JarvisSupervisor", () => {
     expect(echo.speechText).toBe("");
     expect(echo.missionId).toBeNull();
     // The thread says what was heard and why nothing happened.
-    expect(db.listJarvisMessages().some((message) => message.role === "jarvis" && message.text.includes("micro"))).toBe(true);
+    expect(db.listAssistantMessages().some((message) => message.role === "assistant" && message.text.includes("micro"))).toBe(true);
 
     // Typed on purpose, the same words are a message like any other.
-    const typed = await jarvis.handleMessage({
+    const typed = await assistant.handleMessage({
       text: "Je peux lancer une mission pour : dis-moi quel projet ou quel agent lancé, dis oui pour confirmer",
       source: "text",
     });
     expect(typed.speechText).not.toBe("");
 
     // The echo took nothing away: the yes of the user still starts what was proposed last.
-    const yes = await jarvis.handleMessage({ text: "oui", source: "voice" });
+    const yes = await assistant.handleMessage({ text: "oui", source: "voice" });
     expect(yes.speechText).toContain("Mission lancee en 1 etape");
-    expect((await jarvis.waitForMission(yes.missionId!))!.status).toBe("completed");
+    expect((await assistant.waitForMission(yes.missionId!))!.status).toBe("completed");
   });
 });
 
-describe("JarvisSupervisor and the key of its model", () => {
+describe("AssistantSupervisor and the key of its model", () => {
   const KEY_VARS = [
-    "JARVIS_LLM_API_KEY",
+    "THINNY_LLM_API_KEY",
     "ZAI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
-    "JARVIS_LLM_BASE_URL",
+    "THINNY_LLM_BASE_URL",
     ASSISTANT_KEY_VAR,
   ] as const;
   // Invented keys: these tests go as far as the request, which never leaves.
@@ -477,13 +477,13 @@ describe("JarvisSupervisor and the key of its model", () => {
     }
   }
 
-  async function start(provider: JarvisProvider, baseUrl = "") {
+  async function start(provider: AssistantProvider, baseUrl = "") {
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: provider,
+      assistantProvider: provider,
       language: "fr",
-      jarvisModel: "glm-5.3-flash",
-      jarvisBaseUrl: baseUrl,
+      assistantModel: "glm-5.3-flash",
+      assistantBaseUrl: baseUrl,
       // These tests stand on the old default: the missions and the sessions they start name claude.
       defaultAgent: "claude",
     });
@@ -493,7 +493,7 @@ describe("JarvisSupervisor and the key of its model", () => {
       adapters: { claude: new MockAdapter("claude"), hermes: new MockAdapter("hermes") },
     });
     await orchestrator.init();
-    return { db, jarvis: new JarvisSupervisor(orchestrator) };
+    return { db, assistant: new AssistantSupervisor(orchestrator) };
   }
 
   type ModelCall = { url: string; authorization: string | null; model: string };
@@ -525,8 +525,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       try {
         // The daemon puts the key saved in the settings there at start.
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start("auto");
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start("auto");
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(reply.replyText).toBe("Ça va bien, et toi ?");
         expect(model.calls.length).toBe(1);
         expect(model.calls[0]!.url).toBe(ZAI_CODING);
@@ -551,21 +551,21 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer(story);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { db, jarvis } = await start("auto");
+        const { db, assistant } = await start("auto");
         db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
         const spoken: string[] = [];
         orchestrator!.onEvent((event: ServerEvent) => {
-          if (event.type === "jarvis.speak") spoken.push(event.payload.speechText);
+          if (event.type === "assistant.speak") spoken.push(event.payload.speechText);
         });
 
-        const reply = await jarvis.handleMessage({ text: "Raconte-moi une histoire", source: "voice", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Raconte-moi une histoire", source: "voice", language: "fr" });
         const expected = `Avec plaisir ! Le lampadaire ${evenings.join(" ")} La suite est là.`;
         expect(reply.replyText).toBe(story);
         expect(reply.speechText.length).toBeGreaterThan(600);
         expect(reply.speechText).toBe(expected);
         // The same whole text goes to the speakers, and is kept with the message: a replay reads it all.
         expect(spoken).toEqual([expected]);
-        const kept = db.listJarvisMessages().filter((message) => message.role === "jarvis");
+        const kept = db.listAssistantMessages().filter((message) => message.role === "assistant");
         expect(kept[kept.length - 1]!.speechText).toBe(expected);
       } finally {
         model.restore();
@@ -579,8 +579,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer("Bien.");
       try {
-        const { jarvis } = await start("auto");
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start("auto");
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(model.calls.length).toBe(1);
         expect(model.calls[0]!.url).toBe(ZAI_CODING);
         expect(model.calls[0]!.authorization).toBe(`Bearer ${ZAI}`);
@@ -595,8 +595,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer("Hello.");
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start("auto", "https://openrouter.ai/api/v1");
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start("auto", "https://openrouter.ai/api/v1");
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(model.calls[0]!.url).toBe("https://openrouter.ai/api/v1/chat/completions");
       } finally {
         model.restore();
@@ -606,9 +606,9 @@ describe("JarvisSupervisor and the key of its model", () => {
 
   test("without any key, says that there is no model instead of reciting the commands", async () => {
     await withoutKeyVariables(async () => {
-      const { jarvis } = await start("auto");
+      const { assistant } = await start("auto");
       // What he asked on 2026-12-04 at 22:15, and got the menu of commands.
-      const reply = await jarvis.handleMessage({ text: "Comment ça va", source: "voice", language: "fr" });
+      const reply = await assistant.handleMessage({ text: "Comment ça va", source: "voice", language: "fr" });
       expect(reply.speechText).toBe(
         "Je n'ai pas de modèle pour discuter. Ajoute une clé API dans les réglages.",
       );
@@ -625,8 +625,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer(null, 401);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start("auto");
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start("auto");
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(reply.speechText).toBe(
           "Le modèle n'a pas répondu. Vérifie ta clé API dans les réglages.",
         );
@@ -647,8 +647,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       process.env.OPENAI_API_KEY = OPENAI;
       const model = modelServer("Bien.");
       try {
-        const { jarvis } = await start("auto");
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        const { assistant } = await start("auto");
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
         expect(model.calls.length).toBe(1);
         expect(model.calls[0]!.url).toBe(ZAI_CODING);
         expect(model.calls[0]!.authorization).toBe(`Bearer ${SAVED}`);
@@ -661,8 +661,8 @@ describe("JarvisSupervisor and the key of its model", () => {
   test("with the command router chosen on purpose, its menu stays", async () => {
     await withoutKeyVariables(async () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
-      const { jarvis } = await start("deterministic");
-      const reply = await jarvis.handleMessage({ text: "Comment ça va", source: "voice", language: "fr" });
+      const { assistant } = await start("deterministic");
+      const reply = await assistant.handleMessage({ text: "Comment ça va", source: "voice", language: "fr" });
       expect(reply.speechText).toBe("Je suis pret. Dis-moi quel projet ou quel agent lancer.");
     });
   });
@@ -673,8 +673,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer(null, 429);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start("auto");
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "voice", language: "fr" });
+        const { assistant } = await start("auto");
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "voice", language: "fr" });
         expect(reply.replyText).toContain("429");
         expect(reply.replyText).not.toContain("clé API");
         expect(reply.speechText).toBe(
@@ -691,8 +691,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer(null, 503);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { jarvis } = await start("auto");
-        const reply = await jarvis.handleMessage({ text: "How are you?", source: "voice", language: "en" });
+        const { assistant } = await start("auto");
+        const reply = await assistant.handleMessage({ text: "How are you?", source: "voice", language: "en" });
         expect(reply.replyText).toContain("503");
         expect(reply.speechText).toBe("The model did not answer. The provider does not answer for now: try again in a moment.");
       } finally {
@@ -706,11 +706,11 @@ describe("JarvisSupervisor and the key of its model", () => {
       const model = modelServer(null, 429);
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const { db, jarvis } = await start("auto");
+        const { db, assistant } = await start("auto");
         await orchestrator!.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
         // Seen on 2026-12-13 on a copy of the base: the model refused once, and this sentence
         // started a mission on Claude Code.
-        const reply = await jarvis.handleMessage({
+        const reply = await assistant.handleMessage({
           text: "Retiens que je préfère les réponses courtes, et que mon projet principal s'appelle ThinnyTT",
           source: "text",
           language: "fr",
@@ -728,9 +728,9 @@ describe("JarvisSupervisor and the key of its model", () => {
 
   test("with no model to ask, a sentence of five words is proposed as a mission, and runs on a yes", async () => {
     await withoutKeyVariables(async () => {
-      const { db, jarvis } = await start("auto");
+      const { db, assistant } = await start("auto");
       await orchestrator!.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
-      const asked = await jarvis.handleMessage({
+      const asked = await assistant.handleMessage({
         text: "Ajoute les tests du planificateur sur ThinnyTT",
         source: "voice",
         language: "fr",
@@ -743,26 +743,26 @@ describe("JarvisSupervisor and the key of its model", () => {
       expect(asked.missionId).toBeNull();
       expect(db.listMissions()).toEqual([]);
 
-      const reply = await jarvis.handleMessage({ text: "oui", source: "voice", language: "fr" });
+      const reply = await assistant.handleMessage({ text: "oui", source: "voice", language: "fr" });
       expect(reply.actions.map((action) => action.tool)).toEqual(["start_mission"]);
       expect(reply.replyText).toBe(
         "Mission autonome lancee (1 etape) : Ajoute les tests du planificateur sur ThinnyTT",
       );
-      const done = await jarvis.waitForMission(reply.missionId!)!;
+      const done = await assistant.waitForMission(reply.missionId!)!;
       expect(done.status).toBe("completed");
     });
   });
 
   test("a bare no drops the mission that was proposed", async () => {
     await withoutKeyVariables(async () => {
-      const { db, jarvis } = await start("auto");
+      const { db, assistant } = await start("auto");
       await orchestrator!.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
-      await jarvis.handleMessage({
+      await assistant.handleMessage({
         text: "Ajoute les tests du planificateur sur ThinnyTT",
         source: "voice",
         language: "fr",
       });
-      const reply = await jarvis.handleMessage({ text: "non", source: "voice", language: "fr" });
+      const reply = await assistant.handleMessage({ text: "non", source: "voice", language: "fr" });
       expect(reply.replyText).toBe("D'accord, je n'en fais rien.");
       expect(reply.actions).toEqual([]);
       expect(db.listMissions()).toEqual([]);
@@ -770,14 +770,14 @@ describe("JarvisSupervisor and the key of its model", () => {
   });
 });
 
-describe("JarvisSupervisor and the two lanes of its model", () => {
+describe("AssistantSupervisor and the two lanes of its model", () => {
   const KEY_VARS = [
-    "JARVIS_LLM_API_KEY",
+    "THINNY_LLM_API_KEY",
     "ZAI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
-    "JARVIS_LLM_BASE_URL",
+    "THINNY_LLM_BASE_URL",
     "THINNY_FAST_MODEL",
     "THINNY_DEEP_MODEL",
     "THINNY_ROUTE_LLM_FALLBACK",
@@ -798,16 +798,16 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
     }
   }
 
-  async function start(provider: JarvisProvider = "auto") {
+  async function start(provider: AssistantProvider = "auto") {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: provider, language: "fr", jarvisModel: "glm-5.3-flash", defaultAgent: "claude" });
+    db.updateSettings({ assistantProvider: provider, language: "fr", assistantModel: "glm-5.3-flash", defaultAgent: "claude" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
       adapters: { claude: new MockAdapter("claude"), hermes: new MockAdapter("hermes") },
     });
     await orchestrator.init();
-    return { db, jarvis: new JarvisSupervisor(orchestrator) };
+    return { db, assistant: new AssistantSupervisor(orchestrator) };
   }
 
   type ModelCall = { url: string; model: string };
@@ -854,9 +854,9 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
       process.env[ASSISTANT_KEY_VAR] = SAVED;
       const model = modelServer("Réponse.");
       try {
-        const { jarvis } = await start();
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
-        await jarvis.handleMessage({
+        const { assistant } = await start();
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await assistant.handleMessage({
           text: "Analyse l'architecture du démon et propose une refonte",
           source: "text",
           language: "fr",
@@ -876,9 +876,9 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
       process.env.THINNY_DEEP_MODEL = "glm-deep-de-test";
       const model = modelServer("Réponse.");
       try {
-        const { jarvis } = await start();
-        await jarvis.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
-        await jarvis.handleMessage({
+        const { assistant } = await start();
+        await assistant.handleMessage({ text: "Comment ça va ?", source: "text", language: "fr" });
+        await assistant.handleMessage({
           text: "Analyse l'architecture du démon et propose une refonte",
           source: "text",
           language: "fr",
@@ -902,16 +902,16 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
         ],
       ]);
       try {
-        const { db, jarvis } = await start();
+        const { db, assistant } = await start();
         db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
-        const deltas: JarvisReplyDelta[] = [];
+        const deltas: AssistantReplyDelta[] = [];
         const spoken: string[] = [];
         orchestrator!.onEvent((event: ServerEvent) => {
-          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
-          if (event.type === "jarvis.speak") spoken.push(event.payload.speechText);
+          if (event.type === "assistant.reply_delta") deltas.push(event.payload);
+          if (event.type === "assistant.speak") spoken.push(event.payload.speechText);
         });
 
-        const reply = await jarvis.handleMessage({ text: "Comment ça va ?", source: "voice", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Comment ça va ?", source: "voice", language: "fr" });
         expect(reply.replyText).toBe("Bien et toi ?");
         expect(deltas).toEqual([{ delta: "Bien ", language: "fr" }, { delta: "et toi ?", language: "fr" }]);
         // The whole reply stays the one the voice reads: nothing is said twice.
@@ -945,14 +945,14 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
         [`data: ${JSON.stringify({ choices: [{ delta: { content: "Il y a deux projets." } }] })}\n\n`, "data: [DONE]\n\n"],
       ]);
       try {
-        const { db, jarvis } = await start();
+        const { db, assistant } = await start();
         db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
-        const deltas: JarvisReplyDelta[] = [];
+        const deltas: AssistantReplyDelta[] = [];
         orchestrator!.onEvent((event: ServerEvent) => {
-          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
+          if (event.type === "assistant.reply_delta") deltas.push(event.payload);
         });
 
-        const reply = await jarvis.handleMessage({ text: "Quels sont mes projets ?", source: "voice", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Quels sont mes projets ?", source: "voice", language: "fr" });
         expect(reply.replyText).toBe("Il y a deux projets.");
         expect(reply.actions.map((action) => action.tool)).toEqual(["list_projects"]);
         expect(deltas).toEqual([
@@ -990,14 +990,14 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
         ],
       ]);
       try {
-        const { db, jarvis } = await start("anthropic");
+        const { db, assistant } = await start("anthropic");
         db.updateSettings({ ttsEnabled: true, autoSpeakReplies: true });
-        const deltas: JarvisReplyDelta[] = [];
+        const deltas: AssistantReplyDelta[] = [];
         orchestrator!.onEvent((event: ServerEvent) => {
-          if (event.type === "jarvis.reply_delta") deltas.push(event.payload);
+          if (event.type === "assistant.reply_delta") deltas.push(event.payload);
         });
 
-        const reply = await jarvis.handleMessage({ text: "Salut", source: "voice", language: "fr" });
+        const reply = await assistant.handleMessage({ text: "Salut", source: "voice", language: "fr" });
         expect(reply.replyText).toBe("Bonjour !");
         expect(deltas).toEqual([{ delta: "Bonjour !", language: "fr" }]);
         expect(model.calls[0]!.url).toBe("https://api.anthropic.com/v1/messages");
@@ -1017,9 +1017,9 @@ describe("the tools the assistant proposes", () => {
       adapters: { thinny: new MockAdapter("thinny"), claude: new MockAdapter("claude"), codex: new MockAdapter("codex") },
     });
     await orchestrator.init();
-    const jarvis = new JarvisSupervisor(orchestrator);
+    const assistant = new AssistantSupervisor(orchestrator);
     // getToolSchemas is private: the pin reads the same list the model is given.
-    const schemas = (jarvis as unknown as {
+    const schemas = (assistant as unknown as {
       getToolSchemas(): Array<{ name: string; input_schema: { properties?: { agentType?: { enum?: string[] } } } }>;
     }).getToolSchemas();
     const delegate = schemas.find((tool) => tool.name === "delegate");

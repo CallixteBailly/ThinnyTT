@@ -13,7 +13,7 @@ import type { UiSession } from "../src/api";
 import { FicheBoard, countByFilter, ficheFilterOf, groupFiches, orderFiches } from "../src/components/FicheBoard";
 import { formatCost as formatContextCost } from "../src/components/chat/ContextView";
 import { ConsoleShell } from "../src/components/ConsoleShell";
-import { JarvisBand } from "../src/components/JarvisBand";
+import { AssistantBand } from "../src/components/AssistantBand";
 import { SessionFiche, formatCost, type SessionFicheProps } from "../src/components/SessionFiche";
 import { SimpleBoard } from "../src/components/SimpleBoard";
 import type { ProjectGroup } from "../src/projectUtils";
@@ -491,7 +491,7 @@ const shellProps = {
   approvals: [],
   diffBySession: {},
   retryingSessions: {},
-  sendingJarvis: false,
+  sendingAssistant: false,
   lang: "fr",
   onSelectProject: () => undefined,
   onSelectSession: () => undefined,
@@ -503,7 +503,7 @@ const shellProps = {
   onResolveApproval: () => undefined,
   onOpenNewSession: () => undefined,
   onSelectSettings: () => undefined,
-  onSubmitJarvis: () => undefined,
+  onSubmitAssistant: () => undefined,
   onDiscoverSessions: () => undefined,
 } satisfies Partial<ComponentProps<typeof ConsoleShell>>;
 
@@ -605,7 +605,7 @@ function renderBand(lang: "fr" | "en", slime: SlimeStatePayload): string {
     createElement(
       LangProvider,
       { lang },
-      createElement(JarvisBand, {
+      createElement(AssistantBand, {
         slimeState: slime,
         language: lang,
         sending: false,
@@ -615,7 +615,7 @@ function renderBand(lang: "fr" | "en", slime: SlimeStatePayload): string {
   );
 }
 
-describe("The status line of the Jarvis band", () => {
+describe("The status line of the assistant band", () => {
   test("says the pending approvals in the language of the interface", () => {
     const slime = buildSlimeState({
       voiceState: "idle",

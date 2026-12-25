@@ -59,14 +59,14 @@ On 2026-12-24, the branch `feat/chibis` adds the chibis: six avatars in place of
 | Tool inventory | Implemented | Browse skills, subagent definitions, hooks, commands, plugins and MCP servers. Search, filter, refresh and read eligible files. Results are capped at 400 entries, with up to 8 KiB per file preview. | [Reader](../packages/daemon/src/harness-inventory.ts) · [Settings](../packages/ui/src/components/settings/HarnessPane.tsx) |
 | Folder tools | Implemented | The project team tab includes a read-only project view. The scanner follows shared skill links and handles each client's supported locations. Codex TOML profiles are outside this scanner. | [Project view](../packages/ui/src/components/report/ProjectToolsSection.tsx) · [Tests](../packages/ui/tests/project-tools-section.test.tsx) |
 
-## 5. Jarvis and memory
+## 5. The assistant and memory
 
 | Feature | State | Behavior and limits | Evidence |
 | --- | --- | --- | --- |
-| Direct commands | Implemented | Deterministic routing and eight assistant shortcuts, including status, usage, tasks, memory, rules, stop, clear and help. Session commands are a separate set. | [Jarvis](../packages/daemon/src/jarvis.ts) |
-| Conversation and tools | Setup | Use a configured model or local CLI for free-form conversation. Stream replies, inspect work, handle approvals, manage schedules and actions, and request weather. | [Supervisor](../packages/daemon/src/jarvis.ts) · [Guide](usage.md#assistant-models-and-memory) |
+| Direct commands | Implemented | Deterministic routing and eight assistant shortcuts, including status, usage, tasks, memory, rules, stop, clear and help. Session commands are a separate set. | [Assistant](../packages/daemon/src/assistant.ts) |
+| Conversation and tools | Setup | Use a configured model or local CLI for free-form conversation. Stream replies, inspect work, handle approvals, manage schedules and actions, and request weather. | [Supervisor](../packages/daemon/src/assistant.ts) · [Guide](usage.md#assistant-models-and-memory) |
 | Provider routing | Setup | Choose fast and reasoning models, configure provider keys and custom compatible endpoints, test keys and fall back between configured providers. | [BYOK](../packages/daemon/src/byok.ts) · [Routing](../packages/daemon/src/model-router.ts) |
-| Missions and follow-ups | Setup | Run multi-step missions, stop or resume them and receive later outcomes from monitored sessions or terminal commands. | [Mission engine](../packages/daemon/src/jarvis.ts) · [Follow-ups](../packages/daemon/src/assistant-followups.ts) |
+| Missions and follow-ups | Setup | Run multi-step missions, stop or resume them and receive later outcomes from monitored sessions or terminal commands. | [Mission engine](../packages/daemon/src/assistant.ts) · [Follow-ups](../packages/daemon/src/assistant-followups.ts) |
 | Memory and learned procedures | Implemented | Review and edit remembered facts, import and export memory, clear history, version learned skills and roll back changes. Automatic extraction needs a model. | [Memory UI](../packages/ui/src/components/MemoryRulesPanel.tsx) · [Transfer](../packages/daemon/src/memory-transfer.ts) |
 | Owner controls | Implemented | Standing instructions, rule checks, pending confirmations, repeated-call detection and handling of incomplete model replies. | [Policy](../packages/daemon/src/policy-guard.ts) · [Confirmations](../packages/daemon/src/assistant-confirmation.ts) · [Loop guard](../packages/daemon/src/tool-loop-guard.ts) |
 
@@ -96,7 +96,7 @@ On 2026-12-24, the branch `feat/chibis` adds the chibis: six avatars in place of
 
 | Feature | State | Behavior and limits | Evidence |
 | --- | --- | --- | --- |
-| Telegram | Setup | An authorized chat can reach Jarvis, receive task recaps and request reruns. | [Bot](../packages/daemon/src/telegram.ts) · [Connectors](../packages/daemon/src/connectors.ts) |
+| Telegram | Setup | An authorized chat can reach the assistant, receive task recaps and request reruns. | [Bot](../packages/daemon/src/telegram.ts) · [Connectors](../packages/daemon/src/connectors.ts) |
 | WhatsApp | Setup | Send task recaps through Meta to the configured owner number. This implementation covers outbound delivery. | [Sender](../packages/daemon/src/whatsapp.ts) |
 | Outlook | Setup | Microsoft Graph sign-in, read-only inbox access, optional unread-mail triage, draft suggestions and writing-style analysis. | [Mailbox](../packages/daemon/src/outlook-connector.ts) · [Triage](../packages/daemon/src/nudges.ts) · [Style](../packages/daemon/src/writing-style.ts) |
 | Linear and Notion | Setup | List, create, update and comment on issues. Search, read, create and append to pages. | [Linear](../packages/daemon/src/linear-connector.ts) · [Notion](../packages/daemon/src/notion-connector.ts) |
@@ -110,7 +110,7 @@ The [repository assistant setup](../.agents/README.md) provides six development 
 
 | Feature | Behavior and limits | Evidence |
 | --- | --- | --- |
-| Subagent definitions | Implemented. Create, edit, retire, convert a specialist, import an inventory file and export an owned file to Claude Code or ZCode. Delegate through Jarvis. Claude Code receives up to 25 eligible definitions by default. An optional mode limits delivery to the explicitly delegated profile. | [Daemon tests](../packages/daemon/tests/subagents.test.ts) · [Editor](../packages/ui/src/components/settings/SubagentsGroup.tsx) |
+| Subagent definitions | Implemented. Create, edit, retire, convert a specialist, import an inventory file and export an owned file to Claude Code or ZCode. Delegate through the assistant. Claude Code receives up to 25 eligible definitions by default. An optional mode limits delivery to the explicitly delegated profile. | [Daemon tests](../packages/daemon/tests/subagents.test.ts) · [Editor](../packages/ui/src/components/settings/SubagentsGroup.tsx) |
 | Skill and plugin marketplace | Setup. Search, inspect a pinned source, install selected links, update with rollback, remove owned content and activate plugins explicitly. Scanning summarizes recognizable patterns and does not establish that an extension is safe. Remote service interoperability remains untested with live downloads. | [Marketplace tests](../packages/daemon/tests/marketplace.test.ts) · [Settings](../packages/ui/src/components/settings/MarketplacePane.tsx) |
 | Hooks and command templates | Implemented. Eight event types, four actions, durable history and duplicate suppression, global and per-hook switches, hourly and daily caps, order depth two, command timeout and bounded output. Templates support previews and scoped imports. A command runs in the current session. Its agent reference is descriptive. | [Runner tests](../packages/daemon/tests/automations.test.ts) · [HTTP tests](../packages/daemon/tests/automation-routes.test.ts) |
 | Verified objectives and authoring | Setup. A verifier confirms success independently of the model's completion marker. Save skills, promote learned procedures, author subagents and commands through the assistant or the four MCP tools. Installation and verifier proposals use owner approval. | [Verifier tests](../packages/daemon/tests/goal-verifier.test.ts) · [MCP tests](../packages/daemon/tests/thinny-mcp.test.ts) |

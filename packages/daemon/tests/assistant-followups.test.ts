@@ -9,7 +9,7 @@ import {
 } from "../src/assistant-followups";
 import { ComputerUseService, type ComputerUseRunner } from "../src/computer-use";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { startQuietServer } from "./support/quietServer";
 
@@ -406,7 +406,7 @@ describe("a command still running in a terminal", () => {
 describe("what a turn of the assistant leaves to be told", () => {
   async function start(rigged: ReturnType<typeof rig>, agent: HeldAdapter, watch: AssistantFollowUps = rigged.followUps) {
     const db = rigged.db;
-    db.updateSettings({ jarvisProvider: "deterministic", language: "fr", computerUseEnabled: true });
+    db.updateSettings({ assistantProvider: "deterministic", language: "fr", computerUseEnabled: true });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
@@ -415,9 +415,9 @@ describe("what a turn of the assistant leaves to be told", () => {
     });
     await orchestrator.init();
     await orchestrator.addProject({ name: "ThinnyTT", path: "/tmp/thinnytt", defaultAgent: "claude" });
-    const jarvis = new JarvisSupervisor(orchestrator);
-    jarvis.followUps = watch;
-    return jarvis;
+    const assistant = new AssistantSupervisor(orchestrator);
+    assistant.followUps = watch;
+    return assistant;
   }
 
   test("a follow-up that cannot be kept does not fail the launch it watches", async () => {
@@ -430,8 +430,8 @@ describe("what a turn of the assistant leaves to be told", () => {
         throw new Error("NOT NULL constraint failed");
       },
     } as unknown as AssistantFollowUps;
-    const jarvis = await start(rigged, new HeldAdapter("claude"), broken);
-    const reply = await jarvis.handleMessage({
+    const assistant = await start(rigged, new HeldAdapter("claude"), broken);
+    const reply = await assistant.handleMessage({
       text: "Lance Claude Code sur ThinnyTT pour trier les exports",
       source: "text",
       language: "fr",
@@ -440,7 +440,7 @@ describe("what a turn of the assistant leaves to be told", () => {
     expect(rigged.db.listSessions().some((session) => session.title === "trier les exports")).toBe(true);
 
     rigged.terminal.text = "➜  ";
-    const res = await jarvis.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
+    const res = await assistant.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
     expect(res.ok).toBe(true);
     expect(rigged.db.listAssistantFollowUps()).toEqual([]);
   });
@@ -449,8 +449,8 @@ describe("what a turn of the assistant leaves to be told", () => {
     const rigged = rig();
     const agent = new HeldAdapter("claude");
     agent.hold();
-    const jarvis = await start(rigged, agent);
-    await jarvis.handleMessage({ text: "Lance Claude Code sur ThinnyTT pour trier les exports", source: "text", language: "fr" });
+    const assistant = await start(rigged, agent);
+    await assistant.handleMessage({ text: "Lance Claude Code sur ThinnyTT pour trier les exports", source: "text", language: "fr" });
 
     const waiting = rigged.db.listAssistantFollowUps("waiting");
     expect(waiting).toHaveLength(1);
@@ -470,10 +470,10 @@ describe("what a turn of the assistant leaves to be told", () => {
   test("a command that runs still is watched for what was asked, and announced at its end", async () => {
     const rigged = rig();
     rigged.terminal.text = "➜  ";
-    const jarvis = await start(rigged, new HeldAdapter("claude"));
+    const assistant = await start(rigged, new HeldAdapter("claude"));
     // The question of the turn is what the tool is answering.
-    await jarvis.handleMessage({ text: "Combien de Go dans Documents ?", source: "text", language: "fr" });
-    const res = await jarvis.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
+    await assistant.handleMessage({ text: "Combien de Go dans Documents ?", source: "text", language: "fr" });
+    const res = await assistant.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
     expect(res.ok).toBe(true);
     expect(res.result).toMatchObject({ stillRunning: true });
 
@@ -501,11 +501,11 @@ describe("what the model is asked when work ends", () => {
   });
 
   test("the model is asked for a short answer to be read aloud, in the language of the user, without an em dash", () => {
-    const french = followUpSystemPrompt("Jarvis", "fr");
+    const french = followUpSystemPrompt("Alfred", "fr");
     expect(french).toContain("French");
-    expect(followUpSystemPrompt("Jarvis", "en")).toContain("English");
-    for (const text of [french, followUpSystemPrompt("Jarvis", "en")]) {
-      expect(text).toContain("Jarvis");
+    expect(followUpSystemPrompt("Alfred", "en")).toContain("English");
+    for (const text of [french, followUpSystemPrompt("Alfred", "en")]) {
+      expect(text).toContain("Alfred");
       expect(text).toContain("read aloud");
       expect(text).not.toContain("—");
     }
@@ -517,10 +517,10 @@ describe("the daemon", () => {
     const server = await startQuietServer({ ownAssistant: true });
     try {
       const { record } = server.project("ThinnyTT");
-      const followUps = server.jarvis.followUps;
+      const followUps = server.assistant.followUps;
       expect(followUps).not.toBeNull();
 
-      const res = await server.call("POST", "/api/jarvis/message", {
+      const res = await server.call("POST", "/api/assistant/message", {
         text: `Lance Claude Code sur ${record.name} pour trier les exports`,
         source: "text",
       });
@@ -530,21 +530,21 @@ describe("the daemon", () => {
       // The daemon looks by itself: here it is made to look at once.
       await followUps!.check();
       const told = server.db
-        .listJarvisMessages()
-        .filter((message) => message.role === "jarvis" && message.source === "autonomous");
+        .listAssistantMessages()
+        .filter((message) => message.role === "assistant" && message.source === "autonomous");
       expect(told).toHaveLength(1);
       expect(told[0]!.text).toContain("trier les exports");
       expect(told[0]!.text).toContain("Done.");
     } finally {
       await server.stop();
     }
-    expect((server.jarvis.followUps as unknown as { timer: unknown }).timer).toBeNull();
+    expect((server.assistant.followUps as unknown as { timer: unknown }).timer).toBeNull();
   });
 
   test("an assistant handed over is taken as it is: nothing is wired behind its back", async () => {
     const server = await startQuietServer();
     try {
-      expect(server.jarvis.followUps).toBeNull();
+      expect(server.assistant.followUps).toBeNull();
     } finally {
       await server.stop();
     }

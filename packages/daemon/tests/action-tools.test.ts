@@ -12,11 +12,11 @@ describe("the tools of the actions", () => {
     server = await startQuietServer();
     server.project("delta");
     server.project("omega");
-    const created = await server.jarvis.executeTool("create_action", { project: "Delta", title: "Add a tab", details: "Two columns", stage: "tests" });
+    const created = await server.assistant.executeTool("create_action", { project: "Delta", title: "Add a tab", details: "Two columns", stage: "tests" });
     expect(created.ok).toBe(true);
     expect(server.adapters.claude?.turns).toHaveLength(0);
 
-    const listed = await server.jarvis.executeTool("list_actions", { project: "delta" });
+    const listed = await server.assistant.executeTool("list_actions", { project: "delta" });
     expect(listed.ok).toBe(true);
     const result = listed.result as {
       counts: { todo: number };
@@ -31,16 +31,16 @@ describe("the tools of the actions", () => {
   test("refuses what it cannot do, in words", async () => {
     server = await startQuietServer();
     server.project("delta");
-    const untitled = await server.jarvis.executeTool("create_action", { project: "delta", title: "  " });
+    const untitled = await server.assistant.executeTool("create_action", { project: "delta", title: "  " });
     expect(untitled.ok).toBe(false);
     expect(untitled.action.summary).toContain("Title required");
-    const unknown = await server.jarvis.executeTool("create_action", { project: "nowhere", title: "x" });
+    const unknown = await server.assistant.executeTool("create_action", { project: "nowhere", title: "x" });
     expect(unknown.ok).toBe(false);
     expect(unknown.action.summary).toContain("Unknown project");
-    const noProject = await server.jarvis.executeTool("list_actions", {});
+    const noProject = await server.assistant.executeTool("list_actions", {});
     expect(noProject.ok).toBe(false);
     expect(noProject.action.summary).toContain("Project required");
-    const noAction = await server.jarvis.executeTool("move_action", { id: "nope", status: "done" });
+    const noAction = await server.assistant.executeTool("move_action", { id: "nope", status: "done" });
     expect(noAction.ok).toBe(false);
     expect(noAction.action.summary).toContain("Action not found");
   });
@@ -49,7 +49,7 @@ describe("the tools of the actions", () => {
     server = await startQuietServer();
     const { record } = server.project("delta");
     const action = server.db.createProjectAction({ projectId: record.id, title: "Thing" });
-    const moved = await server.jarvis.executeTool("move_action", { id: action.id, status: "doing" });
+    const moved = await server.assistant.executeTool("move_action", { id: action.id, status: "doing" });
     expect(moved.ok).toBe(true);
     expect(server.db.getProjectAction(action.id)?.status).toBe("doing");
   });

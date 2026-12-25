@@ -45,8 +45,8 @@ export const AssistantPane: React.FC = () => {
     setMemory(await api.getAssistantMemory());
   };
 
-  const retries = useDraft(String(settings.jarvisMaxRetries ?? 0), (next) =>
-    change({ jarvisMaxRetries: Math.max(0, Math.min(RETRIES_MAX, Number(next) || 0)) }),
+  const retries = useDraft(String(settings.assistantMaxRetries ?? 0), (next) =>
+    change({ assistantMaxRetries: Math.max(0, Math.min(RETRIES_MAX, Number(next) || 0)) }),
   );
 
   return (
@@ -64,11 +64,11 @@ export const AssistantPane: React.FC = () => {
 
       <SettingGroup title={s("groupBehaviour")}>
         <SwitchRow
-          id="set-jarvis-autonomous"
+          id="set-assistant-autonomous"
           label={t("autonomousMode")}
           description={s("autonomousDesc")}
-          checked={settings.jarvisAutonomousEnabled}
-          onChange={(enabled) => void change({ jarvisAutonomousEnabled: enabled })}
+          checked={settings.assistantAutonomousEnabled}
+          onChange={(enabled) => void change({ assistantAutonomousEnabled: enabled })}
         />
         <SettingRow label={s("deciderModeLabel")} description={s("deciderModeDesc")}>
           <div className="seg" role="group" aria-label={s("deciderModeLabel")}>
@@ -119,7 +119,7 @@ export const AssistantPane: React.FC = () => {
           await readMemory();
         }}
         onForgetConversation={async () => {
-          await api.forgetJarvisConversation();
+          await api.forgetAssistantConversation();
           await readMemory();
         }}
       />

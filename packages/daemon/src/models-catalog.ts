@@ -3,7 +3,7 @@ import {
   AGENT_MODEL_PRESETS,
   PROVIDER_MODEL_PRESETS,
   type AgentType,
-  type JarvisProvider,
+  type AssistantProvider,
   type ModelsCatalogPayload,
 } from "@thinnytt/shared";
 
@@ -46,7 +46,7 @@ export function buildModelsCatalog(input: {
     codex: [...AGENT_MODEL_PRESETS.codex],
   };
 
-  const providers: Record<JarvisProvider, string[]> = {
+  const providers: Record<AssistantProvider, string[]> = {
     auto: dedupeStrings([...claudeLocal, ...zcodeLocal, ...PROVIDER_MODEL_PRESETS.auto]),
     anthropic: dedupeStrings([...claudeLocal, ...PROVIDER_MODEL_PRESETS.anthropic]),
     openai: [...PROVIDER_MODEL_PRESETS.openai],
@@ -62,7 +62,7 @@ export function buildModelsCatalog(input: {
       anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
       openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
       openaiCompatible: Boolean(
-        process.env.JARVIS_LLM_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim(),
+        process.env.THINNY_LLM_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim(),
       ),
     },
     assistantKeySaved: input.assistantKeySaved,

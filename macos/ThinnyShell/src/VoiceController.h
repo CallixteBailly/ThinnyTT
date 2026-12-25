@@ -37,7 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *assistantName;  // what the wake phrase calls
 @property (nonatomic, assign) BOOL ttsEnabled;
 // When YES the microphone stays armed between orders: the safety timeout does not stop listening.
-// The controller still cuts the mic while Jarvis speaks, so it never hears itself.
+// The controller still cuts the mic while the assistant speaks, so it never hears itself.
 @property (nonatomic, assign) BOOL continuousListening;
 // When YES, the always-on microphone waits for "hello <assistantName>" before it takes an order.
 @property (nonatomic, assign) BOOL wakeWordEnabled;

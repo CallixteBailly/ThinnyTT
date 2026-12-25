@@ -43,7 +43,7 @@ async function start(): Promise<QuietServer> {
 function mcpSocket(server: QuietServer): ComputerUseSocketCall {
   return async (request) => ({
     id: 1,
-    ...await runComputerUseIpcRequest(request, service, (name, args) => server.jarvis.handleThinnyTool(name, args)),
+    ...await runComputerUseIpcRequest(request, service, (name, args) => server.assistant.handleThinnyTool(name, args)),
   });
 }
 
@@ -160,7 +160,7 @@ test("the settings of the channel apply at once, in the whitelist only", async (
   expect(changed.isError).toBe(false);
   expect(server.db.getSettings().thinnyApprovals).toBe("never");
 
-  const refused = await call(server, "thinny_set_settings", { patch: { jarvisApiKey: "nope" } });
+  const refused = await call(server, "thinny_set_settings", { patch: { assistantApiKey: "nope" } });
   expect(refused.isError).toBe(true);
   expect(server.db.getSettings().thinnyApprovals).toBe("never");
 });

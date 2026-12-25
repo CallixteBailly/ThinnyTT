@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AssistantFollowUp, AssistantFollowUpKind, AssistantFollowUpStatus } from "./assistant-followups";
 import { FACT_TTL_MS, MAX_STORED_FACTS, foldFact, type FactUpdate } from "./assistant-memory";
+import { LEGACY_MESSAGES_INDEX_DROP_SQL, LEGACY_MESSAGES_RENAME_SQL, LEGACY_MESSAGES_TABLE, LEGACY_REPLY_ROLE, renameLegacyAssistantSettings } from "./legacy-assistant-names";
 import type { ImportedMessage } from "./adapters/types";
 import { normalizeProjectSkills } from "./project-scope";
 import { plainSnippet, plainText } from "./search-snippet";
@@ -22,9 +23,9 @@ import {
   type AssistantFact,
   type AssistantRule,
   type ComputerUseMode,
-  type JarvisActionResult,
-  type JarvisMessage,
-  type JarvisMission,
+  type AssistantActionResult,
+  type AssistantMessage,
+  type AssistantMission,
   type LearnedSkill,
   type LearnedSkillVersion,
   type MemoryArea,
@@ -382,7 +383,7 @@ interface MissionRow {
   updated_at: string;
 }
 
-interface JarvisMessageRow {
+interface AssistantMessageRow {
   id: string;
   role: string;
   source: string;
@@ -858,7 +859,7 @@ function mapApprovalRow(row: ApprovalRow): ApprovalRequest {
   };
 }
 
-function mapMissionRow(row: MissionRow): JarvisMission {
+function mapMissionRow(row: MissionRow): AssistantMission {
   let steps: MissionStep[] = [];
   try {
     const parsed = JSON.parse(row.steps_json);
@@ -896,19 +897,19 @@ function mapAssistantFollowUpRow(row: AssistantFollowUpRow): AssistantFollowUp {
   };
 }
 
-function mapJarvisMessageRow(row: JarvisMessageRow): JarvisMessage {
-  let actions: JarvisActionResult[] = [];
+function mapAssistantMessageRow(row: AssistantMessageRow): AssistantMessage {
+  let actions: AssistantActionResult[] = [];
   try {
     const parsed = JSON.parse(row.actions_json);
     if (Array.isArray(parsed)) {
-      actions = parsed as JarvisActionResult[];
+      actions = parsed as AssistantActionResult[];
     }
   } catch {
     actions = [];
   }
   return {
     id: row.id,
-    role: row.role as "user" | "jarvis",
+    role: row.role as "user" | "assistant",
     source: row.source as "voice" | "text" | "autonomous",
     language: (row.language === "en" ? "en" : "fr") as ResolvedLanguage,
     text: row.text,
@@ -1091,12 +1092,41 @@ export class ThinnyDatabase {
     this.db.exec("PRAGMA synchronous = NORMAL;");
     this.marketplace = new MarketplaceDatabase(this.db);
     this.db.exec("PRAGMA foreign_keys = ON;");
+    this.renameLegacyAssistantMessages();
     this.initSchema();
     this.initProjectColumns();
     this.initSubagentColumns();
     this.automations = new AutomationDatabase(this.db);
     this.initGoalColumns();
     this.initTurnUsageSurvivesDelete();
+  }
+
+  /**
+   * The messages of the assistant changed table and name of role. A base written before gives its
+   * table its name of today once and rewrites the role of each reply. It runs before the schema, so
+   * that the schema creates nothing beside the table it renames.
+   */
+  private renameLegacyAssistantMessages(): void {
+    const tables = new Set(
+      this.db
+        .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => row.name),
+    );
+    if (!tables.has(LEGACY_MESSAGES_TABLE)) return;
+    this.db.transaction(() => {
+      // A table of today that holds nothing (an opening that created it before renaming) goes, so
+      // that the old one takes its name. One that holds rows is kept: two builds wrote both, and
+      // the rows of today win.
+      if (tables.has("assistant_messages")) {
+        const kept = this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM assistant_messages").get()?.n ?? 0;
+        if (kept > 0) return;
+        this.db.exec("DROP TABLE assistant_messages");
+      }
+      this.db.exec(LEGACY_MESSAGES_RENAME_SQL);
+      this.db.exec(LEGACY_MESSAGES_INDEX_DROP_SQL);
+      this.db.query("UPDATE assistant_messages SET role = 'assistant' WHERE role = ?").run(LEGACY_REPLY_ROLE);
+    })();
   }
 
   private initSchema(): void {
@@ -1194,7 +1224,7 @@ export class ThinnyDatabase {
         updated_at TEXT NOT NULL
       );
 
-      CREATE TABLE IF NOT EXISTS jarvis_messages (
+      CREATE TABLE IF NOT EXISTS assistant_messages (
         id TEXT PRIMARY KEY,
         role TEXT NOT NULL,
         source TEXT NOT NULL,
@@ -1206,8 +1236,8 @@ export class ThinnyDatabase {
         created_at TEXT NOT NULL
       );
 
-      CREATE INDEX IF NOT EXISTS idx_jarvis_messages_created
-        ON jarvis_messages (created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_assistant_messages_created
+        ON assistant_messages (created_at ASC);
 
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
@@ -3063,14 +3093,14 @@ export class ThinnyDatabase {
       : null;
   }
 
-  /** Jarvis user messages within [startIso, endIso), newest first. */
-  public listJarvisMessagesInRange(startIso: string, endIso: string): JarvisMessage[] {
+  /** User messages of the assistant within [startIso, endIso), newest first. */
+  public listAssistantMessagesInRange(startIso: string, endIso: string): AssistantMessage[] {
     return this.db
-      .query<JarvisMessageRow, [string, string]>(
-        "SELECT * FROM jarvis_messages WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 200",
+      .query<AssistantMessageRow, [string, string]>(
+        "SELECT * FROM assistant_messages WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT 200",
       )
       .all(startIso, endIso)
-      .map(mapJarvisMessageRow);
+      .map(mapAssistantMessageRow);
   }
 
   // Approvals
@@ -3129,21 +3159,21 @@ export class ThinnyDatabase {
 
   // Missions
 
-  public listMissions(limit = 50): JarvisMission[] {
+  public listMissions(limit = 50): AssistantMission[] {
     const rows = this.db
       .query<MissionRow, [number]>("SELECT * FROM missions ORDER BY updated_at DESC LIMIT ?")
       .all(limit);
     return rows.map(mapMissionRow);
   }
 
-  public getMission(id: string): JarvisMission | null {
+  public getMission(id: string): AssistantMission | null {
     const row = this.db
       .query<MissionRow, [string]>("SELECT * FROM missions WHERE id = ?")
       .get(id);
     return row ? mapMissionRow(row) : null;
   }
 
-  public upsertMission(mission: JarvisMission): JarvisMission {
+  public upsertMission(mission: AssistantMission): AssistantMission {
     this.db
       .query(
         `INSERT INTO missions (id, goal, language, status, steps_json, summary, created_at, updated_at)
@@ -3169,36 +3199,36 @@ export class ThinnyDatabase {
     return this.getMission(mission.id)!;
   }
 
-  // Jarvis messages
+  // Messages of the assistant
 
-  public listJarvisMessages(limit = 100): JarvisMessage[] {
+  public listAssistantMessages(limit = 100): AssistantMessage[] {
     // The order of insertion breaks the ties of a date given to the millisecond: a reply that
     // lands in the same millisecond as its message stays after it.
     const rows = this.db
-      .query<JarvisMessageRow, [number]>(
-        "SELECT * FROM (SELECT rowid AS seq, * FROM jarvis_messages ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at ASC, seq ASC",
+      .query<AssistantMessageRow, [number]>(
+        "SELECT * FROM (SELECT rowid AS seq, * FROM assistant_messages ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at ASC, seq ASC",
       )
       .all(limit);
-    return rows.map(mapJarvisMessageRow);
+    return rows.map(mapAssistantMessageRow);
   }
 
-  public addJarvisMessage(input: {
+  public addAssistantMessage(input: {
     id?: string;
-    role: "user" | "jarvis";
+    role: "user" | "assistant";
     source: "voice" | "text" | "autonomous";
     language: ResolvedLanguage;
     text: string;
     speechText: string | null;
-    actions?: JarvisActionResult[];
+    actions?: AssistantActionResult[];
     missionId?: string | null;
     createdAt?: string;
-  }): JarvisMessage {
+  }): AssistantMessage {
     const id = input.id ?? crypto.randomUUID();
     const createdAt = input.createdAt ?? new Date().toISOString();
     const actions = input.actions ?? [];
     this.db
       .query(
-        `INSERT INTO jarvis_messages (
+        `INSERT INTO assistant_messages (
           id, role, source, language, text, speech_text, actions_json, mission_id, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -3228,13 +3258,13 @@ export class ThinnyDatabase {
   }
 
   /** Messages still in the conversation of the assistant. */
-  public countJarvisMessages(): number {
-    return this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM jarvis_messages").get()?.n ?? 0;
+  public countAssistantMessages(): number {
+    return this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM assistant_messages").get()?.n ?? 0;
   }
 
   /** Empties the conversation of the assistant, and returns how many messages went. */
-  public clearJarvisMessages(): number {
-    return this.db.query("DELETE FROM jarvis_messages").run().changes;
+  public clearAssistantMessages(): number {
+    return this.db.query("DELETE FROM assistant_messages").run().changes;
   }
 
   // What a turn of the assistant leaves to be told
@@ -3795,6 +3825,8 @@ export class ThinnyDatabase {
     }
     try {
       const parsed = JSON.parse(row.value_json) as Partial<ThinnySettings>;
+      // A row written before the assistant lost its old name gives its settings their keys of today.
+      renameLegacyAssistantSettings(parsed as Record<string, unknown>);
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,

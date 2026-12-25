@@ -60,12 +60,12 @@ suite("native wake phrase matcher", () => {
   test("hears a greeting followed by the name, wherever the recogniser puts accents or capital letters", () => {
     expect(
       run([
-        "heard\tJarvis\tHello Jarvis",
-        "heard\tJarvis\tbonjour Jarvis donne-moi la météo",
-        "heard\tJarvis\tje regarde un film, hello jarvis",
-        "heard\tJarvis\tOkay, Jarvis ? Quelle heure est-il",
-        "heard\tJarvis\tSalut Jarvis",
-        "heard\tJarvis\tbon jour Jarvis",
+        "heard\tThinny\tHello Thinny",
+        "heard\tThinny\tbonjour Thinny donne-moi la météo",
+        "heard\tThinny\tje regarde un film, hello thinny",
+        "heard\tThinny\tOkay, Thinny ? Quelle heure est-il",
+        "heard\tThinny\tSalut Thinny",
+        "heard\tThinny\tbon jour Thinny",
         "heard\tAlfred\tHey Alfred",
         "heard\tZoé\tbonjour Zoé",
         "heard\tC-3PO\tsalut C-3PO",
@@ -77,10 +77,10 @@ suite("native wake phrase matcher", () => {
     expect(
       run([
         "heard\tAlfred\thello alfre",
-        "heard\tJarvis\tbonjour jarvis",
-        "heard\tJarvis\thello jon jarvis",
+        "heard\tThinny\tbonjour thinny",
+        "heard\tThinny\thello jon thinny",
         "heard\tMister Bean\tbonjour misterbean",
-        "heard\tJarvis\they jar vis",
+        "heard\tThinny\they thin ny",
       ]),
     ).toEqual(["1", "1", "1", "1", "1"]);
   });
@@ -88,33 +88,33 @@ suite("native wake phrase matcher", () => {
   test("does not wake on the name alone, on another name, or without a greeting", () => {
     expect(
       run([
-        "heard\tJarvis\tJarvis",
-        "heard\tJarvis\tje m'appelle Jarvis",
-        "heard\tJarvis\thello",
-        "heard\tJarvis\thello monsieur",
-        "heard\tJarvis\tle film Iron Man est bien",
-        "heard\tJarvis\t",
-        "heard\tAlfred\tHello Jarvis",
-        "heard\tJarvis\thello a b jarvis",
-        "heard\tJarvis\tbonjour john alfred",
+        "heard\tThinny\tThinny",
+        "heard\tThinny\tje m'appelle Thinny",
+        "heard\tThinny\thello",
+        "heard\tThinny\thello monsieur",
+        "heard\tThinny\tle film Iron Man est bien",
+        "heard\tThinny\t",
+        "heard\tAlfred\tHello Thinny",
+        "heard\tThinny\thello a b thinny",
+        "heard\tThinny\tbonjour john alfred",
       ]),
     ).toEqual(["0", "0", "0", "0", "0", "0", "0", "0", "0"]);
   });
 
   test("looks at the end of a long standby transcript only", () => {
-    expect(run(["heard\tJarvis\thello jarvis un deux trois quatre cinq six sept huit neuf dix onze douze"])).toEqual(["0"]);
-    expect(run(["heard\tJarvis\tun deux trois quatre cinq six sept huit neuf dix onze douze hello jarvis"])).toEqual(["1"]);
+    expect(run(["heard\tThinny\thello thinny un deux trois quatre cinq six sept huit neuf dix onze douze"])).toEqual(["0"]);
+    expect(run(["heard\tThinny\tun deux trois quatre cinq six sept huit neuf dix onze douze hello thinny"])).toEqual(["1"]);
   });
 
   test("strips a wake phrase that opens an order, and nothing else", () => {
     expect(
       run([
-        "strip\tJarvis\tBonjour Jarvis, quelle est la météo ?",
-        "strip\tJarvis\thello jarvis",
-        "strip\tJarvis\tquelle est la météo",
-        "strip\tJarvis\teuh bonjour jarvis ouvre chrome",
-        "strip\tJarvis\tun deux trois bonjour jarvis ouvre chrome",
-        "strip\tJarvis\técris un mail qui dit bonjour Jarvis",
+        "strip\tThinny\tBonjour Thinny, quelle est la météo ?",
+        "strip\tThinny\thello thinny",
+        "strip\tThinny\tquelle est la météo",
+        "strip\tThinny\teuh bonjour thinny ouvre chrome",
+        "strip\tThinny\tun deux trois bonjour thinny ouvre chrome",
+        "strip\tThinny\técris un mail qui dit bonjour Thinny",
         "strip\tAlfred\thello Alfred donne l'heure",
       ]),
     ).toEqual([
@@ -122,8 +122,8 @@ suite("native wake phrase matcher", () => {
       "",
       "quelle est la météo",
       "ouvre chrome",
-      "un deux trois bonjour jarvis ouvre chrome",
-      "écris un mail qui dit bonjour Jarvis",
+      "un deux trois bonjour thinny ouvre chrome",
+      "écris un mail qui dit bonjour Thinny",
       "donne l'heure",
     ]);
   });

@@ -2,9 +2,9 @@ import React, { useEffect, useRef } from "react";
 import {
   readinessSettingsUrl,
   type ApprovalRequest,
-  type JarvisActionResult,
-  type JarvisMessage,
-  type JarvisMission,
+  type AssistantActionResult,
+  type AssistantMessage,
+  type AssistantMission,
   type LanguageCode,
   type PendingProposal,
   type ReadinessCheckId,
@@ -24,11 +24,11 @@ import { CopyButton } from "./chat/MessageActions";
 import { formatClock } from "./chat/transcript";
 import { describeTool, type ToolCategory } from "./chat/toolPresentation";
 
-export interface JarvisThreadProps {
+export interface AssistantThreadProps {
   slimeState: SlimeStatePayload;
   settings: ThinnySettings;
-  messages: JarvisMessage[];
-  missions: JarvisMission[];
+  messages: AssistantMessage[];
+  missions: AssistantMission[];
   approvals: ApprovalRequest[];
   sending: boolean;
   resumingMissions: Record<string, boolean>;
@@ -43,7 +43,7 @@ export interface JarvisThreadProps {
   onDecideProposal?: (proposalId: string, accepted: boolean) => void | Promise<void>;
 }
 
-const MISSION_STATUS_KEYS: Record<JarvisMission["status"], TKey> = {
+const MISSION_STATUS_KEYS: Record<AssistantMission["status"], TKey> = {
   planning: "planning",
   running: "running",
   waiting_human: "waiting_human",
@@ -52,7 +52,7 @@ const MISSION_STATUS_KEYS: Record<JarvisMission["status"], TKey> = {
   stopped: "stopped",
 };
 
-type MissionStep = JarvisMission["steps"][number];
+type MissionStep = AssistantMission["steps"][number];
 
 const STEP_STATUS_KEYS: Record<MissionStep["status"], TKey> = {
   pending: "pending",
@@ -61,7 +61,7 @@ const STEP_STATUS_KEYS: Record<MissionStep["status"], TKey> = {
   failed: "failed",
 };
 
-const SOURCE_KEYS: Record<JarvisMessage["source"], TKey> = {
+const SOURCE_KEYS: Record<AssistantMessage["source"], TKey> = {
   voice: "voice",
   text: "text",
   autonomous: "autonomous",
@@ -80,92 +80,92 @@ const VOICE_MODE_OPTIONS: ReadonlyArray<{ mode: VoiceMode; labelKey: TKey }> = [
 ];
 
 /**
- * What each tool of the Jarvis supervisor did, in the language of the interface. A tool the
+ * What each tool of the assistant's supervisor did, in the language of the interface. A tool the
  * supervisor does not know keeps its raw name (with spaces) in the action row.
  */
-export const JARVIS_TOOL_KEYS: Record<string, TKey> = {
-  list_projects: "jarvisToolListProjects",
-  list_sessions: "jarvisToolListSessions",
-  select_project: "jarvisToolProject",
-  create_session: "jarvisToolCreate",
-  open_session: "jarvisToolOpen",
-  continue_session: "jarvisToolSend",
-  send_order: "jarvisToolSend",
-  send_message: "jarvisToolSend",
-  read_session_progress: "jarvisToolStatus",
-  session_status: "jarvisToolStatus",
-  approve_request: "jarvisToolApprove",
-  deny_request: "jarvisToolDeny",
-  close_session: "jarvisToolClose",
-  archive_session: "jarvisToolArchive",
-  get_git_diff: "jarvisToolDiff",
-  get_weather: "jarvisToolWeather",
-  start_mission: "jarvisToolMission",
-  mission_step: "jarvisToolStep",
-  mission_escalate: "jarvisToolEscalate",
+export const ASSISTANT_TOOL_KEYS: Record<string, TKey> = {
+  list_projects: "assistantToolListProjects",
+  list_sessions: "assistantToolListSessions",
+  select_project: "assistantToolProject",
+  create_session: "assistantToolCreate",
+  open_session: "assistantToolOpen",
+  continue_session: "assistantToolSend",
+  send_order: "assistantToolSend",
+  send_message: "assistantToolSend",
+  read_session_progress: "assistantToolStatus",
+  session_status: "assistantToolStatus",
+  approve_request: "assistantToolApprove",
+  deny_request: "assistantToolDeny",
+  close_session: "assistantToolClose",
+  archive_session: "assistantToolArchive",
+  get_git_diff: "assistantToolDiff",
+  get_weather: "assistantToolWeather",
+  start_mission: "assistantToolMission",
+  mission_step: "assistantToolStep",
+  mission_escalate: "assistantToolEscalate",
   // A tool that proposes and the one that runs the proposal: its summary says which it did.
-  propose_mission: "jarvisToolMissionProposed",
-  confirm_action: "jarvisToolConfirm",
-  list_schedules: "jarvisToolSchedules",
-  create_schedule: "jarvisToolSchedule",
-  set_schedule_enabled: "jarvisToolSchedule",
-  delete_schedule: "jarvisToolScheduleDelete",
-  read_inbox: "jarvisToolInbox",
-  list_rules: "jarvisToolRules",
-  add_rule: "jarvisToolRules",
-  delete_rule: "jarvisToolRules",
-  list_learned_skills: "jarvisToolLearnedSkills",
-  save_learned_skill: "jarvisToolLearnedSkills",
-  get_usage_summary: "jarvisToolUsage",
-  set_spending_limit: "jarvisToolBudget",
-  ignored_echo: "jarvisToolEcho",
-  computer_status: "jarvisToolComputerStatus",
-  computer_batch: "jarvisToolComputerBatch",
+  propose_mission: "assistantToolMissionProposed",
+  confirm_action: "assistantToolConfirm",
+  list_schedules: "assistantToolSchedules",
+  create_schedule: "assistantToolSchedule",
+  set_schedule_enabled: "assistantToolSchedule",
+  delete_schedule: "assistantToolScheduleDelete",
+  read_inbox: "assistantToolInbox",
+  list_rules: "assistantToolRules",
+  add_rule: "assistantToolRules",
+  delete_rule: "assistantToolRules",
+  list_learned_skills: "assistantToolLearnedSkills",
+  save_learned_skill: "assistantToolLearnedSkills",
+  get_usage_summary: "assistantToolUsage",
+  set_spending_limit: "assistantToolBudget",
+  ignored_echo: "assistantToolEcho",
+  computer_status: "assistantToolComputerStatus",
+  computer_batch: "assistantToolComputerBatch",
   // A spoken shortcut the owner said, run without a model: its summary says what it did.
-  local_command: "jarvisToolLocalCommand",
-  computer_list_apps: "jarvisToolComputerListApps",
-  computer_list_windows: "jarvisToolComputerListWindows",
-  computer_read_ui: "jarvisToolComputerReadUi",
-  computer_find_elements: "jarvisToolComputerFind",
-  computer_click_element: "jarvisToolComputerClickElement",
-  computer_screenshot: "jarvisToolComputerScreenshot",
-  computer_open_app: "jarvisToolComputerOpenApp",
-  computer_open_url: "jarvisToolComputerOpenUrl",
-  computer_click: "jarvisToolComputerClick",
-  computer_type: "jarvisToolComputerType",
-  computer_key: "jarvisToolComputerKey",
-  computer_scroll: "jarvisToolComputerScroll",
+  local_command: "assistantToolLocalCommand",
+  computer_list_apps: "assistantToolComputerListApps",
+  computer_list_windows: "assistantToolComputerListWindows",
+  computer_read_ui: "assistantToolComputerReadUi",
+  computer_find_elements: "assistantToolComputerFind",
+  computer_click_element: "assistantToolComputerClickElement",
+  computer_screenshot: "assistantToolComputerScreenshot",
+  computer_open_app: "assistantToolComputerOpenApp",
+  computer_open_url: "assistantToolComputerOpenUrl",
+  computer_click: "assistantToolComputerClick",
+  computer_type: "assistantToolComputerType",
+  computer_key: "assistantToolComputerKey",
+  computer_scroll: "assistantToolComputerScroll",
   // The guide action: the row reads what it shows, not the raw name (D21).
-  computer_guide: "jarvisToolComputerGuide",
-  linear_list_teams: "jarvisToolLinear",
-  linear_list_issues: "jarvisToolLinearList",
-  linear_create_issue: "jarvisToolLinearCreate",
-  linear_update_issue: "jarvisToolLinearUpdate",
-  linear_comment_issue: "jarvisToolLinearComment",
-  notion_search: "jarvisToolNotionSearch",
-  notion_read_page: "jarvisToolNotionRead",
-  notion_create_page: "jarvisToolNotionCreate",
-  notion_append: "jarvisToolNotionAppend",
-  n8n_list_workflows: "jarvisToolN8nList",
-  n8n_list_executions: "jarvisToolN8nExecutions",
-  n8n_set_active: "jarvisToolN8nToggle",
-  n8n_run_webhook: "jarvisToolN8nWebhook",
-  composio_gmail_list: "jarvisToolGmailList",
-  composio_gmail_read: "jarvisToolGmailRead",
-  composio_send_email: "jarvisToolGmailSend",
-  composio_calendar_events: "jarvisToolCalendar",
-  composio_drive_search: "jarvisToolDrive",
-  vault_list: "jarvisToolVaultList",
-  vault_fill: "jarvisToolVaultFill",
-  browser_open: "jarvisToolBrowserOpen",
-  browser_read: "jarvisToolBrowserRead",
-  browser_click: "jarvisToolBrowserClick",
-  browser_type: "jarvisToolBrowserType",
-  browser_screenshot: "jarvisToolBrowserScreenshot",
-  browser_close: "jarvisToolBrowserClose",
+  computer_guide: "assistantToolComputerGuide",
+  linear_list_teams: "assistantToolLinear",
+  linear_list_issues: "assistantToolLinearList",
+  linear_create_issue: "assistantToolLinearCreate",
+  linear_update_issue: "assistantToolLinearUpdate",
+  linear_comment_issue: "assistantToolLinearComment",
+  notion_search: "assistantToolNotionSearch",
+  notion_read_page: "assistantToolNotionRead",
+  notion_create_page: "assistantToolNotionCreate",
+  notion_append: "assistantToolNotionAppend",
+  n8n_list_workflows: "assistantToolN8nList",
+  n8n_list_executions: "assistantToolN8nExecutions",
+  n8n_set_active: "assistantToolN8nToggle",
+  n8n_run_webhook: "assistantToolN8nWebhook",
+  composio_gmail_list: "assistantToolGmailList",
+  composio_gmail_read: "assistantToolGmailRead",
+  composio_send_email: "assistantToolGmailSend",
+  composio_calendar_events: "assistantToolCalendar",
+  composio_drive_search: "assistantToolDrive",
+  vault_list: "assistantToolVaultList",
+  vault_fill: "assistantToolVaultFill",
+  browser_open: "assistantToolBrowserOpen",
+  browser_read: "assistantToolBrowserRead",
+  browser_click: "assistantToolBrowserClick",
+  browser_type: "assistantToolBrowserType",
+  browser_screenshot: "assistantToolBrowserScreenshot",
+  browser_close: "assistantToolBrowserClose",
 };
 
-function missionStatusTextClass(status: JarvisMission["status"]): string {
+function missionStatusTextClass(status: AssistantMission["status"]): string {
   switch (status) {
     case "planning":
     case "running":
@@ -208,20 +208,20 @@ const ACTION_CATEGORY_KEYS: Record<ToolCategory, TKey> = {
   other: "toolCatOther",
 };
 
-/** One thing Jarvis did for an order: what kind of action, whether it worked, and where it led. */
-const JarvisActionRow: React.FC<{
-  action: JarvisActionResult;
+/** One thing the assistant did for an order: what kind of action, whether it worked, and where it led. */
+const AssistantActionRow: React.FC<{
+  action: AssistantActionResult;
   onSelectSession: (sessionId: string) => void;
 }> = ({ action, onSelectSession }) => {
   const t = useT();
   const { category, name } = describeTool(action.tool);
-  const mapped = JARVIS_TOOL_KEYS[action.tool];
+  const mapped = ASSISTANT_TOOL_KEYS[action.tool];
   // The guide action shows without acting: its label reads the caption it drew, or the kind of
   // its mark when the summary carries none (D21).
   const label =
     action.tool === "computer_guide"
-      ? t("jarvisToolComputerGuide", {
-          target: action.summary.trim() || t("jarvisToolComputerGuideKind"),
+      ? t("assistantToolComputerGuide", {
+          target: action.summary.trim() || t("assistantToolComputerGuideKind"),
         })
       : mapped
         ? t(mapped)
@@ -270,7 +270,7 @@ const JarvisActionRow: React.FC<{
   );
 };
 
-export const JarvisThread: React.FC<JarvisThreadProps> = ({
+export const AssistantThread: React.FC<AssistantThreadProps> = ({
   slimeState,
   settings,
   messages,
@@ -315,7 +315,7 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
     <div className="panel">
       <header className="panel-head">
         <div>
-          <div className="isub">{t("jarvisReadyHint")}</div>
+          <div className="isub">{t("assistantReadyHint")}</div>
         </div>
 
         <div className="head-actions">
@@ -479,11 +479,11 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
         </section>
       )}
 
-      <div className="thread" role="log" aria-label={t("jarvisConversation", { name: settings.assistantName })}>
+      <div className="thread" role="log" aria-label={t("assistantConversation", { name: settings.assistantName })}>
         {messages.length === 0 ? (
           <div className="thread-empty" style={{ alignItems: "center" }}>
             <Chibi mood={slimeState.mood} live />
-            <span>{t("jarvisIsReady", { name: settings.assistantName })}</span>
+            <span>{t("assistantIsReady", { name: settings.assistantName })}</span>
           </div>
         ) : (
           messages.map((msg) => {
@@ -493,7 +493,7 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
             return (
               <article
                 key={msg.id}
-                className={`bubble ${isUser ? "bubble-user" : "bubble-jarvis"}`}
+                className={`bubble ${isUser ? "bubble-user" : "bubble-assistant"}`}
               >
                 <div className="bubble-text">
                   {isUser ? <p className="chat-plain-inline">{msg.text}</p> : <ChatMarkdown text={msg.text} />}
@@ -502,7 +502,7 @@ export const JarvisThread: React.FC<JarvisThreadProps> = ({
                 {!isUser && msg.actions && msg.actions.length > 0 && (
                   <div className="bubble-actions">
                     {msg.actions.map((act, idx) => (
-                      <JarvisActionRow
+                      <AssistantActionRow
                         key={`${msg.id}-act-${idx}`}
                         action={act}
                         onSelectSession={onSelectSession}

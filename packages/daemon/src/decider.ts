@@ -55,7 +55,7 @@ const QUESTION_WORDS = new Set([
   "how",
 ]);
 /** The words that call the assistant at the beginning of an order (D15). */
-const CALL_WORDS = new Set(["jarvis", "thinny", "bonjour", "hello", "hey"]);
+const CALL_WORDS = new Set(["thinnytt", "thinny", "bonjour", "hello", "hey"]);
 /** The words that make a step risky when the target or the kind of text holds one (D15). */
 const RISKY_WORDS: ReadonlyArray<string> = Object.freeze([
   "envoyer",

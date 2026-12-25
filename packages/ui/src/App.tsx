@@ -15,8 +15,8 @@ import {
   type ComputerUseStepEvent,
   type DaemonSnapshot,
   type ExperienceMode,
-  type JarvisMessage,
-  type JarvisMission,
+  type AssistantMessage,
+  type AssistantMission,
   type LearnedSkill,
   type MemoryArea,
   type MemoryStage,
@@ -57,10 +57,10 @@ import { useConsoleTheme } from "./theme";
 import { LangProvider, resolveUiLang, tr, type TKey } from "./i18n";
 import { ntr } from "./nodStrings";
 import type { HeadView } from "./headSubtitle";
-import { webSpeaksJarvisReplies } from "./voice-speak";
+import { webSpeaksAssistantReplies } from "./voice-speak";
 import { speakReplyInBrowser } from "./tts-client";
 import { ConsoleShell } from "./components/ConsoleShell";
-import { JarvisThread } from "./components/JarvisThread";
+import { AssistantThread } from "./components/AssistantThread";
 import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
 import { ProjectView } from "./components/ProjectView";
 import { SimpleProjects } from "./components/SimpleProjects";
@@ -145,14 +145,14 @@ const INITIAL_SLIME_STATE: SlimeStatePayload = buildSlimeState({
   approvals: [],
 });
 
-type CentreView = "jarvis" | "session" | "project" | "schedules" | "usage" | "memory" | "settings";
+type CentreView = "assistant" | "session" | "project" | "schedules" | "usage" | "memory" | "settings";
 
 export const App: React.FC = () => {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [sessions, setSessions] = useState<UiSession[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
-  const [missions, setMissions] = useState<JarvisMission[]>([]);
-  const [jarvisMessages, setJarvisMessages] = useState<JarvisMessage[]>([]);
+  const [missions, setMissions] = useState<AssistantMission[]>([]);
+  const [assistantMessages, setAssistantMessages] = useState<AssistantMessage[]>([]);
   const [pendingProposal, setPendingProposal] = useState<PendingProposal | null>(null);
   const [assistantFacts, setAssistantFacts] = useState<AssistantFact[]>([]);
   const [rules, setRules] = useState<AssistantRule[]>([]);
@@ -209,7 +209,7 @@ export const App: React.FC = () => {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialSessionId);
   const selectedSessionIdRef = useRef<string | null>(initialSessionId);
   selectedSessionIdRef.current = selectedSessionId;
-  // The last view of the rail a session page was opened from (the schedules, the Jarvis thread,
+  // The last view of the rail a session page was opened from (the schedules, the assistant thread,
   // a project): Retour brings the reader back there, else to the dashboard. A session opened from
   // the list while another page shows keeps it.
   const [returnView, setReturnView] = useState<Exclude<CentreView, "session"> | null>(null);
@@ -224,7 +224,7 @@ export const App: React.FC = () => {
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [sendingJarvis, setSendingJarvis] = useState(false);
+  const [sendingAssistant, setSendingAssistant] = useState(false);
   const [sendingBySession, setSendingBySession] = useState<Record<string, boolean>>({});
   const [retryingSessions, setRetryingSessions] = useState<Record<string, boolean>>({});
   const [resumingMissions, setResumingMissions] = useState<Record<string, boolean>>({});
@@ -262,7 +262,7 @@ export const App: React.FC = () => {
     setSessions((snapshot.sessions ?? []) as UiSession[]);
     setApprovals(snapshot.approvals ?? []);
     setMissions(snapshot.missions ?? []);
-    setJarvisMessages(snapshot.jarvisMessages ?? []);
+    setAssistantMessages(snapshot.assistantMessages ?? []);
     if (snapshot.settings) setSettings(snapshot.settings);
     if (snapshot.slimeState) setSlimeState(snapshot.slimeState);
     if (snapshot.agents) setAgents(snapshot.agents);
@@ -474,14 +474,14 @@ export const App: React.FC = () => {
           case "approval.resolved":
             setApprovals((prev) => upsertById(prev, event.payload, true));
             break;
-          case "jarvis.message":
-            setJarvisMessages((prev) => upsertById(prev, event.payload));
+          case "assistant.message":
+            setAssistantMessages((prev) => upsertById(prev, event.payload));
             break;
-          case "jarvis.mission_updated":
+          case "assistant.mission_updated":
             setMissions((prev) => upsertById(prev, event.payload, true));
             refreshJournal();
             break;
-          case "jarvis.proposal":
+          case "assistant.proposal":
             setPendingProposal(event.payload);
             break;
           case "rules.updated":
@@ -490,11 +490,11 @@ export const App: React.FC = () => {
           case "learned_skills.updated":
             setLearnedSkills(event.payload);
             break;
-          case "jarvis.speak": {
+          case "assistant.speak": {
             // In the native shell the shell itself speaks this event (once); the page only
             // speaks in a plain browser, where it is the only listener.
             const current = settingsRef.current;
-            if (webSpeaksJarvisReplies(current, isNativeShellAvailable())) {
+            if (webSpeaksAssistantReplies(current, isNativeShellAvailable())) {
               void speakReplyInBrowser(
                 event.payload.speechText || event.payload.text,
                 event.payload.language,
@@ -772,7 +772,7 @@ export const App: React.FC = () => {
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
       if (selectedProjectKey === projectId) {
         setSelectedProjectKey(null);
-        if (selectedView === "project") showCentreView("jarvis");
+        if (selectedView === "project") showCentreView("assistant");
       }
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("deleteProjectFailed"));
@@ -986,10 +986,10 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSendJarvisMessage = async (text: string, source: "voice" | "text") => {
-    setSendingJarvis(true);
+  const handleSendAssistantMessage = async (text: string, source: "voice" | "text") => {
+    setSendingAssistant(true);
     try {
-      const reply = await api.sendJarvisMessage({
+      const reply = await api.sendAssistantMessage({
         text,
         language: settings.language,
         source,
@@ -997,15 +997,15 @@ export const App: React.FC = () => {
       if (text.trim().toLowerCase() === "/clear") {
         await fetchState();
       } else if (reply.message) {
-        setJarvisMessages((prev) => upsertById(prev, reply.message!));
+        setAssistantMessages((prev) => upsertById(prev, reply.message!));
       } else {
         await fetchState();
       }
       void refreshUsage(usageMonth);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : trNow("jarvisRequestFailed", { name: settings.assistantName }));
+      setErrorBanner(err instanceof Error ? err.message : trNow("assistantRequestFailed", { name: settings.assistantName }));
     } finally {
-      setSendingJarvis(false);
+      setSendingAssistant(false);
     }
   };
 
@@ -1014,12 +1014,12 @@ export const App: React.FC = () => {
       const res = await api.decidePendingProposal(proposalId, accepted, settingsRef.current.language);
       setPendingProposal(res.proposal ?? null);
       if (res.reply?.message) {
-        setJarvisMessages((prev) => upsertById(prev, res.reply.message!));
+        setAssistantMessages((prev) => upsertById(prev, res.reply.message!));
       } else {
         await fetchState();
       }
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : trNow("jarvisRequestFailed", { name: settings.assistantName }));
+      setErrorBanner(err instanceof Error ? err.message : trNow("assistantRequestFailed", { name: settings.assistantName }));
     }
   };
 
@@ -1184,11 +1184,11 @@ export const App: React.FC = () => {
   const activeProjectGroup =
     selectedProjectKey ? projectGroups.find((g) => g.key === selectedProjectKey) ?? null : null;
 
-  const lastJarvisReply =
-    jarvisMessages.length > 0
-      ? jarvisMessages[jarvisMessages.length - 1]?.role === "jarvis"
-        ? jarvisMessages[jarvisMessages.length - 1]?.speechText ??
-          jarvisMessages[jarvisMessages.length - 1]?.text
+  const lastAssistantReply =
+    assistantMessages.length > 0
+      ? assistantMessages[assistantMessages.length - 1]?.role === "assistant"
+        ? assistantMessages[assistantMessages.length - 1]?.speechText ??
+          assistantMessages[assistantMessages.length - 1]?.text
         : null
       : null;
 
@@ -1275,7 +1275,7 @@ export const App: React.FC = () => {
       onDeleteLearnedSkill={handleDeleteLearnedSkill}
       onJumpToChat={() => {
         setSelectedSessionId(null);
-        setSelectedView("jarvis");
+        setSelectedView("assistant");
         setSimpleSection("chat");
       }}
     />
@@ -1297,7 +1297,7 @@ export const App: React.FC = () => {
     />
   );
 
-  // What a view of the rail shows in the centre: the Jarvis thread, the project view (its journal,
+  // What a view of the rail shows in the centre: the assistant thread, the project view (its journal,
   // then its sessions), scheduled tasks, usage & budget, memory & rules, or the settings.
   const centreContent =
     selectedView === "project" && activeProjectGroup ? (
@@ -1321,16 +1321,16 @@ export const App: React.FC = () => {
         showSubagents={settings.subagentsInLists}
         onShowSubagentsChange={handleShowSubagentsChange}
       />
-    ) : selectedView === "jarvis" ? (
-      <JarvisThread
+    ) : selectedView === "assistant" ? (
+      <AssistantThread
         slimeState={slimeState}
         settings={settings}
-        messages={jarvisMessages}
+        messages={assistantMessages}
         missions={missions}
         approvals={approvals}
-        sending={sendingJarvis}
+        sending={sendingAssistant}
         resumingMissions={resumingMissions}
-        onSendMessage={handleSendJarvisMessage}
+        onSendMessage={handleSendAssistantMessage}
         onStopMission={handleStopMission}
         onResumeMission={handleResumeMission}
         onResolveApproval={handleResolveApproval}
@@ -1353,8 +1353,8 @@ export const App: React.FC = () => {
   const centreTitle =
     selectedView === "project" && activeProjectGroup
       ? activeProjectGroup.project?.name ?? activeProjectGroup.name ?? t("projects")
-      : selectedView === "jarvis"
-        ? t("jarvisCommandCenter", { name: settings.assistantName })
+      : selectedView === "assistant"
+        ? t("assistantCommandCenter", { name: settings.assistantName })
         : selectedView === "schedules"
           ? t("schedules")
           : selectedView === "usage"
@@ -1377,7 +1377,7 @@ export const App: React.FC = () => {
         }
         : selectedView === "settings"
           ? { kind: "settings" }
-          : selectedView === "jarvis" || selectedView === "usage" || selectedView === "memory"
+          : selectedView === "assistant" || selectedView === "usage" || selectedView === "memory"
             ? { kind: "none" }
             : selectedView === "schedules"
           ? {
@@ -1519,12 +1519,12 @@ export const App: React.FC = () => {
           sessions={listed}
           approvals={approvals}
           missions={missions}
-          jarvisMessages={jarvisMessages}
+          assistantMessages={assistantMessages}
           schedules={schedules}
           computerUseSteps={computerUseSteps}
           pendingProposal={pendingProposal}
           usageReport={usageReport}
-          sendingJarvis={sendingJarvis}
+          sendingAssistant={sendingAssistant}
           resumingMissions={resumingMissions}
           section={simpleSection}
           selectedSessionId={selectedSessionId}
@@ -1545,7 +1545,7 @@ export const App: React.FC = () => {
           onChangeMode={handleChangeExperienceMode}
           onOpenSettingsTab={openSettingsOn}
           onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
-          onSendJarvis={handleSendJarvisMessage}
+          onSendAssistant={handleSendAssistantMessage}
           onDecideProposal={handleDecideProposal}
           onResolveApproval={handleResolveApproval}
           onOpenSession={(sessionId) => {
@@ -1580,14 +1580,14 @@ export const App: React.FC = () => {
           diffBySession={diffBySession}
           gitBranchBySession={branchBySession}
           retryingSessions={retryingSessions}
-          sendingJarvis={sendingJarvis}
+          sendingAssistant={sendingAssistant}
           lang={uiLang}
           dashboardTheme={settings.dashboardTheme ?? "simple"}
           onDashboardTheme={(dashboardTheme) => void handleUpdateSettings({ dashboardTheme })}
           experienceMode={experienceMode}
           onExperienceMode={EXPERT_MODE_AVAILABLE ? handleChangeExperienceMode : undefined}
           syncing={syncing}
-          lastJarvisReply={lastJarvisReply}
+          lastAssistantReply={lastAssistantReply}
           voiceLanguage={settings.language}
           assistantName={settings.assistantName}
           centreContent={centreContent}
@@ -1617,8 +1617,8 @@ export const App: React.FC = () => {
           onSelectSettings={() => showCentreView("settings")}
           settingsActive={selectedView === "settings"}
           onOpenSettingsTab={openSettingsOn}
-          onSelectJarvis={() => showCentreView("jarvis")}
-          jarvisActive={selectedView === "jarvis"}
+          onSelectAssistant={() => showCentreView("assistant")}
+          assistantActive={selectedView === "assistant"}
           onSelectSchedules={() => showCentreView("schedules")}
           schedulesActive={selectedView === "schedules"}
           onSelectUsage={() => showCentreView("usage")}
@@ -1638,7 +1638,7 @@ export const App: React.FC = () => {
           goalBusy={goalBusy}
           onLoadSpill={handleLoadSpill}
           onGoalAction={handleGoalAction}
-          onSubmitJarvis={handleSendJarvisMessage}
+          onSubmitAssistant={handleSendAssistantMessage}
           onDiscoverSessions={() => {
             void handleDiscoverSessions();
           }}

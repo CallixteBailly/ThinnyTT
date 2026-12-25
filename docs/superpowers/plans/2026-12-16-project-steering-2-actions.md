@@ -28,7 +28,7 @@ The Global Constraints of plan 1 apply in full (never commit nor push, the UI ru
 | `packages/daemon/src/orchestrator.ts` | `actionsOf`, `createAction`, `updateAction`, `moveAction`, `deleteAction`, `launchAction`; the counts in the journal. |
 | `packages/daemon/src/project-journal.ts` | Carries the counts. |
 | `packages/daemon/src/server.ts` | The routes. |
-| `packages/daemon/src/jarvis.ts` | `list_actions`, `create_action`, `move_action`. |
+| `packages/daemon/src/assistant.ts` | `list_actions`, `create_action`, `move_action`. |
 | `packages/daemon/tests/project-actions-db.test.ts`, `project-actions.test.ts`, `project-actions-routes.test.ts`, `action-tools.test.ts` (new) | The base, the orchestrator, the routes, the tools. |
 | `packages/ui/src/actionsBoard.ts` (new) | The move a drop computes (pure). |
 | `packages/ui/src/components/report/ActionsBoard.tsx`, `ActionsTab.tsx` (new) | The board and its cards; the tab. |
@@ -966,15 +966,15 @@ As written (2026-12-17), after the review of the task:
 ### Task 5: The tools of the assistant
 
 **Files:**
-- Modify: `packages/daemon/src/jarvis.ts` (`executeTool`, declared near line 1259, and its `list_schedules` case near line 1624; the declarations near line 3265; the prompt where it presents `list_schedules`), `packages/daemon/tests/support/quietServer.ts` (answers `jarvis`)
+- Modify: `packages/daemon/src/assistant.ts` (`executeTool`, declared near line 1259, and its `list_schedules` case near line 1624; the declarations near line 3265; the prompt where it presents `list_schedules`), `packages/daemon/tests/support/quietServer.ts` (answers `assistant`)
 - Test: `packages/daemon/tests/action-tools.test.ts` (create)
 
 **Interfaces:**
-- Produces: the tools `list_actions`, `create_action`, `move_action`; `QuietServer.jarvis`.
+- Produces: the tools `list_actions`, `create_action`, `move_action`; `QuietServer.assistant`.
 
 - [ ] **Step 1: Write the failing test**
 
-In `packages/daemon/tests/support/quietServer.ts`: keep the supervisor in a constant, give it to `createDaemonServer`, add `jarvis: JarvisSupervisor` to `QuietServer` and to the answer.
+In `packages/daemon/tests/support/quietServer.ts`: keep the supervisor in a constant, give it to `createDaemonServer`, add `assistant: AssistantSupervisor` to `QuietServer` and to the answer.
 
 Create `packages/daemon/tests/action-tools.test.ts`:
 
@@ -993,11 +993,11 @@ describe("the tools of the actions", () => {
     server = await startQuietServer();
     server.project("delta");
     server.project("omega");
-    const created = await server.jarvis.executeTool("create_action", { project: "Delta", title: "Add a tab", details: "Two columns", stage: "tests" });
+    const created = await server.assistant.executeTool("create_action", { project: "Delta", title: "Add a tab", details: "Two columns", stage: "tests" });
     expect(created.ok).toBe(true);
     expect(server.adapters.claude?.turns).toHaveLength(0);
 
-    const listed = await server.jarvis.executeTool("list_actions", { project: "delta" });
+    const listed = await server.assistant.executeTool("list_actions", { project: "delta" });
     expect(listed.ok).toBe(true);
     const result = listed.result as { counts: { todo: number }; actions: Array<{ title: string; status: string; stage: string | null }> };
     expect(result.counts.todo).toBe(1);
@@ -1007,17 +1007,17 @@ describe("the tools of the actions", () => {
   test("refuses what it cannot do, in words", async () => {
     server = await startQuietServer();
     server.project("delta");
-    expect((await server.jarvis.executeTool("create_action", { project: "delta", title: "  " })).ok).toBe(false);
-    expect((await server.jarvis.executeTool("create_action", { project: "nowhere", title: "x" })).ok).toBe(false);
-    expect((await server.jarvis.executeTool("list_actions", {})).ok).toBe(false);
-    expect((await server.jarvis.executeTool("move_action", { id: "nope", status: "done" })).ok).toBe(false);
+    expect((await server.assistant.executeTool("create_action", { project: "delta", title: "  " })).ok).toBe(false);
+    expect((await server.assistant.executeTool("create_action", { project: "nowhere", title: "x" })).ok).toBe(false);
+    expect((await server.assistant.executeTool("list_actions", {})).ok).toBe(false);
+    expect((await server.assistant.executeTool("move_action", { id: "nope", status: "done" })).ok).toBe(false);
   });
 
   test("moves an action to another column", async () => {
     server = await startQuietServer();
     const { record } = server.project("delta");
     const action = server.db.createProjectAction({ projectId: record.id, title: "Thing" });
-    const moved = await server.jarvis.executeTool("move_action", { id: action.id, status: "doing" });
+    const moved = await server.assistant.executeTool("move_action", { id: action.id, status: "doing" });
     expect(moved.ok).toBe(true);
     expect(server.db.getProjectAction(action.id)?.status).toBe("doing");
   });
@@ -1031,7 +1031,7 @@ Expected: FAIL (`ok` false: "Unknown tool").
 
 - [ ] **Step 3: The tools**
 
-In `packages/daemon/src/jarvis.ts`, a private method of the class:
+In `packages/daemon/src/assistant.ts`, a private method of the class:
 
 ```ts
   /** The project a tool names, by its id or by its name. Null when the name is empty or unknown. */
@@ -1095,7 +1095,7 @@ In `executeTool`, after the case `list_schedules` (near line 1631):
         }
 ```
 
-`refused(toolName, reason)` is the helper of the file (`jarvis.ts:156`). Among the declarations of the tools, after `list_schedules` (near line 3268):
+`refused(toolName, reason)` is the helper of the file (`assistant.ts:156`). Among the declarations of the tools, after `list_schedules` (near line 3268):
 
 ```ts
       {
@@ -1133,7 +1133,7 @@ In `executeTool`, after the case `list_schedules` (near line 1631):
       },
 ```
 
-Add to the imports of `jarvis.ts`: `countActions` and the types `ProjectRecord, WorkStage` (`@thinnytt/shared`). In the prompt of the assistant, where it presents the scheduled tasks (grep `list_schedules` in the text of the prompt), add one sentence: in French, « Tu tiens aussi le tableau des actions d'un projet : `list_actions`, `create_action`, `move_action`. Une action se crée sans rien lancer. », and its English twin where the prompt has one.
+Add to the imports of `assistant.ts`: `countActions` and the types `ProjectRecord, WorkStage` (`@thinnytt/shared`). In the prompt of the assistant, where it presents the scheduled tasks (grep `list_schedules` in the text of the prompt), add one sentence: in French, « Tu tiens aussi le tableau des actions d'un projet : `list_actions`, `create_action`, `move_action`. Une action se crée sans rien lancer. », and its English twin where the prompt has one.
 
 - [ ] **Step 4: Run the tests**
 
@@ -1144,7 +1144,7 @@ Expected: clean.
 
 As written (2026-12-17), after the review of the task:
 
-- The sentence of the prompt is in English only, as a static section of `buildSystemPrompt` before its moving parts: the prompt of the assistant is one English text with one dynamic line for the language of the reply, and no text of `jarvis.ts` presents the scheduled tasks. The sentence: "You also hold the board of the actions of a project: list_actions, create_action, move_action. An action is created without launching anything."
+- The sentence of the prompt is in English only, as a static section of `buildSystemPrompt` before its moving parts: the prompt of the assistant is one English text with one dynamic line for the language of the reply, and no text of `assistant.ts` presents the scheduled tasks. The sentence: "You also hold the board of the actions of a project: list_actions, create_action, move_action. An action is created without launching anything."
 - A project named but unknown is refused with the words `projectForSchedule` already writes (the name received, the known projects), by a private `projectError`; a name absent keeps "Project required: give its name or its id". The result of `list_actions` carries `doneMore`.
 - The guard of the loop (`packages/daemon/src/tool-loop-guard.ts`): `list_actions` is one of the reading tools (`READING_TOOLS`), and `create_action` is one of the order tools at 1 (`ORDER_TOOLS`), like `create_schedule`: the same card created twice in one message is a model gone in circles. `move_action` keeps the cap by default.
 - In the test, the annotation of `result` in the first test is widened (`id`, `branch` and `session` optional: the annotation above does not typecheck), and the second test asserts the words of the four refusals. `tool-loop-guard.test.ts` holds the lines of the guard.
