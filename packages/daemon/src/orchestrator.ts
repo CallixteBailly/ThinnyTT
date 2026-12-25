@@ -570,11 +570,20 @@ export class ThinnyOrchestrator {
         return { accessibility: status.accessibility, screenRecording: status.screenRecording };
       },
       helperInstalled: () => this.computerUse.resolvedHelperPath() !== null,
-      assistantConfigured: () => {
+      assistantConfigured: async () => {
         const provider = this.db.getSettings().jarvisProvider;
         // A provider that needs no key is configured on its own.
         if (provider === "deterministic" || provider === "local-cli") return true;
-        return this.assistantConfiguredProbe ? this.assistantConfiguredProbe() : false;
+        if (this.assistantConfiguredProbe?.()) return true;
+        // The chat of the assistant knows only the keys of the environment; the route the
+        // built-in agent uses also reads the providers of the page Fournisseurs, whose keys
+        // live in the Keychain. One route is enough for the model to be there.
+        try {
+          const route = this.assistantRoute ? await this.assistantRoute() : null;
+          return route !== null;
+        } catch {
+          return false;
+        }
       },
       now: options.now,
       filePath:

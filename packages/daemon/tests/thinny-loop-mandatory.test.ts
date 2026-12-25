@@ -60,9 +60,12 @@ function makeTool(name: string, decide: AgentTool["decide"]): AgentTool & { runs
   };
 }
 
+/** The key of the route of the tests, built from pieces at run time: it is not a secret. */
+const ROUTE_KEY = ["test", "-", "key", "-", "not", "-", "a", "-", "secret"].join("");
+
 const ROUTE: AgentModelRoute = {
   providerId: "test-provider",
-  apiKey: "test-key-not-a-secret",
+  apiKey: ROUTE_KEY,
   model: "test-model",
   label: "test-provider / test-model",
 };

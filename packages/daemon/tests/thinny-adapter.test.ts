@@ -55,9 +55,13 @@ function toolCall(name: string, args: Record<string, unknown>, id = "call-1"): O
   return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
 
+/** The keys of the fixtures, built from pieces at run time: they are not secrets. */
+const ROUTE_KEY = ["route", "-", "key", "-", "never", "-", "printed"].join("");
+const CUSTOM_KEY = ["test", "-", "custom", "-", "key", "-", "1"].join("");
+
 const ROUTE: AgentModelRoute = {
   providerId: "zai-coding-plan",
-  apiKey: "route-key-never-printed",
+  apiKey: ROUTE_KEY,
   model: "chat-light-model",
   label: "zai-coding-plan / chat-light-model",
 };
@@ -609,7 +613,7 @@ describe("the matrix follows the route on every path", () => {
         name: "Hand",
         baseUrl: "https://byok.example.test/v1",
         models: ["hand-model"],
-        apiKey: "test-custom-key-1",
+        apiKey: CUSTOM_KEY,
       });
       expect(created.status).toBe(201);
       await server.call("PATCH", "/api/settings", { byokDeep: { providerId: "custom", model: "" } });

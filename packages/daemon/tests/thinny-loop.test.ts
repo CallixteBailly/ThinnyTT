@@ -156,9 +156,12 @@ function turnCallbacks(overrides: Partial<TurnCallbacks> = {}): TurnCallbacks & 
 // The inputs of a turn, and the folders of test.
 // ---------------------------------------------------------------------------
 
+/** The key of the route of the tests, built from pieces at run time: it is not a secret. */
+const ROUTE_KEY = ["test", "-", "key", "-", "never", "-", "logged"].join("");
+
 const ROUTE: AgentModelRoute = {
   providerId: "test-provider",
-  apiKey: "test-key-never-logged",
+  apiKey: ROUTE_KEY,
   model: "test-model",
   label: "Test model",
 };

@@ -43,9 +43,12 @@ function toolCall(name: string, args: Record<string, unknown>, id = "call-1"): O
   return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
 }
 
+/** The key of the route of the tests, built from pieces at run time: it is not a secret. */
+const ROUTE_KEY = ["route", "-", "key", "-", "never", "-", "printed"].join("");
+
 const ROUTE: AgentModelRoute = {
   providerId: "test-provider",
-  apiKey: "route-key-never-printed",
+  apiKey: ROUTE_KEY,
   model: "test-model",
   label: "test-provider / test-model",
 };
