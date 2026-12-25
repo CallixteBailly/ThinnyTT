@@ -3189,15 +3189,20 @@ export class ThinnyOrchestrator {
       });
       this.emit({ type: "session.message", payload: sysMsg });
 
-      const errored =
+      const updated =
         this.db.updateSession(sessionId, {
           status: "error",
           progressText: null,
           lastSummary: truncateSummary(`Error: ${message}`),
           ...this.closeTurnFigures(sessionId, null),
-        }) ?? session;
+        });
+      const errored = updated ?? session;
       this.emit({ type: "session.updated", payload: errored });
-      this.sendTurnEndedPush(errored, "error");
+      // A row that just vanished (deleted in the instant its turn was launching) is pushed for
+      // no more: the id the stale record holds names nothing the base knows.
+      if (updated) {
+        this.sendTurnEndedPush(updated, "error");
+      }
       this.emitSlimeState();
       if (invokedSpecialistId) {
         this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
@@ -3747,24 +3752,32 @@ export class ThinnyOrchestrator {
    * Hands one push event to the sender, and nothing more. The setting and the subscriptions are
    * read first, one event a minute at the most per session and per kind, and a sender that
    * throws is written, never raised: the session keeps the state its turn gave it, whatever the
-   * sender did.
+   * sender did. A send held back by the minute is said in the log, so a swallowed event is never
+   * silent, and a sender that throws does not count as sent: the next event of the same session
+   * within the minute is still told.
    */
   private sendPushEvent(payload: PushEventPayload, dedupKey: string | null): void {
+    let stamped: string | null = null;
     try {
       if (!this.pushReady()) return;
       const now = this.now();
       if (dedupKey) {
         const sentAt = this.pushSentAt.get(dedupKey);
-        if (sentAt !== undefined && now - sentAt < PUSH_DEDUP_MS) return;
+        if (sentAt !== undefined && now - sentAt < PUSH_DEDUP_MS) {
+          console.error(`[push] held back: a push (${dedupKey}) already went out less than a minute ago`);
+          return;
+        }
         if (this.pushSentAt.size > 512) {
           for (const [key, at] of this.pushSentAt) {
             if (now - at >= PUSH_DEDUP_MS) this.pushSentAt.delete(key);
           }
         }
         this.pushSentAt.set(dedupKey, now);
+        stamped = dedupKey;
       }
       this.pushSender?.(payload);
     } catch (err) {
+      if (stamped) this.pushSentAt.delete(stamped);
       console.error(`[push] the event could not be sent: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -3784,7 +3797,9 @@ export class ThinnyOrchestrator {
     if (!named) return;
     this.sendPushEvent(
       { type: "turn_ended", sessionId: named.id, title: clipPushTitle(named.title), state, at: new Date(this.now()).toISOString() },
-      `turn:${named.id}`,
+      // The key is the session whose turn ended, not the one the payload names: the end of a
+      // subagent must never hide, within the minute, the end of its mother.
+      `turn:${session.id}`,
     );
   }
 
@@ -3795,7 +3810,8 @@ export class ThinnyOrchestrator {
     this.sendPushEvent(
       // The work did not complete: it waits for the owner, which the state says with "error".
       { type: "waiting", sessionId: named.id, title: clipPushTitle(named.title), state: "error", at: new Date(this.now()).toISOString() },
-      `waiting:${named.id}`,
+      // The same keying as the turn's end: the session that waits is the one the minute counts.
+      `waiting:${session.id}`,
     );
   }
 

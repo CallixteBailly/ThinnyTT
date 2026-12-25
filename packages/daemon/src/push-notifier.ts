@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import type { PushDeliveryResult } from "@thinnytt/shared";
+import type { PushDeliveryResult, PushEventPayload } from "@thinnytt/shared";
 import { assertPublicHostName, type HostLookup } from "./public-host";
 import { createSecretStore, type SecretStore } from "./secrets";
 import { createVapidAuthorization, encryptPushPayload, generateVapidKeys, type VapidKeys } from "./web-push";
@@ -389,35 +389,8 @@ export function pushPayloadBytes(payload: PushEventPayload | Record<string, unkn
   return new Uint8Array(new TextEncoder().encode(JSON.stringify(payload)));
 }
 
-/** The kind of a push the daemon raises itself: a turn that ended, an approval that waits, a task that failed. */
-export type PushEventKind = "turn_ended" | "waiting" | "schedule_failed";
-
-/** How the work the push is about stood when it was raised: it ended well, or it did not. */
-export type PushEventState = "completed" | "error";
-
-/** Characters of a title a push payload may carry. */
-export const PUSH_TITLE_MAX = 80;
-
-/** The title of a session or of a task, cut at the length a push payload may carry. */
-export function clipPushTitle(title: string, max: number = PUSH_TITLE_MAX): string {
-  return title.length > max ? title.slice(0, max) : title;
-}
-
-/**
- * What a push the daemon raises itself carries: small, and silent about the work. It holds no
- * message, no summary, no path, no project, no name of an agent: the phone shows its own words
- * for it, and taps into the session (or the task) the payload points at. `sessionId` names the
- * mother of a subagent, never the subagent.
- */
-export interface PushEventPayload {
-  type: PushEventKind;
-  /** The session the event is about, when it is about a session. */
-  sessionId?: string;
-  /** The scheduled task the event is about, when it is about a task. */
-  scheduleId?: string;
-  /** The title of the session or of the task, cut at `PUSH_TITLE_MAX`. */
-  title: string;
-  state: PushEventState;
-  /** The moment of the event, ISO 8601, on the clock of the daemon. */
-  at: string;
-}
+// The contract of the events the daemon raises itself (the kinds, the states, the bound of a
+// title) lives in @thinnytt/shared: the phone side reads the same declarations. The notifier
+// re-exports them, so the daemon keeps one name for the contract.
+export { clipPushTitle, PUSH_TITLE_MAX } from "@thinnytt/shared";
+export type { PushEventKind, PushEventPayload, PushEventState } from "@thinnytt/shared";

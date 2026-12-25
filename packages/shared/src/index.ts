@@ -30,6 +30,11 @@ export { withoutEmoji, withoutEmojiMarkdown } from "./emoji";
 // A line of a journal, a title, the excerpt of the quick view: the words without the marks.
 export { plainExcerpt, stripMarkdown } from "./plainText";
 
+// The contract of the push events the daemon sends to the paired phones: the wire shape both
+// sides read, so the phone never restates it.
+export { clipPushTitle, PUSH_TITLE_MAX } from "./push";
+export type { PushEventKind, PushEventPayload, PushEventState } from "./push";
+
 export * from "./changelog";
 
 export * from "./branches";

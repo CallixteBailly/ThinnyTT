@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
@@ -254,6 +254,109 @@ describe("the push of a turn that ends", () => {
     expect(events.length).toBe(2);
     expect(events[1]?.sessionId).toBe(session.id);
   });
+
+  test("a subagent that fails, then its mother that completes within the minute, gives two pushes", async () => {
+    // The child's turn fails, the mother's own turn completes: two ends, two pushes, both naming
+    // the mother, and the phone never keeps "error" for a session that in fact completed.
+    let childId = "";
+    const claude = new ScriptedAdapter("claude", (opts) => (opts.sessionId === childId ? fails() : completes()));
+    const { sender, events } = recordingSender();
+    const mounted = await rig({ sender, pushOn: true, withSubscription: true, adapters: { claude } });
+    const mother = mounted.db.createSession({
+      projectId: null,
+      projectName: "Tests",
+      agentType: "claude",
+      cwd: mounted.folder,
+      title: "The mother session",
+      status: "idle",
+      origin: "managed",
+    });
+    const child = mounted.db.createSession({
+      projectId: null,
+      projectName: "Tests",
+      agentType: "claude",
+      cwd: mounted.folder,
+      title: "a subagent the mother launched",
+      status: "idle",
+      origin: "managed",
+      nativeSessionId: "native-child",
+      parentNativeId: "native-mother",
+      parentSessionId: mother.id,
+      subagentType: "explorer",
+    });
+    childId = child.id;
+
+    const childTurn = mounted.orchestrator.sendMessageToSession(child.id, "fail please");
+    await childTurn.turnPromise;
+    expect(mounted.db.getSession(child.id)?.status).toBe("error");
+    expect(events.length).toBe(1);
+    expect(events[0]?.type).toBe("turn_ended");
+    expect(events[0]?.state).toBe("error");
+    expect(events[0]?.sessionId).toBe(mother.id);
+
+    const motherTurn = mounted.orchestrator.sendMessageToSession(mother.id, "succeed please");
+    await motherTurn.turnPromise;
+    expect(mounted.db.getSession(mother.id)?.status).toBe("completed");
+    expect(events.length).toBe(2);
+    expect(events[1]?.type).toBe("turn_ended");
+    expect(events[1]?.state).toBe("completed");
+    expect(events[1]?.sessionId).toBe(mother.id);
+  });
+
+  test("a sender that throws does not burn the minute: the next end of the same session is told", async () => {
+    const events: PushEventPayload[] = [];
+    let throwNext = true;
+    const sender = (payload: PushEventPayload): void => {
+      if (throwNext) {
+        throwNext = false;
+        throw new Error("the phone is out of reach");
+      }
+      events.push(payload);
+    };
+    const mounted = await rig({ sender, pushOn: true, withSubscription: true });
+    const { session, turnPromise } = await mounted.orchestrator.createSession({
+      cwd: mounted.folder,
+      agentType: "claude",
+      title: "Thrown once",
+      prompt: "fail please",
+    });
+    await turnPromise;
+    expect(events.length).toBe(0);
+
+    // The same session ends again within the minute: the failed send must not count as sent.
+    const second = mounted.orchestrator.retrySession(session.id);
+    await second!.turnPromise;
+    expect(events.length).toBe(1);
+    expect(events[0]?.type).toBe("turn_ended");
+    expect(events[0]?.sessionId).toBe(session.id);
+  });
+
+  test("a send held back by the minute says so in the log of the daemon", async () => {
+    const { sender, events } = recordingSender();
+    const mounted = await rig({ sender, pushOn: true, withSubscription: true });
+    const { session, turnPromise } = await mounted.orchestrator.createSession({
+      cwd: mounted.folder,
+      agentType: "claude",
+      title: "Held back",
+      prompt: "fail please",
+    });
+    await turnPromise;
+    expect(events.length).toBe(1);
+
+    const logged: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args.map((arg) => String(arg)).join(" "));
+    });
+    try {
+      nowMs += 30_000;
+      const second = mounted.orchestrator.retrySession(session.id);
+      await second!.turnPromise;
+      expect(events.length).toBe(1);
+      expect(logged.some((line) => line.includes("[push] held back"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("the push of an approval that waits", () => {
@@ -261,7 +364,7 @@ describe("the push of an approval that waits", () => {
     const agent = silentAgent();
     const { sender, events } = recordingSender();
     const mounted = await rig({ sender, pushOn: true, withSubscription: true, adapters: { claude: agent.adapter } });
-    const { session } = await mounted.orchestrator.createSession({
+    const { session, turnPromise } = await mounted.orchestrator.createSession({
       cwd: mounted.folder,
       agentType: "claude",
       title: "Asking turn",
@@ -282,7 +385,7 @@ describe("the push of an approval that waits", () => {
 
     // The turn then ends in idle: still nothing.
     agent.settle(cancelled());
-    await Bun.sleep(20);
+    await turnPromise;
     expect(mounted.db.getSession(session.id)?.status).toBe("idle");
     expect(events.length).toBe(1);
   });
