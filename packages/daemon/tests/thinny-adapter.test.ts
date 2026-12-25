@@ -115,7 +115,7 @@ function makeAdapter(settings: SettingsStub, overrides: Partial<{ route: AgentMo
   });
 }
 
-const SEVEN_TOOLS = ["read_file", "write_file", "edit_file", "list_files", "grep", "glob", "bash"];
+const NINE_TOOLS = ["read_file", "write_file", "edit_file", "list_files", "grep", "glob", "bash", "web_fetch", "web_search"];
 
 // ---------------------------------------------------------------------------
 // The table of the plan.
@@ -309,13 +309,13 @@ describe("ThinnyAdapter", () => {
     expect(neither.requests[0]!.model).toBe(STRONG_MODELS["zai-coding-plan"]);
   });
 
-  test("the tools of a turn are the seven of the agent, less the denied ones", async () => {
+  test("the tools of a turn are the nine of the agent, less the denied ones", async () => {
     const client = new ScriptedModel([{ content: "Done." }]);
     const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client });
     await (
       await adapter.startOrContinueTurn({ sessionId: "s", nativeSessionId: null, cwd: tempDir("thinny-adapter-cwd-"), prompt: "p", callbacks: {} })
     ).resultPromise;
-    expect(client.requests[0]!.tools?.map((tool) => tool.name)).toEqual(SEVEN_TOOLS);
+    expect(client.requests[0]!.tools?.map((tool) => tool.name)).toEqual(NINE_TOOLS);
 
     const denied = new ScriptedModel([{ content: "Done." }]);
     const deniedAdapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client: denied });
@@ -330,7 +330,7 @@ describe("ThinnyAdapter", () => {
       })
     ).resultPromise;
     const names = denied.requests[0]!.tools?.map((tool) => tool.name) ?? [];
-    expect(names).toEqual(SEVEN_TOOLS.filter((name) => name !== "bash"));
+    expect(names).toEqual(NINE_TOOLS.filter((name) => name !== "bash"));
   });
 
   test("a throw inside the loop ends the turn as ok false, and the promise never rejects", async () => {

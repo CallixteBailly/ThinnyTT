@@ -2046,6 +2046,30 @@ export class ThinnyOrchestrator {
       : null;
   }
 
+  /**
+   * The servers of MCP one turn rides with. The built-in agent carries the channel of the daemon
+   * on every turn, Computer Use or not: its tools of authoring and the administration of the
+   * daemon, and the tools of the screen as well when Computer Use is on. The sessions that use
+   * Computer Use keep the server whole, the adapters that take the tools of authoring keep the
+   * reduced one, and the servers of MCP of the settings ride with a turn of the built-in agent
+   * alone. Undefined means no server at all.
+   */
+  private channelSpecsFor(adapter: AgentAdapter, computerUseMcp: McpServerSpec | null, settings: ThinnySettings): McpServerSpec[] | undefined {
+    const adminChannel = adapter.acceptsAdminChannel?.() === true;
+    const specs: McpServerSpec[] = [];
+    if (adminChannel && this.computerUseMcp) {
+      specs.push({ ...this.computerUseMcp, args: [...this.computerUseMcp.args, computerUseMcp ? "--admin-cu" : "--admin"] });
+    } else if (computerUseMcp) {
+      specs.push(computerUseMcp);
+    } else if (this.computerUseMcp && adapter.capabilities.mcpServers && adapter.acceptsAuthoringTools?.() === true) {
+      specs.push({ ...this.computerUseMcp, args: [...this.computerUseMcp.args, "--thinny-only"] });
+    }
+    if (adminChannel) {
+      specs.push(...settings.thinnyMcpServers.map((server) => ({ name: server.name, command: server.command, args: [...server.args] })));
+    }
+    return specs.length > 0 ? specs : undefined;
+  }
+
   private findExistingProjectByPath(projectPath: string): ProjectRecord | null {
     const direct = this.db.getProjectByPath(projectPath);
     if (direct) return direct;
@@ -2874,15 +2898,10 @@ export class ThinnyOrchestrator {
         cwd: session.cwd,
         prompt: effectivePrompt,
         model: effectiveModel,
-        // A session that uses Computer Use receives the server whole; a session that does not,
-        // and whose adapter says it takes the tools of authoring, receives it reduced to them
-        // (skills, subagents, commands): they act on no screen. An adapter that does not say
-        // so, the built-in agent first, receives no server by that way at all.
-        mcpServers: computerUseMcp
-          ? [computerUseMcp]
-          : this.computerUseMcp && adapter.capabilities.mcpServers && adapter.acceptsAuthoringTools?.() === true
-            ? [{ ...this.computerUseMcp, args: [...this.computerUseMcp.args, "--thinny-only"] }]
-            : undefined,
+        // A session that uses Computer Use receives the server whole; the built-in agent carries
+        // the channel of the daemon on every turn (administration, and the screen when Computer
+        // Use is on); an adapter that takes the tools of authoring alone receives them reduced.
+        mcpServers: this.channelSpecsFor(adapter, computerUseMcp, settings),
         subagents: adapter.acceptsInlineSubagents
           ? this.inlineSubagents(settings.subagentContextMode, session.origin === "managed" ? subagent : null)
           : undefined,

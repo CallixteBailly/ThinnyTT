@@ -46,7 +46,9 @@ import {
   normalizeDigitsSetting,
   normalizeAutoCompactPercent,
   normalizeThinnyApprovals,
+  normalizeThinnyMcpServers,
   normalizeTurnIdleTimeoutMinutes,
+  type ThinnyMcpServer,
   normalizeExperienceMode,
   normalizeMemoryArea,
   normalizeMemoryStage,
@@ -609,6 +611,9 @@ function mapMessageRow(row: MessageRow): StoredMessage {
 
 /** The id of every message read from the log of an agent starts with this: the rest is ThinnyTT's own. */
 const IMPORTED_MESSAGE_PREFIX = "imp_";
+
+/** The most words a search of the durable memory keeps: the rest of the query is left out. */
+const SEARCH_FACTS_MAX_WORDS = 8;
 
 /** What an entry of a transcript says, apart from the session it was said in: two entries with the same words are twins. */
 function importedEntryKey(message: ImportedMessage): string {
@@ -3348,6 +3353,30 @@ export class ThinnyDatabase {
       .map(mapAssistantFactRow);
   }
 
+  /**
+   * Searches the facts that still stand for words, over the facts of the owner and of every
+   * project at once: every word must appear in the text, the newest first. Empty words match
+   * nothing. The statement keeps one shape with eight bound slots; a missing word is bound as a
+   * match-all parameter, never placed into the text of the statement.
+   */
+  public searchAssistantFacts(query: string, limit = 24): AssistantFact[] {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, SEARCH_FACTS_MAX_WORDS);
+    if (words.length === 0) return [];
+    const nowIso = new Date().toISOString();
+    const params = Array.from({ length: SEARCH_FACTS_MAX_WORDS }, (_, i) => `%${words[i] ?? ""}%`);
+    return this.db
+      .query<AssistantFactRow, (string | number)[]>(
+        `SELECT * FROM assistant_facts
+          WHERE COALESCE(stage, 'observed') != 'archived'
+            AND (expires_at IS NULL OR expires_at > ?)
+            AND LOWER(text) LIKE ? AND LOWER(text) LIKE ? AND LOWER(text) LIKE ? AND LOWER(text) LIKE ?
+            AND LOWER(text) LIKE ? AND LOWER(text) LIKE ? AND LOWER(text) LIKE ? AND LOWER(text) LIKE ?
+          ORDER BY updated_at DESC, created_at DESC LIMIT ?`,
+      )
+      .all(nowIso, ...params, limit)
+      .map(mapAssistantFactRow);
+  }
+
   public getAssistantFact(id: string): AssistantFact | null {
     const row = this.db
       .query<AssistantFactRow, [string]>("SELECT * FROM assistant_facts WHERE id = ?")
@@ -3736,6 +3765,21 @@ export class ThinnyDatabase {
 
   // Settings
 
+  /** Archives one fact of the durable memory: the reason is kept on the row. */
+  public archiveAssistantFact(id: string, reason: string): AssistantFact | null {
+    return this.updateAssistantFact(id, { stage: "archived", archiveReason: reason });
+  }
+
+  /** Saves a whole patch of settings at once, as the console and the tools of the channel do. */
+  public saveSettingsPatch(patch: Partial<ThinnySettings>): ThinnySettings {
+    return this.updateSettings(patch);
+  }
+
+  /** Saves the servers of MCP of the built-in agent, after the normalizer has kept the whole ones. */
+  public saveThinnyMcpServers(servers: ThinnyMcpServer[]): ThinnySettings {
+    return this.updateSettings({ thinnyMcpServers: servers });
+  }
+
   public getSettings(): ThinnySettings {
     const row = this.db
       .query<{ value_json: string }, [string]>("SELECT value_json FROM settings WHERE key = ?")
@@ -3773,6 +3817,8 @@ export class ThinnyDatabase {
         // Read again on each read: a row written by hand cannot give the built-in agent a setting of another type.
         thinnyApprovals: normalizeThinnyApprovals(parsed.thinnyApprovals),
         thinnyModel: typeof parsed.thinnyModel === "string" ? parsed.thinnyModel : "",
+        // Read again on each read: a row written by hand keeps no server the turn would refuse to start.
+        thinnyMcpServers: normalizeThinnyMcpServers(parsed.thinnyMcpServers),
         // Read again on each read: a row written by hand keeps no provider the page would refuse, and
         // the endpoint kept before the list existed still has its provider.
         byokCustomProviders: normalizeByokCustomProviders(parsed.byokCustomProviders, parsed.byokCustomBaseUrl),

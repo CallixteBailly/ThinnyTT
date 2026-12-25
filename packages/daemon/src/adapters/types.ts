@@ -348,6 +348,15 @@ export interface AgentAdapter {
    * gets the tools of authoring by no way of a merge.
    */
   acceptsAuthoringTools?(): boolean;
+  /**
+   * Says whether this adapter carries the channel of the daemon on every turn, Computer Use or
+   * not: the tools of authoring and the administration of the daemon (memory, knowledge,
+   * projects, scheduled tasks, actions, settings, servers of MCP, outside services), with the
+   * tools of the screen as well when Computer Use is on. The servers of MCP of the settings
+   * also ride with a turn of such an adapter. Only the built-in agent implements it: the
+   * channel runs through its own loop and never lands on the CLI of another program.
+   */
+  acceptsAdminChannel?(): boolean;
   archiveNative?(nativeSessionId: string): Promise<boolean>;
   /**
    * The model ids the tool keeps in its own settings, its default first. Read from its settings

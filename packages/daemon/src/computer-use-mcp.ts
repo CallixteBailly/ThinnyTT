@@ -1,7 +1,16 @@
 import { computerRequestFromTool, computerUseToolSchemas } from "./computer-use-tools";
 import { isMutatingComputerUseAction } from "./computer-use";
-import { THINNY_TOOL_SCHEMAS } from "./thinny-tools";
+import { THINNY_ADMIN_TOOL_SCHEMAS, THINNY_TOOL_SCHEMAS } from "./thinny-tools";
 import { COMPUTER_USE_MCP_NAME, requestComputerUse, type ComputerUseIpcReply, type ComputerUseIpcRequest } from "./computer-use-ipc";
+
+/**
+ * What one start of this server carries. `computer`: the tools of the screen and the tools of
+ * authoring, as the sessions that use Computer Use always had. `authoring`: the tools of
+ * authoring alone, as `--thinny-only` hands them to Claude Code. `admin`: the tools of
+ * authoring and the administration of the daemon, no screen. `admin-cu`: the three, the channel
+ * the built-in agent rides with when Computer Use is on.
+ */
+export type McpChannelMode = "computer" | "authoring" | "admin" | "admin-cu";
 
 /** The MCP protocol versions this server speaks. The newest is the one it answers with. */
 const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18"];
@@ -39,12 +48,21 @@ const INSTRUCTIONS = [
  * The tools as the MCP protocol carries them. The schema of the input travels under `inputSchema`:
  * a client that finds anything else there refuses the whole list, and the agent gets no tool.
  */
-function mcpTools(thinnyOnly: boolean): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> {
-  if (thinnyOnly) return THINNY_TOOL_SCHEMAS;
-  return [
-    ...computerUseToolSchemas().map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.input_schema })),
-    ...THINNY_TOOL_SCHEMAS,
-  ];
+function mcpTools(mode: McpChannelMode): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> {
+  const screen =
+    mode === "computer" || mode === "admin-cu"
+      ? computerUseToolSchemas().map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.input_schema }))
+      : [];
+  const authoring = [...THINNY_TOOL_SCHEMAS];
+  const admin = mode === "admin" || mode === "admin-cu" ? [...THINNY_ADMIN_TOOL_SCHEMAS] : [];
+  return [...screen, ...authoring, ...admin];
+}
+
+/** Reads the mode of the channel: the boolean of the authoring days stays accepted. */
+function modeOf(mode: McpChannelMode | boolean): McpChannelMode {
+  if (mode === true) return "authoring";
+  if (mode === false) return "computer";
+  return mode;
 }
 
 /** Asks the daemon for one action or batch, on its local socket. */
@@ -71,15 +89,19 @@ function recordOf(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-async function callTool(params: Record<string, unknown>, call: ComputerUseSocketCall, thinnyOnly: boolean): Promise<unknown> {
+async function callTool(params: Record<string, unknown>, call: ComputerUseSocketCall, mode: McpChannelMode): Promise<unknown> {
   const name = typeof params.name === "string" ? params.name : "";
   const args = params.arguments;
+  const authoringOnly = mode === "authoring";
   let reply: ComputerUseIpcReply;
   try {
     if (name.startsWith("thinny_")) {
       if (args !== undefined && (!args || typeof args !== "object" || Array.isArray(args))) return toolError("Malformed ThinnyTT arguments");
       reply = await call({ thinnyTool: { name, args: recordOf(args) } });
-    } else if (thinnyOnly) {
+    } else if (mode === "admin") {
+      // The admin channel carries no tool of the screen: none is advertised, none runs.
+      return toolError(`Computer Use is not on this channel: ${name}`);
+    } else if (authoringOnly) {
       return toolError(`Unknown ThinnyTT tool: ${name}`);
     } else if (name === "computer_batch") {
       reply = await call({ batch: args ?? {} });
@@ -99,7 +121,12 @@ async function callTool(params: Record<string, unknown>, call: ComputerUseSocket
  * The reply to one JSON-RPC message, or null when there is none to send (a notification).
  * Only `tools/call` reaches the socket; listing and negotiating are answered here.
  */
-export async function handleMcpMessage(message: unknown, call: ComputerUseSocketCall, thinnyOnly = false): Promise<unknown> {
+export async function handleMcpMessage(
+  message: unknown,
+  call: ComputerUseSocketCall,
+  mode: McpChannelMode | boolean = "computer",
+): Promise<unknown> {
+  const channel = modeOf(mode);
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return rpcError(null, INVALID_REQUEST, "Invalid Request");
   }
@@ -117,15 +144,25 @@ export async function handleMcpMessage(message: unknown, call: ComputerUseSocket
         protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : SUPPORTED_PROTOCOL_VERSIONS.at(-1),
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: thinnyOnly ? "ThinnyTT tools for skills, subagents and reusable commands." : INSTRUCTIONS,
+        instructions: channel === "authoring"
+          ? "ThinnyTT tools for skills, subagents and reusable commands."
+          : channel === "admin" || channel === "admin-cu"
+            ? [
+                "The channel of ThinnyTT: its tools of authoring (skills, subagents, reusable commands),",
+                "the administration of the daemon (memory, knowledge, projects, scheduled tasks, actions,",
+                "settings, servers of MCP, outside services)",
+                ...(channel === "admin-cu" ? [", and Computer Use on this Mac"] : []),
+                ". A tool that proposes creates nothing until the owner has seen the proposal.",
+              ].join(" ")
+            : INSTRUCTIONS,
       });
     }
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: mcpTools(thinnyOnly) });
+      return rpcResult(id, { tools: mcpTools(channel) });
     case "tools/call":
-      return hasId ? rpcResult(id, await callTool(params, call, thinnyOnly)) : null;
+      return hasId ? rpcResult(id, await callTool(params, call, channel)) : null;
     case "notifications/initialized":
     case "notifications/cancelled":
     case "notifications/roots/list_changed":
@@ -151,7 +188,13 @@ export function socketArg(args: string[]): string {
  */
 export async function runComputerUseMcpServer(args: string[]): Promise<void> {
   const socketPath = socketArg(args);
-  const thinnyOnly = args.includes("--thinny-only");
+  const mode: McpChannelMode = args.includes("--admin-cu")
+    ? "admin-cu"
+    : args.includes("--admin")
+      ? "admin"
+      : args.includes("--thinny-only")
+        ? "authoring"
+        : "computer";
   if (!socketPath) {
     console.error("usage: thinny-daemon computer-use-mcp --socket <path>");
     process.exit(2);
@@ -167,7 +210,7 @@ export async function runComputerUseMcpServer(args: string[]): Promise<void> {
     queue = queue.then(async () => {
       let reply: unknown = null;
       try {
-        reply = await handleMcpMessage(JSON.parse(text), call, thinnyOnly);
+        reply = await handleMcpMessage(JSON.parse(text), call, mode);
       } catch (err) {
         reply = err instanceof SyntaxError
           ? rpcError(null, PARSE_ERROR, "Parse error")

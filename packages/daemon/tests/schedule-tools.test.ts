@@ -61,7 +61,7 @@ afterEach(async () => {
 
 async function start() {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "auto", language: "fr", jarvisModel: "glm-5.3-flash" });
+  db.updateSettings({ jarvisProvider: "auto", language: "fr", jarvisModel: "glm-5.3-flash", defaultAgent: "claude" });
   orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,

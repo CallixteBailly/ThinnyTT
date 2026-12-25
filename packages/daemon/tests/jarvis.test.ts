@@ -395,7 +395,7 @@ describe("JarvisSupervisor", () => {
 
   test("does not take its own spoken reply for an order when the microphone sends it back", async () => {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "fr", ttsEnabled: true, autoSpeakReplies: true });
+    db.updateSettings({ jarvisProvider: "deterministic", language: "fr", ttsEnabled: true, autoSpeakReplies: true, defaultAgent: "claude" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
@@ -484,6 +484,8 @@ describe("JarvisSupervisor and the key of its model", () => {
       language: "fr",
       jarvisModel: "glm-5.3-flash",
       jarvisBaseUrl: baseUrl,
+      // These tests stand on the old default: the missions and the sessions they start name claude.
+      defaultAgent: "claude",
     });
     orchestrator = new ThinnyOrchestrator({
       db,
@@ -798,7 +800,7 @@ describe("JarvisSupervisor and the two lanes of its model", () => {
 
   async function start(provider: JarvisProvider = "auto") {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: provider, language: "fr", jarvisModel: "glm-5.3-flash" });
+    db.updateSettings({ jarvisProvider: provider, language: "fr", jarvisModel: "glm-5.3-flash", defaultAgent: "claude" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,

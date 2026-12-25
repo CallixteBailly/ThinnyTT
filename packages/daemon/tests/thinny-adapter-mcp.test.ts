@@ -1,6 +1,6 @@
 /**
  * The servers of MCP a turn of the built-in agent is handed: their tools ride
- * with the seven of the agent, a server that cannot start is reported on a
+ * with the nine of the agent, a server that cannot start is reported on a
  * card, every server is closed when the turn ends, and none starts when no
  * server is given. The server of the tests is the fake of this folder, started
  * with a marker so a leftover process can be found by its name alone.
@@ -77,7 +77,7 @@ function noServerLeft(marker: string): boolean {
   return found.stdout.toString().trim().length === 0;
 }
 
-const SEVEN_TOOLS = ["read_file", "write_file", "edit_file", "list_files", "grep", "glob", "bash"];
+const NINE_TOOLS = ["read_file", "write_file", "edit_file", "list_files", "grep", "glob", "bash", "web_fetch", "web_search"];
 
 const tempParents: string[] = [];
 
@@ -143,14 +143,14 @@ function runTurn(
 // ---------------------------------------------------------------------------
 
 describe("the MCP servers of a turn of the built-in agent", () => {
-  test("the tools of the server ride with the seven of the agent", async () => {
+  test("the tools of the server ride with the nine of the agent", async () => {
     const marker = `marker-${Math.random().toString(36).slice(2)}`;
     const client = new ScriptedModel([{ content: "Done." }]);
     const { started } = runTurn(client, { mcpServers: [fakeSpec(marker)] });
     const result = await started.resultPromise;
     expect(result.ok).toBe(true);
     const names = client.requests[0]!.tools?.map((tool) => tool.name) ?? [];
-    expect(names).toEqual([...SEVEN_TOOLS, "mcp__fake__echo", "mcp__fake__fail", "mcp__fake__slow", "mcp__fake__long"]);
+    expect(names).toEqual([...NINE_TOOLS, "mcp__fake__echo", "mcp__fake__fail", "mcp__fake__slow", "mcp__fake__long"]);
   });
 
   test("a call of a server tool reaches the server and its answer goes back to the model", async () => {
@@ -172,7 +172,7 @@ describe("the MCP servers of a turn of the built-in agent", () => {
     expect(noServerLeft(marker)).toBe(true);
   });
 
-  test("a server that cannot start is told on a card and the turn goes on with the seven tools", async () => {
+  test("a server that cannot start is told on a card and the turn goes on with the nine tools", async () => {
     const client = new ScriptedModel([{ content: "Done." }]);
     const { started, hooks } = runTurn(client, {
       mcpServers: [{ name: "gone", command: "/nonexistent/program-xyz", args: [] }],
@@ -180,7 +180,7 @@ describe("the MCP servers of a turn of the built-in agent", () => {
     const result = await started.resultPromise;
     expect(result.ok).toBe(true);
     const names = client.requests[0]!.tools?.map((tool) => tool.name) ?? [];
-    expect(names).toEqual(SEVEN_TOOLS);
+    expect(names).toEqual(NINE_TOOLS);
     const cards = hooks.events.filter((event) => event.kind === "tool_result");
     expect(cards).toHaveLength(1);
     expect(cards[0]!.toolStatus).toBe("failed");
@@ -209,7 +209,7 @@ describe("the MCP servers of a turn of the built-in agent", () => {
     const result = await started.resultPromise;
     expect(result.ok).toBe(true);
     const names = client.requests[0]!.tools?.map((tool) => tool.name) ?? [];
-    expect(names).toEqual(SEVEN_TOOLS);
+    expect(names).toEqual(NINE_TOOLS);
     expect(names.some((name) => name.startsWith("mcp__"))).toBe(false);
     expect(noServerLeft(marker)).toBe(true);
   });
@@ -235,7 +235,7 @@ describe("the MCP servers of a turn of the built-in agent", () => {
     const result = await started.resultPromise;
     expect(result.ok).toBe(true);
     const names = client.requests[0]!.tools?.map((tool) => tool.name) ?? [];
-    expect(names).toEqual(SEVEN_TOOLS);
+    expect(names).toEqual(NINE_TOOLS);
   });
 });
 

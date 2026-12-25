@@ -169,7 +169,7 @@ export interface AvatarSpec {
   readonly id: AvatarId;
   /** Its animations, in the order the gallery and the menu of the desktop list them. */
   readonly clips: readonly string[];
-  /** Those it plays on its own, from time to time, while it rests. */
+  /** Those it plays on its own, from time to time, while it rests; those that are no sheet also come while it works or thinks (avatarFidgetClips). */
   readonly idle: readonly string[];
   /** The clip that answers each event. */
   readonly events: Readonly<Record<AvatarEvent, string>>;
@@ -377,17 +377,29 @@ const PACKS: Readonly<Record<SpriteAvatarId, AvatarPack>> = {
   },
 };
 
-/** The clips of a chibi drawn from images: a sheet each, in the order of its pack. */
-const PACK_CLIPS: readonly string[] = ["rest", "hop", "leap", "hurt", "sleep"];
+/**
+ * The clips of a chibi drawn from images: a sheet each, in the order of its pack, then five gestures
+ * its body plays over the sheet of its mood (it leans, looks around, stretches, turns, bounces)
+ * without dropping the sheet it rests or walks on. A gesture whose name is a sheet keeps the sheet:
+ * the hop of a pack walks.
+ */
+const PACK_CLIPS: readonly string[] = ["rest", "hop", "leap", "hurt", "sleep", "wiggle", "peek", "stretch", "turn", "bounce"];
+/** The clips a pack plays on its own at rest: its walk, its attack, and the gestures of its body. */
+const PACK_IDLE: readonly string[] = ["hop", "leap", "wiggle", "peek", "stretch", "turn", "bounce"];
 
 function spriteAvatar(id: SpriteAvatarId): AvatarSpec {
+  const pack = PACKS[id];
+  // The sheet a clip of the pack plays, read from the pack itself: the registry is still being built here.
+  const played = (clip: string): string =>
+    clip === "rest" ? pack.roles.rest : clip === "hop" ? pack.roles.move : clip === "leap" ? pack.roles.act : clip === "hurt" ? pack.roles.pain : clip === "sleep" ? pack.roles.end : "";
   return {
     id,
     clips: PACK_CLIPS,
-    idle: ["rest", "hop"],
+    // A clip that plays the very sheet of rest would change nothing: the flying eye has no walk apart from its flight.
+    idle: PACK_IDLE.filter((clip) => played(clip) !== pack.roles.rest),
     events: { work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" },
     sheets: true,
-    pack: PACKS[id],
+    pack,
   };
 }
 
@@ -672,12 +684,15 @@ export function avatarSheetForClip(id: unknown, clip: string): string {
   return role ? avatarSheetRole(id, role) : "";
 }
 
-/** How long a clip of a chibi lasts, in seconds; 0 for a clip it does not have. */
+/** How long a clip of a chibi lasts, in seconds; 0 for a clip it does not have. A clip of a pack lasts as long as its sheet, a gesture of its body as long as the gesture drawn in code. */
 export function avatarClipSeconds(id: unknown, clip: string): number {
   const avatar = avatarSpec(id);
   if (!avatar.clips.includes(clip)) return 0;
+  const gesture = clip in GESTURE_SECONDS ? GESTURE_SECONDS[clip as GestureClip] : 0;
   if (avatar.sheets) {
-    const entry = avatarSheet(id, avatarSheetForClip(avatar.id, clip));
+    const sheet = avatarSheetForClip(avatar.id, clip);
+    if (!sheet) return gesture;
+    const entry = avatarSheet(id, sheet);
     return entry.frames / entry.fps;
   }
   return clip in GESTURE_SECONDS ? GESTURE_SECONDS[clip as GestureClip] : 0;
@@ -1056,13 +1071,169 @@ export function avatarEventBetween(before: AvatarCounts | null | undefined, afte
   return null;
 }
 
-/** The clips a chibi plays on its own while it rests, as the shell does; the last one played is left out. */
-export function avatarIdleClip(id: unknown, last: string | null, pick: () => number = Math.random): string | null {
+/** The moods in which a chibi left alone plays a clip of its own: the three that last, where nothing asks anything of it. */
+export const AVATAR_FIDGET_MOODS: readonly SlimeMood[] = ["idle", "working", "thinking"];
+
+/**
+ * The clips a chibi plays on its own in a mood, as the shell does (ThinnyChibiFidgetClips). At rest,
+ * every clip of its idle list. While it works or thinks, only the clips that are no sheet: a pack
+ * keeps walking on the sheet of its mood while its body leans or bounces, and a chibi drawn in code
+ * plays all its idle clips. In any other mood, nothing.
+ */
+export function avatarFidgetClips(id: unknown, mood: SlimeMood): readonly string[] {
+  if (!AVATAR_FIDGET_MOODS.includes(mood)) return [];
   const avatar = avatarSpec(id);
-  const choices = avatar.idle.filter((clip) => clip !== last);
-  const pool = choices.length > 0 ? choices : avatar.idle;
+  if (mood === "idle") return avatar.idle;
+  return avatar.idle.filter((clip) => avatarSheetForClip(avatar.id, clip) === "");
+}
+
+/**
+ * The clip a chibi plays on its own in a mood, as the shell does: another one than the last played
+ * when it has several. Null in a mood where it plays none.
+ */
+export function avatarFidgetClip(id: unknown, mood: SlimeMood, last: string | null, pick: () => number = Math.random): string | null {
+  const every = avatarFidgetClips(id, mood);
+  if (every.length === 0) return null;
+  const choices = every.filter((clip) => clip !== last);
+  const pool = choices.length > 0 ? choices : every;
   return pool[Math.min(pool.length - 1, Math.floor(pick() * pool.length))] ?? null;
 }
+
+/** The clips a chibi plays on its own while it rests, as the shell does; the last one played is left out. */
+export function avatarIdleClip(id: unknown, last: string | null, pick: () => number = Math.random): string | null {
+  return avatarFidgetClip(id, "idle", last, pick);
+}
+
+/**
+ * The transform that stands a sheet of a pack in a pose, in the square of the shell (y up): the
+ * body moved, scaled about the line of its foot and turned about its foot, as the body of a chibi
+ * drawn in code stands (poseTransform of the page). The six numbers of the matrix, in the order
+ * a, b, c, d, tx, ty. The shell holds the same reading (ThinnyChibiSheetStand).
+ */
+export function avatarSheetStand(pose: { dx: number; dy: number; sx: number; sy: number; rotate: number }): readonly [number, number, number, number, number, number] {
+  const [fx, fy] = AVATAR_SHEET_FOOT;
+  const radians = (pose.rotate * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  // translate(fx + dx, fy + dy) . rotate . scale(sx, sy) . translate(-fx, -fy)
+  const a = cos * pose.sx;
+  const b = sin * pose.sx;
+  const c = -sin * pose.sy;
+  const d = cos * pose.sy;
+  return [a, b, c, d, fx + pose.dx - (a * fx + c * fy), fy + pose.dy - (b * fx + d * fy)];
+}
+
+/** What a phrase speaks of: a mood, or the end of a work (the other events speak as the mood they bring). */
+export type AvatarOccasion = "idle" | "working" | "thinking" | "needs_approval" | "error" | "standby" | "listening" | "done";
+
+/**
+ * The phrases of a chibi, by occasion and in the two languages of the interface: short, true of
+ * their occasion alone (they never count nor name anything), and never longer than two lines of the
+ * bubble. The shell holds the same lists (ThinnyChibiSpeech.m) and a test reads that the two agree.
+ */
+export const AVATAR_PHRASES: Readonly<Record<AvatarOccasion, { readonly fr: readonly string[]; readonly en: readonly string[] }>> = {
+  idle: {
+    fr: ["Rien en cours. Je suis là.", "Une tâche à me confier ?", "Tout est calme par ici.", "Je veille.", "Prêt quand vous l'êtes.", "Dites-moi si besoin.", "Les sessions sont au repos.", "Un mot et je m'en occupe."],
+    en: ["Nothing running. I am here.", "A task for me?", "All quiet around here.", "I am keeping watch.", "Ready when you are.", "Tell me if you need anything.", "The sessions are at rest.", "One word and I am on it."],
+  },
+  working: {
+    fr: ["Je travaille.", "C'est en cours.", "Ça avance.", "Encore un moment.", "Une session tourne.", "Je vous préviens quand c'est fini.", "Toujours au travail.", "Je reste dessus."],
+    en: ["I am working.", "It is running.", "Making progress.", "One more moment.", "A session is running.", "I will tell you when it is done.", "Still at work.", "I am staying on it."],
+  },
+  thinking: {
+    fr: ["Voyons voir…", "Hmm.", "Une idée en chemin.", "Je réfléchis.", "Un instant.", "Ça demande de la réflexion."],
+    en: ["Let me see…", "Hmm.", "An idea is on its way.", "I am thinking.", "One moment.", "That one takes some thought."],
+  },
+  needs_approval: {
+    fr: ["J'ai besoin de votre accord.", "Une validation attend.", "Je bloque sans vous.", "Dès que vous validez, je continue.", "À vous de décider."],
+    en: ["I need your approval.", "A decision is waiting.", "I am stuck without you.", "Approve it and I go on.", "It is yours to decide."],
+  },
+  error: {
+    fr: ["Oups, ça a échoué.", "Une session est en échec.", "Quelque chose a cassé.", "Il faut jeter un œil.", "Ça ne s'est pas passé comme prévu.", "Une erreur à regarder."],
+    en: ["Oops, that failed.", "A session has failed.", "Something broke.", "It needs a look.", "That did not go as planned.", "An error to look at."],
+  },
+  standby: {
+    fr: ["Je sommeille.", "Je reste à l'écoute.", "Réveillez-moi si besoin.", "Rien à l'horizon.", "Petit somme."],
+    en: ["I am dozing.", "I am still listening.", "Wake me if you need me.", "Nothing on the horizon.", "A little nap."],
+  },
+  listening: {
+    fr: ["Je vous écoute.", "Parlez, je suis là.", "Oui ?", "Je vous entends.", "Un ordre, une question ?"],
+    en: ["I am listening.", "Speak, I am here.", "Yes?", "I can hear you.", "An order, a question?"],
+  },
+  done: {
+    fr: ["C'est terminé.", "Voilà, c'est fini.", "Bon, terminé.", "Plus rien en cours.", "Le travail est fait.", "C'est dans la boîte."],
+    en: ["All done.", "There, finished.", "Right, done.", "Nothing left running.", "The work is done.", "That is in the box."],
+  },
+};
+
+/** The occasion a mood speaks of on its own; null for a mood that keeps quiet: speaking is the assistant's turn. */
+export function avatarOccasionOf(mood: SlimeMood): AvatarOccasion | null {
+  return mood === "speaking" ? null : mood;
+}
+
+/** The occasion an event speaks of: work that starts speaks as a work, a failure as an error, an approval as the wait for one. */
+export function avatarOccasionOfEvent(event: AvatarEvent): AvatarOccasion {
+  if (event === "work") return "working";
+  if (event === "failed") return "error";
+  if (event === "approval") return "needs_approval";
+  return event;
+}
+
+/** The longest phrase of the two languages, in characters: the bubble is drawn for it. */
+export const AVATAR_PHRASE_LONGEST = Math.max(...Object.values(AVATAR_PHRASES).flatMap((pool) => [...pool.fr, ...pool.en].map((phrase) => phrase.length)));
+
+/** A phrase of an occasion in a language, another one than `last` when there are several. */
+export function avatarPhrase(occasion: AvatarOccasion, lang: ResolvedLanguage, last: string | null = null, pick: () => number = Math.random): string {
+  const every = AVATAR_PHRASES[occasion][lang];
+  const choices = every.filter((phrase) => phrase !== last);
+  const pool = choices.length > 0 ? choices : every;
+  return pool[Math.min(pool.length - 1, Math.floor(pick() * pool.length))] ?? "";
+}
+
+/** The phrase at an index of its occasion in a language; the first one beyond the end. */
+export function avatarPhraseAt(occasion: AvatarOccasion, lang: ResolvedLanguage, index: number): string {
+  const pool = AVATAR_PHRASES[occasion][lang];
+  return pool[index >= 0 && index < pool.length ? index : 0] ?? "";
+}
+
+/** One draw of a tick of the clock, between 0 and 1: the same in every place a chibi is shown. */
+const drawOfTick = (tick: number): number => {
+  let mixed = Math.imul(tick ^ 0x9e3779b9, 0x85ebca6b);
+  mixed ^= mixed >>> 13;
+  mixed = Math.imul(mixed, 0xc2b2ae35);
+  mixed ^= mixed >>> 16;
+  return (mixed >>> 0) / 4294967296;
+};
+
+/**
+ * The phrase of one call of the clock, from the number of that call alone: a character shown in
+ * several places of the console says the same thing everywhere, and never the same phrase twice
+ * in a row.
+ */
+export function avatarPhraseOfTick(occasion: AvatarOccasion, lang: ResolvedLanguage, tick: number): string {
+  const pool = AVATAR_PHRASES[occasion][lang];
+  // What each call said since the first, so that none repeats the one before: a short walk, a call every half minute.
+  let shown = -1;
+  for (let at = 0; at <= tick; at += 1) {
+    const raw = Math.min(pool.length - 1, Math.floor(drawOfTick(at) * pool.length));
+    shown = pool.length > 1 && raw === shown ? (raw + 1) % pool.length : raw;
+  }
+  return pool[Math.max(0, shown)] ?? "";
+}
+
+/** How long a phrase is said, in seconds: long enough to be read at a glance, never more than five. */
+export const AVATAR_SAY_LEAST = 2.2;
+export const AVATAR_SAY_MOST = 5;
+export function avatarSaySeconds(phrase: string): number {
+  return Math.min(AVATAR_SAY_MOST, Math.max(AVATAR_SAY_LEAST, 1.6 + 0.055 * phrase.length));
+}
+
+/** Left alone, a chibi says a phrase every 26 to 56 seconds; in standby it speaks on every fourth call of the clock. */
+export const AVATAR_SAY_SOONEST = 26;
+export const AVATAR_SAY_SPREAD = 30;
+export const AVATAR_SAY_SLEEP_EVERY = 4;
+/** Two phrases that answer an event are never nearer than this, in seconds: many sessions must not make a chatterbox. */
+export const AVATAR_SAY_EVENT_LEAST = 10;
 
 /** How long the eyes of the chibi stay shut in a blink, in seconds. */
 export const AVATAR_BLINK_SECONDS = 0.13;
@@ -2332,6 +2503,11 @@ export interface ThinnySettings {
   thinnyApprovals: "ask" | "never";
   /** The model of the built-in agent. Empty: the model of the chat of the assistant. */
   thinnyModel: string;
+  /**
+   * The servers of MCP the built-in agent carries on each of its turns, next to the channel of
+   * the daemon: added by the agent itself or by hand, at most `THINNY_MCP_SERVERS_MAX`.
+   */
+  thinnyMcpServers: ThinnyMcpServer[];
   /**
    * Minutes an agent may write nothing during a turn before ThinnyTT cancels it: a hung tool, a
    * stalled network, an unexpected prompt. A turn that keeps writing runs as long as its order
@@ -3609,6 +3785,55 @@ export function normalizeThinnyApprovals(value: unknown): "ask" | "never" {
   return value === "never" ? "never" : "ask";
 }
 
+/** The most servers of MCP a turn of the built-in agent may carry. */
+export const THINNY_MCP_SERVERS_MAX = 8;
+/** The most arguments of one server of MCP, and their longest text. */
+const THINNY_MCP_ARGS_MAX = 24;
+const THINNY_MCP_ARG_MAX_CHARS = 500;
+/** A name of a server of MCP: short, without spaces at the ends, kept as it is typed. */
+const THINNY_MCP_NAME = /^[\w.-]{1,64}$/;
+/** A command of a server of MCP: a path or a program name, no shell, no metacharacter. */
+const THINNY_MCP_COMMAND = /^[^\s;&|<>$`"']{1,500}$/;
+
+/** One server of MCP the built-in agent carries on each of its turns: a program and its arguments. */
+export interface ThinnyMcpServer {
+  /** The name the tools of the server carry: the agent sees them as `mcp__<name>__<tool>`. */
+  name: string;
+  /** The program to start: an absolute path or a name found on the PATH. */
+  command: string;
+  /** The arguments of the program, in order. */
+  args: string[];
+}
+
+/** The name of the server of Computer Use: no server of the settings may take it. */
+export const THINNY_MCP_RESERVED_NAME = "computer-use";
+
+/**
+ * The servers of MCP of the built-in agent, read again on each read: a list that keeps only whole
+ * entries with distinct names, at most `THINNY_MCP_SERVERS_MAX`, and never the name of the server
+ * of Computer Use, which the daemon carries by another way.
+ */
+export function normalizeThinnyMcpServers(value: unknown): ThinnyMcpServer[] {
+  if (!Array.isArray(value)) return [];
+  const kept: ThinnyMcpServer[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    const command = typeof record.command === "string" ? record.command.trim() : "";
+    if (!THINNY_MCP_NAME.test(name) || !THINNY_MCP_COMMAND.test(command)) continue;
+    if (name === THINNY_MCP_RESERVED_NAME || seen.has(name)) continue;
+    const args = (Array.isArray(record.args) ? record.args : [])
+      .filter((arg): arg is string => typeof arg === "string" && arg.length <= THINNY_MCP_ARG_MAX_CHARS)
+      .slice(0, THINNY_MCP_ARGS_MAX);
+    kept.push({ name, command, args });
+    seen.add(name);
+    if (kept.length >= THINNY_MCP_SERVERS_MAX) break;
+  }
+  return kept;
+}
+
 /** The silences offered for the line that ends a turn, in minutes. */
 export const TURN_IDLE_LINES: readonly number[] = [5, 10, 15, 20, 30, 60];
 
@@ -3628,7 +3853,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   autoSpeakReplies: true,
   ttsVoice: DEFAULT_TTS_VOICE,
   ttsInstruct: "",
-  defaultAgent: "claude",
+  defaultAgent: "thinny",
   jarvisAutonomousEnabled: true,
   jarvisMaxRetries: 2,
   jarvisProvider: "auto",
@@ -3670,6 +3895,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   autoCompactPercent: 50,
   thinnyApprovals: "ask",
   thinnyModel: "",
+  thinnyMcpServers: [],
   turnIdleTimeoutMinutes: 15,
   hooksEnabled: true,
   autoRetryFailedTurns: true,

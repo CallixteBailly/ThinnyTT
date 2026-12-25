@@ -1,4 +1,5 @@
-import { ASSISTANT_AUTHOR_SCHEMAS, THINNY_TOOL_NAMES } from "./thinny-tools";
+import { ASSISTANT_AUTHOR_SCHEMAS, THINNY_CHANNEL_TOOL_NAMES } from "./thinny-tools";
+import { handleThinnyAdminTool } from "./thinny-admin-handlers";
 import { marketplaceInput } from "./marketplace-routes";
 import type { MarketplaceInstallInput } from "@thinnytt/shared";
 import {
@@ -1892,18 +1893,54 @@ export class JarvisSupervisor {
   // Tool Registry
 
   public async handleThinnyTool(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }> {
-    if (!THINNY_TOOL_NAMES.has(name)) {
-      return { ok: false, error: `Unknown ThinnyTT tool. Known: ${[...THINNY_TOOL_NAMES].join(", ")}.` };
+    if (!THINNY_CHANNEL_TOOL_NAMES.has(name)) {
+      return { ok: false, error: `Unknown ThinnyTT tool. Known: ${[...THINNY_CHANNEL_TOOL_NAMES].join(", ")}.` };
     }
+    // The tools that ride on the executor of the assistant: the same rules, the same cards of
+    // proposal, the same guard of repeated calls the assistant itself answers to.
     const tools: Record<string, string> = {
       thinny_save_skill: "save_skill",
       thinny_save_subagent: "create_subagent",
       thinny_install_skill: "install_skill",
       thinny_save_command: "thinny_save_command",
+      thinny_list_schedules: "list_schedules",
+      thinny_create_schedule: "create_schedule",
+      thinny_set_schedule_enabled: "set_schedule_enabled",
+      thinny_delete_schedule: "delete_schedule",
+      thinny_confirm_action: "confirm_action",
+      thinny_list_actions: "list_actions",
+      thinny_create_action: "create_action",
+      thinny_list_commands: "list_commands",
     };
-    const result = await this.executeTool(tools[name]!, args);
-    if (!result.ok) return { ok: false, error: result.action.summary };
-    return { ok: true, result: result.result };
+    if (tools[name]) {
+      const result = await this.executeTool(tools[name]!, args);
+      if (!result.ok) return { ok: false, error: result.action.summary };
+      return { ok: true, result: result.result };
+    }
+    if (name === "thinny_run_connector") {
+      // Only a tool an outside service lends today may run: the names come from the services.
+      const known = this.integrations ? this.integrations.schemas().map((schema) => schema.name) : [];
+      const tool = typeof args.tool === "string" ? args.tool.trim() : "";
+      if (!tool || !known.includes(tool)) {
+        return { ok: false, error: "No outside service lends that tool today. thinny_list_connectors gives the tools." };
+      }
+      const params = (args.params ?? {}) as Record<string, unknown>;
+      if (!params || typeof params !== "object" || Array.isArray(params)) {
+        return { ok: false, error: "params must be an object." };
+      }
+      const outcome = await this.executeTool(tool, params);
+      if (!outcome.ok) return { ok: false, error: outcome.action.summary };
+      return { ok: true, result: outcome.result };
+    }
+    return await handleThinnyAdminTool(
+      {
+        db: this.orchestrator.db,
+        connectorToolNames: () => (this.integrations ? this.integrations.schemas().map((schema) => schema.name) : []),
+        agentMatrix: () => this.orchestrator.agentMatrix(),
+      },
+      name,
+      args,
+    );
   }
 
   public async executeTool(

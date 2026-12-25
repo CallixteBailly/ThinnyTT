@@ -361,6 +361,30 @@ export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenP
           mono
           onCommit={(next) => change({ thinnyModel: next.trim() })}
         />
+        <p className="set-note">{s("builtinChannelDesc")}</p>
+        <SettingBlock>
+          <p className="set-note">
+            <strong>{s("builtinMcpLabel")}</strong>
+            {` ${s("builtinMcpDesc")}`}
+          </p>
+          {settings.thinnyMcpServers.length === 0 ? (
+            <p className="set-note">{s("builtinMcpEmpty")}</p>
+          ) : (
+            settings.thinnyMcpServers.map((server) => (
+              <div key={server.name} className="thinny-mcp-row">
+                <code className="mono">{server.name}</code>
+                <code className="mono t-idle">{[server.command, ...server.args].join(" ")}</code>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => change({ thinnyMcpServers: settings.thinnyMcpServers.filter((other) => other.name !== server.name) })}
+                >
+                  {s("builtinMcpRemove")}
+                </button>
+              </div>
+            ))
+          )}
+        </SettingBlock>
       </SettingGroup>
 
       <SpecialistsGroup onSubagentCreated={() => setSubagentRevision((value) => value + 1)} />

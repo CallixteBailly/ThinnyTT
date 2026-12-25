@@ -183,7 +183,7 @@ export const SETTINGS_STRINGS = {
     chibiDesc: "Le personnage qui flotte sur le bureau et signe la fenêtre. Il se change aussi par un clic droit sur lui.",
     chibiChosen: "Choisi",
     chibiAnimationsLabel: "Animations",
-    chibiAnimationsDesc: "Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul à ce qui se passe.",
+    chibiAnimationsDesc: "Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul : il bouge de temps en temps et dit une phrase dans une bulle, selon ce qui se passe.",
     chibiStatesLabel: "États",
     chibiCredit: "Les sprites des cinq packs peints (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), ceux des quatre en pixel art (Gobelin, Champignon, Œil volant, Squelette) de LuizMelo (luizmelo.itch.io), sous licence CC0.",
     // Assistant
@@ -413,6 +413,13 @@ export const SETTINGS_STRINGS = {
       "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé. Un script du projet (make, npm test) tourne tel quel.",
     builtinModelLabel: "Modèle de l'agent intégré",
     builtinModelDesc: "Le modèle de l'assistant",
+    builtinChannelDesc:
+      "À chaque tour, l'agent intégré porte le canal de ThinnyTT : ses outils d'écriture (compétences, sous-agents, commandes réutilisables), l'administration (mémoire, knowledge, projets, tâches planifiées, réglages, serveurs MCP, services externes), et les outils d'écran quand Computer Use est actif.",
+    builtinMcpLabel: "Serveurs MCP embarqués",
+    builtinMcpDesc:
+      "Lancés à chaque tour de l'agent intégré, en plus du canal de ThinnyTT. L'agent peut les ajouter ou les retirer lui-même : un serveur de recherche, de lecture de documentation, un MCP de ton choix.",
+    builtinMcpEmpty: "Aucun serveur ajouté.",
+    builtinMcpRemove: "Retirer",
     agentProgramLabel: "Programme de {agent}",
     agentNodeProgram: "Programme Node.js",
     agentNodeProgramDesc: "Le programme Node.js qui lance ZCode.",
@@ -715,7 +722,7 @@ export const SETTINGS_STRINGS = {
     chibiDesc: "The character that floats on the desktop and signs the window. It can also be changed by a right click on it.",
     chibiChosen: "Chosen",
     chibiAnimationsLabel: "Animations",
-    chibiAnimationsDesc: "A state shows the chibi as it is then, an animation plays that gesture here. On the desktop, all of it plays on its own as things happen.",
+    chibiAnimationsDesc: "A state shows the chibi as it is then, an animation plays that gesture here. On the desktop, all of it plays on its own: it stirs now and then and says a phrase in a bubble, as things happen.",
     chibiStatesLabel: "States",
     chibiCredit: "The sprites of the five painted packs (Sprout Slime, Mushroom, King Slime, Mech, Golem) are by SpriteCanvas (spritecanvas.com), those of the four in pixel art (Goblin, Mushroom, Flying eye, Skeleton) by LuizMelo (luizmelo.itch.io), under the CC0 licence.",
     groupIdentity: "Identity",
@@ -936,6 +943,13 @@ export const SETTINGS_STRINGS = {
       "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run. A script of the project (make, npm test) runs as it is.",
     builtinModelLabel: "Model of the built-in agent",
     builtinModelDesc: "The model of the assistant",
+    builtinChannelDesc:
+      "On every turn, the built-in agent carries the channel of ThinnyTT: its tools of authoring (skills, subagents, reusable commands), the administration (memory, knowledge, projects, scheduled tasks, settings, MCP servers, outside services), and the tools of the screen when Computer Use is on.",
+    builtinMcpLabel: "Attached MCP servers",
+    builtinMcpDesc:
+      "Started on every turn of the built-in agent, next to the channel of ThinnyTT. The agent can add or remove them itself: a server of search, of documentation reading, an MCP of your choice.",
+    builtinMcpEmpty: "No server attached.",
+    builtinMcpRemove: "Remove",
     agentProgramLabel: "Program of {agent}",
     agentNodeProgram: "Node.js program",
     agentNodeProgramDesc: "The Node.js program that launches ZCode.",
