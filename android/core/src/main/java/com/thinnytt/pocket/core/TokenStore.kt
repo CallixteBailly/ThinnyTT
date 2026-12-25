@@ -204,6 +204,19 @@ class DeviceTokenStore(
     val preferences = context.tokenDataStore.data.first()
     return preferences[nameKey(base)]
   }
+
+  companion object {
+
+    /**
+     * Opens the store of the device with the key of the Android Keystore. A failure (a
+     * corrupted KeyStore, a key the device refuses to generate) is returned, never thrown:
+     * the application then opens on its pairing and says so, instead of crashing at its
+     * launch.
+     */
+    fun open(context: Context): Result<DeviceTokenStore> {
+      return runCatching { DeviceTokenStore(context.applicationContext, KeystoreTokenKey.getOrCreate()) }
+    }
+  }
 }
 
 /** Base64 of the store: the standard alphabet, no line breaks. */

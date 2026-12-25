@@ -77,7 +77,9 @@ object Pairing {
   fun isAllowedBase(base: String): Boolean {
     val url = runCatching { URL(base) }.getOrNull() ?: return false
     val scheme = url.protocol?.lowercase() ?: return false
-    val host = url.host?.lowercase() ?: return false
+    // The JDK answers an empty host for "https://" where the Swift core reads none: an
+    // address without a host is refused by both.
+    val host = url.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
     // The JDK writes an IPv6 literal host with its brackets: "[::1]". The brackets go, so
     // both spellings read as the loopback.
     val bareHost = host.removeSurrounding("[", "]")
@@ -178,7 +180,7 @@ object Pairing {
         '\r' -> builder.append("\\r")
         '\t' -> builder.append("\\t")
         '\b' -> builder.append("\\b")
-        '' -> builder.append("\\f")
+          '\u000C' -> builder.append("\\f")
         else -> {
           if (character < ' ') {
             builder.append("\\u")

@@ -112,6 +112,14 @@ class PairingTest {
     assertFalse(Pairing.isAllowedBase("home.example.net"))
   }
 
+  @Test
+  fun anAddressWithoutAHostIsRefused() {
+    // The JDK reads an empty host where the Swift core reads none: both refuse it.
+    assertFalse(Pairing.isAllowedBase("https://"))
+    assertFalse(Pairing.isAllowedBase("http://"))
+    assertFalse(Pairing.isAllowedBase("https:///pair"))
+  }
+
   // MARK: The name is bounded before it is sent
 
   @Test
