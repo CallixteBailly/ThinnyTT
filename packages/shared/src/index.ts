@@ -7,6 +7,10 @@ import type { LocalCommandKind } from "./local-commands";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
+// The settings are normalized in their own module: the defaults and the coercions of every
+// setting are written once, and the read, the write and the route of the settings go through it.
+export { normalizeComputerUseMode, normalizeDeciderMode, normalizeGoalCap, normalizeGoalMaxRounds, normalizeSettings, settingsPatchRefusal } from "./settings";
+
 // The report page of a task and its recap live in their own module.
 export {
   REPORT_MAX_CHARS,
