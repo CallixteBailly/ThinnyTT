@@ -1,42 +1,257 @@
 # ThinnyTT
 
-A lightweight macOS app for running and supervising AI agents from one place, using voice or text in French and English.
+[English](README.md) | [Français](README.fr.md)
 
-ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that support **ACP (Agent Client Protocol)**. A floating **chibi** (the Slime by default, thirteen others to choose from) keeps open sessions visible on your desktop. **Jarvis**, the assistant, answers in text and speech and helps you manage projects, sessions, and scheduled tasks.
+**A local macOS app that runs and supervises AI coding agents from one place, by voice or by text, in French and in English.**
+
+![Chat with Jarvis: an order given by text, its session at work, an approval to give and a live line](docs/screenshots/en/chat.png)
+
+ThinnyTT drives **Claude Code**, **ZCode**, **Hermes** and any agent that speaks **ACP**. It reads the conversations of **Codex**. It also has an agent of its own, `thinny`, that needs no other tool installed. A floating chibi keeps the open sessions on the desktop. **Jarvis**, the assistant, answers in text and out loud, and manages projects, sessions and scheduled tasks.
+
+Everything runs on the Mac: the daemon, the database and the transcripts stay local. Models, agents and connectors call outside only when you configure them.
+
+## Objectives
+
+ThinnyTT is built for one person who runs several AI coding agents in parallel on many local projects, works by voice as much as by keyboard, and looks at the screen in short glances between two tasks.
+
+**The problem.** Each agent has its own terminal, its own transcript and its own way of asking a question. With four or five at work, the state of each one is spread over as many windows: one waits for an approval nobody saw, one failed an hour ago, one finished without telling.
+
+**The goal.** Pilot every agent of the machine from one place: start a conversation, continue one, archive one, follow its progress and give orders without leaving the app you are in. ThinnyTT does its job when you always know, in one glance, what is running, what is waiting and what failed, and can act on it by voice or by text.
+
+**Its place.** A floating companion that carries the open sessions, plus a voice-first assistant that answers out loud and in text. It differs from a control panel in a browser by being local only, driven by voice, and living on the desktop.
+
+**Five principles guide each decision:**
+
+1. **Glanceable first.** The state of every open session reads in under a second, from across the room.
+2. **Voice and text are equals.** Anything doable by voice is doable by typing, and answers come in both.
+3. **Local and private.** Everything runs on the machine. Secrets come only from the environment or the Keychain.
+4. **Light by default.** Nothing is loaded or animated until it is needed.
+5. **Plain words.** The interface names things as they are: session, project, running, waiting, failed.
+
+## How it works
+
+| Part | What it is | Where |
+| --- | --- | --- |
+| The native shell | Objective-C and AppKit. The window, the floating chibi, speech, and a `WKWebView` that holds the console. | `macos/ThinnyShell/` |
+| The daemon | Bun and TypeScript. An HTTP and WebSocket server on `127.0.0.1:47321`, the SQLite database, one adapter per agent, the scheduler and Jarvis. | `packages/daemon/` |
+| The console | React, served by the daemon and drawn in the WebView. | `packages/ui/` |
+
+- The WebView of the console is created when the window opens and destroyed when it closes.
+- Agents are command line tools with their own transcripts. ThinnyTT launches them and reads their files; it writes nothing in them.
+- Data lives under `~/.thinnytt/`: the database (`thinnytt.sqlite`), the link file of the daemon (`daemon.json`, with its token), the skills and plugins installed from the marketplace, the clock files of the voice and the local voice engine.
+- The app builds with the Command Line Tools alone, without Xcode.
+- `packages/shared/` holds the types, the HTTP and WebSocket contracts and the registry of the chibis, shared by the daemon and the console.
+
+The [architecture report of the project](docs/architecture/REPORT.md) (in French) describes its modules and entities in detail.
 
 ## Features
 
-- **Desktop companion.** See session states from the floating chibi, menu bar, or console. Fourteen chibis, chosen in Settings or from the menus of the desktop: five drawn in code, five painted sprite packs and four drawn in pixel art, each pack with one animation for each of the eight states (idle, working, thinking, speaking, needs approval, error, standby, listening). Left alone it stirs from time to time and says a short sentence in a bubble, in French or in English, and one at each event. Use `Option+Space` to start a voice instruction.
-- **Session management.** Group sessions by project, search transcripts, inspect tool calls and Git diffs, and follow tasks and sub-agents.
-- **Voice and text.** Use Apple speech recognition and synthesis, an optional local Qwen3-TTS engine, or a cloud voice provider. Wake the assistant with “hello <name>”.
-- **Goals and schedules.** Continue a session toward an objective or run tasks once, at intervals, daily, or weekly.
-- **Built-in agent.** Run a session, a scheduled task, or a task delegated to Jarvis on ThinnyTT's own agent, with no coding CLI installed. Each adapter declares what its tool supports, shown as a capability matrix in Settings, and the private knowledge of each tool (its skills folders, its credential files) stays behind its adapter.
-- **Skills.** Discover project and user skills, pin them to sessions, and select relevant guides from the bundled skill sources.
-- **Inventory.** List, in the Inventory page of the settings, every skill, sub-agent definition, hook, command, plugin, and MCP server that Claude Code, ZCode, Hermes, the shared skills folder, and each project declare, with filters by kind, tool, and scope and a search; "Read" opens the file. The "Skills and agents" tab of a project has a "Folder tools" section, and the inventory is read-only: it never reads an env block and masks anything that looks like a key.
-- **Subagent definitions.** Create a definition in Agents settings, copy one from a specialist, or import it from the inventory. By default, ThinnyTT passes up to 25 active definitions to Claude Code. Choose "Delegated only" in Agents settings to send only the selected definition on a delegated launch and omit inline profiles from ordinary sessions. Export to Claude Code or ZCode to create a marked file under the tool's `agents` folder. Export and removal preserve files without the ThinnyTT mark. Ask the assistant to delegate to a named definition to start a session briefed with its instructions.
-- **Marketplace.** Search skills.sh or add a plugin marketplace in Settings → Marketplace. The preview shows the source, pinned revision, file list, and scan findings before installation. ThinnyTT stores skills under `~/.thinnytt/skills/` and links them to the clients you select. Plugins live under `~/.thinnytt/plugins/`, where their skills join the skill base. Choose whether to activate a plugin in ThinnyTT's Claude Code sessions. Updates retain a working copy if replacement fails, and removal preserves unrelated files. Ask the assistant to find a skill and propose installing it for your approval.
-- **Hooks and commands.** Settings → Automations manages event rules, their history and a global stop switch. Hooks can notify, record a fact, send an order or run a reviewed local command with a two-minute timeout. Per-hook limits allow six actions per hour and twenty per day, with order chains limited to depth two. Custom slash commands expand templates with `{args}` or `{1}` to `{9}`. Preview the resulting order in the composer or import a command from a tool's inventory.
-- **Verified objectives.** Set an optional local verifier and persistent limits on rounds, cost and elapsed time. Defaults are 10 rounds, USD 5 and 120 minutes. Limits gate continuation after a turn. Scheduled objectives receive a fresh window per occurrence and pause continuation when price telemetry is unavailable. `/loop` aliases `/goal`. See [goal behavior](docs/plans/2026-12-23-goal-verification.md).
-- **Reusable outputs.** Ask the assistant to save a skill, promote a learned procedure, create a subagent or set an objective. Claude Code sessions receive the four `thinny_*` MCP authoring tools, including command creation. Installation requests use the marketplace approval flow. These tools remain available when Computer Use is off.
-- **Voice shortcuts.** A short spoken order ("scroll down", "next tab", "open Chrome") runs with no model call, in French and in English. A Computer Use run stops when the owner takes the keyboard or the mouse back, and the assistant is told when an input changed nothing on screen.
-- **Computer Use.** Let Claude Code sessions work with macOS applications through the native helper when enabled in Settings.
-- **Hold to talk.** Tap `Option+Space` and the request ends after 1.2 s of silence, or hold the key and release to send. A known voice shortcut runs while you speak, before the end of the sentence.
-- **Voice latency.** Each voice request keeps six clocks (endpoint, feedback, pointer, action, answer, done) in a JSONL file under `~/.thinnytt/runs`, without the text of the order. Settings > Voix shows the medians of the last seven days, `bun run voice:replay` prints them, and `bun run bench:voice` measures the path with a stub model.
-- **Readiness.** `GET /api/readiness` says what is missing (a permission, a key, the helper, the link to the Mac app) and which page of System Settings fixes it. Settings > Readiness lists the checks, a notice names the first problem that blocks the voice or Computer Use, and `bun run doctor` prints the report.
-- **Guide and dry run.** Computer Use has three modes: live, dry run (shows the target and posts nothing) and guide (points, circles, highlights and draws arrows without ever clicking). Say "mode guide", "mode essai" or "mode normal", or begin an order with "montre moi" or "show me" to guide for one turn.
-- **Decider.** Four short judgments (is it for me, is it done, is it risky, is the plan stale) come from the model of the assistant with an offline heuristic as the fallback. A batch stops when the screen no longer matches its plan, a risky step is flagged on the live line, and the confirmation switch asks only before a risky step.
-- **Faster actions.** A click on an element presses through Accessibility when its application is in front, without moving the pointer. The steps of a batch wait 60 ms instead of 120, and thirteen more voice shortcuts cover windows, Spaces and the modes.
-- **Connectors.** Chat through an authorized Telegram bot or let the assistant read your Outlook inbox through Microsoft Graph.
+All screenshots are real captures of the app, version 0.1.0. The console views come from an isolated instance filled with three fictional projects (`atlas-api`, `lumen-website`, `pulse-mobile`) and invented sessions. The floating chibi was captured from a desktop and set on a plain background.
 
-The daemon and session database run locally. Agents, language models, connectors, and some speech recognition modes may use external services depending on your configuration. See the [usage guide](docs/usage.md) for details.
+### The floating companion
+
+A chibi stays on the desktop and carries the open sessions: a ring of dots, one per session, coloured by its state, and a count of what it carries. A line above it says how many sessions are active and open. Fourteen chibis are available: five drawn in code, five painted sprite packs and four drawn in pixel art, each pack with an animation for each of the eight states (idle, working, thinking, speaking, needs approval, failed, standby, listening). Left alone, it stirs every 14 to 30 seconds and says a short sentence in a bubble every 26 to 56 seconds and at each event. It is changed from its menu or in Settings > Appearance.
+
+<p align="center">
+  <img src="docs/screenshots/chibi.png" alt="The floating chibi on the desktop: a ring of dots, one per session, its badge and the line that counts the active and open sessions" width="188">
+</p>
+
+### Jarvis, by voice and by text
+
+`Option+Space` starts a voice request. Tap it and the request ends after 1.2 s of silence, or hold the key and release to send. Anything said can be typed in the chat. Jarvis answers in text and out loud, in French or in English: ask what is happening, give an order in a project, create or pause a scheduled task, save a memory. Every answer links to the session it is about, and an approval can be given from the chat.
+
+Apple Speech is used by default. A local Qwen3-TTS engine or a cloud provider (Groq, OpenAI, ElevenLabs) can replace the voice. Six clocks are kept for each voice request, and Settings > Voice shows their medians over the last seven days.
+
+### Sessions: what runs, what waits, what failed
+
+- **The Tasks view** lists the sessions at work, the recent ones and the scheduled routines, with one action per line.
+- **The page of a session** shows the order, the reasoning of the agent, and each tool call with its input, its output and its duration, plus Tasks, Diff and Context tabs. A follow-up order can be sent with pinned skills.
+- **Approvals.** When an agent asks before a sensitive action, a card names the tool and the command. Allow, deny or open the session.
+- **Subagents.** The subagents of a session are listed under it, with their type and their state.
+- **Recovery.** A turn is cancelled only when its agent writes nothing for a silence you set (15 minutes by default). An order cut by sleep, a network failure or the limit of the plan is run again once when the cause is gone. A failed session says its cause in plain words, and Retry runs its last order.
+- **Sessions started elsewhere.** A session you open in ZCode or Codex appears in the console. A ZCode session at work shows its transcript, read again every four seconds.
+- **Titles.** When an agent leaves the start of its first message as a title, the model of the assistant writes one that says the work.
+
+![The Tasks view: sessions at work, recent ones, waiting ones and the scheduled routines](docs/screenshots/en/tasks.png)
+
+<details>
+<summary>Three views of a session: its transcript, an approval, its subagents</summary>
+
+![The transcript of a session: the order, the reasoning of the agent and its tool calls with their input and output](docs/screenshots/en/session-transcript.png)
+
+![A session waiting for an approval: the tool, the command, and the buttons Allow and Deny](docs/screenshots/en/session-approval.png)
+
+![A session and its two subagents, one finished and one at work](docs/screenshots/en/session-subagents.png)
+
+</details>
+
+### A report when a task ends, the cause when it fails
+
+When an order ends, its session opens on a **report** written for that order: a headline, what was done, figures before and after, the files that changed and a checklist of what is left for you. When it fails, the session keeps its error until you act, states the cause and, for a limit of the plan, the time it comes back.
+
+<details>
+<summary>The report of a finished task and the page of a failed one</summary>
+
+![The report of a finished task: a headline, figures, what changed and a checklist of what is left](docs/screenshots/en/session-report.png)
+
+![A failed session: the cause of the failure in plain words, when the order runs again and the Retry button](docs/screenshots/en/session-error.png)
+
+</details>
+
+### Projects
+
+- **One line per project.** Add a project by its folder, through the folder panel of the Mac, by its path, or by letting ThinnyTT detect the repositories of a folder. Each project has its default agent, its skills, its instructions and its memory.
+- **The journal** gathers what was done, what runs and what waits, built from the sessions, the scheduled tasks and the commits.
+- **The board** holds actions in four columns (to do, in progress, in review, done). Launch on a card starts a session, and the sessions at work are drawn on it.
+- **The report tab** reads the project live: its tree, its stack, the dependencies between its modules, the changelog of its branch sorted by kind, and its branches with their state against the production branch. It writes and refreshes `docs/architecture/REPORT.md` in the project.
+- **Local servers.** A bar detects what listens in the folder and offers to launch it when nothing runs.
+- **Context** holds the business logic, the schema, the instructions and the models of the project, sent with each of its orders.
+
+![The journal of a project: what is in progress, what waits, what is done](docs/screenshots/en/project-journal.png)
+
+<details>
+<summary>The board, the branches, the changelog and the architecture report of a project</summary>
+
+![The board of a project: four columns, a card per action, the sessions at work drawn on it](docs/screenshots/en/project-actions.png)
+
+![The branches of a project: the production branch, the form for a new branch, the local branches with their last commit](docs/screenshots/en/project-branches.png)
+
+![The changelog of a project, one commit per line with its kind](docs/screenshots/en/project-changelog.png)
+
+![The report tab of a project: its summary, the dependencies between its modules, its stack and its tree](docs/screenshots/en/project-report.png)
+
+</details>
+
+### What leaves with an order
+
+The **order preview** shows, before anything runs, the stage read from the order (`#plan`, `#impl`, `#tests`, `#revue`, `#docs`), the model, the specialist, the skills sent and the size of each part of the prompt: the memory, the business logic, the schema, the instructions, the skills and the order itself. The whole prompt can be read.
+
+Skills come from a bundled library of 494 skills from ten pinned sources, from the folders of each project and from those of the user. For each order, a lexical matcher shortlists up to twelve candidates; a skill can be pinned to a session with `/skill <name>` or from the row above the composer.
+
+![The order preview: the stage, the model, the skills sent and the size of each part of the prompt](docs/screenshots/en/project-context-preview.png)
+
+<details>
+<summary>The context, the skills and the agents of a project</summary>
+
+![The Context tab of a project: its business logic, sent with each of its orders and saved when the field is left](docs/screenshots/en/project-context.png)
+
+![The skills of a project: its sources, their counts and the pinned skills](docs/screenshots/en/project-skills.png)
+
+![The agents of a project: the coding agents detected and the specialists created for it](docs/screenshots/en/project-agents.png)
+
+</details>
+
+### Goals, schedules and budget
+
+- **Goals.** `/goal <objective>` sets the objective of a session. After each successful turn, ThinnyTT sends the goal again until the agent writes `OBJECTIF_ATTEINT` on a line of its own, within limits of rounds, cost and time (10 rounds, USD 5 and 120 minutes by default) and an optional local verifier.
+- **Schedules.** A task runs once, at an interval, every day or every week, in a new session or in one it reuses. A task that fell due while the app was closed runs on reopening when less than an hour late. Jarvis creates, lists, pauses and deletes tasks by voice or by text.
+- **Usage and budget.** The spending of the day and of the month, a forecast for the month, the remaining budget, a monthly limit and a ledger of each turn with its tokens and its cost, exportable as CSV.
+- **Commands.** `/goal`, `/pause`, `/resume`, `/stop`, `/retry`, `/skill`, `/close`, `/archive` and `/help` work in the composer of a session.
+
+![Usage and budget: the spending of the month, its forecast, a chart and the ledger of the turns](docs/screenshots/en/usage.png)
+
+### Memory and rules
+
+Jarvis keeps memories by area (about you, your preferences, your routines, your lessons) and by stage (mentioned, learned, confirmed, archived). Rules and autonomy hold what you asked once and want kept. Learned skills hold the procedures that worked. Everything is edited, imported and exported as Markdown.
+
+![Memory and rules: four memories with their area, their stage and their date](docs/screenshots/en/memory.png)
+
+### Skills, inventory, marketplace, hooks and commands
+
+- **Inventory.** One page lists every skill, subagent definition, hook, command, plugin and MCP server that Claude Code, ZCode, Hermes, the shared skills folder and each project declare. It is read only, never reads an env block and masks anything that looks like a key.
+- **Subagents and specialists.** Create a subagent definition, copy one from a specialist or import it from the inventory. Up to 25 active definitions are passed to Claude Code. Each project has its own specialists.
+- **Marketplace.** Search skills.sh or add a plugin marketplace. The preview shows the source, the pinned revision, the files and the scan findings before anything is installed.
+- **Hooks and commands.** Rules on eight kinds of event, with four kinds of action and limits per rule. Custom slash commands expand templates with `{args}` or `{1}` to `{9}`.
+
+![The inventory: skills by source, subagent definitions, with a search and filters](docs/screenshots/en/settings-inventory.png)
+
+### Agents, and what each one can do
+
+Five agents can be driven: the built-in `thinny`, Claude Code, ZCode, Hermes and any ACP agent. Codex is read only.
+
+Each adapter declares twelve capabilities, drawn as a matrix in Settings > Agents: finds the sessions of its own tool, continues an earlier session, streams its answer, shows its reasoning, asks before a sensitive action, reports its context use and its tokens, takes the tools of ThinnyTT, honors the tools denied, loads its own skills, runs a scheduled task alone, needs no other tool installed. A dash is a gate closed, not a promise.
+
+The built-in agent is the default. It reads, writes and edits files, lists, searches and runs commands, and on every turn it carries the channel of the daemon: saving a skill, a subagent or a reusable command, the memory, the projects, the schedules, some settings, and the screen tools when Computer Use is on. It asks before leaving the project. It needs a model, by subscription or local.
+
+![The capability matrix: twelve lines, one column per agent, a dot or a dash at each crossing](docs/screenshots/en/agents-matrix.png)
+
+<details>
+<summary>The settings of the agents</summary>
+
+![Settings of the agents: default agent, model per agent, compaction, silence before a turn is cancelled, retry of a cut order, programs](docs/screenshots/en/settings-agents.png)
+
+</details>
+
+### Voice, the Mac and the outside world
+
+- **Computer Use.** Three modes: live, dry run (shows the target and posts nothing) and guide (points, circles and draws arrows without ever clicking). A batch stops as soon as you take the keyboard or the mouse back. A click on an element presses through Accessibility when its app is in front, without moving the pointer.
+- **Voice shortcuts.** A short spoken order ("scroll down", "next tab", "open Chrome") runs with no model call, in French and in English, while you speak.
+- **Readiness.** Settings > Readiness, `bun run doctor` and `GET /api/readiness` say what is missing (a permission, a key, the helper, the link to the Mac app) and which page of System Settings fixes it.
+- **Decider.** Four short judgments (is it for me, is it done, is it risky, is the plan stale) come from the model of the assistant, with an offline heuristic as the fallback. A batch stops when the screen no longer matches its plan.
+- **Connectors.** Chat through a Telegram bot, read an Outlook inbox, send WhatsApp messages, reach Linear, Notion, n8n and Composio, and the gateway OpenConnector with 1,788 services and 23,306 actions. Keys live in the Keychain or in a local vault.
+- **From the phone.** Phone access is opt in: pair a device with a temporary six-digit code and revoke it when you want. The built-in listener speaks plain HTTP, so keep it on a network you trust.
+
+### Nine themes
+
+Five dark themes (dark, night, slate, forest, plum) and four light ones (light, sepia, glacier, mint). Auto follows the look of the Mac.
+
+![Settings, Appearance: the nine themes as stamps, the fourteen chibis and the animations](docs/screenshots/en/settings-appearance.png)
+
+<p>
+  <img src="docs/screenshots/en/chat-light.png" alt="The chat in the light theme" width="49%">
+  <img src="docs/screenshots/en/project-actions-light.png" alt="The board of a project in the light theme" width="49%">
+</p>
+
+The complete list, with its rules and its limits, is in the [feature inventory](docs/feature-inventory.md).
+
+## Evolution
+
+The design specification is dated December 1, 2026. The first commit is dated December 13, 2026. Since then: more than 160 commits and more than 30 pull requests, all merged into `main`.
+
+| When | What changed | Where |
+| --- | --- | --- |
+| December 13 | First commit: the console, the floating chibi, Jarvis by voice and by text, the sessions of Claude Code, ZCode and Hermes. Same evening: assistant memory, confirmations, Telegram and Outlook. | [6af972e](https://github.com/CallixteBailly/ThinnyTT/commit/6af972e), [0f7f350](https://github.com/CallixteBailly/ThinnyTT/commit/0f7f350) |
+| December 14 | Simple and Expert modes, external services (Linear, Notion, n8n, Composio, WhatsApp), the credential vault, the isolated browser. | [5c2c861](https://github.com/CallixteBailly/ThinnyTT/commit/5c2c861) |
+| December 15 to 18 | Projects with their own skills, instructions and memory. The journal, the inspection and the architecture report of a project. The live transcript of a session at work in ZCode. The retry of a cut order. Qwen3-TTS as a local voice. Nine colour themes. | [10118dc](https://github.com/CallixteBailly/ThinnyTT/commit/10118dc), [22ceecd](https://github.com/CallixteBailly/ThinnyTT/commit/22ceecd) |
+| December 19 | OpenConnector and its 1,788 services. Sessions at work on the board of a project. Business logic and schema of a project. Expert mode closed. Local servers of a project. Motion pass. Settings in a column of pages. Logos of the services. | [#1](https://github.com/CallixteBailly/ThinnyTT/pull/1) to [#9](https://github.com/CallixteBailly/ThinnyTT/pull/9) |
+| December 20 | Polish of the whole console: one column, monospace for what is typed or copied, no emoji. A title written by the model for each session. Subagents linked to their mother session. | [#10](https://github.com/CallixteBailly/ThinnyTT/pull/10), [#12](https://github.com/CallixteBailly/ThinnyTT/pull/12) |
+| December 21 | The console drawn as an application of the Mac. Subagents read and ranged under their mother session. The inventory of the tools of the agents. Providers with their logos and providers added by hand. Adding a project from the Projects view. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
+| December 23 and 24 | Voice shortcuts without a model, and the stop of a batch when the owner takes over. The Codex adapter. Fourteen chibis with an animation per state. Guide, dry run, faster voice, readiness page and decider. The built-in agent and the capability matrix. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) to [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
+| December 25 | The built-in agent becomes the default and carries the channel of the daemon on every turn. The chibi lives on its own: gestures and sentences in a bubble. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32) |
+
+## Roadmap
+
+No dates: the project moves by rounds, each one shipped, verified and merged. What follows is drawn from the open leads of each round.
+
+**Next**
+
+- Voice: verify the guide and the voice rounds on real hardware; stop reading emoji as words; keep two replies from overlapping.
+- Computer Use: a safety gate by kind of action, privacy covers, and the selection of a region of the screen.
+- Projects: read the architecture report in the console, not only its status; local servers for Docker ports and custom commands.
+- Agents: read the running state of Claude Code and Hermes sessions; link the subagents of Claude Code and Hermes to their mother session; a transcript reader for Hermes.
+
+**Then**
+
+- Schedules: skip the model when nothing changed since the last run; a scheduled doctor; open at login.
+- The usage and cost of the built-in agent in the ledger.
+- A layer of discovery for tools as MCP servers pile up; the tools of ThinnyTT for ZCode sessions.
+- A lesson written from a failure into the learned skills.
+- The removal of the code of the Expert console.
+
+**Later**
+
+- A screen of its own for the phone; the Mac as a node of a hosted daemon.
+- The Linux archive run and verified on a real machine.
+- Codex driven, not only read.
+- More chibis.
+- A complete independent security audit.
 
 ## Requirements
 
-- macOS 13 or later with Apple Command Line Tools, including `clang`, `codesign`, and `iconutil`. Install them with `xcode-select --install`.
+- macOS 13 or later, with Apple Command Line Tools (`clang`, `codesign`, `iconutil`). Install them with `xcode-select --install`.
 - [Bun](https://bun.sh) 1.2 or later.
-- At least one supported agent installed locally, such as `claude`, `hermes`, or ZCode with Node.js.
-
-The macOS app builds with Command Line Tools alone. Optional Qwen3-TTS voices require Apple Silicon, `uv`, and approximately 10.3 GB of free space.
+- No coding agent is required: the built-in agent runs once a model is configured in Settings > Providers. To drive another tool, install it: Claude Code, Hermes, ZCode with Node.js, or an agent that speaks ACP.
+- Optional: the local Qwen3-TTS voices need Apple Silicon, `uv` and about 10.3 GB of free space.
 
 ## Build and launch
 
@@ -48,13 +263,18 @@ bun run build:app
 open dist/ThinnyTT.app
 ```
 
-On first use, grant the macOS permissions needed by the features you enable, such as Microphone, Speech Recognition, Accessibility, and Screen Recording.
+The first time:
 
-No API key is required to start the app and use its command router with locally installed agents. To have a conversation with Jarvis, configure an assistant model in Settings. Agent accounts and subscriptions are configured through the agents themselves.
+1. Grant the macOS permissions asked by the features you use: Microphone, Speech Recognition, Accessibility, Screen Recording.
+2. Open Settings > Readiness: it lists what is missing and the page of System Settings that fixes it.
+3. Configure a model for the assistant in Settings > Providers. A key saved here lives in the Keychain.
+4. Add a project in the Projects view, then give a first order from the chat, or with `Option+Space`.
+
+No API key is needed to start the app. Agent accounts and subscriptions are configured through the agents themselves.
 
 ## Development
 
-Install dependencies with `bun install`, then start the daemon and console in separate terminals.
+Install the dependencies with `bun install`, then start the daemon and the console in two terminals.
 
 ```sh
 bun run dev:daemon
@@ -64,45 +284,58 @@ bun run dev:daemon
 bun run dev:ui
 ```
 
-Vite serves the development console at `http://localhost:5173` and proxies API and WebSocket requests to the local daemon on port `47321`.
+Vite serves the console at `http://localhost:5173` and proxies the API and WebSocket requests to the daemon on port `47321`.
 
 | Command | Purpose |
 | --- | --- |
 | `bun run typecheck` | Check all TypeScript workspaces. |
-| `bun run test` | Run daemon, shared, and UI tests with Bun. |
+| `bun run test` | Run the daemon, shared and UI tests with Bun. |
 | `bun run build:ui` | Build the React console. |
 | `bun run build:daemon` | Compile the standalone daemon. |
-| `bun run build:app` | Build the macOS application bundle. |
-| `bun run test:e2e` | Run native and bundle integration tests after building the app. |
+| `bun run build:app` | Build the macOS app bundle. |
+| `bun run test:e2e` | Run the native and bundle integration tests, after building the app. |
+| `bun run doctor` | Print the readiness report. |
+| `bun run agent check <workspace>` | Run the checks of one workspace (see [the agent commands](.agents/README.md)). |
 
-See [Repository Guidelines](AGENTS.md) for coding, testing, and contribution conventions.
+The [repository guidelines](AGENTS.md) hold the coding, testing and contribution conventions.
 
 ## Repository structure
 
 | Path | Contents |
 | --- | --- |
-| `packages/shared/` | Shared types, HTTP/WebSocket contracts, the chibi registry with its gestures, its sprite packs and its eight states, and chibi state transitions. |
-| `packages/daemon/` | Bun/TypeScript server, SQLite storage, agent adapters, scheduling, and Jarvis. |
-| `packages/ui/` | React console, components, styles, and static assets. |
-| `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech, and on-demand `WKWebView`. |
+| `packages/shared/` | Types, HTTP and WebSocket contracts, the registry of the chibis with their gestures and states. |
+| `packages/daemon/` | Bun and TypeScript server, SQLite storage, agent adapters, scheduling and Jarvis. |
+| `packages/ui/` | React console, components, styles and static assets. |
+| `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech and the on-demand `WKWebView`. |
 | `macos/ThinnyCUA/` | Native helper for Computer Use. |
 | `skills/` | Bundled skill sources with their licenses and pinned provenance. |
-| `scripts/` | Build scripts and asset-generation tools. |
+| `scripts/` | Build scripts and asset tools. |
 | `tests/` | Native and bundle integration tests. |
-| `docs/` | Usage guide, architecture report, design specifications, and implementation plans. |
+| `docs/` | Usage guide, feature inventory, architecture report, design specifications, plans and screenshots. |
 
-The native shell creates the console's WebView when opened and destroys it when closed to reduce idle resource use. Generated builds and local review captures are excluded from Git.
+Generated builds and local review captures are excluded from Git.
+
+## Known limits
+
+- The app is built for macOS. The daemon and the console also run on Linux or in a browser (see the [Linux notes](scripts/linux/README.md)), without the floating chibi and Computer Use; that archive has not been verified on a real Linux machine.
+- Codex is read only: ThinnyTT shows its conversations and does not start a session in it.
+- The running state of a session started elsewhere is read for ZCode only. The adapters of Claude Code and Hermes read no running state, and Hermes has no transcript reader.
+- The fluency of the voice depends on the voices installed on the Mac. Without a Premium or Enhanced voice, the default voice is the one of the system.
+- Launching by double-click was seen to leave some Claude sessions hanging. Launching from a terminal works. The cause is not identified.
+- The project is young and has not had a complete independent security audit. Its automated audits are inconclusive so far. ThinnyTT launches commands through agents and can drive the Mac when Computer Use is on: review the approvals and the permissions you give it.
 
 ## Configuration and documentation
 
-- [Usage guide](docs/usage.md) covers sessions, scheduling, the chibi, skills, speech, assistant memory, and connectors.
-- [Environment example](.env.example) lists optional environment variables. API keys are read from the environment or macOS Keychain.
-- [Product overview](PRODUCT.md) describes the intended experience.
-- [Design reference](DESIGN.md) records interface decisions.
-- [Linux deployment notes](scripts/linux/README.md) cover the standalone daemon and browser console. Build an archive with `bash scripts/build-linux.sh` or `bash scripts/build-linux.sh arm64`. The floating chibi and macOS Computer Use are available in the macOS app.
+- [Usage guide](docs/usage.md): sessions, goals, scheduling, the chibi, skills, voice, memory and connectors.
+- [Feature inventory](docs/feature-inventory.md): every feature with its rules and its limits.
+- [Architecture report](docs/architecture/REPORT.md): modules and entities of the project, generated by the daemon (in French).
+- [Environment example](.env.example): the optional environment variables. API keys are read from the environment or from the Keychain.
+- [Product overview](PRODUCT.md): the intended experience and the product principles.
+- [Design reference](DESIGN.md): the decisions of the interface.
+- [Linux notes](scripts/linux/README.md): the standalone daemon and the console in a browser. Build an archive with `bash scripts/build-linux.sh`.
 
 ## License
 
-Original ThinnyTT code is available under the [MIT License](LICENSE).
+The code of ThinnyTT is available under the [MIT License](LICENSE).
 
-Third-party skills and components retain their own licenses. Consult the license files in their directories and the `SOURCE.json` files under `skills/` for source versions and provenance.
+Third-party skills and components keep their own licenses: see the license files in their directories and the `SOURCE.json` files under `skills/` for their versions and provenance. The painted chibis are sprites of SpriteCanvas and the pixel art monsters are by LuizMelo, both under the CC0 licence.
