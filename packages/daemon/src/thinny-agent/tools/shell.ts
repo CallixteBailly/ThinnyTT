@@ -8,7 +8,7 @@
  * SIGTERM, then SIGKILL two seconds later, so no child survives. No failure
  * ever throws: it is a result with `ok: false` and a line that says why.
  */
-import { spawn } from "node:child_process";
+import { spawnShellCommand } from "../../shell";
 import { statSync } from "node:fs";
 import type { ChildProcess } from "node:child_process";
 import { classifyCommand, runtimeLinkRefusal, runtimeWildcardGate, shellEnvironment } from "../command-policy";
@@ -124,10 +124,10 @@ export function clipOutputForModel(
 // ---------------------------------------------------------------------------
 
 /**
- * Spawns `/bin/zsh -fc <command>` detached in its own group, gathers both
- * pipes into one buffer cut at the cap of the page, and resolves on close.
- * A timeout or the signal of the context stops the group: SIGTERM, then
- * SIGKILL two seconds later if it still stands.
+ * Spawns the shell of the machine through `spawnShellCommand`, detached in
+ * its own group, gathers both pipes into one buffer cut at the cap of the
+ * page, and resolves on close. A timeout or the signal of the context stops
+ * the group: SIGTERM, then SIGKILL two seconds later if it still stands.
  */
 function runShell(
   command: string,
@@ -148,7 +148,7 @@ function runShell(
 
     let child: ChildProcess;
     try {
-      child = spawn("/bin/zsh", ["-fc", command], {
+      child = spawnShellCommand(command, {
         cwd: ctx.cwd,
         env: shellEnvironment(envSource),
         detached: true,

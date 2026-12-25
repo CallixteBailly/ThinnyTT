@@ -12,6 +12,12 @@
 # enter the code. The agents are those installed in the image: none by default, so the assistant
 # answers and prepares, and a machine of the owner does the work.
 FROM debian:bookworm-slim
+# The daemon launches its commands through the shell of the machine, reads the sessions of
+# the agents through git, and calls the model APIs over https: zsh is the shell it finds
+# first, git reads the conversations, ca-certificates lets the requests leave.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends zsh git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 # The folder build-linux.sh wrote for the architecture of the machine: x64 unless said otherwise.
 ARG PACKAGE=thinnytt-linux-x64
 COPY ${PACKAGE} /opt/thinnytt

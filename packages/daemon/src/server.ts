@@ -744,9 +744,9 @@ export async function createDaemonServer(
     const remoteWanted = process.env.THINNY_REMOTE_ACCESS;
     if (options.remoteAccess ?? remoteWanted !== "false") {
       const settings = orchestrator.db.getSettings();
-      await remote.sync(
-        remoteWanted === "true" ? { remoteAccessEnabled: true, remoteAccessPort: settings.remoteAccessPort } : settings,
-      );
+      // Forced open keeps every setting of the ear as they are, the switch alone is overridden:
+      // the four settings travel together, the two files of the certificate included.
+      await remote.sync(remoteWanted === "true" ? { ...settings, remoteAccessEnabled: true } : settings);
     }
 
     const shouldWriteDaemonJson =
@@ -1131,6 +1131,14 @@ async function handleApiRequest(
   // scheduled task or a mission changes, since the event of the Slime does not follow those.
   if (method === "GET" && pathname === "/api/slime-state") {
     return jsonResponse(req, { slimeState: orchestrator.getSlimeState() });
+  }
+
+  // GET /api/glance
+  // What a phone reads at a glance: the state of the Mac in one small read, without a message,
+  // a transcript or a setting. A paired phone may ask it through the second ear: the rules of
+  // the ear already let a GET through.
+  if (method === "GET" && pathname === "/api/glance") {
+    return jsonResponse(req, orchestrator.getGlance());
   }
 
   // Schedule ideas (curated + project + conversation derived)
@@ -2830,6 +2838,15 @@ async function handleApiRequest(
       return jsonResponse(req, { error: ttsProblem }, 400);
     }
     const prev = orchestrator.db.getSettings();
+    // The two files of the certificate go together, or neither: TLS is served with both, or the
+    // ear stays plain. The rule is about the pair the patch produces, not about one value, so it
+    // lives here with the validators of the route, after settingsPatchRefusal, which reads the
+    // patch alone and knows nothing of the settings already stored.
+    const certAfter = typeof body.remoteAccessTlsCert === "string" ? body.remoteAccessTlsCert.trim() : prev.remoteAccessTlsCert;
+    const keyAfter = typeof body.remoteAccessTlsKey === "string" ? body.remoteAccessTlsKey.trim() : prev.remoteAccessTlsKey;
+    if ((certAfter.length > 0) !== (keyAfter.length > 0)) {
+      return jsonResponse(req, { error: "Both files of the certificate are needed, or neither" }, 400);
+    }
     const updated = orchestrator.updateSettings(body);
     // Push off forgets every subscription at once: nothing is sent and nothing is kept while it
     // is off, and the phones learn it when they ask again.
@@ -2839,8 +2856,13 @@ async function handleApiRequest(
     if (body.voiceMode !== undefined || body.ttsVoice !== undefined) {
       void tts.prewarm();
     }
-    // The second ear follows its two settings at once.
-    if (body.remoteAccessEnabled !== undefined || body.remoteAccessPort !== undefined) {
+    // The second ear follows its four settings at once.
+    if (
+      body.remoteAccessEnabled !== undefined ||
+      body.remoteAccessPort !== undefined ||
+      body.remoteAccessTlsCert !== undefined ||
+      body.remoteAccessTlsKey !== undefined
+    ) {
       await remote.sync(updated);
     }
     let agents = orchestrator.getSnapshot().agents;

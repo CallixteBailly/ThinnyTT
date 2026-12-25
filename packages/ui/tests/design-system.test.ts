@@ -20,6 +20,7 @@ const pageSheet = read("src/session-page.css");
 const reportSheet = read("src/components/chat/report-document.css");
 const tabsSheet = read("src/project-tabs.css");
 const macSheet = read("src/mac.css");
+const phoneSheet = read("src/phone.css");
 const sheets: ReadonlyArray<readonly [string, string]> = [
   ["console.css", consoleSheet],
   ["themes.css", themesSheet],
@@ -27,6 +28,7 @@ const sheets: ReadonlyArray<readonly [string, string]> = [
   ["report-document.css", reportSheet],
   ["project-tabs.css", tabsSheet],
   ["mac.css", macSheet],
+  ["phone.css", phoneSheet],
 ];
 
 /** The blocks that declare the tokens of a theme, and no rule besides: the only place a raw colour is allowed. */

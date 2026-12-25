@@ -136,6 +136,24 @@ describe("normalizeSettings", () => {
     expect(settings.telegramRecaps).toBe(DEFAULT_SETTINGS.telegramRecaps);
   });
 
+  test("the two files of the certificate are present, trimmed, and empty when absent", () => {
+    const named = normalizeSettings({ remoteAccessTlsCert: " /p/cert.pem ", remoteAccessTlsKey: " /p/key.pem " });
+    expect(named.remoteAccessTlsCert).toBe("/p/cert.pem");
+    expect(named.remoteAccessTlsKey).toBe("/p/key.pem");
+    expect(DEFAULT_SETTINGS.remoteAccessTlsCert).toBe("");
+    expect(DEFAULT_SETTINGS.remoteAccessTlsKey).toBe("");
+    const absent = normalizeSettings({});
+    expect(absent.remoteAccessTlsCert).toBe("");
+    expect(absent.remoteAccessTlsKey).toBe("");
+    // A value that is not a text falls back to empty, as any string setting that coerces.
+    const wrong = normalizeSettings({ remoteAccessTlsCert: 42, remoteAccessTlsKey: null });
+    expect(wrong.remoteAccessTlsCert).toBe("");
+    expect(wrong.remoteAccessTlsKey).toBe("");
+    // A path that starts with ~ is kept as typed: it is expanded where it is read for use.
+    const home = normalizeSettings({ remoteAccessTlsCert: "~/certs/cert.pem" });
+    expect(home.remoteAccessTlsCert).toBe("~/certs/cert.pem");
+  });
+
   test("the settings today keeps raw stay raw, whatever their type", () => {
     // Today the write and the read keep these settings as they came; the characterization table
     // pins that, so the function keeps it too (each is listed in the task report for the owner).

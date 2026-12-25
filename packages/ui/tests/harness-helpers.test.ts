@@ -342,8 +342,12 @@ describe("Scheduled tasks in words", () => {
       createdAt: at,
       updatedAt: at,
     };
+    // The comma after the weekday is the glue of ICU (none on a Mac, one on the Linux of the
+    // continuous integration): the promise is the day and the hour in the words of the language.
     expect(describeNextRun(base, "en", now)).toMatch(/^Today at \d{2}:\d{2}$/);
-    expect(describeNextRun({ ...base, nextRunAt: "2026-12-05T11:30:00.000Z" }, "en", now)).toMatch(/^(Fri|Sat) \d{1,2} Dec at \d{2}:\d{2}$/);
+    expect(describeNextRun({ ...base, nextRunAt: "2026-12-05T11:30:00.000Z" }, "en", now)).toMatch(
+      /^(Fri|Sat),? \d{1,2} Dec at \d{2}:\d{2}$/,
+    );
     expect(describeNextRun({ ...base, nextRunAt: "2026-12-03T09:59:40.000Z" }, "en", now)).toBe("Now");
     expect(describeNextRun({ ...base, nextRunAt: "2026-12-03T08:00:00.000Z" }, "en", now)).toMatch(/^Overdue \(.*\)$/);
     expect(describeNextRun({ ...base, enabled: false }, "en", now)).toBe("Paused");

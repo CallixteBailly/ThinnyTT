@@ -1,0 +1,749 @@
+/*
+ * The console of a phone.
+ *
+ * Drawn beside the sheets of the Mac, it speaks under .phone-shell alone and inside a media query
+ * of its own: the console of the Mac keeps its window, and this sheet never reaches it. The
+ * grammar stays the one of DESIGN.md: every tone read on the ladder of the theme through the
+ * tokens, the scale of the spacing, the corners of the console, opaque surfaces alone, nothing
+ * that lifts on hover, nothing over 200 ms. A press answers by a tone one step past the hover,
+ * as a row or a tab of the Mac answers; the two per cent of the buttons is not used here.
+ *
+ * The shell is one column: a head of 48 px that names the console and holds the marks of the
+ * state and the settings; a body that scrolls alone; a foot of 56 px of tabs. The safe areas of
+ * a notched phone are added to the head and to the foot, and the page element is asked to cover
+ * them (viewport-fit=cover in index.html). A page shown alone takes the body, and the foot
+ * steps aside with it.
+ */
+
+/* The width of this query is the one phoneLayout.ts builds from PHONE_LAYOUT_MAX_WIDTH: the
+   two files hold one limit, and a test reads them together. */
+@media (max-width: 639px) {
+  .phone-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--mac-content);
+    color: var(--console-text);
+  }
+
+  /* The head: the name of the console, the three marks of the state, the settings */
+  .phone-shell .phone-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    height: calc(48px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--sp-2) 0;
+    background: var(--mac-material);
+    border-bottom: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--fs-title);
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The marks of the head: the state as a shape and a count. Each state its own shape, so the
+     eye is not left with the hue alone: a filled dot at work, the open ring of the checklist
+     for what waits, the square of the console for what is to resume. */
+  .phone-shell .phone-marks {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+
+  .phone-shell .phone-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+  }
+
+  .phone-shell .phone-mark-dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+  }
+
+  .phone-shell .phone-mark-dot.is-running {
+    background: var(--mark-yellow);
+  }
+
+  /* Waiting for the owner: the open ring of the checklist, drawn inside the circle */
+  .phone-shell .phone-mark-dot.is-waiting {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+  }
+
+  /* To resume: the square, against the two round marks */
+  .phone-shell .phone-mark-dot.is-failed {
+    background: var(--mark-red);
+    border-radius: var(--radius-sm);
+  }
+
+  .phone-shell .phone-mark-count {
+    font-size: var(--fs-small);
+    color: var(--console-text-faint);
+  }
+
+  /* A count that asks for the owner reads in the tone the console gives the waiting state: the
+     yellow of its ring (the same token the lists of the Mac draw the waiting dot with) */
+  .phone-shell .phone-mark.is-attention .phone-mark-count {
+    color: var(--mark-yellow);
+  }
+
+  /* A mark at zero stays drawn: the shape dims alone, the figure keeps its ink that passes on
+     every theme */
+  .phone-shell .phone-mark.is-zero .phone-mark-dot {
+    opacity: 0.45;
+  }
+
+  /* The buttons of the head: their figure at rest, a tone under the pointer and one more under
+     the finger; they never lift */
+  .phone-shell .phone-head-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--sp-2);
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--console-text-muted);
+    font-size: var(--fs-body);
+    transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-head-btn:hover {
+    background: var(--console-strip-hover);
+    color: var(--console-text);
+  }
+
+  .phone-shell .phone-head-btn:active {
+    background: var(--console-strip-active);
+    color: var(--console-text);
+  }
+
+  /* The body: the panel of the chosen tab, or the page shown alone; it scrolls alone */
+  .phone-shell .phone-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .phone-shell .phone-panel,
+  .phone-shell .phone-page {
+    padding: var(--sp-4) var(--sp-2);
+  }
+
+  /* A page keeps clear of the home indicator: the foot is away while it is shown */
+  .phone-shell .phone-page {
+    padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));
+  }
+
+  /* The foot: three tabs above the safe area of the home indicator */
+  .phone-shell .phone-foot {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-left) env(safe-area-inset-bottom) env(safe-area-inset-right);
+    background: var(--mac-material);
+    border-top: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-tab {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--sp-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--console-text-muted);
+    font-size: var(--fs-small);
+    font-weight: 500;
+    transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-tab:hover {
+    background: var(--console-strip-hover);
+    color: var(--console-text);
+  }
+
+  .phone-shell .phone-tab:active {
+    background: var(--console-strip-active);
+    color: var(--console-text);
+  }
+
+  /* The chosen tab wears the accent of the theme; under the pointer it keeps it */
+  .phone-shell .phone-tab.is-on {
+    color: var(--mark-yellow);
+  }
+
+  .phone-shell .phone-tab-word {
+    line-height: 1.2;
+  }
+
+  /* The tab chosen is not told by the hue alone: its word carries a weight, and a short bar is
+     drawn under it, in the tone of the accent */
+  .phone-shell .phone-tab.is-on .phone-tab-word {
+    font-weight: 700;
+  }
+
+  .phone-shell .phone-tab-bar {
+    width: 16px;
+    height: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--mark-yellow);
+  }
+
+  /* The badge of the Sessions tab: what asks for the owner, said as the console says a count, a
+     plain figure in the red of the signals beside the word, never a pill */
+  .phone-shell .phone-tab-badge {
+    color: var(--signal-red-text);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  /* ===== The panels: the console drawn in one column ===== */
+
+  /* A group of rows: its heading, then the inset card of its list, as the sheet of the Mac
+     draws a list: one card, its rows parted by a hairline that stops short of the edges */
+  .phone-shell .phone-group {
+    margin: 0 0 var(--sp-4);
+  }
+
+  .phone-shell .phone-group-head {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-title);
+    font-weight: 600;
+  }
+
+  .phone-shell .phone-group-count {
+    font-size: var(--fs-small);
+    font-weight: 400;
+    color: var(--console-text-faint);
+  }
+
+  .phone-shell .phone-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: hidden;
+    background: var(--mac-card);
+    border-radius: var(--radius-lg);
+  }
+
+  .phone-shell .phone-row {
+    position: relative;
+  }
+
+  .phone-shell .phone-row + .phone-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: var(--sp-4);
+    left: var(--sp-4);
+    height: 1px;
+    background: var(--console-line);
+  }
+
+  /* A row: at least a thumb tall, it answers the pointer by a tone of the strip and the press by
+     the one past it, as a row of the Mac answers; it never lifts */
+  .phone-shell .phone-row-main {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    width: 100%;
+    min-height: 56px;
+    padding: var(--sp-2) var(--sp-4);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: var(--fs-body);
+    text-align: left;
+    transition: background var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-row-main:not(.is-static):hover {
+    background: var(--console-strip-hover);
+  }
+
+  .phone-shell .phone-row-main:not(.is-static):active {
+    background: var(--console-strip-active);
+  }
+
+  /* The signature circle of the sessions of the console: 16 px on the rows of the phone, the ring
+     drawn inside, filled while it runs, ticked once it is done (the checklist of the list of
+     sessions of the Mac) */
+  .phone-shell .phone-row-main > .dot {
+    position: relative;
+    align-self: flex-start;
+    flex: none;
+    width: var(--sp-4);
+    height: var(--sp-4);
+    margin-top: var(--sp-1);
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--console-line-strong);
+  }
+
+  .phone-shell .phone-row-main > .dot-running {
+    box-shadow: none;
+    background: var(--signal-yellow);
+  }
+
+  .phone-shell .phone-row-main > .dot-waiting {
+    box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+    background: transparent;
+  }
+
+  .phone-shell .phone-row-main > .dot-error {
+    box-shadow: none;
+    background: var(--signal-red);
+  }
+
+  .phone-shell .phone-row-main > .dot-completed {
+    box-shadow: none;
+    background: var(--signal-green);
+  }
+
+  .phone-shell .phone-row-main > .dot-completed::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 4.5px;
+    width: 4px;
+    height: 8px;
+    border-right: 2px solid var(--on-yellow);
+    border-bottom: 2px solid var(--on-yellow);
+    transform: rotate(45deg);
+  }
+
+  .phone-shell .phone-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+
+  /* A title is cut after two lines, by the sheet: the words stay whole in the row */
+  .phone-shell .phone-row-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.3;
+  }
+
+  .phone-shell .phone-row-meta {
+    font-size: var(--fs-small);
+    color: var(--console-text-muted);
+  }
+
+  /* The two controls of an approval: under the row they belong to, named as the cards name them */
+  .phone-shell .phone-row-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding: 0 var(--sp-4) var(--sp-2);
+  }
+
+  .phone-shell .phone-approval {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .phone-shell .phone-approval-desc {
+    font-size: var(--fs-small);
+    color: var(--console-text-muted);
+  }
+
+  .phone-shell .phone-approval-btns {
+    display: flex;
+    gap: var(--sp-2);
+  }
+
+  .phone-shell .phone-see-all {
+    margin-top: var(--sp-2);
+  }
+
+  .phone-shell .phone-empty {
+    margin: 0;
+    font-size: var(--fs-small);
+    color: var(--console-text-faint);
+  }
+
+  /* ===== The tab Assistant: the thread fills the panel, its composer stays under the thumb ===== */
+
+  .phone-shell .phone-panel:has(.phone-assistant) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .phone-shell .phone-assistant {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding: var(--sp-2);
+  }
+
+  /* The thread is the box that shrinks: a flex column, so the panel inside it becomes the flex
+     item that takes the height left and scrolls, and the composer never leaves the foot */
+  .phone-shell .phone-assistant-thread {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The panel of the thread keeps its own scroll; the paddings it holds on the Mac step aside
+     but a step of 4 px stays, so the ring of a focused control is never cut by the edge */
+  .phone-shell .phone-assistant-thread .panel {
+    padding: var(--sp-1) var(--sp-1) 0;
+    gap: var(--sp-2);
+  }
+
+  /* A bubble of the Mac is 72ch wide, wider than a phone: here it stops at the panel, so the
+     rows inside it keep the gutter. The summary of a tool call shrinks with its ellipsis (the
+     rule of the console) and the state word stays whole at the right. */
+  .phone-shell .thread .bubble {
+    max-width: 100%;
+  }
+
+  .phone-shell .action-row {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-assistant .panel-head {
+    flex-wrap: wrap;
+  }
+
+  /* The settings are one way on the phone: the button of the head of the shell. The one the
+     thread of the Mac repeats steps aside here; the language and the voice stay. */
+  .phone-shell .phone-assistant .panel-head .head-actions .btn {
+    display: none;
+  }
+
+  .phone-shell .phone-assistant .composer {
+    flex: none;
+    margin: 0;
+    box-shadow: none;
+  }
+
+  /* ===== The page of the settings ===== */
+
+  .phone-shell .phone-page-title {
+    margin: 0 0 var(--sp-1);
+    font-size: var(--fs-title);
+    font-weight: 600;
+  }
+
+  .phone-shell .phone-page-hint {
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-small);
+    color: var(--console-text-muted);
+  }
+
+  /* The column of the settings keeps its grammar; the paddings of the Mac step aside */
+  .phone-shell .phone-settings .settings {
+    padding: 0;
+  }
+
+  /* The views the three tabs do not hold, at the end of the page of the settings: the report of
+     the usage today. A row of the console, seen at rest, never revealed on hover. */
+  .phone-shell .phone-more {
+    margin-top: var(--sp-4);
+  }
+
+  .phone-shell .phone-more-title {
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--console-text-muted);
+  }
+
+  .phone-shell .phone-more-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    width: 100%;
+    min-height: 44px;
+    padding: var(--sp-2) var(--sp-4);
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--mac-card);
+    color: inherit;
+    font-size: var(--fs-body);
+    text-align: left;
+    transition: background var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-more-entry:hover {
+    background: var(--console-strip-hover);
+  }
+
+  .phone-shell .phone-more-entry:active {
+    background: var(--console-strip-active);
+  }
+
+  .phone-shell .phone-more-entry-label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .phone-shell .phone-more-entry svg {
+    flex: none;
+    color: var(--console-text-faint);
+  }
+
+  /* ===== The pages that host a view of the console: the session, the project, the usage ===== */
+
+  /* The page that hosts a session page gives it its height: the transcript scrolls inside the
+     page and the composer stays docked at the foot, as the console docks it */
+  .phone-shell .phone-page:has(> .session-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* The panel of the project (Journal first): the paddings of the Mac step aside, the head wraps,
+     a long path breaks instead of being cut, and a wide table scrolls inside the page. */
+  .phone-shell .phone-page .panel {
+    padding: 0;
+    gap: var(--sp-2);
+    overflow-x: auto;
+  }
+
+  .phone-shell .phone-page .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .panel-head .isub {
+    overflow-wrap: anywhere;
+  }
+
+  .phone-shell .phone-page .head-actions {
+    flex-wrap: wrap;
+  }
+
+  /* The segments of a page wrap instead of scrolling: a label stays whole on its segment */
+  .phone-shell .phone-page .head-actions .seg {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .table {
+    min-width: 620px;
+  }
+
+  /* The page of the usage: the bar of the month wraps, and the chart keeps its drawing inside */
+  .phone-shell .phone-page .nod-page-bar {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .phone-page .nod-chart-svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* The project of a session, on the phone alone: a control that reads in the line of the meta,
+     underlined with the hairline of the console. The Mac never draws it. */
+  .phone-shell .session-project {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--console-line-strong);
+    text-underline-offset: 2px;
+    transition: color var(--speed) var(--ease), text-decoration-color var(--speed) var(--ease);
+  }
+
+  .phone-shell .session-project:hover {
+    color: var(--console-text);
+    text-decoration-color: var(--console-text-muted);
+  }
+
+  .phone-shell .session-project:active {
+    color: var(--console-text-muted);
+  }
+
+  /* The project control is a thumb target: it centres on the line of facts and reaches 44 px
+     with the line it sits on */
+  .phone-shell .session-project {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: calc(-1 * var(--sp-4)) 0;
+  }
+
+  /* ===== The bar of 44 px of the owner ===== */
+
+  /* Every control reused from the Mac grows to a thumb under the phone alone. The heights are
+     minimums, so a label enlarged stays inside its fill, and a row wraps instead of being cut. */
+  .phone-shell .btn,
+  .phone-shell .btn-sm,
+  .phone-shell .mini-btn,
+  .phone-shell .seg-btn,
+  .phone-shell .settings-tab,
+  .phone-shell .session-tab,
+  .phone-shell .icon-btn,
+  .phone-shell .composer-btn {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .phone-shell .mini-btn,
+  .phone-shell .icon-btn {
+    min-width: 44px;
+  }
+
+  /* The send and stop buttons of a composer: a square of the bar, in the corner of the field */
+  .phone-shell .composer-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Allow and Deny of a waiting row: words of the body size, a row of the bar */
+  .phone-shell .phone-approval-btns .btn {
+    padding: 0 var(--sp-4);
+    font-size: var(--fs-body);
+  }
+
+  .phone-shell .phone-see-all {
+    padding: 0 var(--sp-4);
+  }
+
+  /* The rows of pages, the switches by their label, and every field and select of the settings */
+  .phone-shell .settings-tab {
+    padding: var(--sp-1) var(--sp-2);
+  }
+
+  .phone-shell label.set-row-label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .phone-shell .field,
+  .phone-shell .cselect-trigger {
+    height: auto;
+    min-height: 44px;
+  }
+
+  /* A field under 16 px makes Safari of the iPhone zoom the page when it takes the focus */
+  .phone-shell input,
+  .phone-shell textarea,
+  .phone-shell select {
+    font-size: 16px;
+  }
+
+  /* At 200 per cent of the text, rows of controls wrap instead of leaving the page */
+  .phone-shell .head-actions,
+  .phone-shell .session-actions {
+    flex-wrap: wrap;
+  }
+
+  .phone-shell .session-tabs {
+    height: auto;
+    max-width: 100%;
+    min-height: var(--sp-8);
+    overflow-x: auto;
+  }
+
+  /* The card of an approval: one column on the phone, its two controls under its text */
+  .phone-shell .approval {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phone-shell .approval-actions {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: var(--sp-2);
+    padding-left: 0;
+  }
+
+  /* ===== The page of the settings at 390 px ===== */
+
+  /* The column of the pages of the Mac stands back above the panes, as the console lays it at
+     its own narrow widths: the strip of the groups wraps, the search takes the width of the
+     page, and a pane wider than the page scrolls inside itself alone. */
+  .phone-shell .phone-settings .settings {
+    flex-direction: column;
+    max-width: 100%;
+  }
+
+  .phone-shell .phone-settings .settings-tabs {
+    width: auto;
+    max-width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    overflow: visible;
+    padding: var(--sp-2) var(--sp-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-settings .settings-nav-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .phone-shell .phone-settings .settings-nav-heading,
+  .phone-shell .phone-settings .settings-nav-words {
+    display: none;
+  }
+
+  .phone-shell .phone-settings .settings-tab {
+    width: auto;
+  }
+
+  .phone-shell .phone-settings .settings-tab > span:first-child::before {
+    display: none;
+  }
+
+  .phone-shell .phone-settings .settings-body,
+  .phone-shell .phone-settings .settings-pane {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* The fixed tracks of the rows of a pane stay inside the page */
+  .phone-shell .phone-settings .settings-pane {
+    --set-track: min(320px, 100%);
+    --set-track-wide: min(440px, 100%);
+    overflow-x: auto;
+  }
+}

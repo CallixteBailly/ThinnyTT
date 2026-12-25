@@ -93,6 +93,8 @@ export function normalizeSettings(raw: unknown): ThinnySettings {
       input.specialistModelChoice === undefined ? fallback.specialistModelChoice : input.specialistModelChoice === true,
     remoteAccessEnabled: input.remoteAccessEnabled === true,
     remoteAccessPort: normalizePortSetting(input.remoteAccessPort, fallback.remoteAccessPort),
+    remoteAccessTlsCert: normalizeFilePathSetting(input.remoteAccessTlsCert),
+    remoteAccessTlsKey: normalizeFilePathSetting(input.remoteAccessTlsKey),
     // Push is off until the owner turns it on: no key made, no subscription kept, nothing sent.
     pushNotificationsEnabled: input.pushNotificationsEnabled === true,
     voiceHotkey: keep(input.voiceHotkey, fallback.voiceHotkey),
@@ -156,6 +158,15 @@ export function normalizeSettings(raw: unknown): ThinnySettings {
   return settings;
 }
 
+/**
+ * A path held by a setting: a text, trimmed, empty when it is not one. A path that starts with
+ * ~ is kept as typed: it is expanded against the home of the owner where it is read for use,
+ * never here (the home of whoever normalizes must not freeze into the stored setting).
+ */
+function normalizeFilePathSetting(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 /** The modes of Computer Use (D10); anything else falls back to the default. */
 export function normalizeComputerUseMode(value: unknown): ThinnySettings["computerUseMode"] {
   return value === "live" || value === "dry_run" || value === "guide" ? value : DEFAULT_SETTINGS.computerUseMode;
@@ -187,8 +198,8 @@ export function normalizeGoalCap(value: unknown, precision = 1): number | null {
  * patch refuses on an unknown key, on a value of the wrong kind (a text where a boolean is
  * wanted, a number out of its kind), and on the two enums the route has always refused by name
  * (`subagentContextMode`, `voiceMode`); the other value checks of the route (the base URL of the
- * assistant, the three settings of the voice) keep their own validators. The normalization never
- * refuses: it coerces.
+ * assistant, the three settings of the voice, the two files of the certificate, which go
+ * together) keep their own validators. The normalization never refuses: it coerces.
  */
 export function settingsPatchRefusal(raw: unknown): string | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -237,6 +248,8 @@ const SETTING_KINDS: Readonly<Record<string, "boolean" | "number" | "string" | "
   specialistModelChoice: "boolean",
   remoteAccessEnabled: "boolean",
   remoteAccessPort: "number",
+  remoteAccessTlsCert: "string",
+  remoteAccessTlsKey: "string",
   pushNotificationsEnabled: "boolean",
   voiceHotkey: "string",
   slimeVisible: "boolean",

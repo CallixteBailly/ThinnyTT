@@ -288,15 +288,19 @@ describe("the page Agents when the built-in agent has no model", () => {
   test("the table of the detection says No model for the built-in agent, and keeps its words for the others", async () => {
     const originalGetAgents = api.getAgents;
     api.getAgents = async () => [thinnyNoModel, claude, hermes];
+    // The page is awaited by the word itself, not by its class alone: the class is worn by the
+    // "No" of the ACP column too, so the page would be read before the daemon answered, and the
+    // built-in agent would still wear the word of an agent that is missing.
+    const noModel = (word: string) => (html: string) => html.includes(`<span class="t-idle">${word}</span>`);
     try {
-      const html = await renderPane("en", {}, (html) => html.includes('class="t-idle"'));
+      const html = await renderPane("en", {}, noModel("No model"));
       // The row of ThinnyTT waits for a model, not for an install: a quiet word, not an error.
       expect(html).toContain('<span class="t-idle">No model</span>');
       // The agent the Mac does not have keeps the word it showed before.
       expect(html).toContain('<span class="t-error">Missing</span>');
       // The agent that is installed keeps its own word too.
       expect(html).toContain('<span class="t-completed">Installed</span>');
-      const fr = await renderPane("fr", {}, (html) => html.includes('class="t-idle"'));
+      const fr = await renderPane("fr", {}, noModel("Pas de mod\u00e8le"));
       expect(fr).toContain('<span class="t-idle">Pas de mod\u00e8le</span>');
       // For the built-in agent there is never a binary to find: the daemon is its program with
       // or without a model, and the version is told the same way in both states.

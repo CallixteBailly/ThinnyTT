@@ -27,11 +27,22 @@ export THINNY_ASSISTANT_KEY=the-key
 
 ## From a phone
 
-1. Settings, Général, **Depuis le téléphone**: turn **Accepter les téléphones reliés** on.
+1. Settings, Général, **Depuis le téléphone**: to speak HTTPS, name first a certificate and its key (the two fields are there before the switch is turned on), then turn **Accepter les téléphones reliés** on.
 2. **Afficher un code**: six digits appear for two minutes.
 3. On the phone, same network: open the address shown, enter the code.
 
-Away from home, go through a private network (Tailscale): the words travel in clear otherwise.
+Away from home, go through a private network (Tailscale): without a certificate the words travel in clear otherwise.
+For HTTPS (the microphone of a browser, the push, an address that leaves your network): name a certificate and its key in the same settings, for example the pair `tailscale cert` writes. The phone must trust that certificate: one from an authority it knows works as is, one you made yourself is installed on the phone and trusted in its settings.
+
+For a certificate of your own, this writes a pair the daemon accepts. Replace `mac.local` by the name of this machine on its network: the addresses shown are built from the names of the certificate, and the phone opens one of them.
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout ~/.thinnytt/phone-key.pem -out ~/.thinnytt/phone-cert.pem \
+  -subj "/CN=mac.local" -addext "subjectAltName=DNS:mac.local"
+```
+
+Keep an RSA key: with the `openssl` of macOS (LibreSSL), a certificate made with an EC key was refused by the daemon when this was tried, and the daemon then keeps its ear closed and says why.
 On the phone, "Add to the home screen" keeps the console as an app.
 
 On a machine without a browser (a server, a container):
@@ -46,7 +57,15 @@ See `thinnytt.service` (systemd, user service).
 
 ## In a container
 
-See `Dockerfile`. The base lives in the volume `/data`; the phone is the console.
+See `Dockerfile`. The image holds `zsh`, `git` and the certificates of the authorities: the
+daemon finds its shell there and reads the conversations of the agents. On a machine that has
+none of the usual shells, `THINNY_SHELL` names the one to use (for example
+`THINNY_SHELL=/bin/bash`). Every shell behaves the same for the commands of the built-in agent:
+a `*` expands under zsh, bash and sh alike. Zsh alone is launched with `-fc`, where `-f` only
+skips its files of start; under bash that flag would mean noglob and turn the joker off, and
+the policy of the commands counts on the expansion. The image ships `zsh`, so the container
+uses the shell the daemon uses on a Mac. The base lives in the volume `/data`; the phone is the
+console.
 
 ## What to know
 

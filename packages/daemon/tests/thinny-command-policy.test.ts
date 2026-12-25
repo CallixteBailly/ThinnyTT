@@ -622,12 +622,20 @@ describe("P4-h: the files of the history of git", () => {
     // the safe verdict whatever the fixtures hold.
     expect(classifyCommand("git grep zzz-unmatched-pattern", project, home).decision).toBe("safe");
     expect(classifyCommand("git grep zzz-unmatched-pattern -- src", project, home).decision).toBe("safe");
-    // A pattern that resolves onto a file of secrets of the project (a disk
-    // of this Mac is case-insensitive: TOKEN resolves onto `token`) asks, the
-    // I2 semantics of a bare word.
-    expect(classifyCommand("git grep TOKEN", project, home).decision).toBe("ask");
-    expect(classifyCommand("git grep TOKEN -- src", project, home).decision).toBe("ask");
   });
+
+  // A disk of the Mac is case-insensitive: the bare word TOKEN of a
+  // working-tree grep resolves onto the fixture `token` and asks, the I2
+  // semantics of a bare word. On a case-sensitive disk, as on Linux, TOKEN
+  // names nothing and the verdict stays safe, so the case is only meaningful
+  // on a Mac; the rest of the suite runs everywhere.
+  test.skipIf(process.platform !== "darwin")(
+    "a working-tree grep whose word resolves onto a file of secrets asks (disk of the Mac)",
+    () => {
+      expect(classifyCommand("git grep TOKEN", project, home).decision).toBe("ask");
+      expect(classifyCommand("git grep TOKEN -- src", project, home).decision).toBe("ask");
+    },
+  );
 
   test("the everyday shapes of the history keep their verdict", () => {
     expect(classifyCommand("git show HEAD", project, home).decision).toBe("safe");
