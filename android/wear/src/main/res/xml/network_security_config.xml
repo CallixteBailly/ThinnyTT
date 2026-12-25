@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The same rule of the network as the phone: cleartext refused everywhere, the loopback
-  alone may speak plain http for a daemon run by hand, the authorities installed by the
-  user count beside those of the system, and debug-overrides applies to debug builds only.
+  The rule of the network of the watch, the same as the one of the phone
+  (app/src/main/res/xml/network_security_config.xml, which states the decision and its
+  cost): cleartext refused everywhere but on the loopback, and the authorities installed by
+  the user trusted in every build, since the daemon is reached with the certificate the
+  owner gives it.
 -->
 <network-security-config>
   <base-config cleartextTrafficPermitted="false">
