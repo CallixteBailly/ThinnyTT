@@ -1,0 +1,25 @@
+// The core module: the types of the glance, the client of the daemon, the pairing and the
+// store of the token. An Android library so the app and the wear modules share one
+// compiled unit, but the sources of the reader and of the pairing keep to the JDK and the
+// JVM unit tests run against them without a device or an emulator.
+plugins {
+  alias(libs.plugins.android.library)
+}
+
+android {
+  namespace = "com.thinnytt.pocket.core"
+
+  compileSdk = 37
+
+  defaultConfig {
+    minSdk = 26
+  }
+}
+
+dependencies {
+  implementation(libs.datastore.preferences)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.core)
+  testImplementation(libs.kotlinx.coroutines.test)
+}

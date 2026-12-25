@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The namespace of the library lives in core/build.gradle.kts; nothing to merge here. -->
+<manifest />
