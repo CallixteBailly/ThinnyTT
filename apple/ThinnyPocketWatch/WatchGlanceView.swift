@@ -1,6 +1,5 @@
 // ThinnyPocketWatch: the list of the glance, its state, and the control to read it
-// again. SwiftUI for watchOS: not compiled on this machine, which has no Xcode
-// (2026-12-25).
+// again. Compiled for macOS; never compiled for watchOS on 2026-12-25 (no Xcode here).
 
 import SwiftUI
 
@@ -109,7 +108,7 @@ struct WatchGlanceView: View {
           Text(glance.countsText(language))
             .font(.headline)
           ForEach(glance.running, id: \.id) { session in
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
               Text(session.line)
               Text(session.agent)
                 .font(.caption2)

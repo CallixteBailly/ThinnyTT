@@ -1,5 +1,5 @@
-// ThinnyPocket: the screen that shows the glance of the daemon.
-// SwiftUI for iOS: not compiled on this machine, which has no Xcode (2026-12-25).
+// ThinnyPocket: the screen that shows the glance of the daemon. Compiled for macOS;
+// not compiled for iOS on 2026-12-25 (no Xcode here).
 
 import SwiftUI
 

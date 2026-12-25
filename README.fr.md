@@ -199,9 +199,9 @@ de widget qui dessine le relevé sur l'écran d'accueil de l'iPhone et sur les
 complications de l'Apple Watch, et une petite application de montre. Le jeton de
 l'appareil vit dans le trousseau ; le téléphone envoie l'appairage à la montre par
 WatchConnectivity, et la montre lit le relevé elle-même. Le noyau est compilé et testé
-sur le Mac aujourd'hui avec `swiftc`, et les vues sont vérifiées par le compilateur
-pour macOS contre les vrais SwiftUI, WidgetKit et AppIntents ; rien n'est compilé pour
-iOS ni pour watchOS. Le projet Xcode est écrit par `xcodegen` depuis
+sur le Mac aujourd'hui avec `swiftc`, et les vues sont compilées pour macOS contre les
+vrais SwiftUI, WidgetKit et AppIntents, jusqu'à la génération de code ; rien n'est
+compilé pour iOS ni pour watchOS. Le projet Xcode est écrit par `xcodegen` depuis
 `apple/project.yml` ; sa construction sur un appareil attend Xcode, ce que seul le
 propriétaire peut ajouter. Les étapes et l'état de ce qui est vérifié sont dans
 [`apple/README.md`](apple/README.md) (en anglais).

@@ -1,5 +1,5 @@
 // ThinnyPocket: the application of the iPhone that pairs with the daemon and shows the
-// glance. SwiftUI for iOS: not compiled on this machine, which has no Xcode (2026-12-25).
+// glance. Compiled for macOS; not compiled for iOS on 2026-12-25 (no Xcode here).
 
 import SwiftUI
 

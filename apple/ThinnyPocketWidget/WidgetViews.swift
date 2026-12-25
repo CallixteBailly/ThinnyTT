@@ -1,7 +1,5 @@
-// ThinnyPocketWidget: the views of the widget, one per family. The families of the home
-// screen (systemSmall, systemMedium) and the families of the watch (accessoryCircular,
-// accessoryRectangular, accessoryInline, accessoryCorner). SwiftUI and WidgetKit: not
-// compiled on this machine, which has no Xcode (2026-12-25).
+// ThinnyPocketWidget: the views of the widget, per family (home screen and accessories
+// of the Lock Screen and the watch). Compiled for macOS; never for iOS or watchOS (2026-12-25).
 
 import SwiftUI
 import WidgetKit
@@ -209,7 +207,7 @@ struct RectangularView: View {
   }
 
   private func lines(_ glance: Glance) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
+    VStack(alignment: .leading, spacing: 4) {
       Text(glance.running.first?.line ?? "No session at work")
         .lineLimit(1)
       Text(glance.countsText(language))

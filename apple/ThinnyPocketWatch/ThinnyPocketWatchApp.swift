@@ -1,5 +1,5 @@
-// ThinnyPocketWatch: the application of the watch, with the glance as a list.
-// SwiftUI for watchOS: not compiled on this machine, which has no Xcode (2026-12-25).
+// ThinnyPocketWatch: the application of the watch, with the glance as a list. Compiled
+// for macOS; not compiled for watchOS on 2026-12-25 (no Xcode here).
 
 import SwiftUI
 

@@ -1,6 +1,5 @@
-// ThinnyPocketWidget: the widget of the glance, one extension for the home screen of the
-// iPhone and for the watch (complications and Smart Stack cards). WidgetKit: not compiled
-// on this machine, which has no Xcode (2026-12-25).
+// ThinnyPocketWidget: the widget of the glance, one extension for the home screen of
+// the iPhone and the watch. Compiled for macOS; never for iOS or watchOS (2026-12-25).
 
 import AppIntents
 import SwiftUI
@@ -129,8 +128,10 @@ struct OpenGlanceIntent: AppIntent {
       let defaults = UserDefaults(suiteName: PocketConfiguration.appGroup)
     {
       defaults.set(sessionID, forKey: PocketConfiguration.pendingSessionKey)
-      PocketConfiguration.postPendingSessionSignal()
     }
+    // Posted in every case: a tap without a session to carry must clear the caption of
+    // an earlier one, and the read of the application is what clears it.
+    PocketConfiguration.postPendingSessionSignal()
     return .result()
   }
 }

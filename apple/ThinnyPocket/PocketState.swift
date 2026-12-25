@@ -1,6 +1,5 @@
 // ThinnyPocket: the state of the application, held in one place for the two screens.
-// SwiftUI, UIKit and the core of the pocket: not compiled on this machine, which has no
-// Xcode (2026-12-25).
+// Compiled for macOS; never compiled for iOS on 2026-12-25 (no Xcode here).
 
 import SwiftUI
 import UIKit
@@ -67,7 +66,7 @@ final class PocketState: ObservableObject {
     // The intent of the widget posts after its write, and the application is then in
     // the front: this listener is what usually answers the tap of an accessory.
     PendingSession.listen { [weak self] in
-      self?.consumePendingSession()
+      self?.handleSessionTap()
     }
   }
 
@@ -85,8 +84,10 @@ final class PocketState: ObservableObject {
     route = .glance
   }
 
-  /// Wakes the link to the watch and resends the pairing when the device holds one, so a
-  /// watch that was asleep, or a watch that was just set up, receives the token.
+  /// Wakes the link to the watch and resends the pairing when the device holds one: the
+  /// send keeps the pairing while the session of WatchConnectivity wakes, and the link
+  /// sends it when the activation completes, so a watch that was asleep, or a watch set
+  /// up after the phone was paired, receives the token.
   func linkWithWatch() async {
     link.activate()
     guard let defaults,
@@ -119,7 +120,13 @@ final class PocketState: ObservableObject {
     do {
       let result = try await Pairing.pair(base: base, code: digits, name: deviceName)
       try await TokenWork.write(token: result.deviceToken, base: base, store: store)
-      defaults?.set(base, forKey: PocketConfiguration.baseKey)
+      guard let defaults else {
+        // The token is in the Keychain but no address points at it: say so instead of
+        // failing in silence, and stay on the pairing screen.
+        failure = "The application group was refused: the pairing cannot be kept on this device."
+        return
+      }
+      defaults.set(base, forKey: PocketConfiguration.baseKey)
       link.send(address: base, token: result.deviceToken)
       route = .glance
       await refresh()
@@ -136,6 +143,12 @@ final class PocketState: ObservableObject {
 
   /// Reads the glance again.
   func refresh() async {
+    guard defaults != nil else {
+      // Without the app group no address can be read: say so instead of leaving the
+      // screen on "Reading the glance..." for ever.
+      failure = "The application group was refused: the pairing cannot be read on this device."
+      return
+    }
     guard let base = await currentBase() else {
       return
     }
@@ -184,11 +197,23 @@ final class PocketState: ObservableObject {
     }
   }
 
-  /// The session an accessory widget left in the shared defaults. The intent posts its
-  /// signal after the write and the application is then already in the front, so this
-  /// read usually answers the tap; it also runs at the head of `restore()` and when the
-  /// scene comes back to the front, so an identifier left while the application was
-  /// away is not kept for a later activation. The read forgets what it takes.
+  /// The tap of an accessory widget, answered through the signal the intent posts at
+  /// the end of its run: the application is then already in the front, and this handler
+  /// is what usually answers it. The intent posts in every case, even when the tap
+  /// carries no session, so a read without an identifier clears the caption of an
+  /// earlier session, like the URL path does.
+  func handleSessionTap() {
+    openedSessionID = PendingSession.take()
+    if route == .glance {
+      Task { await refresh() }
+    }
+  }
+
+  /// The sweep of the same key, without the signal: at the head of `restore()` and when
+  /// the scene comes back to the front, so an identifier or a post lost while the
+  /// application was away is not kept for a later activation. Unlike the handler of the
+  /// tap, it acts only when something waits, so an ordinary return to the front changes
+  /// nothing.
   func consumePendingSession() {
     guard let id = PendingSession.take() else {
       return

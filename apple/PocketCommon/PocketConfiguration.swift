@@ -111,14 +111,16 @@ enum PocketConfiguration {
   }
 
   /// Posts the signal of a pending session. The intent of the widget calls it right
-  /// after the write, from its `perform()`.
+  /// after the write, from its `perform()`. The flag `deliverImmediately` is ignored by
+  /// the Darwin center, and the header of the center asks for a zero on every argument
+  /// it ignores.
   static func postPendingSessionSignal() {
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(),
       CFNotificationName(PocketConfiguration.pendingSessionSignal as CFString),
       nil,
       nil,
-      true
+      false
     )
   }
 }
@@ -137,7 +139,9 @@ enum PendingSession {
   private static var installed = false
 
   /// Installs the listener of the signal, once per process. The handler runs on the
-  /// main actor each time the intent posts.
+  /// main actor each time the intent posts. The suspension behaviour is ignored by the
+  /// Darwin center, and the header of the center asks for a zero on every argument it
+  /// ignores, hence `.drop`.
   static func listen(_ handle: @escaping () -> Void) {
     handler = handle
     guard !installed else {
@@ -148,16 +152,18 @@ enum PendingSession {
       CFNotificationCenterGetDarwinNotifyCenter(),
       nil,
       { _, _, _, _, _ in
-        receive()
+        PendingSession.receive()
       },
       PocketConfiguration.pendingSessionSignal as CFString,
       nil,
-      .deliverImmediately
+      .drop
     )
   }
 
-  /// The delivery of a post, on the queue of the Darwin center. Nothing is captured:
-  /// the closure is a C function pointer, and the handler waits on the main actor.
+  /// The delivery of a post, on the queue of the Darwin center. The call is qualified
+  /// on purpose (`PendingSession.receive`, not `receive`): through the implicit self of
+  /// a static method the compiler counts a capture, refuses the C function pointer, and
+  /// says so only when it generates code. The handler waits on the main actor.
   private nonisolated static func receive() {
     Task { @MainActor in
       handler?()

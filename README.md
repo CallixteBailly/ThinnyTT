@@ -199,10 +199,10 @@ draws the glance on the home screen of the iPhone and on the complications of th
 Watch, and a small watch application. The token of the device lives in the Keychain; the
 phone sends the pairing to the watch over WatchConnectivity, and the watch reads the
 glance itself. The core is compiled and tested on the Mac today with `swiftc`, and the
-views are typechecked for macOS against the real SwiftUI, WidgetKit and AppIntents;
-nothing is compiled for iOS or for watchOS. The Xcode project is written by `xcodegen`
-from `apple/project.yml`; building it on a device waits for Xcode, which only the owner
-can add. The steps and the state of what is verified are in
+views are compiled for macOS against the real SwiftUI, WidgetKit and AppIntents, to the
+end of code generation; nothing is compiled for iOS or for watchOS. The Xcode project is
+written by `xcodegen` from `apple/project.yml`; building it on a device waits for Xcode,
+which only the owner can add. The steps and the state of what is verified are in
 [`apple/README.md`](apple/README.md).
 
 ### Nine themes

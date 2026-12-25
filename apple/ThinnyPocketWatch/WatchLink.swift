@@ -1,7 +1,5 @@
-// ThinnyPocketWatch: the link to the phone. The application context of WatchConnectivity
-// carries the address and the token from the paired phone, after its pairing and whenever
-// they change; the watch keeps them in its own Keychain. WatchConnectivity: not compiled
-// on this machine, which has no Xcode (2026-12-25).
+// ThinnyPocketWatch: the link to the phone (WatchConnectivity). Compiled for macOS;
+// not compiled for watchOS on 2026-12-25 (no Xcode here).
 
 import Foundation
 import WatchConnectivity
@@ -15,6 +13,9 @@ final class WatchLink: NSObject, WCSessionDelegate, Sendable {
   static let shared = WatchLink()
 
   func activate() {
+    guard WCSession.isSupported() else {
+      return
+    }
     let session = WCSession.default
     session.delegate = self
     session.activate()
