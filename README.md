@@ -220,7 +220,7 @@ The complete list, with its rules and its limits, is in the [feature inventory](
 
 ## Evolution
 
-The design specification is dated December 1, 2026. The first commit is dated December 13, 2026. Since then: more than 160 commits and more than 30 pull requests, all merged into `main`.
+The design specification is dated December 1, 2026. The first commit is dated December 13, 2026. Since then: more than 250 commits and more than 40 pull requests, all merged into `main`.
 
 | When | What changed | Where |
 | --- | --- | --- |
@@ -232,7 +232,7 @@ The design specification is dated December 1, 2026. The first commit is dated De
 | December 21 | The console drawn as an application of the Mac. Subagents read and ranged under their mother session. The inventory of the tools of the agents. Providers with their logos and providers added by hand. Adding a project from the Projects view. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
 | December 23 and 24 | Voice shortcuts without a model, and the stop of a batch when the owner takes over. The Codex adapter. Fourteen chibis with an animation per state. Guide, dry run, faster voice, readiness page and decider. The built-in agent and the capability matrix. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) to [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
 | December 25 | The built-in agent becomes the default and carries the channel of the daemon on every turn. The chibi lives on its own: gestures and sentences in a bubble. The assistant takes the name of the app: it is called Thinny, in the interface, the code and the documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32), [#34](https://github.com/CallixteBailly/ThinnyTT/pull/34) |
-| December 25 | The pocket: the core of the iPhone and watch client (the glance, the pairing, the Keychain) compiled and tested with `swiftc` (124 checks), the views of the three targets compiled for macOS by `scripts/apple-views-check.sh`, and the Xcode project of the three targets written by `xcodegen` without Xcode. The build on a device waits for Xcode. | `apple/`, `scripts/apple-core-check.sh`, `scripts/apple-views-check.sh`, `scripts/apple-generate.sh` |
+| December 25 | The pocket. One preparation of an order and one way to the model; the settings normalized once; commands that run without zsh; a CI on Linux and macOS and a Docker image. The phone speaks to the Mac over HTTPS and reads the glance in one call; the console becomes a phone app under 640 points; a widget on the desktop with the glance of the daemon; push notifications to the paired phone, off until turned on; the Apple project for the iPhone and the watch written and verified without Xcode, with the lead for Android and Wear OS. | [#38](https://github.com/CallixteBailly/ThinnyTT/pull/38) to [#44](https://github.com/CallixteBailly/ThinnyTT/pull/44) |
 
 ## Roadmap
 

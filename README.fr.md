@@ -221,7 +221,7 @@ La liste complète, avec ses règles et ses limites, est dans [l'inventaire des 
 
 ## Évolutions
 
-La spécification de design porte la date du 1er décembre 2026. Le premier commit porte celle du 13 décembre 2026. Depuis : plus de 160 commits et plus de 30 pull requests, tous fusionnés dans `main`.
+La spécification de design porte la date du 1er décembre 2026. Le premier commit porte celle du 13 décembre 2026. Depuis : plus de 250 commits et plus de 40 pull requests, tous fusionnés dans `main`.
 
 | Quand | Ce qui a changé | Où |
 | --- | --- | --- |
@@ -233,7 +233,7 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 | 21 décembre | La console dessinée comme une application du Mac. Les sous-agents lus et rangés sous leur session mère. L'inventaire des outils des agents. Les fournisseurs avec leurs logos et les fournisseurs ajoutés à la main. L'ajout d'un projet depuis la vue Projets. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
 | 23 et 24 décembre | Les raccourcis vocaux sans modèle, et l'arrêt d'une série d'actions quand le propriétaire reprend la main. L'adaptateur Codex. Quatorze chibis avec une animation par état. Le guide, l'essai, une voix plus rapide, la page de préparation et le décideur. L'agent intégré et la matrice des capacités. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) à [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
 | 25 décembre | L'agent intégré devient celui par défaut et porte le canal du démon à chaque tour. Le chibi vit tout seul : des gestes et des phrases dans une bulle. L'assistant prend le nom de l'application : il s'appelle Thinny, dans l'interface, le code et les documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32), [#34](https://github.com/CallixteBailly/ThinnyTT/pull/34) |
-| 25 décembre | La poche : le noyau du client d'iPhone et de montre (le relevé, l'appairage, le trousseau) compilé et testé avec `swiftc` (124 vérifications), les vues des trois cibles compilées pour macOS par `scripts/apple-views-check.sh`, et le projet Xcode des trois cibles écrit par `xcodegen` sans Xcode. La construction sur un appareil attend Xcode. | `apple/`, `scripts/apple-core-check.sh`, `scripts/apple-views-check.sh`, `scripts/apple-generate.sh` |
+| 25 décembre | La poche. Une seule préparation d'un ordre et une seule voie vers le modèle ; les réglages normalisés une fois ; des commandes qui tournent sans zsh ; une CI sur Linux et macOS et une image Docker. Le téléphone parle au Mac en HTTPS et lit le coup d'œil en un appel ; la console devient une app de téléphone sous 640 points ; un widget sur le bureau avec le coup d'œil du démon ; des notifications push sur le téléphone relié, éteintes tant qu'on ne les allume pas ; le projet Apple pour l'iPhone et la montre écrit et vérifié sans Xcode, avec la piste Android et Wear OS. | [#38](https://github.com/CallixteBailly/ThinnyTT/pull/38) à [#44](https://github.com/CallixteBailly/ThinnyTT/pull/44) |
 
 ## Feuille de route
 
