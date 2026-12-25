@@ -16,8 +16,6 @@
   <string name="glance_refresh">Read again</string>
   <string name="glance_reading">Reading</string>
   <string name="glance_running_header">Sessions at work</string>
-  <string name="glance_waiting_header">Approvals waiting</string>
-  <string name="glance_failed_header">Sessions in error</string>
   <string name="glance_last_header">Last result</string>
   <string name="glance_next_header">Next task</string>
   <string name="glance_no_last">No result yet</string>

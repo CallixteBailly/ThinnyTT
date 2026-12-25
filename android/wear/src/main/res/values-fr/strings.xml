@@ -4,7 +4,6 @@
 
   <string name="pairing_title">Appairer cette montre</string>
   <string name="pairing_address_label">Adresse du démon</string>
-  <string name="pairing_address_placeholder">https://home.example.net:47321</string>
   <string name="pairing_code_label">Code à six chiffres</string>
   <string name="pairing_name_label">Nom de cette montre</string>
   <string name="pairing_connect">Appairer</string>

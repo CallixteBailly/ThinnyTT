@@ -4,7 +4,6 @@
 
   <string name="pairing_title">Pair this watch</string>
   <string name="pairing_address_label">Address of the daemon</string>
-  <string name="pairing_address_placeholder">https://home.example.net:47321</string>
   <string name="pairing_code_label">Six digit code</string>
   <string name="pairing_name_label">Name of this watch</string>
   <string name="pairing_connect">Pair</string>

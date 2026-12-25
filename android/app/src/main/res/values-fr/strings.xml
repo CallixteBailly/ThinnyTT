@@ -16,8 +16,6 @@
   <string name="glance_refresh">Relire</string>
   <string name="glance_reading">Lecture</string>
   <string name="glance_running_header">Sessions en cours</string>
-  <string name="glance_waiting_header">Approbations en attente</string>
-  <string name="glance_failed_header">Sessions en erreur</string>
   <string name="glance_last_header">Dernier résultat</string>
   <string name="glance_next_header">Prochaine tâche</string>
   <string name="glance_no_last">Aucun résultat</string>
