@@ -1156,6 +1156,8 @@ static void QVAnimate(void) {
         [self layoutQuickView];
     }
     [self.statusHudPanel orderOut:nil];
+    // The quick view stands where a phrase would: the chibi holds its tongue while it is open.
+    [self.slimeView hush];
     [self repositionDrawerRelativeToSlime];
     [self.drawerPanel makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -1390,6 +1392,16 @@ static void QVAnimate(void) {
     } else {
         [self refreshStatusHud];
     }
+}
+
+// A phrase of the chibi stands over the line of its status, never on it.
+- (NSRect)slimeCanvasViewSpaceTaken:(SlimeCanvasView *)view {
+    return self.statusHudPanel.isVisible ? self.statusHudPanel.frame : NSZeroRect;
+}
+
+// Its quick view open under the hand of the owner, the chibi keeps quiet.
+- (BOOL)slimeCanvasViewCanSpeak:(SlimeCanvasView *)view {
+    return !self.isDrawerOpen;
 }
 
 - (NSMenu *)slimeCanvasViewContextMenu:(SlimeCanvasView *)view {

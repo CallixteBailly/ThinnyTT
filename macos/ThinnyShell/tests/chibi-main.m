@@ -3,6 +3,7 @@
 #import "ThinnySlime.h"
 #import "ThinnyChibi.h"
 #import "ThinnyChibiArt.h"
+#import "ThinnyChibiSpeech.h"
 #include <errno.h>
 #include <math.h>
 #include <poll.h>
@@ -829,6 +830,110 @@ static NSString *ThinnyCrispImage(NSString *chibi, NSString *sheet, NSInteger in
 // Everything written to the standard input, up to its end. Read through poll rather than through
 // NSFileHandle: a pipe that nothing was written to yet, or that a runner hands over non-blocking,
 // is waited for and not an error.
+#pragma mark - The life of a chibi
+
+// The five gestures of the body of a pack: clips without a sheet, played over the sheet of the mood.
+static NSArray<NSString *> *ThinnyBodyGestures(void) {
+    return @[ @"wiggle", @"peek", @"stretch", @"turn", @"bounce" ];
+}
+
+// The drawn pixels of every frame of a sheet, in the square of 128 points, at the scale of the
+// sheet (a null rectangle for a frame without pixels). Read once: the pixels of a frame are not
+// decoded again for every moment of a gesture.
+static NSArray<NSValue *> *ThinnyFramesInView(NSString *chibi, NSString *sheet) {
+    ThinnyChibiPack *pack = ThinnyPacks[chibi];
+    CGFloat scale = ThinnyChibiSheetInfoFor(chibi, sheet).scale;
+    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    for (NSInteger index = 0; index < [pack frameCountOfSheet:sheet]; index += 1) {
+        CGRect drawn = [pack drawnBoundsOfSheet:sheet frame:index];
+        [frames addObject:[NSValue valueWithRect:CGRectIsNull(drawn) ? drawn : ThinnyFrameInView(chibi, sheet, drawn, scale)]];
+    }
+    return frames;
+}
+
+// Whether every gesture of the body of every pack keeps every frame of the sheets of the three moods
+// where it plays inside the square of 128 points, stood as the view stands it, and how many poses
+// were read.
+static NSString *ThinnyFidgetFits(void) {
+    NSMutableArray<NSString *> *faults = [NSMutableArray array];
+    NSInteger read = 0;
+    for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
+        if (!info.sheets || !ThinnyPacks[info.identifier]) {
+            continue;
+        }
+        for (NSString *mood in @[ @"idle", @"working", @"thinking" ]) {
+            NSString *sheet = ThinnyChibiSheetOfRole(info.identifier, ThinnyChibiStateFor(mood).role);
+            NSArray<NSValue *> *frames = ThinnyFramesInView(info.identifier, sheet);
+            for (NSString *gesture in ThinnyBodyGestures()) {
+                NSTimeInterval seconds = ThinnyChibiClipDuration(info.identifier, gesture);
+                for (NSInteger step = 0; step * 0.02 <= seconds + 0.0001; step += 1) {
+                    CGAffineTransform stand = ThinnyChibiSheetStand(ThinnyChibiGesturePose(gesture, step * 0.02));
+                    for (NSInteger frame = 0; frame < (NSInteger)frames.count; frame += 1) {
+                        CGRect rest = frames[(NSUInteger)frame].rectValue;
+                        if (CGRectIsNull(rest)) {
+                            continue;
+                        }
+                        CGRect stood = CGRectApplyAffineTransform(rest, stand);
+                        read += 1;
+                        if (CGRectGetMinX(stood) < -0.01 || CGRectGetMaxX(stood) > kSquare + 0.01 ||
+                            CGRectGetMinY(stood) < -0.01 || CGRectGetMaxY(stood) > kSquare + 0.01) {
+                            NSString *fault = [NSString stringWithFormat:@"%@ %@ %@ %.2f frame %ld", info.identifier, mood, gesture, step * 0.02, (long)frame];
+                            if (![faults containsObject:fault]) {
+                                [faults addObject:fault];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    NSString *head = [NSString stringWithFormat:@"%@ %ld", faults.count > 0 ? @"faults" : @"ok", (long)read];
+    return faults.count > 0 ? [[head stringByAppendingString:@" | "] stringByAppendingString:[faults componentsJoinedByString:@"; "]] : head;
+}
+
+// How far the gestures of the body carry the frames of the three moods of every pack beyond each
+// side of the square, at the worst of their moments, once their turn, their scaling and their rise
+// are damped by the three factors given (1 keeps the gesture as keyed for the Slime): what tells
+// which side gives way when the fit above fails, and how much to damp. One line a pack and a
+// gesture: left, right, bottom, top.
+static NSArray<NSString *> *ThinnyFidgetRoom(CGFloat turn, CGFloat scaling, CGFloat rise) {
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (ThinnyChibiInfo *info in ThinnyChibiAll()) {
+        if (!info.sheets || !ThinnyPacks[info.identifier]) {
+            continue;
+        }
+        for (NSString *gesture in ThinnyBodyGestures()) {
+            CGFloat beyond[4] = { 0.0, 0.0, 0.0, 0.0 };
+            NSTimeInterval seconds = ThinnyChibiClipDuration(info.identifier, gesture);
+            for (NSString *mood in @[ @"idle", @"working", @"thinking" ]) {
+                NSString *sheet = ThinnyChibiSheetOfRole(info.identifier, ThinnyChibiStateFor(mood).role);
+                NSArray<NSValue *> *frames = ThinnyFramesInView(info.identifier, sheet);
+                for (NSInteger step = 0; step * 0.02 <= seconds + 0.0001; step += 1) {
+                    ThinnyChibiPose pose = ThinnyChibiGesturePose(gesture, step * 0.02);
+                    pose.rotate *= turn;
+                    pose.sx = 1.0 + (pose.sx - 1.0) * scaling;
+                    pose.sy = 1.0 + (pose.sy - 1.0) * scaling;
+                    pose.dy *= rise;
+                    CGAffineTransform stand = ThinnyChibiSheetStand(pose);
+                    for (NSValue *frame in frames) {
+                        CGRect rest = frame.rectValue;
+                        if (CGRectIsNull(rest)) {
+                            continue;
+                        }
+                        CGRect stood = CGRectApplyAffineTransform(rest, stand);
+                        beyond[0] = MAX(beyond[0], -CGRectGetMinX(stood));
+                        beyond[1] = MAX(beyond[1], CGRectGetMaxX(stood) - kSquare);
+                        beyond[2] = MAX(beyond[2], -CGRectGetMinY(stood));
+                        beyond[3] = MAX(beyond[3], CGRectGetMaxY(stood) - kSquare);
+                    }
+                }
+            }
+            [lines addObject:[NSString stringWithFormat:@"%@\t%@\t%.2f\t%.2f\t%.2f\t%.2f", info.identifier, gesture, beyond[0], beyond[1], beyond[2], beyond[3]]];
+        }
+    }
+    return lines;
+}
+
 static NSData *ThinnyReadInput(void) {
     NSMutableData *input = [NSMutableData data];
     struct pollfd descriptor = { STDIN_FILENO, POLLIN, 0 };
@@ -1029,6 +1134,44 @@ int main(void) {
                 [out addObject:ThinnyStripOfSheet(second, third, fourth)];
             } else if ([command isEqualToString:@"statestrip"]) {
                 [out addObject:ThinnyStateStrip(second, third)];
+            } else if ([command isEqualToString:@"fidgetsin"]) {
+                [out addObject:ThinnyChibiFidgetsIn(second) ? @"1" : @"0"];
+            } else if ([command isEqualToString:@"fidgets"]) {
+                [out addObject:[ThinnyChibiFidgetClips(second, third) componentsJoinedByString:@" "]];
+            } else if ([command isEqualToString:@"fidgetfits"]) {
+                [out addObject:ThinnyFidgetFits()];
+            } else if ([command isEqualToString:@"fidgetroom"]) {
+                [out addObjectsFromArray:ThinnyFidgetRoom(second.doubleValue, third.doubleValue, fourth.doubleValue)];
+            } else if ([command isEqualToString:@"stand"]) {
+                // The matrix of the pose of a gesture, read at a moment: a, b, c, d, tx, ty.
+                CGAffineTransform stand = ThinnyChibiSheetStand(ThinnyChibiGesturePose(second, third.doubleValue));
+                [out addObject:ThinnyNumbers(@[ @(stand.a), @(stand.b), @(stand.c), @(stand.d), @(stand.tx), @(stand.ty) ])];
+            } else if ([command isEqualToString:@"occasions"]) {
+                [out addObject:[ThinnyChibiOccasions() componentsJoinedByString:@" "]];
+            } else if ([command isEqualToString:@"phrases"]) {
+                for (ThinnyChibiOccasion occasion in ThinnyChibiOccasions()) {
+                    [out addObject:[NSString stringWithFormat:@"%@\t%ld\t%ld", occasion, (long)ThinnyChibiPhrases(occasion, @"fr").count,
+                                    (long)ThinnyChibiPhrases(occasion, @"en").count]];
+                }
+            } else if ([command isEqualToString:@"phrase"]) {
+                // phrase, an occasion, an index: the language of the interface (the command "lang") chooses the words.
+                [out addObject:ThinnyChibiPhraseAt(second, third.integerValue)];
+            } else if ([command isEqualToString:@"occasionof"]) {
+                [out addObject:ThinnyChibiOccasionOfMood(second) ?: @"-"];
+            } else if ([command isEqualToString:@"occasionofevent"]) {
+                [out addObject:ThinnyChibiOccasionOfEvent(second)];
+            } else if ([command isEqualToString:@"sayseconds"]) {
+                [out addObject:[NSString stringWithFormat:@"%.4f", ThinnyChibiSaySeconds(second)]];
+            } else if ([command isEqualToString:@"sayevery"]) {
+                [out addObject:ThinnyNumbers(@[ @(ThinnyChibiSaySoonest), @(ThinnyChibiSaySpread), @(ThinnyChibiSaySleepEvery), @(ThinnyChibiSayEventLeast),
+                                                @(ThinnyChibiSayLeast), @(ThinnyChibiSayMost) ])];
+            } else if ([command isEqualToString:@"saysize"]) {
+                CGSize size = [ThinnyChibiSpeechPanel sizeForPhrase:second];
+                [out addObject:[NSString stringWithFormat:@"%.4f %.4f", size.width, size.height]];
+            } else if ([command isEqualToString:@"sayimage"]) {
+                // A phrase, whether the tail points down, and where to write the bubble.
+                BOOL written = [ThinnyChibiSpeechPanel writePhrase:second tailDown:[third isEqualToString:@"1"] toURL:[NSURL fileURLWithPath:fourth]];
+                [out addObject:written ? @"ok" : @"missing"];
             }
         }
 

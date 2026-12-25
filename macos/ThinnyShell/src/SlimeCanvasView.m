@@ -2,11 +2,13 @@
 #import "ThinnySlime.h"
 #import "ThinnyChibi.h"
 #import "ThinnyChibiArt.h"
+#import "ThinnyChibiSpeech.h"
 #import "ThinnyQuickView.h"
 #include <math.h>
 
 // The motion of the console (150 ms on its curve), the frame rate of the chibi, the length of a blink,
-// and the wait between two gestures it plays on its own at rest (14 to 30 seconds).
+// and the wait between two gestures it plays on its own (14 to 30 seconds). Its phrases keep the
+// clock of ThinnyChibiSpeech: a phrase every 26 to 56 seconds.
 static const NSTimeInterval kSlimeMotion = 0.15;
 static const NSTimeInterval kSlimeFrame = 1.0 / 30.0;
 static const NSTimeInterval kSlimeBlink = 0.13;
@@ -171,10 +173,19 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
 @property (nonatomic, assign) NSTimeInterval nextBlinkTime;
 @property (nonatomic, assign) NSTimeInterval blinkStartTime;
 @property (nonatomic, assign) BOOL isBlinking;
-// When the next gesture of rest is due.
+// When the next gesture of its own is due.
 @property (nonatomic, assign) NSTimeInterval nextIdleTime;
 // The gesture of rest played last, so that the next one is another.
 @property (nonatomic, copy, nullable) NSString *lastIdleClip;
+// The clock of its phrases: when the next is due, how many have come, the last said, and when the
+// last phrase that answered an event was said.
+@property (nonatomic, strong, nullable) NSTimer *sayTimer;
+@property (nonatomic, assign) NSTimeInterval nextSayTime;
+@property (nonatomic, assign) NSUInteger sayCalls;
+@property (nonatomic, copy, nullable) NSString *lastPhrase;
+@property (nonatomic, assign) NSTimeInterval lastEventSay;
+// The bubble of its phrases, a child of the window of the chibi: it follows when the chibi is dragged.
+@property (nonatomic, strong, nullable) ThinnyChibiSpeechPanel *speech;
 // The mood whose tone the body wears or is on its way to wear.
 @property (nonatomic, copy) NSString *shownMood;
 @property (nonatomic, assign) BOOL reduceMotion;
@@ -344,6 +355,9 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     SlimeMoveSettle(&_press);
     self.isBlinking = NO;
     self.clip = nil;
+    [self cancelSayTimer];
+    // A hidden chibi holds its tongue: the phrase under way is not taken up again when it is shown.
+    [self.speech hush];
     // Shown again, the sheet of the mood joins its size from the one that was on the screen.
     _scaleFrom = [self scaleShown];
     // Shown again under the pointer, the tracking area says so: until then the chibi rests alone.
@@ -390,6 +404,7 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
         }
         [self cancelBlinkTimer];
         [self cancelIdleTimer];
+        [self cancelSayTimer];
         return;
     }
 
@@ -401,25 +416,27 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
         }
         [self scheduleNextBlink];
         [self scheduleNextIdle];
+        [self scheduleNextSay];
         return;
     }
 
     [self cancelBlinkTimer];
     [self cancelIdleTimer];
-    if (self.animTimer) {
-        return;
-    }
-    self.animTimer = [NSTimer timerWithTimeInterval:kSlimeFrame
+    if (!self.animTimer) {
+        self.animTimer = [NSTimer timerWithTimeInterval:kSlimeFrame
                                                  target:self
                                                selector:@selector(onAnimTick)
                                                userInfo:nil
                                                 repeats:YES];
-    self.animTimer.tolerance = 0.01;
-    [[NSRunLoop mainRunLoop] addTimer:self.animTimer forMode:NSRunLoopCommonModes];
-    // A loop that never stops waits for the gestures of rest from here.
-    if ([self restsAlone]) {
+        self.animTimer.tolerance = 0.01;
+        [[NSRunLoop mainRunLoop] addTimer:self.animTimer forMode:NSRunLoopCommonModes];
+    }
+    // A loop that never stops waits for the gestures of its own, and for its phrases, from here, on
+    // every change: a clock that was refused once (the pointer on it, a clip playing) starts again.
+    if ([self fidgetsAlone]) {
         [self scheduleNextIdle];
     }
+    [self scheduleNextSay];
 }
 
 - (void)scheduleNextBlink {
@@ -454,14 +471,14 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     }
 }
 
-// It plays on its own only when nothing asks anything of it: at rest, shown, with the pointer elsewhere.
-- (BOOL)restsAlone {
-    return self.animating && !self.reduceMotion && !self.pointerInside && !self.clip &&
-           [[self effectiveMood] isEqualToString:@"idle"];
+// It plays on its own only when nothing asks anything of it: shown, at rest, at work or in thought,
+// with the pointer elsewhere. A failure, a decision asked, a sleep or a microphone keeps it still.
+- (BOOL)fidgetsAlone {
+    return self.animating && !self.reduceMotion && !self.pointerInside && !self.clip && ThinnyChibiFidgetsIn([self effectiveMood]);
 }
 
 - (void)scheduleNextIdle {
-    if (self.idleTimer || ![self restsAlone]) {
+    if (self.idleTimer || ![self fidgetsAlone]) {
         return;
     }
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
@@ -484,13 +501,13 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     }
 }
 
-// A gesture of rest, another one than the last when the chibi has several.
+// A gesture of its own in the mood it is in, another one than the last when it has several.
 - (void)onIdleTimer {
     self.idleTimer = nil;
-    if (![self restsAlone]) {
+    if (![self fidgetsAlone]) {
         return;
     }
-    NSArray<NSString *> *clips = self.chibiInfo.idleClips;
+    NSArray<NSString *> *clips = ThinnyChibiFidgetClips(self.chibi, [self effectiveMood]);
     if (clips.count == 0) {
         return;
     }
@@ -500,6 +517,83 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     }
     self.lastIdleClip = clips[position];
     [self playClip:clips[position]];
+}
+
+#pragma mark - The phrases
+
+- (void)scheduleNextSay {
+    if (self.sayTimer || !self.animating) {
+        return;
+    }
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (self.nextSayTime < now) {
+        self.nextSayTime = now + ThinnyChibiSaySoonest + (NSTimeInterval)(arc4random_uniform((uint32_t)(ThinnyChibiSaySpread * 10.0))) / 10.0;
+    }
+    self.sayTimer = [NSTimer timerWithTimeInterval:MAX(0.05, self.nextSayTime - now)
+                                             target:self
+                                           selector:@selector(onSayTimer)
+                                           userInfo:nil
+                                            repeats:NO];
+    self.sayTimer.tolerance = 2.0;
+    [[NSRunLoop mainRunLoop] addTimer:self.sayTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)cancelSayTimer {
+    if (self.sayTimer) {
+        [self.sayTimer invalidate];
+        self.sayTimer = nil;
+    }
+}
+
+// It speaks when shown and when what holds it allows: the pointer elsewhere for a phrase of its own.
+- (BOOL)maySpeakWithPointerOnIt:(BOOL)onIt {
+    if (!self.animating) {
+        return NO;
+    }
+    if ([self.delegate respondsToSelector:@selector(slimeCanvasViewCanSpeak:)] && ![self.delegate slimeCanvasViewCanSpeak:self]) {
+        return NO;
+    }
+    return onIt || !self.pointerInside;
+}
+
+// A phrase of its own, in the mood it is in: on every fourth call of the clock in standby, never
+// while the assistant speaks. A call refused (the pointer on it, the quick view open) goes on to
+// the next one: the clock never stops while the chibi is shown.
+- (void)onSayTimer {
+    self.sayTimer = nil;
+    if ([self maySpeakWithPointerOnIt:NO]) {
+        self.sayCalls += 1;
+        ThinnyChibiOccasion occasion = ThinnyChibiOccasionOfMood([self effectiveMood]);
+        if (occasion && (![[self effectiveMood] isEqualToString:@"standby"] || self.sayCalls % (NSUInteger)ThinnyChibiSaySleepEvery == 0)) {
+            NSString *phrase = ThinnyChibiPhrase(occasion, self.lastPhrase);
+            self.lastPhrase = phrase;
+            [self say:phrase];
+        }
+    }
+    [self scheduleNextSay];
+}
+
+// Says a phrase in its bubble, over the figure: the phrase of an event is said with the pointer on it too.
+- (void)say:(NSString *)phrase {
+    if (phrase.length == 0 || !self.window || ![self maySpeakWithPointerOnIt:YES]) {
+        return;
+    }
+    if (!self.speech) {
+        self.speech = [[ThinnyChibiSpeechPanel alloc] init];
+    }
+    if (self.speech.parentWindow != self.window) {
+        [self.speech.parentWindow removeChildWindow:self.speech];
+        [self.window addChildWindow:self.speech ordered:NSWindowAbove];
+    }
+    NSRect taken = NSZeroRect;
+    if ([self.delegate respondsToSelector:@selector(slimeCanvasViewSpaceTaken:)]) {
+        taken = [self.delegate slimeCanvasViewSpaceTaken:self];
+    }
+    [self.speech say:phrase reduced:self.reduceMotion above:self.window.frame taken:taken];
+}
+
+- (void)hush {
+    [self.speech hush];
 }
 
 - (void)onAnimTick {
@@ -522,8 +616,10 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
         SlimeMoveSettle(&_press);
     }
     // A clip ends where the sheet of the mood takes over.
+    BOOL clipEnded = NO;
     if (self.clip && now - self.clipStart >= ThinnyChibiClipDuration(self.chibi, self.clip)) {
         [self clipEndedAt:now];
+        clipEnded = YES;
     }
 
     if (!self.isBlinking && now >= self.nextBlinkTime) {
@@ -542,8 +638,10 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
         [self setNeedsDisplay:YES];
     }
 
-    // Nothing left to show: the loop stops here, and the next blink and the next gesture are scheduled.
-    if (![self hasPack] && [self markOfMood] == ThinnyChibiMarkNone && [self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip) {
+    // A clip over (the next gesture of its own is waited for from there, over a sheet that goes on
+    // looping), or nothing left to show: the loop stops here, and the next blink and the next
+    // gesture are scheduled.
+    if (clipEnded || (![self hasPack] && [self markOfMood] == ThinnyChibiMarkNone && [self isIdleMood] && !self.isBlinking && ![self isSettling] && !self.clip)) {
         [self updateTimerCadence];
     }
 }
@@ -555,6 +653,10 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     ThinnyChibiMark mark = [self markOfMood];
     ThinnyChibiMarkFrame sign = ThinnyChibiMarkFrameAt(mark, self.reduceMotion ? -1.0 : MAX(0.0, now - _stateSince));
     if ([self hasPack]) {
+        // The body moves over the sheet during a gesture of its own: the picture changes at every frame.
+        if (self.clip && !ThinnyChibiClipIsSheet(self.chibi, self.clip)) {
+            return nil;
+        }
         return SlimePictureKey([self packFrameAt:now mood:mood], sign);
     }
     // A chibi drawn in code wears one mark that moves, the letters of sleep; the pose of a clip has no key.
@@ -568,8 +670,12 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
 // A clip ended: the sheet of the mood takes over from its first frame, joining its size from the one
 // the clip left, unless the clip was of that very sheet: the mood goes on playing it.
 - (void)clipEndedAt:(NSTimeInterval)now {
-    NSString *ended = ThinnyChibiSheetForClip(self.chibi, self.clip) ?: @"";
+    NSString *ended = ThinnyChibiSheetForClip(self.chibi, self.clip);
     self.clip = nil;
+    // A gesture of the body over the sheet of the mood: that sheet went on under it, nothing starts again.
+    if (ended == nil) {
+        return;
+    }
     _scaleFrom = [self scaleShown];
     ThinnyChibiSheetRole role = ThinnyChibiStateFor([self effectiveMood]).role;
     if (![ended isEqualToString:ThinnyChibiSheetOfRole(self.chibi, role)]) {
@@ -665,12 +771,24 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     [self updateTimerCadence];
 }
 
-// What happens around the chibi: it answers with a clip, unless motion is reduced.
+// What happens around the chibi: it answers with a clip, unless motion is reduced, and says what
+// happened: two phrases that answer an event are never nearer than ThinnyChibiSayEventLeast, so
+// many sessions do not make a chatterbox.
 - (void)reactTo:(ThinnyChibiEvent)event {
-    if (self.reduceMotion) {
+    if (!self.reduceMotion) {
+        [self playClip:self.chibiInfo.eventClips[event] ?: @""];
+    }
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (now - self.lastEventSay < ThinnyChibiSayEventLeast) {
         return;
     }
-    [self playClip:self.chibiInfo.eventClips[event] ?: @""];
+    NSString *phrase = ThinnyChibiPhrase(ThinnyChibiOccasionOfEvent(event), self.lastPhrase);
+    if (phrase.length == 0) {
+        return;
+    }
+    self.lastPhrase = phrase;
+    self.lastEventSay = now;
+    [self say:phrase];
 }
 
 - (ThinnySlimeTone)toneNow {
@@ -754,7 +872,9 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
 // A chibi of the pack: the frame of its clip, or of the sheet its mood asks for, and over it the
 // mark that says its state. At rest its sheet turns; at work it walks; in standby it has melted
 // into a puddle and the letters of sleep come one after the other. A sheet joins its size from the
-// one shown just before: a chibi never passes from one size to another at once.
+// one shown just before: a chibi never passes from one size to another at once. A gesture of its
+// body (a lean, a stretch, a turn, a bounce) stands that sheet in a pose, as the body of a chibi
+// drawn in code stands, while the sheet goes on playing under it.
 - (void)drawPackInContext:(CGContextRef)ctx mood:(NSString *)mood tone:(ThinnySlimeTone)tone hears:(BOOL)hears now:(NSTimeInterval)now {
     ThinnyChibiPack *pack = [ThinnyChibiPack packForIdentifier:self.chibi];
     SlimePackFrame shown = [self packFrameAt:now mood:mood];
@@ -765,7 +885,21 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
                                   body:ring.ref
                                 center:CGPointMake(CGRectGetMidX(around), CGRectGetMidY(around))];
     }
+    ThinnyChibiPose pose = ThinnyChibiRest();
+    if (self.clip && !ThinnyChibiClipIsSheet(self.chibi, self.clip)) {
+        pose = ThinnyChibiGesturePose(self.clip, now - self.clipStart);
+    }
+    BOOL stood = pose.dx != 0.0 || pose.dy != 0.0 || pose.sx != 1.0 || pose.sy != 1.0 || pose.rotate != 0.0;
+    if (stood) {
+        CGContextSaveGState(ctx);
+        CGContextConcatCTM(ctx, ThinnyChibiSheetStand(pose));
+    }
+    pack.stoodScaled = pose.sx != 1.0 || pose.sy != 1.0;
     [pack drawSheet:shown.sheet frame:shown.frame scale:shown.scale inContext:ctx tone:tone];
+    pack.stoodScaled = NO;
+    if (stood) {
+        CGContextRestoreGState(ctx);
+    }
     _scaleShown = shown.scale;
     // Over the figure, what says its state when its face cannot.
     ThinnyChibiArtDrawMark(ctx, shown.mark, ThinnyChibiMarkFrameAt(shown.mark, self.reduceMotion ? -1.0 : MAX(0.0, now - _stateSince)), ThinnyChibiMarkSeat(self.chibi, shown.mark));

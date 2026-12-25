@@ -6,7 +6,7 @@ ThinnyTT works with **Claude Code**, **ZCode**, **Hermes**, and agents that supp
 
 ## Features
 
-- **Desktop companion.** See session states from the floating chibi, menu bar, or console. Fourteen chibis, chosen in Settings or from the menus of the desktop: five drawn in code, five painted sprite packs and four drawn in pixel art, each pack with one animation for each of the eight states (idle, working, thinking, speaking, needs approval, error, standby, listening). Use `Option+Space` to start a voice instruction.
+- **Desktop companion.** See session states from the floating chibi, menu bar, or console. Fourteen chibis, chosen in Settings or from the menus of the desktop: five drawn in code, five painted sprite packs and four drawn in pixel art, each pack with one animation for each of the eight states (idle, working, thinking, speaking, needs approval, error, standby, listening). Left alone it stirs from time to time and says a short sentence in a bubble, in French or in English, and one at each event. Use `Option+Space` to start a voice instruction.
 - **Session management.** Group sessions by project, search transcripts, inspect tool calls and Git diffs, and follow tasks and sub-agents.
 - **Voice and text.** Use Apple speech recognition and synthesis, an optional local Qwen3-TTS engine, or a cloud voice provider. Wake the assistant with “hello <name>”.
 - **Goals and schedules.** Continue a session toward an objective or run tasks once, at intervals, daily, or weekly.

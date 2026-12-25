@@ -315,7 +315,8 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
           <aside className="nod-sidebar" aria-label={assistantName}>
             <div className="nod-sidebar-top">
               <div className="nod-brand">
-                <Chibi mood={slimeState.mood} listening={listening} live />
+                {/* Under the top of the window: it says its phrase beside itself, in the height of the row. */}
+                <Chibi mood={slimeState.mood} listening={listening} live sayWhere="beside" />
                 <div className="nod-brand-copy">
                   <b>{assistantName}</b>
                   {(() => {
@@ -507,7 +508,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                 <IconSidebar size={14} />
               </button>
               <div className="nod-brand-inline">
-                <Chibi mood={slimeState.mood} listening={listening} live />
+                <Chibi mood={slimeState.mood} listening={listening} live sayWhere="beside" />
                 <b>{assistantName}</b>
               </div>
               <div className="nod-collapsed-spacer" />

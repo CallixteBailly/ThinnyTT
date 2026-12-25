@@ -211,12 +211,21 @@ describe("what a tab holds that waits for the reader", () => {
     expect(permission).toContain("autorisation macOS requise");
     expect(permission.match(/class="dot /g)).toHaveLength(1);
 
+    // Claude Code is the agent of a new session here, and it is not on this Mac.
     const missingAgent = column(
-      render("general", { agents: [agent("zcode"), agent("hermes"), agent("claude", false)] }),
+      render("general", {
+        settings: { defaultAgent: "claude" },
+        agents: [agent("zcode"), agent("hermes"), agent("claude", false)],
+      }),
     );
     expect(missingAgent).toMatch(/id="settings-tab-agents"[^>]*><i class="dot dot-error" aria-hidden="true"/);
     expect(missingAgent).toContain("agent introuvable");
     expect(missingAgent.match(/class="dot /g)).toHaveLength(1);
+
+    // The agent built into ThinnyTT is the one of a new session by default: a Mac without Claude
+    // Code waits for nothing.
+    const builtIn = column(render("general", { agents: [agent("zcode"), agent("hermes"), agent("claude", false)] }));
+    expect(builtIn).not.toContain('class="dot ');
 
     const fine = column(
       render("general", {
@@ -316,10 +325,15 @@ describe("what a tab holds that waits for the reader", () => {
     expect(tabAttention("agents", DEFAULT_SETTINGS, [], nothing)).toBeNull();
     const installed = [agent("claude"), agent("zcode"), agent("hermes")];
     expect(tabAttention("agents", DEFAULT_SETTINGS, installed, nothing)).toBeNull();
-    // Claude Code is the agent of a new session by default, and it is not on this Mac.
-    expect(
-      tabAttention("agents", DEFAULT_SETTINGS, [agent("zcode"), agent("hermes"), agent("claude", false)], nothing),
-    ).toEqual({ kind: "missing", reason: "attentionAgent" });
+    // Claude Code is the agent of a new session when it is chosen, and it is not on this Mac.
+    const claude = { ...DEFAULT_SETTINGS, defaultAgent: "claude" as const };
+    expect(tabAttention("agents", claude, [agent("zcode"), agent("hermes"), agent("claude", false)], nothing)).toEqual({
+      kind: "missing",
+      reason: "attentionAgent",
+    });
+    // The agent built into ThinnyTT is the one of a new session by default: it is always there.
+    expect(DEFAULT_SETTINGS.defaultAgent).toBe("thinny");
+    expect(tabAttention("agents", DEFAULT_SETTINGS, [agent("thinny"), agent("claude", false)], nothing)).toBeNull();
     // An agent the daemon said nothing of is not known to be missing.
     expect(tabAttention("agents", DEFAULT_SETTINGS, [agent("zcode"), agent("hermes")], nothing)).toBeNull();
     expect(tabAttention("agents", DEFAULT_SETTINGS, [...installed, agent("hermes", false)], nothing)).toBeNull();

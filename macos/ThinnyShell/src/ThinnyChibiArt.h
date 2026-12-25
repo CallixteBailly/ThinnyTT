@@ -143,6 +143,11 @@ FOUNDATION_EXPORT void ThinnyChibiArtDrawMark(CGContextRef ctx, ThinnyChibiMark 
 /// Nil when the folder holds no sheet.
 - (nullable instancetype)initWithIdentifier:(NSString *)identifier folder:(NSString *)folder;
 @property (nonatomic, readonly) NSString *folder;
+/// YES while a sheet is drawn under a pose that scales it (a stretch, a turn, a bounce). A pack in
+/// pixel art is then drawn without smoothing only where a pixel of its sheet still covers a whole
+/// number of pixels of the screen: elsewhere the pixels of the art would come out uneven, so it is
+/// smoothed for the moment of the gesture.
+@property (nonatomic, assign) BOOL stoodScaled;
 /// The frames a sheet holds in the folder; 0 when the sheet is missing or not of the pack's size.
 - (NSInteger)frameCountOfSheet:(NSString *)sheet;
 /// The bounds of the drawn pixels of a frame, in the pixels of its cell from its top left corner.
