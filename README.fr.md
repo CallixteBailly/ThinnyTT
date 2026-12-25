@@ -189,7 +189,7 @@ L'agent intégré est celui par défaut. Il lit, écrit et modifie des fichiers,
 - **La préparation.** Réglages > Préparation, `bun run doctor` et `GET /api/readiness` disent ce qui manque (une permission, une clé, l'aide, le lien avec l'app du Mac) et quelle page des Réglages du Mac le corrige.
 - **Le décideur.** Quatre jugements courts (est-ce pour moi, est-ce fini, est-ce risqué, le plan est-il périmé) viennent du modèle de l'assistant, avec une règle hors ligne en repli. Une série d'actions s'arrête quand l'écran ne correspond plus à son plan.
 - **Les connecteurs.** Discutez par un bot Telegram, lisez une boîte Outlook, envoyez des messages WhatsApp, atteignez Linear, Notion, n8n et Composio, et la passerelle OpenConnector avec 1 788 services et 23 306 actions. Les clés vivent dans le trousseau ou dans un coffre local.
-- **Depuis le téléphone.** L'accès par téléphone se choisit : on appaire un appareil avec un code temporaire à six chiffres et on le révoque quand on veut. L'écouteur intégré parle en HTTP simple, gardez-le sur un réseau auquel vous faites confiance.
+- **Depuis le téléphone.** L'accès par téléphone se choisit : on appaire un appareil avec un code temporaire à six chiffres et on le révoque quand on veut. Nommez un certificat et sa clé dans les mêmes réglages et l'écouteur intégré parle en HTTPS (le téléphone doit faire confiance à ce certificat) ; sans eux, il parle en HTTP simple, gardez-le sur un réseau auquel vous faites confiance. Une commande qui écrit une telle paire est donnée dans [les notes Linux](scripts/linux/README.md) (en anglais).
 
 ### La poche : l'iPhone, le widget et la montre
 
@@ -335,7 +335,7 @@ Les constructions générées et les captures locales de revue sont exclues de G
 
 ## Limites connues
 
-- L'application est faite pour macOS. Le démon et la console tournent aussi sous Linux ou dans un navigateur (voir [les notes Linux](scripts/linux/README.md)), sans le chibi flottant ni le contrôle du Mac ; cette archive n'a pas été vérifiée sur une vraie machine Linux.
+- L'application est faite pour macOS. Le démon et la console tournent aussi sous Linux ou dans un navigateur (voir [les notes Linux](scripts/linux/README.md)), sans le chibi flottant ni le contrôle du Mac ; cette archive n'a pas été vérifiée sur une vraie machine Linux. L'image de conteneur (`scripts/linux/Dockerfile`) embarque `zsh`, `git` et les certificats, et `THINNY_SHELL` désigne le shell d'une machine qui n'en a aucun des usuels.
 - Codex est en lecture seule : ThinnyTT montre ses conversations et ne démarre pas de session dedans.
 - L'état en cours d'une session ouverte ailleurs n'est lu que pour ZCode. Les adaptateurs de Claude Code et d'Hermes ne lisent aucun état en cours, et Hermes n'a pas de lecteur de relevé.
 - La fluidité de la voix dépend des voix installées sur le Mac. Sans voix Premium ou Améliorée, la voix par défaut est celle du système.

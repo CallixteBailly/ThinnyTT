@@ -85,8 +85,26 @@ export interface IsolatedBrowserOptions {
 const CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const CHROMIUM_BIN = "/Applications/Chromium.app/Contents/MacOS/Chromium";
 const EDGE_BIN = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge";
-type ChromeBinaryPath = typeof CHROME_BIN | typeof CHROMIUM_BIN | typeof EDGE_BIN;
-const CHROME_CANDIDATES: readonly ChromeBinaryPath[] = [CHROME_BIN, CHROMIUM_BIN, EDGE_BIN];
+/** The browsers of Linux, where the distribution or a snap holds them. */
+const CHROME_LINUX_BINS = [
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+] as const;
+type ChromeBinaryPath =
+  | typeof CHROME_BIN
+  | typeof CHROMIUM_BIN
+  | typeof EDGE_BIN
+  | (typeof CHROME_LINUX_BINS)[number];
+/** Every path the chrome runner looks at, macOS and Linux. */
+export const CHROME_CANDIDATES: readonly ChromeBinaryPath[] = [
+  CHROME_BIN,
+  CHROMIUM_BIN,
+  EDGE_BIN,
+  ...CHROME_LINUX_BINS,
+];
 
 const DOCKER_BIN_USR_LOCAL = "/usr/local/bin/docker";
 const DOCKER_BIN_HOMEBREW = "/opt/homebrew/bin/docker";
@@ -399,14 +417,8 @@ function spawnChromeProcess(
 ): ChildProcess {
   const stdio: StdioOptions = ["ignore", "pipe", "pipe", "pipe", "pipe"];
   const options = { stdio, env, windowsHide: true };
-  switch (binaryPath) {
-    case CHROME_BIN:
-      return spawn(CHROME_BIN, args, options);
-    case CHROMIUM_BIN:
-      return spawn(CHROMIUM_BIN, args, options);
-    case EDGE_BIN:
-      return spawn(EDGE_BIN, args, options);
-  }
+  // The launcher only passes a path found in CHROME_CANDIDATES.
+  return spawn(binaryPath, args, options);
 }
 
 function spawnDockerProcess(
