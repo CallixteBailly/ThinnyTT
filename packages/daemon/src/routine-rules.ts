@@ -13,9 +13,25 @@ import {
   type ScheduleRecord,
   type ScheduleRun,
 } from "@thinnytt/shared";
+import { classifyFailure, type FailureKind } from "./turn-recovery";
 
 /** How many runs of a task a rule reads before it speaks. */
 export const ROUTINE_RULE_RUNS = 3;
+
+/** A failure that came from outside the work: the limit of the plan, the network, the Mac asleep, or ThinnyTT restarted. */
+export function isOutsideFailure(kind: FailureKind): boolean {
+  return kind === "quota" || kind === "network" || kind === "sleep" || kind === "restart";
+}
+
+/**
+ * Whether the session that builds an improvement stopped before trying: the words it was left
+ * with say a cause from outside. Such a proposal was neither built nor failed: it waits again.
+ */
+export function buildStoppedFromOutside(error: string | null | undefined): boolean {
+  if (!error) return false;
+  const { kind } = classifyFailure({ error, silent: false, sleptDuringTurn: false });
+  return isOutsideFailure(kind);
+}
 
 /** The rules of the daemon. Each says its title in both languages, so it is known whichever one the page reads. */
 const RULES = {

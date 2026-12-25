@@ -620,6 +620,36 @@ describe("The page of a routine on the disk", () => {
     expect(html.indexOf("Corriger les titres de zone du rapport")).toBeLessThan(html.indexOf("Refusée avant"));
   });
 
+  test("a build stopped from outside waits again and says why; one that failed says it is decided again", () => {
+    const page = model({
+      proposals: [
+        proposal({ id: "prop-stopped", state: "proposed", sessionId: "ses-stopped", title: "Relance arrêtée par le plan" }),
+        proposal({
+          id: "prop-failed",
+          state: "failed",
+          title: "Construction échouée",
+          decidedAt: "2026-12-25T10:00:00.000Z",
+          sessionId: "ses-failed",
+        }),
+      ],
+    });
+    const html = buildRoutinePageHtml({ model: page, lang: "fr", now: NOW });
+    expect(html).toContain("Le lancement de cette amélioration s'est arrêté avant son travail (limite du plan, réseau, sommeil du Mac ou arrêt).");
+    expect(html).toContain("Elle attend une nouvelle décision.");
+    // Only the one that failed keeps when it was decided: the other waits as if none came.
+    expect(html.match(/Décidée/g)?.length).toBe(1);
+    expect(html).toContain(">Échouée</span>");
+    expect(html).toContain("La session n'a pas construit cette amélioration. À valider de nouveau dans ThinnyTT, ou à refuser.");
+    // A proposal that never left is not said to have stopped.
+    const fresh = buildRoutinePageHtml({ model: model({ proposals: [proposal()] }), lang: "fr", now: NOW });
+    expect(fresh).not.toContain("Elle attend une nouvelle décision.");
+    expect(fresh).not.toContain("À valider de nouveau");
+    const english = buildRoutinePageHtml({ model: page, lang: "en", now: NOW });
+    expect(english).toContain("The launch of this improvement stopped before its work (plan limit, network, Mac asleep, or stopped).");
+    expect(english).toContain("It waits for a new decision.");
+    expect(english).toContain("The session did not build this improvement. To be validated again in ThinnyTT, or refused.");
+  });
+
   test("the recap of the page shown stays closed under it, as the console keeps it", () => {
     const base = model();
     const html = buildRoutinePageHtml({
@@ -701,7 +731,7 @@ describe("The run of a turn and the refusals of the daemon", () => {
 
   test("every refusal has its sentence in both languages, and the daemon answers the English one", () => {
     const codes = Object.keys(ROUTINE_WORDS.fr.refusal) as RoutineRefusal[];
-    expect(codes.length).toBe(10);
+    expect(codes.length).toBe(11);
     expect(Object.keys(ROUTINE_WORDS.en.refusal).sort()).toEqual([...codes].sort());
     for (const code of codes) {
       expect(ROUTINE_WORDS.fr.refusal[code].endsWith(".")).toBe(true);

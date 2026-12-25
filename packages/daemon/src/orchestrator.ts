@@ -198,7 +198,7 @@ import {
 import { listSkills, type AgentSkillRoot } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { buildWakeOrder, closesWithReport } from "./task-recap";
-import { routineRuleProposals } from "./routine-rules";
+import { buildStoppedFromOutside, isOutsideFailure, routineRuleProposals } from "./routine-rules";
 import { RoutinePages, routinesPathOf, type RoutineRunDetail } from "./routine-pages";
 import { buildOrder, type BuiltOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
@@ -577,6 +577,8 @@ export class ThinnyOrchestrator {
   public readonly routinePages: RoutinePages;
   /** How the turn of a scheduled run ended before the row of its run was written, by session: read when the row comes. */
   private readonly routineEndsWaiting = new Map<string, { scheduled: ScheduledTurn; end: RoutineTurnEnd }>();
+  /** The tasks whose improvement is being launched, until its session is created: nothing else is launched meanwhile. */
+  private readonly buildLaunching = new Set<string>();
   /** The run a scheduled order completes, by session: the one a wake was planned for, else the row that comes after the newest one the session has. */
   private readonly scheduledTurnLastRun = new Map<string, { knownRunId: string | null; runId: string | null }>();
   /** When the running turn of a session started, to measure its duration when it ends. */
@@ -3450,13 +3452,14 @@ export class ThinnyOrchestrator {
         }
         // How the run of a scheduled task ended is kept on it, and its page written again: after
         // the session is at rest, so the page reads it so.
-        this.settleRoutineTurn(sessionId, scheduledTurn, {
+        const routineEnd: RoutineTurnEnd = {
           ok: result.ok && !result.cancelled,
           cancelled: Boolean(result.cancelled),
           output: finalOutput,
           error: result.ok ? null : (result.error ?? "Turn failed"),
           goalBound,
-        });
+        };
+        this.settleRoutineTurn(sessionId, scheduledTurn, routineEnd);
         if (invokedSpecialistId && !timedOut) {
           const costAfterTurn = this.db.getSession(sessionId)?.costUsd ?? costBeforeTurn;
           this.db.recordSpecialistOutcome(
@@ -3472,7 +3475,7 @@ export class ThinnyOrchestrator {
         }
         // An improvement validated on the page of a task is built by a session of its own: the
         // turn that ends says whether it was built, unless an objective still has to verify it.
-        this.settleProposalTurn(sessionId, result.ok && !result.cancelled);
+        this.settleProposalTurn(sessionId, routineEnd);
         this.emitSlimeState();
         return result;
       })
@@ -4409,7 +4412,7 @@ export class ThinnyOrchestrator {
     // An objective set for an improvement validated on the page of a task has the last word on
     // whether it was built, when it stops before its next round.
     if (stored.phase === "complete" || stored.phase === "blocked") {
-      this.settleProposalsOfGoal(stored.sessionId, stored.phase === "complete");
+      this.settleProposalsOfGoal(stored);
     }
     return stored;
   }
@@ -5022,7 +5025,7 @@ export class ThinnyOrchestrator {
       (run) => {
         // A failure that came from outside the task is nothing to fix in its folder.
         const kind = run.sessionId ? this.db.getSession(run.sessionId)?.diagnosis?.kind : undefined;
-        return kind === "quota" || kind === "network" || kind === "sleep" || kind === "restart";
+        return kind !== undefined && isOutsideFailure(kind);
       },
     );
     if (drafts.length === 0) return;
@@ -5149,6 +5152,7 @@ export class ThinnyOrchestrator {
    * Validated, the change it asks for the task is applied, and when it asks for an improvement to
    * be built, a session of its own builds it in the folder of the task, with the tests it needs;
    * a command of verification becomes its objective. Nothing is sent before the person decides.
+   * One whose build failed is decided again the same way: launched again, or given up.
    */
   public async decideRoutineProposal(
     id: string,
@@ -5156,7 +5160,7 @@ export class ThinnyOrchestrator {
   ): Promise<{ ok: true; proposal: RoutineProposal } | { ok: false; error: string; code?: RoutineRefusal }> {
     const proposal = this.db.getScheduleProposal(id);
     if (!proposal) return routineRefusal("proposal_unknown");
-    if (proposal.state !== "proposed") return routineRefusal("proposal_decided");
+    if (proposal.state !== "proposed" && proposal.state !== "failed") return routineRefusal("proposal_decided");
     const schedule = this.db.getSchedule(proposal.scheduleId);
     if (!schedule) return routineRefusal("task_gone");
     const nowIso = new Date(this.now()).toISOString();
@@ -5166,9 +5170,14 @@ export class ThinnyOrchestrator {
       this.routinePages.write(schedule.id);
       return { ok: true, proposal: read() };
     }
+    const build = proposal.order.trim().length > 0;
+    // Two agents in the folder of one task would work against each other: its improvements are
+    // built one at a time. One being launched counts, and so does one whose session is at work.
+    if (build && (this.buildLaunching.has(schedule.id) || this.buildAtWork(schedule.id))) {
+      return routineRefusal("build_busy");
+    }
     // Said at once, so a second click does not build the same improvement twice.
     this.db.updateScheduleProposal(id, { state: "accepted", decidedAt: nowIso });
-    const build = proposal.order.trim().length > 0;
     if (!build) {
       // A change to the task alone: it is applied, nothing is built.
       try {
@@ -5186,6 +5195,7 @@ export class ThinnyOrchestrator {
       this.db.reopenScheduleProposal(id);
       return routineRefusal("folder_gone");
     }
+    this.buildLaunching.add(schedule.id);
     try {
       mkdirSync(folder, { recursive: true });
       const { session } = await this.createSession({
@@ -5215,28 +5225,50 @@ export class ThinnyOrchestrator {
       this.db.reopenScheduleProposal(id);
       this.routinePages.write(schedule.id);
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      this.buildLaunching.delete(schedule.id);
     }
     this.routinePages.write(schedule.id);
     return { ok: true, proposal: read() };
   }
 
-  /** The turn that ends says whether an improvement validated on the page of a task was built. */
-  private settleProposalTurn(sessionId: string, ok: boolean): void {
+  /** Whether a session is building an improvement of the task right now. */
+  private buildAtWork(scheduleId: string): boolean {
+    return this.db.listScheduleProposals(scheduleId).some((proposal) => {
+      if (proposal.state !== "accepted" || proposal.sessionId === null) return false;
+      const session = this.db.getSession(proposal.sessionId);
+      if (session === null) return false;
+      return session.status === "running" || session.status === "waiting_approval" || this.activeTurns.has(session.id);
+    });
+  }
+
+  /**
+   * The turn that ends says whether an improvement validated on the page of a task was built.
+   * One that stopped from outside the work, or that the owner cut, sends its proposal back to waiting.
+   */
+  private settleProposalTurn(sessionId: string, end: RoutineTurnEnd): void {
     const goal = this.db.getSessionGoal(sessionId);
     // An objective at work on the session says later whether the improvement was built.
     if (goal && goal.phase !== "complete") return;
-    this.markProposalsBuilt(sessionId, ok);
+    this.markProposalsBuilt(sessionId, end.ok, end.cancelled || buildStoppedFromOutside(end.error));
   }
 
   /** The objective of a session stops, reached or blocked: it says whether the improvement was built. */
-  private settleProposalsOfGoal(sessionId: string, complete: boolean): void {
-    this.markProposalsBuilt(sessionId, complete);
+  private settleProposalsOfGoal(goal: SessionGoal): void {
+    // Only the error of its turn says that a build stopped from outside: a cap or a verifier says it failed.
+    const reason = goal.blockedReason;
+    const stopped = reason !== null && reason.code === "turn-error" && buildStoppedFromOutside(reason.message);
+    this.markProposalsBuilt(goal.sessionId, goal.phase === "complete", stopped);
   }
 
-  private markProposalsBuilt(sessionId: string, built: boolean): void {
+  private markProposalsBuilt(sessionId: string, built: boolean, stoppedFromOutside: boolean): void {
     for (const proposal of this.db.scheduleProposalsOfSession(sessionId)) {
       if (proposal.state !== "accepted" || proposal.sessionId !== sessionId) continue;
-      this.db.updateScheduleProposal(proposal.id, { state: built ? "done" : "failed" });
+      // A build stopped from outside was not tried: the proposal waits again for a decision, and keeps
+      // the session that stopped, so the page says why it came back.
+      if (built) this.db.updateScheduleProposal(proposal.id, { state: "done" });
+      else if (stoppedFromOutside) this.db.rewaitScheduleProposal(proposal.id);
+      else this.db.updateScheduleProposal(proposal.id, { state: "failed" });
       this.routinePages.write(proposal.scheduleId);
     }
   }

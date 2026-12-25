@@ -1144,6 +1144,11 @@ const dict = {
     routinePageTab: "Page",
     routineValidate: "Valider",
     routineValidateTitle: "Valide la proposition : la tâche change, et une session construit l'amélioration avec ses tests.",
+    routineValidateAgain: "Valider de nouveau",
+    routineValidateAgainTitle: "Relance la session qui construit cette amélioration, avec ses tests.",
+    routineFailedAgain: "La session n'a pas construit cette amélioration. Tu peux la lancer de nouveau ou la refuser.",
+    routineStoppedOutside:
+      "Le lancement de cette amélioration s'est arrêté avant son travail (limite du plan, réseau, sommeil du Mac ou arrêt). Elle attend une nouvelle décision.",
     routineRefuse: "Refuser",
     routineAskPage: "Demander la page",
     routineShowInFinder: "Afficher dans le Finder",
@@ -2543,6 +2548,11 @@ const dict = {
     routinePageTab: "Page",
     routineValidate: "Validate",
     routineValidateTitle: "Validates the proposal: the task changes, and a session builds the improvement with its tests.",
+    routineValidateAgain: "Validate again",
+    routineValidateAgainTitle: "Starts again the session that builds this improvement, with its tests.",
+    routineFailedAgain: "The session did not build this improvement. You can start it again or refuse it.",
+    routineStoppedOutside:
+      "The launch of this improvement stopped before its work (plan limit, network, Mac asleep, or stopped). It waits for a new decision.",
     routineRefuse: "Refuse",
     routineAskPage: "Ask for the page",
     routineShowInFinder: "Show in Finder",

@@ -708,6 +708,107 @@ describe("A proposal validated on the page", () => {
     expect(f.db.getScheduleProposal(proposal)?.state).toBe("failed");
   });
 
+  test("whose build stops on the limit of the plan goes back to waiting with its session, and is launched again", async () => {
+    const verify: GoalVerifyRunner = async () => ({ code: 0, output: "Source: 3", timedOut: false });
+    const f = await start(() => null, { verify });
+    const schedule = task(f, { title: "Veille du matin", prompt: "Cherche", cwd: folder("plan-limit") });
+    const proposal = agentProposal(f.db, schedule.id);
+    expect((await f.orch.decideRoutineProposal(proposal, "accept")).ok).toBe(true);
+    const first = f.db.listSessions()[0]!;
+    // The plan answers that its limit is reached, in the words the agents write it.
+    f.agent.fail("API Error: Request rejected (429) · [1308][Usage limit reached for 5 hour. Your limit will reset at 2027-01-05 09:30:00]");
+    await until(() => f.db.getScheduleProposal(proposal)?.state === "proposed");
+    // Nothing was tried: the proposal waits again, as if none was decided, and keeps the session that stopped.
+    expect(f.db.getScheduleProposal(proposal)).toMatchObject({ state: "proposed", sessionId: first.id, decidedAt: null });
+    expect(f.db.getSessionGoal(first.id)?.phase).toBe("blocked");
+    const file = readFileSync(f.orch.routinePages.indexPathOf(schedule.id), "utf8");
+    expect(file).toContain("Proposée");
+    expect(file).toContain("Elle attend une nouvelle décision.");
+    expect(file).not.toContain("Échouée");
+
+    // Validated again: a session of its own builds it, and its objective verified says it is built.
+    f.agent.script = () => [page("Colonne Source ajoutée"), recap("Colonne ajoutée")].join("\n");
+    expect((await f.orch.decideRoutineProposal(proposal, "accept")).ok).toBe(true);
+    expect(f.db.listSessions()).toHaveLength(2);
+    const second = f.db.listSessions().find((session) => session.id !== first.id);
+    expect(f.db.getScheduleProposal(proposal)).toMatchObject({ state: "accepted", sessionId: second?.id });
+    await until(() => f.db.getScheduleProposal(proposal)?.state === "done");
+  });
+
+  test("cut by the owner goes back to waiting; one that failed is launched again or refused from the page", async () => {
+    const f = await start(() => null);
+    const schedule = task(f, { title: "Veille du matin", prompt: "Cherche", cwd: folder("cut-build") });
+    const proposal = agentProposal(f.db, schedule.id, { verifyCommand: null });
+    expect((await f.orch.decideRoutineProposal(proposal, "accept")).ok).toBe(true);
+    const first = f.db.listSessions()[0]!;
+    f.agent.cut();
+    await until(() => f.db.getScheduleProposal(proposal)?.state === "proposed");
+    expect(f.db.getScheduleProposal(proposal)).toMatchObject({ state: "proposed", sessionId: first.id, decidedAt: null });
+
+    // Launched again, the agent fails for a reason of its own: the improvement is read as not built.
+    expect((await f.orch.decideRoutineProposal(proposal, "accept")).ok).toBe(true);
+    f.agent.fail("Error: the agent left");
+    await until(() => f.db.getScheduleProposal(proposal)?.state === "failed");
+    const file = readFileSync(f.orch.routinePages.indexPathOf(schedule.id), "utf8");
+    expect(file).toContain("Échouée");
+    expect(file).toContain("À valider de nouveau dans ThinnyTT, ou à refuser.");
+
+    // It is decided again: a third session builds it.
+    expect((await f.orch.decideRoutineProposal(proposal, "accept")).ok).toBe(true);
+    expect(f.db.listSessions()).toHaveLength(3);
+    f.agent.cut();
+    await until(() => f.db.getScheduleProposal(proposal)?.state === "proposed");
+
+    // A failed one may be given up instead: it is kept as refused, and decided no more.
+    const other = agentProposal(f.db, schedule.id, { title: "Ajouter une figure", verifyCommand: null });
+    expect((await f.orch.decideRoutineProposal(other, "accept")).ok).toBe(true);
+    f.agent.fail("Error: the agent left");
+    await until(() => f.db.getScheduleProposal(other)?.state === "failed");
+    expect(await f.orch.decideRoutineProposal(other, "refuse")).toMatchObject({ ok: true });
+    expect(f.db.getScheduleProposal(other)?.state).toBe("refused");
+    expect(await f.orch.decideRoutineProposal(other, "accept")).toMatchObject({ ok: false, code: "proposal_decided" });
+  });
+
+  test("is built alone: a second improvement of the task is refused while one is being built, and launched once that one is done", async () => {
+    const f = await start(() => null);
+    const schedule = task(f, { title: "Veille du matin", prompt: "Cherche", cwd: folder("one-at-a-time") });
+    const first = agentProposal(f.db, schedule.id, { verifyCommand: null });
+    const second = agentProposal(f.db, schedule.id, { title: "Ajouter une figure", verifyCommand: null });
+    expect((await f.orch.decideRoutineProposal(first, "accept")).ok).toBe(true);
+    await until(() => f.db.getSession(f.db.listSessions()[0]!.id)?.status === "running");
+
+    // The turn of the first build is open: the second is refused, and nothing is launched for it.
+    expect(await f.orch.decideRoutineProposal(second, "accept")).toEqual({
+      ok: false,
+      code: "build_busy",
+      error: "Another improvement of this task is still being built. Validate this one once that one is done.",
+    });
+    expect(f.db.getScheduleProposal(second)).toMatchObject({ state: "proposed", sessionId: null, decidedAt: null });
+    expect(f.db.listSessions()).toHaveLength(1);
+    expect(f.agent.prompts).toHaveLength(1);
+
+    // The first is built: the second can be launched.
+    f.agent.finish(page("Colonne Source ajoutée"));
+    await until(() => f.db.getScheduleProposal(first)?.state === "done");
+    expect((await f.orch.decideRoutineProposal(second, "accept")).ok).toBe(true);
+    expect(f.db.listSessions()).toHaveLength(2);
+
+    // A change to the task alone is not a build: it goes through while one is at work.
+    const patchId = f.db.addScheduleProposal({
+      scheduleId: schedule.id,
+      runId: null,
+      source: "daemon",
+      createdAt: new Date().toISOString(),
+      title: "N'exécuter que si le résultat change",
+      why: "",
+      order: "",
+      acceptance: [],
+      verifyCommand: null,
+      patch: { onlyWhenChanged: true },
+    }).id;
+    expect(await f.orch.decideRoutineProposal(patchId, "accept")).toMatchObject({ ok: true });
+  });
+
   test("that only changes the task applies it, and one that cannot start goes back to waiting", async () => {
     const f = await start(() => "Rien.");
     const cwd = folder("patch");

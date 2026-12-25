@@ -278,6 +278,9 @@ describe("The state of a run and of a proposal", () => {
       "La session de cette exécution est au travail."
     );
     expect(routineFailure(Object.assign(new Error("Run not found."), { code: "run_unknown" }), "en")).toBe("Run not found.");
+    expect(
+      routineFailure(Object.assign(new Error("Another improvement is still being built."), { code: "build_busy" }), "fr")
+    ).toBe("Une autre amélioration de cette tâche se construit encore. Valide celle-ci quand elle est finie.");
     expect(routineFailure(new Error("ECONNREFUSED"), "fr")).toBe("ECONNREFUSED");
     expect(routineFailure("bof", "fr")).toBe("bof");
   });
@@ -377,6 +380,37 @@ describe("The page of a scheduled task in the console", () => {
     const html = render("fr", createElement(RoutinePage, { host: host({ deciding: "p1" }), model: model() }));
     expect(html).toMatch(/<button type="button" class="btn btn-sm btn-go" title="[^"]*" disabled="">Valider<\/button>/);
     expect(html).toMatch(/<button type="button" class="btn btn-sm" disabled="">Refuser<\/button>/);
+  });
+
+  test("lets an improvement that failed be validated again or refused, and says of one that waits again why it came back", () => {
+    const html = render(
+      "fr",
+      createElement(RoutinePage, {
+        host: host(),
+        model: model({
+          proposals: [
+            proposal({ id: "p-stopped", state: "proposed", sessionId: "ses-stopped", title: "Relance arrêtée par le plan" }),
+            proposal({ id: "p-failed", state: "failed", title: "Construction échouée", decidedAt: T.decided, sessionId: "ses-failed" }),
+          ],
+        }),
+        onOpenSession: () => undefined,
+      }),
+    );
+    // The one that waits again keeps both buttons, says why it came back, and names the session that stopped.
+    expect(html).toContain("Proposée par l'agent");
+    expect(html.match(/>Valider<\/button>/g)?.length).toBe(1);
+    expect(html.match(/>Refuser<\/button>/g)?.length).toBe(2);
+    expect(html).toContain("Le lancement de cette amélioration s'est arrêté avant son travail (limite du plan, réseau, sommeil du Mac ou arrêt).");
+    expect(html).toContain("Elle attend une nouvelle décision.");
+    // The one that failed is decided again: validated again, or refused.
+    expect(html).toContain(
+      '<button type="button" class="btn btn-sm btn-go" title="Relance la session qui construit cette amélioration, avec ses tests.">Valider de nouveau</button>'
+    );
+    expect(html).toContain("La session n'a pas construit cette amélioration. Tu peux la lancer de nouveau ou la refuser.");
+    expect(html.match(/>Valider de nouveau<\/button>/g)?.length).toBe(1);
+    // Both name the session that was to build them; the lines of the history name theirs too.
+    const section = html.slice(html.indexOf("Améliorations proposées"));
+    expect(section.match(/>Ouvrir la session<\/button>/g)?.length).toBe(2);
   });
 
   test("says when no improvement waits, and reads every word in English when the console does", () => {

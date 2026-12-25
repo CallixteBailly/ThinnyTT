@@ -419,16 +419,21 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
                       </ul>
                     </>
                   )}
-                  {proposal.state === "proposed" ? (
+                  {/* One whose launch stopped from outside came back to waiting: it says why. One that failed is decided again. */}
+                  {proposal.state === "failed" && <p className="routine-note">{t("routineFailedAgain")}</p>}
+                  {proposal.state === "proposed" && proposal.sessionId !== null && (
+                    <p className="routine-note">{t("routineStoppedOutside")}</p>
+                  )}
+                  {proposal.state === "proposed" || proposal.state === "failed" ? (
                     <div className="routine-decide">
                       <button
                         type="button"
                         className="btn btn-sm btn-go"
-                        title={t("routineValidateTitle")}
+                        title={proposal.state === "failed" ? t("routineValidateAgainTitle") : t("routineValidateTitle")}
                         disabled={host.deciding !== null}
                         onClick={() => host.decide(proposal.id, "accept")}
                       >
-                        {t("routineValidate")}
+                        {proposal.state === "failed" ? t("routineValidateAgain") : t("routineValidate")}
                       </button>
                       <button
                         type="button"
@@ -438,6 +443,17 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
                       >
                         {t("routineRefuse")}
                       </button>
+                      {/* A session was launched for it: the one that stopped, or that failed, can be read. */}
+                      {proposal.sessionId !== null && onOpenSession && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          title={t("routineSessionOf")}
+                          onClick={() => onOpenSession(proposal.sessionId ?? "")}
+                        >
+                          {t("routineOpenSession")}
+                        </button>
+                      )}
                     </div>
                   ) : proposal.sessionId !== null && onOpenSession ? (
                     <div className="routine-decide">

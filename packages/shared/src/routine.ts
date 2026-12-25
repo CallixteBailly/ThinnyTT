@@ -157,6 +157,8 @@ export type RoutineRefusal =
   | "proposal_unknown"
   /** The proposal was already validated or refused. */
   | "proposal_decided"
+  /** Another improvement of the task is being built: two agents would work against each other. */
+  | "build_busy"
   /** The task of the proposal was deleted. */
   | "task_gone"
   /** The file of the page was never written. */
@@ -581,6 +583,10 @@ export interface RoutineWords {
   criteria: string;
   verify: string;
   validateInApp: string;
+  /** Why a proposal waits again after its build stopped from outside the work. */
+  stoppedOutside: string;
+  /** What a proposal whose build failed still offers. */
+  failedAgain: string;
   decided: string;
   wakePlanned: string;
   noWake: string;
@@ -646,6 +652,9 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
     criteria: "Critères d'acceptation",
     verify: "Commande de vérification",
     validateInApp: "Une proposition se valide ou se refuse dans ThinnyTT, sur la page de la routine.",
+    stoppedOutside:
+      "Le lancement de cette amélioration s'est arrêté avant son travail (limite du plan, réseau, sommeil du Mac ou arrêt). Elle attend une nouvelle décision.",
+    failedAgain: "La session n'a pas construit cette amélioration. À valider de nouveau dans ThinnyTT, ou à refuser.",
     decided: "Décidée {when}",
     wakePlanned: "Relance prévue {when}",
     noWake: "Travail en cours, aucune relance prévue",
@@ -725,6 +734,7 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
       folder_gone: "Le dossier de la tâche n'existe plus.",
       proposal_unknown: "Proposition introuvable.",
       proposal_decided: "Cette proposition a déjà été décidée.",
+      build_busy: "Une autre amélioration de cette tâche se construit encore. Valide celle-ci quand elle est finie.",
       task_gone: "La tâche de cette proposition n'existe plus.",
       page_missing: "La page de cette tâche n'a pas encore été écrite.",
     },
@@ -763,6 +773,9 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
     criteria: "Acceptance criteria",
     verify: "Verification command",
     validateInApp: "A proposal is validated or refused in ThinnyTT, on the page of its routine.",
+    stoppedOutside:
+      "The launch of this improvement stopped before its work (plan limit, network, Mac asleep, or stopped). It waits for a new decision.",
+    failedAgain: "The session did not build this improvement. To be validated again in ThinnyTT, or refused.",
     decided: "Decided {when}",
     wakePlanned: "Wake planned {when}",
     noWake: "Work running, no wake planned",
@@ -842,6 +855,7 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
       folder_gone: "The folder of the task no longer exists.",
       proposal_unknown: "Proposal not found.",
       proposal_decided: "This proposal was already decided.",
+      build_busy: "Another improvement of this task is still being built. Validate this one once that one is done.",
       task_gone: "The task of this proposal is gone.",
       page_missing: "The page of this task was not written yet.",
     },
@@ -1286,6 +1300,10 @@ function proposalHtml(proposal: RoutineProposal, lang: RoutineLang, now: number)
         .join("")}</ul>`
     );
   }
+  // A proposal that waits again, though a session was launched for it, had its build stopped from
+  // outside; one whose build failed is still decided again, in the application.
+  if (proposal.state === "proposed" && proposal.sessionId !== null) parts.push(`<p class="rt-meta">${escapeHtml(words.stoppedOutside)}</p>`);
+  else if (proposal.state === "failed") parts.push(`<p class="rt-meta">${escapeHtml(words.failedAgain)}</p>`);
   parts.push("</article>");
   return parts.join("");
 }

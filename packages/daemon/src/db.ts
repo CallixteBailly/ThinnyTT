@@ -4326,6 +4326,18 @@ export class ThinnyDatabase {
     );
   }
 
+  /**
+   * A build stopped from outside the work goes back to waiting for a decision, as if none came.
+   * The session that stopped stays on it, so the page can say why it came back.
+   */
+  public rewaitScheduleProposal(id: string): boolean {
+    return (
+      this.db
+        .query("UPDATE schedule_proposals SET state = 'proposed', decided_at = NULL WHERE id = ? AND state = 'accepted'")
+        .run(id).changes > 0
+    );
+  }
+
   /** The proposals a session builds: those validated and handed to it. */
   public scheduleProposalsOfSession(sessionId: string): RoutineProposal[] {
     return this.db
