@@ -32,6 +32,7 @@ export THINNY_ASSISTANT_KEY=the-key
 3. On the phone, same network: open the address shown, enter the code.
 
 Away from home, go through a private network (Tailscale): the words travel in clear otherwise.
+For HTTPS (the microphone of a browser, the push, an address that leaves your network): name a certificate and its key in the same settings, for example the pair `tailscale cert` writes. The phone must trust that certificate: one from an authority it knows works as is, one you made yourself is installed on the phone and trusted in its settings.
 On the phone, "Add to the home screen" keeps the console as an app.
 
 On a machine without a browser (a server, a container):
