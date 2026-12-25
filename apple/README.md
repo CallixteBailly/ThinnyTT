@@ -13,8 +13,13 @@ from `project.yml` and is not committed: generate it again with the script below
   project; they import Foundation and Security only.
 - The views of the three targets (SwiftUI, WidgetKit, AppIntents) are typechecked for
   macOS against the real frameworks, in Swift 6 mode, with the core compiled into the
-  same module as the views: 0 error on the run of this date. WatchConnectivity and UIKit
-  are not on macOS; those two files are read against their headers, not compiled.
+  same module as the views: 0 error on the run of this date. What macOS does not have is
+  replaced on the stream for this check alone: `import UIKit` and
+  `UIDevice.current.name` (PocketState.swift), the two keyboard modifiers
+  (PairingView.swift), the three accessory families of `supportedFamilies`
+  (ThinnyPocketWidget.swift, which macOS refuses as iOS refuses the corner), and stubs
+  of the two names of PhoneLink and of the two of WatchLink (WatchConnectivity is not on
+  macOS). Nothing of iOS or of watchOS is compiled.
 - `xcodegen generate` (xcodegen 2.49.1) writes `ThinnyTT.xcodeproj` from `project.yml`
   without Xcode: run on 2026-12-25, exit 0. The generated project holds the three
   targets, their Info.plist files, their entitlements, one shared scheme, the widget
@@ -80,7 +85,7 @@ the glance says the daemon cannot be reached.
 | Target | Platform | What it is |
 | --- | --- | --- |
 | `ThinnyPocket` | iOS 17 and later | The application: the screen of pairing, the glance, the link to the watch. |
-| `ThinnyPocketWidget` | iOS 17 and watchOS 10 | One WidgetKit extension, two destinations: the families of the home screen (`systemSmall`, `systemMedium`) and of the watch (`accessoryCircular`, `accessoryRectangular`, `accessoryInline`, `accessoryCorner`). The timeline asks a new reading every fifteen minutes; a tap opens the application on the session. |
+| `ThinnyPocketWidget` | iOS 17 and watchOS 10 | One WidgetKit extension, two destinations: the families of the home screen (`systemSmall`, `systemMedium`) and of the watch (`accessoryCircular`, `accessoryRectangular`, `accessoryInline`, `accessoryCorner`). The timeline asks a new reading every fifteen minutes; a tap opens the session on the home screen families and on the rectangular accessory, the round one opens the application through its intent where the system takes the button, and the inline and the corner open the application alone. |
 | `ThinnyPocketWatch` | watchOS 10 and later | The application of the watch: the glance as a list and a control to read it again. |
 
 The sources of `ThinnyPocketCore` are compiled into each target directly (no Swift
@@ -100,10 +105,11 @@ party.
   application.
 - On the watch, the token lives in the Keychain of the watch, under the same group of
   access, shared between the watch application and its widget extension, and readable
-  after the first unlock. The watch receives the token of the iPhone once, over
-  WatchConnectivity, when the phone sends its pairing; nothing else ever moves the
-  token. The phone and the watch are then one device for the daemon: revoking the device
-  in the console unpairs both.
+  after the first unlock. The watch receives the token from the phone over
+  WatchConnectivity: after a pairing, and again each time the application of the phone
+  opens, so a watch that was asleep or freshly set up receives it; an unpairing sends an
+  empty token and the watch forgets. The phone and the watch are then one device for the
+  daemon: revoking the device in the console unpairs both.
 
 ## Regenerating the project
 

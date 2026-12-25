@@ -14,7 +14,8 @@ enum PocketRoute {
 /// The reads and the writes of the Keychain, away from the main actor. The store is
 /// Sendable, and a nonisolated asynchronous function runs on the global executor, so the
 /// synchronous wait on the Keychain daemon never runs on the main thread the interface
-/// lives on.
+/// lives on. That is a rule of the default isolation of the project: the note beside
+/// `SWIFT_VERSION` in apple/project.yml says what to do if that default ever changes.
 private enum TokenWork {
   static func read(base: String, store: KeychainTokenStore) async -> String? {
     store.read(base: base)
@@ -63,6 +64,11 @@ final class PocketState: ObservableObject {
     // No read of the Keychain here: restore() reads it off the main actor, and the
     // pairing screen shows until the answer arrives.
     self.route = .pairing
+    // The intent of the widget posts after its write, and the application is then in
+    // the front: this listener is what usually answers the tap of an accessory.
+    PendingSession.listen { [weak self] in
+      self?.consumePendingSession()
+    }
   }
 
   /// Reads the pairing off the main actor and shows the glance when the device holds a
@@ -158,6 +164,7 @@ final class PocketState: ObservableObject {
     link.send(address: base, token: "")
     glance = nil
     address = base
+    openedSessionID = nil
     route = .pairing
   }
 
@@ -168,27 +175,27 @@ final class PocketState: ObservableObject {
     }
     if url.host == "session", url.pathComponents.count > 1 {
       openedSessionID = url.pathComponents[1]
+    } else {
+      // The glance without a session: the caption of an earlier session must not stay.
+      openedSessionID = nil
     }
     if route == .glance {
       Task { await refresh() }
     }
   }
 
-  /// The session an accessory widget left in the shared defaults: the intent of the
-  /// widget cannot hand a URL to the application, so the identifier rides there and this
-  /// read takes it and forgets it. Called when the application opens and when it comes
-  /// back to the front.
+  /// The session an accessory widget left in the shared defaults. The intent posts its
+  /// signal after the write and the application is then already in the front, so this
+  /// read usually answers the tap; it also runs at the head of `restore()` and when the
+  /// scene comes back to the front, so an identifier left while the application was
+  /// away is not kept for a later activation. The read forgets what it takes.
   func consumePendingSession() {
-    guard let defaults else {
+    guard let id = PendingSession.take() else {
       return
     }
-    let id = defaults.string(forKey: PocketConfiguration.pendingSessionKey)
-    defaults.removeObject(forKey: PocketConfiguration.pendingSessionKey)
-    if let id, !id.isEmpty {
-      openedSessionID = id
-      if route == .glance {
-        Task { await refresh() }
-      }
+    openedSessionID = id
+    if route == .glance {
+      Task { await refresh() }
     }
   }
 

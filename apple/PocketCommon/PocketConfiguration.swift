@@ -1,7 +1,9 @@
 // PocketCommon: the identifiers the application, the widget and the watch agree on, and
-// the plain words of a failure. Foundation alone, so the same file compiles into every
-// target beside the core of the pocket.
+// the plain words of a failure. Foundation, plus the Darwin notify center of
+// CoreFoundation for the signal of a pending session, so the same file compiles into
+// every target beside the core of the pocket.
 
+import CoreFoundation
 import Foundation
 
 /// One place for the shared names and words. The app group carries the address of the
@@ -30,9 +32,15 @@ enum PocketConfiguration {
 
   /// The key of the session an accessory widget opened, in the shared defaults of the
   /// app group. The intent of the widget cannot hand a URL to the application, so the
-  /// identifier rides on the shared defaults and the application reads it and forgets
-  /// it when it opens.
+  /// identifier rides on the shared defaults; the signal below tells the application,
+  /// already in the front, when the identifier has landed.
   static let pendingSessionKey = "pendingSession"
+
+  /// The Darwin notification the intent posts once the session is written to the shared
+  /// defaults. It carries no payload and crosses processes: with `openAppWhenRun`, the
+  /// application is foregrounded before `perform()` runs, so a read at activation comes
+  /// too early and this signal is what answers the running application.
+  static let pendingSessionSignal = "com.thinnytt.pocket.session-pending"
 
   /// The identifier of the session a tap on the widget opens: the first session at work,
   /// else the last result. Empty when the glance has no session to point at.
@@ -100,5 +108,74 @@ enum PocketConfiguration {
     case .unreadable:
       return "The answer of the daemon could not be read."
     }
+  }
+
+  /// Posts the signal of a pending session. The intent of the widget calls it right
+  /// after the write, from its `perform()`.
+  static func postPendingSessionSignal() {
+    CFNotificationCenterPostNotification(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      CFNotificationName(PocketConfiguration.pendingSessionSignal as CFString),
+      nil,
+      nil,
+      true
+    )
+  }
+}
+
+/// The pending session of a tap on an accessory widget, read by the application that is
+/// in the front. The write and the read are two steps on purpose: with `openAppWhenRun`,
+/// the system foregrounds the application before `perform()` runs, so the read at
+/// activation always comes first. The signal of the Darwin center, posted at the end of
+/// `perform()`, is the documented way for the extension to reach the running
+/// application without a server; the identifier rides in the shared defaults of the app
+/// group beside it, never a secret. One listener per process: the posts are broadcast,
+/// and a read forgets what it took, so the same identifier never surfaces twice.
+@MainActor
+enum PendingSession {
+  private static var handler: (() -> Void)?
+  private static var installed = false
+
+  /// Installs the listener of the signal, once per process. The handler runs on the
+  /// main actor each time the intent posts.
+  static func listen(_ handle: @escaping () -> Void) {
+    handler = handle
+    guard !installed else {
+      return
+    }
+    installed = true
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      nil,
+      { _, _, _, _, _ in
+        receive()
+      },
+      PocketConfiguration.pendingSessionSignal as CFString,
+      nil,
+      .deliverImmediately
+    )
+  }
+
+  /// The delivery of a post, on the queue of the Darwin center. Nothing is captured:
+  /// the closure is a C function pointer, and the handler waits on the main actor.
+  private nonisolated static func receive() {
+    Task { @MainActor in
+      handler?()
+    }
+  }
+
+  /// The identifier waiting in the shared defaults, or nil. The read forgets it, on the
+  /// phone as on the watch: nothing stale waits for a later activation.
+  @discardableResult
+  static func take() -> String? {
+    guard let defaults = UserDefaults(suiteName: PocketConfiguration.appGroup) else {
+      return nil
+    }
+    let id = defaults.string(forKey: PocketConfiguration.pendingSessionKey)
+    defaults.removeObject(forKey: PocketConfiguration.pendingSessionKey)
+    guard let id, !id.isEmpty else {
+      return nil
+    }
+    return id
   }
 }

@@ -20,6 +20,13 @@ settings:
     # The core is checked in the Swift 6 language mode by scripts/apple-core-check.sh, so
     # the targets compile in the same mode.
     SWIFT_VERSION: "6.0"
+    # The "approachable concurrency" settings (NonisolatedNonsendingByDefault and its
+    # companions) stay off. The reads of the Keychain in the views lean on the rule of
+    # this default: a nonisolated async function runs on the global executor, so the
+    # synchronous wait on the Keychain daemon never lands on the main actor. Switching
+    # the setting on would send those calls back to the caller's actor; the TokenWork
+    # helpers of PocketState.swift and WatchGlanceView.swift would then need their own
+    # detached tasks. See the comments at the head of those two helpers.
 targets:
   ThinnyPocket:
     type: application

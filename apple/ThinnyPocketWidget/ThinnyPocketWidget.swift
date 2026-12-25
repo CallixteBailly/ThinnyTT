@@ -5,9 +5,6 @@
 import AppIntents
 import SwiftUI
 import WidgetKit
-#if canImport(UIKit)
-import UIKit
-#endif
 
 @main
 struct ThinnyPocketWidgetBundle: WidgetBundle {
@@ -105,11 +102,14 @@ struct GlanceProvider: TimelineProvider {
 }
 
 /// Opens the application on the session a tap on the widget chose. The system opens the
-/// containing application because `openAppWhenRun` is true. The framework hands no URL
-/// to the application on the run of an intent, so the session rides in the parameter:
-/// the widget presets it when it builds the button (widgets do not resolve parameters),
-/// and `perform` leaves it in the shared defaults of the app group, where the
-/// application reads it and forgets it when it opens.
+/// containing application because `openAppWhenRun` is true (deprecated from the SDKs of
+/// 2026 in favour of `supportedModes`, which needs iOS 26: the deployment target is iOS
+/// 17, so the older word stays). The foreground comes before `perform()` runs, so the
+/// framework hands no URL to the application and a read at activation comes too early:
+/// the session rides in the parameter (widgets preset it when they build the button,
+/// they do not resolve parameters), `perform` writes it to the shared defaults of the
+/// app group, and the Darwin signal posted after the write tells the application in the
+/// front to read it and forget it.
 struct OpenGlanceIntent: AppIntent {
   static let title: LocalizedStringResource = "Open the glance"
   static let openAppWhenRun = true
@@ -129,6 +129,7 @@ struct OpenGlanceIntent: AppIntent {
       let defaults = UserDefaults(suiteName: PocketConfiguration.appGroup)
     {
       defaults.set(sessionID, forKey: PocketConfiguration.pendingSessionKey)
+      PocketConfiguration.postPendingSessionSignal()
     }
     return .result()
   }
@@ -140,17 +141,6 @@ struct GlanceWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: GlanceProvider()) { entry in
       GlanceWidgetView(entry: entry)
-        // The home screen families draw their own opaque surface, the system background
-        // in the current scheme, so the wallpaper never shows through. The accessory
-        // families stay clear: the watch and the Lock Screen draw the platter behind
-        // them, and the surface of the platter is what the system gives.
-        .containerBackground(for: .widget) {
-          #if canImport(UIKit)
-          Color(uiColor: .systemBackground)
-          #else
-          Color.clear
-          #endif
-        }
     }
     .configurationDisplayName("Thinny glance")
     .description("The sessions at work, what waits for you and what failed.")

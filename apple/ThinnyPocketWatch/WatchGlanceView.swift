@@ -7,6 +7,8 @@ import SwiftUI
 /// The reads of the Keychain, away from the main actor. The store is Sendable, and a
 /// nonisolated asynchronous function runs on the global executor, so the synchronous
 /// wait on the Keychain daemon never runs on the main thread the interface lives on.
+/// That is a rule of the default isolation of the project: the note beside
+/// `SWIFT_VERSION` in apple/project.yml says what to do if that default ever changes.
 private enum TokenWork {
   static func read(base: String, store: KeychainTokenStore) async -> String? {
     store.read(base: base)
@@ -36,11 +38,17 @@ final class WatchGlanceModel: ObservableObject {
     // No read of the Keychain here: restore() reads it off the main actor.
     self.paired = false
     WatchLink.shared.activate()
+    // A tap on an accessory of the watch can leave a session in the shared defaults: the
+    // signal of the intent tells the watch application, in the front, to read it.
+    PendingSession.listen { [weak self] in
+      self?.consumePendingSession()
+    }
   }
 
   /// Reads the pairing off the main actor and says whether the watch holds one. Called
   /// before the first refresh, when the application opens.
   func restore() async {
+    consumePendingSession()
     guard let defaults,
       let base = defaults.string(forKey: PocketConfiguration.baseKey),
       !base.isEmpty
@@ -67,6 +75,13 @@ final class WatchGlanceModel: ObservableObject {
     } catch {
       failure = "The glance could not be read."
     }
+  }
+
+  /// The session an accessory widget of the watch left in the shared defaults: read and
+  /// forgotten at once. The watch shows no session of its own, so the read only clears
+  /// the key, and nothing stale waits for a later activation.
+  func consumePendingSession() {
+    PendingSession.take()
   }
 
   /// The address the token is kept under. The read of the Keychain runs off the main

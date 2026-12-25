@@ -5,39 +5,65 @@
 
 import SwiftUI
 import WidgetKit
+#if os(iOS)
+import UIKit
+#endif
 
-/// Chooses the view of the family.
+/// Chooses the view of the family, and the surface the family draws on.
 struct GlanceWidgetView: View {
   @Environment(\.widgetFamily) private var family
   let entry: GlanceEntry
 
-  var body: some View {
-    switch family {
-    #if !os(watchOS)
-    case .systemSmall:
-      HomeSmallView(content: entry.content)
-    case .systemMedium:
-      HomeMediumView(content: entry.content)
-    #endif
-    case .accessoryCircular:
-      CircularView(content: entry.content)
-    case .accessoryRectangular:
-      RectangularView(content: entry.content)
-    case .accessoryInline:
-      InlineView(content: entry.content)
+  /// The surface behind the content, chosen per family: on the two families of the home
+  /// screen an opaque colour, the system background in the current scheme, the only
+  /// families drawn straight on the wallpaper; on the five accessory families clear,
+  /// because the system draws what sits behind them itself (vibrant on the Lock Screen,
+  /// full colour or accented on the watch, says `WidgetRenderingMode`) and the widget
+  /// adds nothing behind them unless it places `AccessoryWidgetBackground` itself.
+  private var surface: Color {
     #if os(watchOS)
-    case .accessoryCorner:
-      CornerView(content: entry.content)
-    #endif
-    default:
-      // A family added later reads like the small one at home, like the rectangular one
-      // on the watch.
-      #if os(watchOS)
-      RectangularView(content: entry.content)
-      #else
-      HomeSmallView(content: entry.content)
-      #endif
+    // The watch declares only accessory families.
+    return .clear
+    #elseif os(iOS)
+    if family == .systemSmall || family == .systemMedium {
+      return Color(uiColor: .systemBackground)
     }
+    return .clear
+    #else
+    return .clear
+    #endif
+  }
+
+  var body: some View {
+    Group {
+      switch family {
+      #if !os(watchOS)
+      case .systemSmall:
+        HomeSmallView(content: entry.content)
+      case .systemMedium:
+        HomeMediumView(content: entry.content)
+      #endif
+      case .accessoryCircular:
+        CircularView(content: entry.content)
+      case .accessoryRectangular:
+        RectangularView(content: entry.content)
+      case .accessoryInline:
+        InlineView(content: entry.content)
+      #if os(watchOS)
+      case .accessoryCorner:
+        CornerView(content: entry.content)
+      #endif
+      default:
+        // A family added later reads like the small one at home, like the rectangular
+        // one on the watch.
+        #if os(watchOS)
+        RectangularView(content: entry.content)
+        #else
+        HomeSmallView(content: entry.content)
+        #endif
+      }
+    }
+    .containerBackground(for: .widget) { surface }
   }
 }
 
