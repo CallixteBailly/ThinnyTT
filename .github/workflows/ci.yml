@@ -54,7 +54,19 @@ jobs:
             base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
             changed="$(git diff --name-only "$base" "$HEAD_SHA")"
           elif [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            changed="$(git diff --name-only "$(git hash-object -t tree /dev/null)" "$HEAD_SHA")"
+            # A push that creates main cannot happen here: the workflow only
+            # triggers on pushes to an existing main. The zero SHA names an
+            # unknown history all the same, and no path is listed for it: a
+            # listing of the whole tree would always hold scripts/build-app.sh
+            # and spend the minutes of the Mac on no change of the Mac.
+            changed=""
+          elif ! git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+            # A push that replaced history lands a before SHA no ref of the
+            # remote points to, so the full fetch never fetched it, and a diff
+            # on it would fail on an unknown revision and turn the run red
+            # while linux is green. An unknown history lists no path of the
+            # Mac either.
+            changed=""
           else
             changed="$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")"
           fi

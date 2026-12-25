@@ -93,6 +93,28 @@ describe("the CI workflow", () => {
     expect(changes.join("\n")).toContain(`echo "macos=true" >> "$GITHUB_OUTPUT"`);
   });
 
+  test("the changes job guards the diff against an unknown history", () => {
+    const changes = job("changes");
+    // A push that replaced history lands a before SHA no ref of the remote
+    // points to, so the full fetch never fetched it: the check of the object
+    // must sit before the diff, or the job fails on an unknown revision and
+    // the run turns red while linux is green.
+    const guardAt = changes.findIndex((text) => text.includes("git cat-file -e"));
+    expect(guardAt).toBeGreaterThanOrEqual(0);
+    const diffAt = changes.findIndex((text) => text.includes('git diff --name-only "$BEFORE_SHA"'));
+    expect(diffAt).toBeGreaterThan(guardAt);
+    // The zero SHA, like an unknown history, lists nothing: a listing of the
+    // whole tree would always hold scripts/build-app.sh and open the gate of
+    // the Mac for a push that carries no change of the Mac.
+    const zeroAt = changes.findIndex((text) =>
+      text.includes("0000000000000000000000000000000000000000"),
+    );
+    expect(zeroAt).toBeGreaterThanOrEqual(0);
+    const emptyAt = changes.findIndex((text, at) => at > zeroAt && text.includes('changed=""'));
+    expect(emptyAt).toBeGreaterThan(zeroAt);
+    expect(emptyAt).toBeLessThan(guardAt);
+  });
+
   test("the linux job builds the archive, the image and keeps the archive", () => {
     const linux = job("linux");
     expect(linux).toContain("    runs-on: ubuntu-latest");
