@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   DEFAULT_SETTINGS,
   type RemoteAccessPayload,
+  type RemoteAccessProblem,
   type RemoteDevice,
   type ThinnySettings,
 } from "@thinnytt/shared";
@@ -19,6 +20,8 @@ import { LangProvider, type UiLang } from "../src/i18n";
 const EM_DASH = String.fromCharCode(0x2014);
 const CURLY_APOSTROPHE = String.fromCharCode(0x2019);
 const HOUR = 3600_000;
+// A port taken for the fixture alone: no test here ever binds or reaches one.
+const PORT = 47512;
 
 function phone(patch: Partial<RemoteDevice> = {}): RemoteDevice {
   return {
@@ -34,8 +37,10 @@ function phone(patch: Partial<RemoteDevice> = {}): RemoteDevice {
 function state(patch: Partial<RemoteAccessPayload> = {}): RemoteAccessPayload {
   return {
     enabled: true,
-    port: 47322,
-    addresses: ["http://192.168.1.12:47322/pair"],
+    secure: false,
+    port: PORT,
+    problem: null,
+    addresses: [`http://192.168.1.12:${PORT}/pair`],
     pairing: null,
     devices: [],
     ...patch,
@@ -69,10 +74,14 @@ function renderGroup(
 }
 
 describe("The group From your phone", () => {
-  test("closed, shows the switch alone: no address, no code, no phone", () => {
+  test("closed, shows the switch and the two fields, nothing else: no address, no code, no phone", () => {
     const html = renderGroup(state(), "fr", {});
     expect(html).toContain('id="set-phone-access"');
     expect(html).not.toMatch(/id="set-phone-access"[^>]*checked/);
+    // The two paths are named before the ear opens: the fields are settings, they show off too.
+    expect(html).toContain('id="set-phone-tls-cert"');
+    expect(html).toContain('id="set-phone-tls-key"');
+    expect(html).toContain("Les deux chemins ensemble, et la seconde porte parle HTTPS.");
     expect(html).not.toContain("192.168.1.12");
     expect(html).not.toContain("Afficher un code");
     expect(html).not.toContain('role="list"');
@@ -81,11 +90,50 @@ describe("The group From your phone", () => {
   test("open, shows the address to open on the phone and the way to a code", () => {
     const html = renderGroup(state());
     expect(html).toMatch(/id="set-phone-access"[^>]*checked/);
-    expect(html).toContain("http://192.168.1.12:47322/pair");
+    expect(html).toContain(`http://192.168.1.12:${PORT}/pair`);
+    expect(html).toContain("Le téléphone parle à ce Mac en HTTP : la ligne est en clair sur le réseau.");
     expect(html).toContain("Tailscale");
     expect(html).toContain("Afficher un code");
     expect(html).toContain("Aucun téléphone relié pour l'instant.");
     expect(html).not.toContain("phone-code");
+  });
+
+  test("with the certificate on, the line says HTTPS and every address starts with https:", () => {
+    const html = renderGroup(
+      state({
+        secure: true,
+        addresses: [`https://mac.example.test:${PORT}/pair`, `https://192.168.1.12:${PORT}/pair`],
+      }),
+    );
+    expect(html).toContain("Le téléphone parle à ce Mac en HTTPS : la ligne est chiffrée.");
+    expect(html).toContain(`https://mac.example.test:${PORT}/pair`);
+    expect(html).toContain(`https://192.168.1.12:${PORT}/pair`);
+    expect(html).not.toContain(`http://192.168.1.12:${PORT}`);
+  });
+
+  test("the two files of the certificate are typed in fields of the console, saved beside the switch", () => {
+    const html = renderGroup(state(), "fr", {
+      remoteAccessEnabled: true,
+      remoteAccessTlsCert: "/p/cert.pem",
+      remoteAccessTlsKey: "~/k.pem",
+    });
+    expect(html).toContain('id="set-phone-tls-cert"');
+    expect(html).toContain('id="set-phone-tls-key"');
+    expect(html).toContain('value="/p/cert.pem"');
+    expect(html).toContain('value="~/k.pem"');
+    expect(html).toContain("Les deux chemins ensemble, et la seconde porte parle HTTPS.");
+  });
+
+  test("each reason the ear stayed closed has its sentence, in French and in English", () => {
+    const sentences: Array<[RemoteAccessProblem, string, string]> = [
+      ["tls_unreadable", "Le certificat n'a pas pu être lu", "The certificate could not be read"],
+      ["tls_rejected", "Le certificat a été refusé", "The certificate was refused"],
+      ["port_taken", "le port est sans doute pris", "the port is most likely taken"],
+    ];
+    for (const [problem, fr, en] of sentences) {
+      expect(renderGroup(state({ enabled: false, addresses: [], problem }), "fr")).toContain(fr);
+      expect(renderGroup(state({ enabled: false, addresses: [], problem }), "en")).toContain(en);
+    }
   });
 
   test("shows the six digits while a code waits", () => {
@@ -98,7 +146,10 @@ describe("The group From your phone", () => {
   test("says so when the daemon could not open its second ear, and leaves no button to press", () => {
     const html = renderGroup(state({ enabled: false, addresses: [] }));
     expect(html).toContain("Le démon n'écoute pas : le port est sans doute pris par un autre programme.");
-    expect(html).toContain("Aucune adresse trouvée pour ce Mac sur le réseau.");
+    // The reason stands alone: no row of addresses, and no second sentence that reads like a
+    // second cause.
+    expect(html).not.toContain("Adresse à ouvrir sur le téléphone");
+    expect(html).not.toContain("Aucune adresse trouvée pour ce Mac sur le réseau.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Afficher un code<\/button>/);
   });
 
@@ -157,7 +208,8 @@ describe("The group From your phone", () => {
     expect(html).not.toContain(EM_DASH);
     expect(html).not.toContain(CURLY_APOSTROPHE);
     expect(html).toContain("Relie ton téléphone une fois");
-    expect(html).toContain("Hors de chez toi, passe par un réseau privé");
+    expect(html).toContain("l'une des adresses ci-dessous");
+    expect(html).toContain("Sans certificat, hors de chez toi, passe par un réseau privé");
   });
 });
 

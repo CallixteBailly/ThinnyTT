@@ -2476,6 +2476,14 @@ export interface ThinnySettings {
   remoteAccessEnabled: boolean;
   /** Port of the listener paired devices reach. */
   remoteAccessPort: number;
+  /**
+   * Path of the certificate file that turns the second door of the daemon to HTTPS, empty for
+   * plain HTTP. A path that starts with ~ is expanded against the home of the owner where it is
+   * read, nowhere else: the setting keeps it as typed.
+   */
+  remoteAccessTlsCert: string;
+  /** Path of the private key of that certificate. The two files go together, or neither. */
+  remoteAccessTlsKey: string;
   voiceHotkey: string;
   slimeVisible: boolean;
   /** The chibi that floats on the desktop and stands in the window (AVATAR_IDS). The Slime by default. */
@@ -3539,10 +3547,20 @@ export interface PairingCode {
   expiresAt: string;
 }
 
+/** Why the second ear could not start and stays closed. It keeps the last reason it met. */
+export type RemoteAccessProblem = "tls_unreadable" | "tls_rejected" | "port_taken";
+
 /** What the daemon answers about its second ear, the one the phone talks to. */
 export interface RemoteAccessPayload {
   enabled: boolean;
+  /** True only while the ear listens with its certificate: the phone talks to it over HTTPS. */
+  secure: boolean;
   port: number;
+  /**
+   * The last reason the ear could not start; null while it listens or while it is off on
+   * purpose. It is cleared the moment the ear starts.
+   */
+  problem: RemoteAccessProblem | null;
   /** The addresses a phone can open on the network of this machine, one per network interface. */
   addresses: string[];
   /** The code waiting to be entered on a phone; null when none was asked for, or once it was used. */
@@ -3991,6 +4009,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   specialistModelChoice: true,
   remoteAccessEnabled: false,
   remoteAccessPort: 47322,
+  remoteAccessTlsCert: "",
+  remoteAccessTlsKey: "",
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   avatar: "slime",
