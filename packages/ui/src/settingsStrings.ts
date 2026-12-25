@@ -533,6 +533,17 @@ export const SETTINGS_STRINGS = {
     pushNotificationsLabel: "Notifications push",
     pushNotificationsDesc:
       "Préviens le téléphone relié quand une session se termine ou attend une décision, et quand une tâche planifiée échoue. Éteindre oublie les abonnements du téléphone.",
+    pushSubsLabel: "Abonnements push",
+    pushSubsEmpty: "Aucun abonnement pour l'instant : le téléphone ne s'est pas encore abonné.",
+    pushSubsUnread: "Le démon n'a pas répondu : les abonnements n'ont pas pu être lus.",
+    pushSubsRemove: "Retirer",
+    pushSubsRemoveNote: "Abonnement retiré.",
+    pushTestButton: "Envoyer un essai",
+    pushTestSent: "Essai envoyé : le service a accepté le message.",
+    pushTestGone: "Le service ne connaît plus cet abonnement : la ligne a été retirée.",
+    pushTestLimited: "Le service retient les envois pour l'instant.",
+    pushTestRefused: "Envoi refusé avant de partir : {reason}.",
+    pushTestFailed: "Échec de l'envoi : {reason}.",
     // Agents : the specialists the orders go to
     groupSpecialists: "Spécialistes",
     specialistsHint:
@@ -1072,6 +1083,17 @@ export const SETTINGS_STRINGS = {
     pushNotificationsLabel: "Push notifications",
     pushNotificationsDesc:
       "Tell the linked phone when a session ends or waits for a decision, and when a scheduled task fails. Turning it off forgets the subscriptions of the phone.",
+    pushSubsLabel: "Push subscriptions",
+    pushSubsEmpty: "No subscription yet: the phone has not subscribed.",
+    pushSubsUnread: "The daemon did not answer: the subscriptions could not be read.",
+    pushSubsRemove: "Remove",
+    pushSubsRemoveNote: "Subscription removed.",
+    pushTestButton: "Send a test",
+    pushTestSent: "Test sent: the service took the message.",
+    pushTestGone: "The service no longer knows this subscription: the line was removed.",
+    pushTestLimited: "The service holds the sends back for now.",
+    pushTestRefused: "Send refused before it left: {reason}.",
+    pushTestFailed: "The send failed: {reason}.",
     // Agents: the specialists the orders go to
     groupSpecialists: "Specialists",
     specialistsHint:

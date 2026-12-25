@@ -1109,6 +1109,19 @@ const dict = {
     phoneNoMissions: "Aucune mission en cours.",
     phoneOpenProject: "Ouvrir le projet",
     phoneMoreTitle: "Voir aussi",
+    // Notifications push : la rangée des réglages du téléphone dit d'où il en est
+    pushRowTitle: "Notifications",
+    pushStateUnsupported: "Ce navigateur ne peut pas recevoir de notifications push.",
+    pushStateInsecure:
+      "L'adresse doit commencer par https: pour que le navigateur accepte les notifications. Ouvre la console sur son adresse en HTTPS.",
+    pushStateDenied:
+      "Les notifications sont refusées pour ce site dans les réglages du navigateur : réautorise-les pour les recevoir.",
+    pushStateOff: "Les notifications push sont éteintes sur ce Mac : allume-les dans ses réglages.",
+    pushStateOffPhone: "Ce téléphone n'est pas encore abonné aux notifications.",
+    pushStateOn: "Ce téléphone reçoit les notifications.",
+    pushTurnOn: "Activer",
+    pushTurnOff: "Désactiver",
+    pushUnread: "Le démon n'a pas répondu : l'état des notifications n'a pas pu être lu.",
     reportFactSchedule: "T\u00e2che planifi\u00e9e",
     reportFactLastRun: "Dernier lancer",
     reportFactStarted: "D\u00e9but",
@@ -2479,6 +2492,19 @@ const dict = {
     phoneNoMissions: "No active mission.",
     phoneOpenProject: "Open project",
     phoneMoreTitle: "See also",
+    // Push notifications: the row of the phone settings says where the phone stands
+    pushRowTitle: "Notifications",
+    pushStateUnsupported: "This browser cannot receive push notifications.",
+    pushStateInsecure:
+      "The address must start with https: for the browser to accept notifications. Open the console on its HTTPS address.",
+    pushStateDenied:
+      "Notifications are refused for this site in the browser settings: allow them again to receive them.",
+    pushStateOff: "Push notifications are off on this Mac: turn them on in its settings.",
+    pushStateOffPhone: "This phone is not subscribed to the notifications yet.",
+    pushStateOn: "This phone receives the notifications.",
+    pushTurnOn: "Turn on",
+    pushTurnOff: "Turn off",
+    pushUnread: "The daemon did not answer: the state of the notifications could not be read.",
     reportFactSchedule: "Scheduled task",
     reportFactLastRun: "Last run",
     reportFactStarted: "Started",

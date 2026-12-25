@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   DEFAULT_SETTINGS,
   buildSlimeState,
@@ -14,7 +15,8 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from "@thinnytt/shared";
-import { LangProvider, tr } from "../src/i18n";
+import { LangProvider, tr, type UiLang } from "../src/i18n";
+import type { PushState } from "../src/push-client";
 import type { UiSession } from "../src/api";
 import { describeNextRun } from "../src/scheduleLabels";
 import type { PhoneAssistantProps } from "../src/components/phone/PhoneAssistant";
@@ -588,6 +590,71 @@ describe("the settings page of the phone", () => {
       createElement(PhoneSettings, null, createElement("p", { className: "probe-settings" }, "THE-COLUMN")),
       (container) => {
         expect(container.querySelector(".phone-more-entry")).toBeNull();
+      },
+    );
+  });
+});
+
+describe("the row Notifications of the phone settings", () => {
+  const column = createElement("p", { className: "probe-settings" }, "THE-COLUMN");
+
+  /** The row drawn for one state, in one language, from the outside of a browser. */
+  const drawn = (state: PushState, lang: UiLang): string =>
+    renderToStaticMarkup(createElement(LangProvider, { lang }, createElement(PhoneSettings, { push: state }, column)))
+      .replaceAll("&#x27;", "'");
+
+  test("each state has its sentence, in French and in English", () => {
+    const sentences: Array<[PushState, string, string]> = [
+      ["unsupported", "ne peut pas recevoir de notifications push", "cannot receive push notifications"],
+      ["insecure", "L'adresse doit commencer par https:", "The address must start with https:"],
+      ["denied", "réautorise-les", "allow them again"],
+      ["off", "sont éteintes sur ce Mac", "are off on this Mac"],
+      ["off_for_the_phone", "pas encore abonné", "not subscribed"],
+      ["on", "reçoit les notifications", "receives the notifications"],
+    ];
+    for (const [state, fr, en] of sentences) {
+      expect(drawn(state, "fr")).toContain(fr);
+      expect(drawn(state, "en")).toContain(en);
+    }
+  });
+
+  test("a page that is not secure offers nothing, and names https alone", async () => {
+    await withPanel(createElement(PhoneSettings, { push: "insecure" }, column), (container) => {
+      expect(container.querySelector(".phone-push-row")).not.toBeNull();
+      expect(container.querySelector(".phone-push-row button")).toBeNull();
+    });
+  });
+
+  test("a phone that is not subscribed is offered the one action, and it calls the handler it was given", async () => {
+    let turnedOn = 0;
+    let turnedOff = 0;
+    await withPanel(
+      createElement(PhoneSettings, { push: "off_for_the_phone", onPushTurnOn: () => (turnedOn += 1) }, column),
+      async (container) => {
+        const button = container.querySelector(".phone-push-row button");
+        expect(button!.textContent).toBe(tr("fr", "pushTurnOn"));
+        await tap(container, ".phone-push-row button");
+        expect(turnedOn).toBe(1);
+        expect(turnedOff).toBe(0);
+      },
+    );
+    await withPanel(
+      createElement(PhoneSettings, { push: "on", onPushTurnOff: () => (turnedOff += 1) }, column),
+      async (container) => {
+        expect(container.querySelector(".phone-push-row button")!.textContent).toBe(tr("fr", "pushTurnOff"));
+        await tap(container, ".phone-push-row button");
+        expect(turnedOff).toBe(1);
+        expect(turnedOn).toBe(1);
+      },
+    );
+  });
+
+  test("a phone that cannot be served (the daemon did not answer) says so and keeps no button", async () => {
+    await withPanel(
+      createElement(PhoneSettings, { push: "on", pushUnread: true }, column),
+      (container) => {
+        expect(container.textContent).toContain(tr("fr", "pushUnread"));
+        expect(container.querySelector(".phone-push-row button")).toBeNull();
       },
     );
   });

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { RemoteAccessPayload, RemoteDevice } from "@thinnytt/shared";
-import { api } from "../../api";
+import type { PushSubscriptionView, RemoteAccessPayload, RemoteDevice } from "@thinnytt/shared";
+import { api, type PushTestOutcome } from "../../api";
 import { useLang, type UiLang } from "../../i18n";
 import { formatRelativeTime } from "../../projectUtils";
 import type { SettingsStringKey } from "../../settingsStrings";
@@ -19,12 +19,14 @@ import {
 /**
  * The group From your phone of the tab Général: the switch that opens the second ear of the
  * daemon, the two files of a certificate that turn it to HTTPS, the address to open on a phone,
- * the code that links one, and the phones linked.
+ * the code that links one, the phones linked, and, under the switch of the push notifications,
+ * the subscriptions the daemon keeps, with the way to send one a test and to remove one.
  *
  * The two fields of the certificate are settings: they show whatever the position of the switch,
  * since the paths are named before the ear opens, not after. The group reads its state from the
  * daemon itself, and again while a code waits, so that the list shows a phone as it links. A
- * state given in place of that reading shows as it is: the first paint of a test.
+ * state given in place of that reading shows as it is: the first paint of a test. The same holds
+ * for the subscriptions.
  */
 
 /** How often the state is read again while a code waits. */
@@ -39,13 +41,42 @@ function whenText(device: RemoteDevice, s: Say, lang: UiLang): string {
   return s("phoneDeviceSeen", { when: formatRelativeTime(device.lastSeenAt, lang) });
 }
 
-export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ state: given }) => {
+/** What the daemon answered to a test send, in one sentence: the word first, the reason beside. */
+function testSentence(outcome: PushTestOutcome, s: Say): string {
+  switch (outcome.result) {
+    case "sent":
+      return s("pushTestSent");
+    case "gone":
+      return s("pushTestGone");
+    case "limited":
+      return s("pushTestLimited");
+    case "refused":
+      return s("pushTestRefused", { reason: outcome.reason ?? "" });
+    default:
+      return s("pushTestFailed", { reason: outcome.status !== undefined ? String(outcome.status) : outcome.reason ?? "" });
+  }
+}
+
+export const PhoneGroup: React.FC<{
+  state?: RemoteAccessPayload | null;
+  /** The push subscriptions shown as they are, when the caller already read them (a test). */
+  subscriptions?: PushSubscriptionView[] | null;
+}> = ({ state: given, subscriptions: givenSubs }) => {
   const s = useStr();
   const lang = useLang();
   const { settings, change } = useSettings();
   const owns = given === undefined;
   const [read, setRead] = useState<RemoteAccessPayload | null>(null);
   const [unread, setUnread] = useState(false);
+  const ownsSubs = givenSubs === undefined;
+  const [subs, setSubs] = useState<PushSubscriptionView[] | null>(null);
+  const [subsUnread, setSubsUnread] = useState(false);
+  /** What the last action on a subscription answered, said once. */
+  const [subNote, setSubNote] = useState<string | null>(null);
+  /** The id a button is working on, so its row alone waits. */
+  const [busySub, setBusySub] = useState<string | null>(null);
+
+  const pushOn = settings.pushNotificationsEnabled === true;
 
   const load = useCallback(async () => {
     try {
@@ -53,6 +84,15 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
       setUnread(false);
     } catch {
       setUnread(true);
+    }
+  }, []);
+
+  const loadSubs = useCallback(async () => {
+    try {
+      setSubs(await api.listPushSubscriptions());
+      setSubsUnread(false);
+    } catch {
+      setSubsUnread(true);
     }
   }, []);
 
@@ -67,6 +107,12 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
     const timer = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(timer);
   }, [owns, load, codeWaiting]);
+
+  // The subscriptions live only while push is on: the daemon forgets them all when it turns off.
+  useEffect(() => {
+    if (!owns || !pushOn) return;
+    void loadSubs();
+  }, [owns, pushOn, loadSubs]);
 
   const askCode = async () => {
     try {
@@ -85,10 +131,38 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
     }
   };
 
+  const forgetSub = async (id: string) => {
+    setBusySub(id);
+    try {
+      await api.forgetPushSubscription(id);
+      setSubNote(s("pushSubsRemoveNote"));
+      if (ownsSubs) void loadSubs();
+    } catch {
+      setSubNote(s("pushSubsUnread"));
+    } finally {
+      setBusySub(null);
+    }
+  };
+
+  const testSub = async (id: string) => {
+    setBusySub(id);
+    try {
+      setSubNote(testSentence(await api.testPushSubscription(id), s));
+    } catch {
+      setSubNote(s("pushSubsUnread"));
+    } finally {
+      setBusySub(null);
+    }
+  };
+
   const enabled = settings.remoteAccessEnabled === true;
   const devices = state?.devices ?? [];
   const linked = devices.filter((device) => !device.revokedAt);
   const revoked = devices.filter((device) => device.revokedAt);
+  // The subscriptions shown: those the caller gave, or those the daemon answered. Nothing shows
+  // while push is off: the daemon holds none then.
+  const shownSubs = ownsSubs ? subs : givenSubs;
+
   // Why the ear is closed, in one sentence: the reason it met, or the port taken by another
   // program when no reason of its own was kept.
   const closedReason =
@@ -111,9 +185,38 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
         id="set-push-notifications"
         label={s("pushNotificationsLabel")}
         description={s("pushNotificationsDesc")}
-        checked={settings.pushNotificationsEnabled === true}
+        checked={pushOn}
         onChange={(checked) => void change({ pushNotificationsEnabled: checked })}
       />
+      {pushOn && ownsSubs && subsUnread && <SettingNote live>{s("pushSubsUnread")}</SettingNote>}
+      {pushOn && shownSubs && shownSubs.length === 0 && <SettingNote>{s("pushSubsEmpty")}</SettingNote>}
+      {pushOn && shownSubs && shownSubs.length > 0 && (
+        <>
+          <SettingList label={s("pushSubsLabel")}>
+            {shownSubs.map((sub) => (
+              <SettingItem key={sub.id} label={sub.device || sub.deviceId} description={sub.endpointHost || sub.id}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busySub === sub.id}
+                  onClick={() => void testSub(sub.id)}
+                >
+                  {s("pushTestButton")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busySub === sub.id}
+                  onClick={() => void forgetSub(sub.id)}
+                >
+                  {s("pushSubsRemove")}
+                </button>
+              </SettingItem>
+            ))}
+          </SettingList>
+          {subNote && <SettingNote live>{subNote}</SettingNote>}
+        </>
+      )}
       {enabled && unread && <SettingNote live>{s("phoneUnread")}</SettingNote>}
       {enabled && !unread && state &&
         (state.enabled ? (

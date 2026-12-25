@@ -201,6 +201,44 @@ describe("the console above the limit", () => {
   });
 });
 
+describe("the worker of the push messages", () => {
+  test("the layout of the phone alone registers it, on a secure page alone, and the Mac registers none", async () => {
+    const registered: string[] = [];
+    Object.defineProperty(win.navigator, "serviceWorker", {
+      value: {
+        register: (scriptURL: string | URL) => {
+          registered.push(String(scriptURL));
+          return Promise.resolve({});
+        },
+      },
+      configurable: true,
+    });
+    Object.defineProperty(win, "isSecureContext", { value: true, configurable: true });
+    // A paired phone: the token the page of pairing keeps in the local storage.
+    win.localStorage.setItem("thinnytt_device_token", "tdv_test-token");
+    try {
+      const phone = await renderApp(true);
+      try {
+        // The registration happens in an effect: a moment lets it land.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(registered).toEqual(["/sw.js"]);
+      } finally {
+        await closeApp(phone.root, phone.container);
+      }
+      // The same window wide again: the shell of the Mac draws, and no worker is registered.
+      const mac = await renderApp(false);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(registered).toEqual(["/sw.js"]);
+      } finally {
+        await closeApp(mac.root, mac.container);
+      }
+    } finally {
+      win.localStorage.removeItem("thinnytt_device_token");
+    }
+  });
+});
+
 describe("the pages of the phone, fed by a daemon of rehearsal", () => {
   test("a tap opens the project of the session as a page, and the back control returns to the session", async () => {
     const restore = stubDaemonFetch();

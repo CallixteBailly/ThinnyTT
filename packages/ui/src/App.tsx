@@ -44,12 +44,14 @@ import {
   getInitialSessionIdFromUrl,
   initSessionTokenFromUrl,
   isNativeShellAvailable,
+  isPairedPhone,
   type CreateSessionInput,
   type ResumeMissionOptions,
   type ComposerCommand,
   type UiDaemonSnapshot,
   type UiSession,
 } from "./api";
+import { registerPushWorker } from "./push-client";
 import { buildProjectGroups } from "./projectUtils";
 import { worksOutside } from "./simpleBoard";
 import { sessionsForLists } from "./subagents";
@@ -233,6 +235,13 @@ export const App: React.FC = () => {
   const [phoneTasksOpen, setPhoneTasksOpen] = useState(false);
   const [phoneProjectKey, setPhoneProjectKey] = useState<string | null>(null);
   const [phoneUsageOpen, setPhoneUsageOpen] = useState(false);
+
+  // The worker of the push messages is registered by the layout of the phone alone, and for a
+  // paired phone alone: a narrow window on the Mac keeps its console without a worker. The
+  // registration itself asks the two things again (a secure page, a window that holds a worker).
+  useEffect(() => {
+    if (phoneLayout && isPairedPhone()) registerPushWorker();
+  }, [phoneLayout]);
 
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);

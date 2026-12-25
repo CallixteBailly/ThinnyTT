@@ -3,6 +3,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   DEFAULT_SETTINGS,
+  type PushSubscriptionView,
   type RemoteAccessPayload,
   type RemoteAccessProblem,
   type RemoteDevice,
@@ -62,15 +63,34 @@ function renderGroup(
   given: RemoteAccessPayload | null,
   lang: UiLang = "fr",
   settings: Partial<ThinnySettings> = { remoteAccessEnabled: true },
+  subscriptions: PushSubscriptionView[] | null = null,
 ): string {
   // React writes the straight apostrophe as an entity: it is read back as the sign.
   return renderToStaticMarkup(
     createElement(
       LangProvider,
       { lang },
-      createElement(SettingsProvider, { value: bag(settings) }, createElement(PhoneGroup, { state: given })),
+      createElement(
+        SettingsProvider,
+        { value: bag(settings) },
+        createElement(PhoneGroup, { state: given, subscriptions }),
+      ),
     ),
   ).replaceAll("&#x27;", "'");
+}
+
+/** One subscription as the daemon answers it: a phone, the host of its push service, no dates. */
+function subscription(patch: Partial<PushSubscriptionView> = {}): PushSubscriptionView {
+  return {
+    id: "sub-1",
+    deviceId: "phone-1",
+    device: "iPhone",
+    endpointHost: "fcm.googleapis.com",
+    createdAt: new Date(Date.now() - HOUR).toISOString(),
+    lastSuccessAt: null,
+    lastFailureAt: null,
+    ...patch,
+  };
 }
 
 describe("The group From your phone", () => {
@@ -109,6 +129,35 @@ describe("The group From your phone", () => {
     expect(on).toMatch(/id="set-push-notifications"[^>]*checked/);
     expect(on).toContain("Push notifications");
     expect(on).toContain("Turning it off forgets the subscriptions of the phone.");
+  });
+
+  test("with push on, the subscriptions show with the phone and its service, and their two buttons, in French and in English", () => {
+    const subs = [
+      subscription(),
+      subscription({ id: "sub-2", deviceId: "phone-2", device: "iPad", endpointHost: "web.push.apple.com" }),
+    ];
+    const fr = renderGroup(state(), "fr", { remoteAccessEnabled: true, pushNotificationsEnabled: true }, subs);
+    expect(fr).toContain("Abonnements push");
+    expect(fr.indexOf("iPhone")).toBeLessThan(fr.indexOf("iPad"));
+    expect(fr).toContain("fcm.googleapis.com");
+    expect(fr).toContain("web.push.apple.com");
+    expect(fr).toContain("Envoyer un essai");
+    expect(fr).toContain("Retirer");
+    const en = renderGroup(state(), "en", { remoteAccessEnabled: true, pushNotificationsEnabled: true }, subs);
+    expect(en).toContain("Push subscriptions");
+    expect(en).toContain("Send a test");
+    expect(en).toContain("Remove");
+  });
+
+  test("with push on and no subscription, the empty list says so", () => {
+    const html = renderGroup(state(), "fr", { remoteAccessEnabled: true, pushNotificationsEnabled: true }, []);
+    expect(html).toContain("Aucun abonnement pour l'instant : le téléphone ne s'est pas encore abonné.");
+  });
+
+  test("with push off, no subscription shows: the daemon holds none while it is off", () => {
+    const html = renderGroup(state(), "fr", { remoteAccessEnabled: true, pushNotificationsEnabled: false }, [subscription()]);
+    expect(html).not.toContain("Abonnements push");
+    expect(html).not.toContain("fcm.googleapis.com");
   });
 
   test("with the certificate on, the line says HTTPS and every address starts with https:", () => {
