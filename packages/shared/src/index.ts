@@ -2476,6 +2476,12 @@ export interface ThinnySettings {
   remoteAccessEnabled: boolean;
   /** Port of the listener paired devices reach. */
   remoteAccessPort: number;
+  /**
+   * When true, a session that ends or waits, and a schedule that fails, send a Web Push message
+   * to the subscriptions of the paired phones. Nothing is sent, no key is made and no
+   * subscription is kept while it is off.
+   */
+  pushNotificationsEnabled: boolean;
   voiceHotkey: string;
   slimeVisible: boolean;
   /** The chibi that floats on the desktop and stands in the window (AVATAR_IDS). The Slime by default. */
@@ -3446,6 +3452,26 @@ export interface RemoteAccessPayload {
   devices: RemoteDevice[];
 }
 
+/**
+ * A push subscription as the Mac shows it: without the keys of the browser. The endpoint is cut
+ * at its host, so the list says which service holds the subscription and never the path of the
+ * device inside that service.
+ */
+export interface PushSubscriptionView {
+  id: string;
+  deviceId: string;
+  /** The name of the paired phone the subscription came from; empty when the phone is gone. */
+  device: string;
+  /** The host of the endpoint of the push service, with its port when it is not 443. */
+  endpointHost: string;
+  createdAt: string;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+}
+
+/** What one send to one subscription answered: sent, forgotten, held back, refused or failed. */
+export type PushDeliveryResult = "sent" | "gone" | "limited" | "refused" | "failed";
+
 /** The assistant's name when the setting is empty or invalid. */
 export const DEFAULT_ASSISTANT_NAME = "Thinny";
 /** Longest assistant name kept by `normalizeAssistantName`. */
@@ -3887,6 +3913,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   specialistModelChoice: true,
   remoteAccessEnabled: false,
   remoteAccessPort: 47322,
+  pushNotificationsEnabled: false,
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   avatar: "slime",

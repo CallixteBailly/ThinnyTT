@@ -96,6 +96,13 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
         checked={enabled}
         onChange={(checked) => void change({ remoteAccessEnabled: checked })}
       />
+      <SwitchRow
+        id="set-push-notifications"
+        label={s("pushNotificationsLabel")}
+        description={s("pushNotificationsDesc")}
+        checked={settings.pushNotificationsEnabled === true}
+        onChange={(checked) => void change({ pushNotificationsEnabled: checked })}
+      />
       {enabled && unread && <SettingNote live>{s("phoneUnread")}</SettingNote>}
       {enabled && !unread && state && (
         <>

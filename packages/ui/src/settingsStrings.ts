@@ -522,6 +522,9 @@ export const SETTINGS_STRINGS = {
     phoneRevoke: "Révoquer",
     phoneRevoked: "Révoqué",
     phoneUnread: "Le démon n'a pas répondu : l'état des téléphones n'a pas pu être lu.",
+    pushNotificationsLabel: "Notifications push",
+    pushNotificationsDesc:
+      "Préviens le téléphone relié quand une session se termine ou attend une décision, et quand une tâche planifiée échoue. Éteindre oublie les abonnements du téléphone.",
     // Agents : the specialists the orders go to
     groupSpecialists: "Spécialistes",
     specialistsHint:
@@ -1050,6 +1053,9 @@ export const SETTINGS_STRINGS = {
     phoneRevoke: "Revoke",
     phoneRevoked: "Revoked",
     phoneUnread: "The daemon did not answer: the state of the phones could not be read.",
+    pushNotificationsLabel: "Push notifications",
+    pushNotificationsDesc:
+      "Tell the linked phone when a session ends or waits for a decision, and when a scheduled task fails. Turning it off forgets the subscriptions of the phone.",
     // Agents: the specialists the orders go to
     groupSpecialists: "Specialists",
     specialistsHint:

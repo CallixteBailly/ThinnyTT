@@ -198,7 +198,7 @@ describe("the n8n connector", () => {
     const down = await connector.status();
     expect(down.configured).toBe(true);
     expect(down.connected).toBe(false);
-    expect(down.lastError).toContain("private or reserved");
+    expect(down.lastError).toContain("private, reserved");
     expect(calls.length).toBe(0);
 
     await expect(connector.listWorkflows()).rejects.toThrow(ConnectorError);

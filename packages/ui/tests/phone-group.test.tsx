@@ -88,6 +88,19 @@ describe("The group From your phone", () => {
     expect(html).not.toContain("phone-code");
   });
 
+  test("shows the switch of the push notifications, in French and in English", () => {
+    // Off: the switch is there, unchecked, and says what it sends and what turning it off forgets.
+    const off = renderGroup(state(), "fr", { remoteAccessEnabled: true });
+    expect(off).toContain('id="set-push-notifications"');
+    expect(off).not.toMatch(/id="set-push-notifications"[^>]*checked/);
+    expect(off).toContain("Notifications push");
+    expect(off).toContain("Éteindre oublie les abonnements du téléphone.");
+    const on = renderGroup(state(), "en", { remoteAccessEnabled: true, pushNotificationsEnabled: true });
+    expect(on).toMatch(/id="set-push-notifications"[^>]*checked/);
+    expect(on).toContain("Push notifications");
+    expect(on).toContain("Turning it off forgets the subscriptions of the phone.");
+  });
+
   test("shows the six digits while a code waits", () => {
     const html = renderGroup(state({ pairing: { code: "048291", expiresAt: new Date(Date.now() + 120_000).toISOString() } }));
     expect(html).toContain(">048291<");

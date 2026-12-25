@@ -194,6 +194,11 @@ const CASES: Array<TestCase> = [
   { key: "remoteAccessEnabled", input: 0, expect: {} },
   { key: "remoteAccessEnabled", input: false, expect: {} },
   { key: "remoteAccessEnabled", input: ABSENT, expect: {} },
+  { key: "pushNotificationsEnabled", input: true, expect: {"pushNotificationsEnabled":true} },
+  { key: "pushNotificationsEnabled", input: "off", expect: {} },
+  { key: "pushNotificationsEnabled", input: 0, expect: {} },
+  { key: "pushNotificationsEnabled", input: false, expect: {} },
+  { key: "pushNotificationsEnabled", input: ABSENT, expect: {} },
   { key: "projectMemory", input: false, expect: {"projectMemory":false} },
   { key: "projectMemory", input: "off", expect: {} },
   { key: "projectMemory", input: 0, expect: {} },
@@ -404,7 +409,7 @@ describe("the settings read and write as they answer today", () => {
 
   test("the table covers every key of ThinnySettings", () => {
     expect(byKey.size).toBe(Object.keys(DEFAULT_SETTINGS).length);
-    expect(CASES.length).toBe(338);
+    expect(CASES.length).toBe(343);
   });
 
   test("a base without a row reads the defaults", () => {

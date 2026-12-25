@@ -28,6 +28,12 @@ export const PAIRING_ATTEMPTS = 5;
 export const DEVICE_NAME_MAX = 60;
 /** The start of the token of a phone: it never passes for the token of the daemon. */
 export const DEVICE_TOKEN_PREFIX = "tdv_";
+/**
+ * The header the second ear adds to what a paired phone hands to the first ear. It is deleted
+ * from what the phone sent, so a caller cannot forge it: only the second ear writes it, with the
+ * id of the phone it authenticated.
+ */
+export const DEVICE_HEADER = "x-thinnytt-device";
 /** The longest body the page of pairing may send. */
 const PAIR_BODY_MAX = 4096;
 /** A phone is written down as seen at most this often. */
@@ -55,6 +61,10 @@ export function isRemotePathAllowed(method: string, pathname: string): boolean {
   if (method !== "GET" && (pathname === "/api/specialists" || pathname.startsWith("/api/specialists/"))) {
     return false;
   }
+  // The list and the removal of the push subscriptions, and the sending of a test, stay on the
+  // Mac. A phone subscribes and unsubscribes itself through /api/push/subscribe.
+  if (pathname === "/api/push/subscriptions" || pathname.startsWith("/api/push/subscriptions/")) return false;
+  if (method === "POST" && pathname === "/api/push/test") return false;
   // The inventory is read from a phone; asking it again is done from the Mac.
   if (method !== "GET" && /^\/api\/(hooks|commands)(\/|$)/.test(pathname)) return false;
   if (method !== "GET" && pathname.startsWith("/api/harness")) return false;
@@ -514,7 +524,7 @@ export class RemoteAccess {
     if (pathname.startsWith("/api/") || pathname.startsWith("/hooks/")) {
       if (!device) return this.json(req, { error: "Unauthorized" }, 401);
       if (!isRemotePathAllowed(method, pathname)) return this.json(req, { error: "Forbidden from a phone" }, 403);
-      return this.hand(req, true);
+      return this.hand(req, device);
     }
 
     // The pages and the files of the console hold no secret: they are read as on the loopback.
@@ -525,13 +535,19 @@ export class RemoteAccess {
   /**
    * Hands a request to the first ear, in this process. The request keeps its own address: the
    * first ear reads the path and the query alone. Only its headers change: those of the network
-   * go, and a paired phone comes as the daemon itself, whose token the caller saw.
+   * go, a paired phone comes as the daemon itself, whose token the caller saw, and it carries the
+   * id the daemon gave it in the header of a device. No caller can forge that header: it is
+   * deleted from what came in, whatever the route, and written alone by this ear.
    */
-  private hand(req: Request, paired = false): Promise<Response> | Response {
+  private hand(req: Request, device?: RemoteDevice): Promise<Response> | Response {
     const headers = new Headers(req.headers);
     headers.delete("host");
     headers.delete("authorization");
-    if (paired) headers.set("authorization", `Bearer ${this.options.upstream.token}`);
+    headers.delete(DEVICE_HEADER);
+    if (device) {
+      headers.set("authorization", `Bearer ${this.options.upstream.token}`);
+      headers.set(DEVICE_HEADER, device.id);
+    }
     return this.options.upstream.answer(new Request(req, { headers }));
   }
 
