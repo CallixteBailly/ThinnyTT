@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnShellCommand } from "./shell";
 
 export const LOCAL_OUTPUT_TAIL = 2000;
 
@@ -10,14 +10,14 @@ export interface LocalCommandResult {
 
 export function runLocalCommand(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<LocalCommandResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("/bin/zsh", ["-fc", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnShellCommand(command, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let timedOut = false;
     const collect = (chunk: string) => {
       output = (output + chunk).slice(-LOCAL_OUTPUT_TAIL);
     };
-    child.stdout.setEncoding("utf8").on("data", collect);
-    child.stderr.setEncoding("utf8").on("data", collect);
+    child.stdout?.setEncoding("utf8").on("data", collect);
+    child.stderr?.setEncoding("utf8").on("data", collect);
 
     const stop = () => {
       if (child.pid !== undefined) {
@@ -27,8 +27,8 @@ export function runLocalCommand(command: string, cwd: string, timeoutMs: number,
           // The process group may have already exited.
         }
       }
-      child.stdout.destroy();
-      child.stderr.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
     };
     const timer = setTimeout(() => {
       timedOut = true;

@@ -688,61 +688,67 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     expect(thinny.opts[1]?.prompt).toBe("without the screen");
   });
 
-  test("serves the socket from the daemon, and gives the agents the server that answers on it", async () => {
-    dir = mkdtempSync(join(tmpdir(), "thinny-cu-srv-"));
-    const dbPath = join(dir, "daemon.sqlite");
-    const claude = new RecordingAdapter("claude", true);
-    const db = new ThinnyDatabase(dbPath);
-    const own = new ThinnyOrchestrator({
-      db,
-      autoDiscoverOnInit: false,
-      adapters: {
-        claude,
-        zcode: new RecordingAdapter("zcode"),
-        hermes: new RecordingAdapter("hermes"),
-        codex: new RecordingAdapter("codex"),
-      },
-    });
-    // The engine of the voice of the test, so the daemon never touches the home of the owner.
-    const ttsMade = makeTtsEngine();
-    const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own, tts: ttsMade.engine });
-    try {
-      const path = computerUseSocketPath(dbPath);
-      expect(existsSync(path)).toBe(true);
-      expect(statSync(path).mode & 0o777).toBe(0o600);
-
-      const created = await own.createSession({ cwd: join(dir, "project"), prompt: "list the open apps", agentType: "claude" });
-      await created.turnPromise;
-      const server = claude.opts[0]?.mcpServers?.[0];
-      expect(server).toMatchObject({ name: "thinnytt", command: process.execPath });
-      expect(server?.args.slice(-3)).toEqual(["computer-use-mcp", "--socket", path]);
-      expect(existsSync(server?.args[0] ?? "")).toBe(true);
-
-      // The socket leads to the service of the daemon, with its guards.
-      expect(await requestComputerUse({ path, action: { action: "request_permissions" }, timeoutMs: 5000 })).toEqual({
-        id: expect.any(Number),
-        ok: false,
-        error: "Unsupported Computer Use action",
+  // The screen belongs to macOS: on another system the daemon serves no
+  // socket and the agents get no Computer Use tools, so what this test
+  // reads exists on a Mac alone.
+  test.skipIf(process.platform !== "darwin")(
+    "serves the socket from the daemon, and gives the agents the server that answers on it",
+    async () => {
+      dir = mkdtempSync(join(tmpdir(), "thinny-cu-srv-"));
+      const dbPath = join(dir, "daemon.sqlite");
+      const claude = new RecordingAdapter("claude", true);
+      const db = new ThinnyDatabase(dbPath);
+      const own = new ThinnyOrchestrator({
+        db,
+        autoDiscoverOnInit: false,
+        adapters: {
+          claude,
+          zcode: new RecordingAdapter("zcode"),
+          hermes: new RecordingAdapter("hermes"),
+          codex: new RecordingAdapter("codex"),
+        },
       });
-      own.updateSettings({ computerUseEnabled: false });
-      expect(await requestComputerUse({ path, action: { action: "status" }, timeoutMs: 5000 })).toMatchObject({
-        ok: false,
-        error: "Computer Use is disabled in Settings",
-      });
-      expect(await requestComputerUse({
-        path,
-        thinnyTool: { name: "thinny_save_command", args: { name: "socket-check", template: "Inspect {args}" } },
-        timeoutMs: 5000,
-      })).toMatchObject({ ok: true, result: { name: "socket-check", createdFrom: "agent" } });
-    } finally {
-      await handle.stop();
-      await own.shutdown();
-      await ttsMade.engine.stop();
-      ttsMade.cleanup();
-    }
-    expect(existsSync(computerUseSocketPath(dbPath))).toBe(false);
-    expect(readdirSync(dir).filter((name) => name.startsWith("computer-use"))).toEqual([]);
-  });
+      // The engine of the voice of the test, so the daemon never touches the home of the owner.
+      const ttsMade = makeTtsEngine();
+      const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator: own, tts: ttsMade.engine });
+      try {
+        const path = computerUseSocketPath(dbPath);
+        expect(existsSync(path)).toBe(true);
+        expect(statSync(path).mode & 0o777).toBe(0o600);
+
+        const created = await own.createSession({ cwd: join(dir, "project"), prompt: "list the open apps", agentType: "claude" });
+        await created.turnPromise;
+        const server = claude.opts[0]?.mcpServers?.[0];
+        expect(server).toMatchObject({ name: "thinnytt", command: process.execPath });
+        expect(server?.args.slice(-3)).toEqual(["computer-use-mcp", "--socket", path]);
+        expect(existsSync(server?.args[0] ?? "")).toBe(true);
+
+        // The socket leads to the service of the daemon, with its guards.
+        expect(await requestComputerUse({ path, action: { action: "request_permissions" }, timeoutMs: 5000 })).toEqual({
+          id: expect.any(Number),
+          ok: false,
+          error: "Unsupported Computer Use action",
+        });
+        own.updateSettings({ computerUseEnabled: false });
+        expect(await requestComputerUse({ path, action: { action: "status" }, timeoutMs: 5000 })).toMatchObject({
+          ok: false,
+          error: "Computer Use is disabled in Settings",
+        });
+        expect(await requestComputerUse({
+          path,
+          thinnyTool: { name: "thinny_save_command", args: { name: "socket-check", template: "Inspect {args}" } },
+          timeoutMs: 5000,
+        })).toMatchObject({ ok: true, result: { name: "socket-check", createdFrom: "agent" } });
+      } finally {
+        await handle.stop();
+        await own.shutdown();
+        await ttsMade.engine.stop();
+        ttsMade.cleanup();
+      }
+      expect(existsSync(computerUseSocketPath(dbPath))).toBe(false);
+      expect(readdirSync(dir).filter((name) => name.startsWith("computer-use"))).toEqual([]);
+    },
+  );
 
   test("runs a task without project or folder in the workspace, under no project", async () => {
     const { db, claude, orch } = await build();

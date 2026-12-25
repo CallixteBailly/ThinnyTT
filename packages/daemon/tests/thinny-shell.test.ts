@@ -63,6 +63,29 @@ describe("bash", () => {
     expect(result.summary).toBe("echo hello");
   });
 
+  test("runs through the shell the machine names in THINNY_SHELL", async () => {
+    // A fake sh the test names in THINNY_SHELL: it prints its arguments
+    // instead of running them, so the output shows the flags the helper gave
+    // it. A tool still written on the zsh of the Mac would not reach it.
+    const fake = join(root, "fake-shell-sh");
+    writeFileSync(fake, "#!/bin/sh\nfor arg in \"$@\"; do\n  printf '%s\\n' \"$arg\"\ndone\n");
+    chmodSync(fake, 0o755);
+    const saved = process.env.THINNY_SHELL;
+    process.env.THINNY_SHELL = fake;
+    try {
+      const result = await askTool.run({ command: "echo hello" }, makeCtx());
+      expect(result.ok).toBe(true);
+      expect(result.output).toContain("-c");
+      expect(result.output).toContain("echo hello");
+      // No set -f: under bash that letter would mean noglob and turn the
+      // joker off, and the policy of the commands counts on the expansion.
+      expect(result.output).not.toContain("set -f");
+    } finally {
+      if (saved === undefined) delete process.env.THINNY_SHELL;
+      else process.env.THINNY_SHELL = saved;
+    }
+  });
+
   test("the allowlist holds no key: THINNY_ASSISTANT_KEY does not reach the shell", async () => {
     const result = await envTool.run({ command: 'echo "[$THINNY_ASSISTANT_KEY]"' }, makeCtx());
     expect(result.ok).toBe(true);

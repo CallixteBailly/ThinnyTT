@@ -12,6 +12,7 @@ import type {
   IsolatedBrowserOptions,
 } from "../src/isolated-browser";
 import {
+  CHROME_CANDIDATES,
   IsolatedBrowserService,
   chromeRunnerArgs,
   isPublicHttpUrl,
@@ -548,6 +549,17 @@ describe("what Chrome of this Mac is started with", () => {
     const args = chromeRunnerArgs("/tmp/thinny-browser-example");
     expect(args).toContain("--use-mock-keychain");
     expect(args).toContain("--user-data-dir=/tmp/thinny-browser-example");
+  });
+
+  test("the lookup of the browser also covers the machines of Linux", () => {
+    const linuxBins = CHROME_CANDIDATES.filter((path) => !path.startsWith("/Applications/"));
+    expect(linuxBins).toEqual([
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/snap/bin/chromium",
+    ]);
   });
 });
 

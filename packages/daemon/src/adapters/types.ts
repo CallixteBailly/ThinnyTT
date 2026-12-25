@@ -431,24 +431,9 @@ export async function resolveBinaryPath(command: string): Promise<string | null>
     return existsSync(trimmed) ? trimmed : null;
   }
 
-  try {
-    const proc = Bun.spawn(["which", trimmed], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const answer = await settleWithin(
-      proc,
-      Promise.all([new Response(proc.stdout).text(), proc.exited]),
-      PROBE_LIMIT_MS,
-    );
-    if (!answer) return null;
-    const [stdout, exitCode] = answer;
-    if (exitCode !== 0) return null;
-    const found = stdout.trim().split("\n")[0]?.trim() ?? "";
-    return found.length > 0 ? found : null;
-  } catch {
-    return null;
-  }
+  // The lookup reads the PATH of the daemon through Bun.which: no subprocess
+  // of which, which a bare container may not hold.
+  return Bun.which(trimmed) ?? null;
 }
 
 export async function readBinaryVersion(
