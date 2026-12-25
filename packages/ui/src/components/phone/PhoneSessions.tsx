@@ -129,7 +129,9 @@ export const PhoneSessions: React.FC<PhoneSessionsProps> = ({
                                 {approval.description || approval.toolName}
                               </span>
                               {/* The two controls are bound to their approval: the group names the
-                                  tool and the session, the buttons point at their description. */}
+                                  tool and the session, the buttons point at their description. The
+                                  pair is the one the cards of the console draw: Refuser, then
+                                  Autoriser in the fill that goes. */}
                               <span
                                 className="phone-approval-btns"
                                 role="group"
@@ -137,19 +139,19 @@ export const PhoneSessions: React.FC<PhoneSessionsProps> = ({
                               >
                                 <button
                                   type="button"
+                                  className="btn btn-sm"
+                                  aria-describedby={descriptionId}
+                                  onClick={() => void onResolveApproval(approval.id, "deny")}
+                                >
+                                  {t("deny")}
+                                </button>
+                                <button
+                                  type="button"
                                   className="btn btn-go btn-sm"
                                   aria-describedby={descriptionId}
                                   onClick={() => void onResolveApproval(approval.id, "allow")}
                                 >
                                   {t("allow")}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-danger"
-                                  aria-describedby={descriptionId}
-                                  onClick={() => void onResolveApproval(approval.id, "deny")}
-                                >
-                                  {t("deny")}
                                 </button>
                               </span>
                             </div>

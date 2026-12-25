@@ -312,13 +312,14 @@ describe("the sessions panel of the phone", () => {
       }),
       async (container) => {
         const row = container.querySelector(".phone-row")!;
-        // Two controls per approval, named as the cards of the console name them.
+        // Two controls per approval, the pair the cards of the console draw: Refuser, then
+        // Autoriser in the fill that goes.
         const buttons = [...row.querySelectorAll(".phone-approval-btns button")];
         expect(buttons.map((button) => button.textContent)).toEqual([
-          tr("fr", "allow"),
           tr("fr", "deny"),
           tr("fr", "allow"),
           tr("fr", "deny"),
+          tr("fr", "allow"),
         ]);
         // The two controls are bound to their approval: the group names the tool and the session
         // they decide for, and each button points at the description of its own call.
@@ -336,7 +337,7 @@ describe("the sessions panel of the phone", () => {
         });
         // Nothing asks twice: the first tap decides.
         click(container, ".phone-row-actions button");
-        expect(decisions).toEqual([["a1", "allow"]]);
+        expect(decisions).toEqual([["a1", "deny"]]);
       },
     );
   });

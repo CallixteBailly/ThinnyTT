@@ -214,21 +214,9 @@
     background: var(--mark-yellow);
   }
 
-  /* The badge of the Sessions tab: what asks for the owner, on the dim red of the notices. Its
-     height is a minimum, so a figure enlarged stays inside its fill. */
+  /* The badge of the Sessions tab: what asks for the owner, said as the console says a count, a
+     plain figure in the red of the signals beside the word, never a pill */
   .phone-shell .phone-tab-badge {
-    position: absolute;
-    top: var(--sp-1);
-    right: var(--sp-2);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 16px;
-    height: auto;
-    min-height: 16px;
-    padding: 0 var(--sp-1);
-    border-radius: var(--radius-pill);
-    background: var(--signal-red-dim);
     color: var(--signal-red-text);
     font-size: var(--fs-small);
     font-weight: 600;
@@ -304,6 +292,52 @@
 
   .phone-shell .phone-row-main:not(.is-static):active {
     background: var(--console-strip-active);
+  }
+
+  /* The signature circle of the sessions of the console: 16 px on the rows of the phone, the ring
+     drawn inside, filled while it runs, ticked once it is done (the checklist of the list of
+     sessions of the Mac) */
+  .phone-shell .phone-row-main > .dot {
+    position: relative;
+    align-self: flex-start;
+    flex: none;
+    width: var(--sp-4);
+    height: var(--sp-4);
+    margin-top: var(--sp-1);
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--console-line-strong);
+  }
+
+  .phone-shell .phone-row-main > .dot-running {
+    box-shadow: none;
+    background: var(--signal-yellow);
+  }
+
+  .phone-shell .phone-row-main > .dot-waiting {
+    box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+    background: transparent;
+  }
+
+  .phone-shell .phone-row-main > .dot-error {
+    box-shadow: none;
+    background: var(--signal-red);
+  }
+
+  .phone-shell .phone-row-main > .dot-completed {
+    box-shadow: none;
+    background: var(--signal-green);
+  }
+
+  .phone-shell .phone-row-main > .dot-completed::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 4.5px;
+    width: 4px;
+    height: 8px;
+    border-right: 2px solid var(--on-yellow);
+    border-bottom: 2px solid var(--on-yellow);
+    transform: rotate(45deg);
   }
 
   .phone-shell .phone-row-text {
@@ -480,7 +514,20 @@
     color: var(--console-text-faint);
   }
 
-  /* ===== The pages that host a view of the console: the project, the usage ===== */
+  /* ===== The pages that host a view of the console: the session, the project, the usage ===== */
+
+  /* The page that hosts a session page gives it its height: the transcript scrolls inside the
+     page and the composer stays docked at the foot, as the console docks it */
+  .phone-shell .phone-page:has(> .session-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* The rows of actions of the thread wrap: a chip falls to its own line instead of the edge */
+  .phone-shell .action-row {
+    flex-wrap: wrap;
+  }
 
   /* The panel of the project (Journal first): the paddings of the Mac step aside, the head wraps,
      a long path breaks instead of being cut, and a wide table scrolls inside the page. */
@@ -502,9 +549,9 @@
     flex-wrap: wrap;
   }
 
+  /* The segments of a page wrap instead of scrolling: a label stays whole on its segment */
   .phone-shell .phone-page .head-actions .seg {
-    max-width: 100%;
-    overflow-x: auto;
+    flex-wrap: wrap;
   }
 
   .phone-shell .phone-page .table {
