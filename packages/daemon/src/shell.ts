@@ -3,6 +3,9 @@
  * THINNY_SHELL when it exists and can be run, else the first of the usual
  * shells that exists. Each executor launches its commands through
  * `spawnShellCommand`, so no executor writes the name of a shell itself.
+ * Zsh alone receives `-fc`; every other shell receives `-c`, since under
+ * bash the `-f` flag would mean noglob and the policy of the commands of
+ * the built-in agent counts on the joker expanding.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { statSync } from "node:fs";
