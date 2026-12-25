@@ -274,6 +274,15 @@ describe("the sessions panel of the phone", () => {
     );
   });
 
+  test("the sheet keeps a bubble and its tool-call rows inside the width of the page", async () => {
+    // A bubble of the Mac is 72ch wide, wider than a phone: the sheet caps it to the panel, so
+    // the summary of a tool call shrinks with its ellipsis and the state word keeps the gutter
+    // (the layout itself is proven on the rehearsal, in after-assistant.png).
+    const css = readFileSync(new URL("../src/phone.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.phone-shell \.thread \.bubble\s*\{[^}]*max-width:\s*100%/);
+    expect(css).toMatch(/\.phone-shell \.action-row\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
   test("a group holds eight rows and See all unfolds the rest, then folds them back", async () => {
     const done = Array.from({ length: 10 }, (_, index) => session(`d${index}`, "completed"));
     await withPanel(
