@@ -12,6 +12,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)slimeCanvasView:(SlimeCanvasView *)view didClickSession:(ThinnySessionItem *)session;
 - (void)slimeCanvasViewDidFinishDrag:(SlimeCanvasView *)view;
 - (NSMenu *)slimeCanvasViewContextMenu:(SlimeCanvasView *)view;
+/// The rectangle, on the screen, that already stands over the chibi and that a phrase of its own
+/// must not cover: empty when nothing does.
+- (NSRect)slimeCanvasViewSpaceTaken:(SlimeCanvasView *)view;
+/// Whether the chibi may say a phrase: its quick view open under the hand, it keeps quiet.
+- (BOOL)slimeCanvasViewCanSpeak:(SlimeCanvasView *)view;
 @end
 
 @interface SlimeCanvasView : NSView
@@ -29,6 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)stopAnimating;
 // Plays a clip of the chibi (ThinnyChibiInfoFor(self.chibi).clips). A clip it does not have plays nothing.
 - (void)playClip:(NSString *)clip;
+// Ends the phrase being said now, if any.
+- (void)hush;
 // The language of the interface changed: the words of the Slime follow (its label, the tool tips of its dots).
 - (void)refreshLocalization;
 

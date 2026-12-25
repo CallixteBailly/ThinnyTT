@@ -1150,6 +1150,50 @@ select.field {
   overflow: visible;
 }
 
+/* While it speaks, the chibi stands over what follows it in the page: its bubble draws outside
+   its own box, and takes no click of its own. */
+.chibi.is-speaking {
+  position: relative;
+  z-index: 3;
+}
+
+/* The bubble of a phrase, over the head of the chibi or beside it (Speech, in Chibi.tsx): it
+   comes and goes in 150 ms by opacity alone, and a Mac asked for less movement shows and
+   withdraws it at once. */
+.chibi-speech {
+  pointer-events: none;
+  animation: chibi-speech-in 150ms ease-out;
+}
+
+.chibi-speech.is-leaving {
+  animation: chibi-speech-out 150ms ease-in forwards;
+}
+
+@keyframes chibi-speech-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chibi-speech-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chibi-speech,
+  .chibi-speech.is-leaving {
+    animation: none;
+  }
+}
+
 /* The card of a chibi in the gallery of Apparence: the frame and the name are those of a theme
    (.theme-card), and the picture is the figure at rest on the surface of the console. */
 .chibi-card-picture {

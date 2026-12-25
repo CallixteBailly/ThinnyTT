@@ -39,8 +39,12 @@ NSArray<ThinnyChibiInfo *> *ThinnyChibiAll(void) {
     static NSArray<ThinnyChibiInfo *> *all = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSArray<NSString *> *packClips = @[@"rest", @"hop", @"leap", @"hurt", @"sleep"];
-        NSArray<NSString *> *packIdle = @[@"rest", @"hop"];
+        // The sheets of a pack, then the gestures its body plays over the sheet of its mood.
+        NSArray<NSString *> *packClips = @[@"rest", @"hop", @"leap", @"hurt", @"sleep", @"wiggle", @"peek", @"stretch", @"turn", @"bounce"];
+        // At rest a pack walks, attacks and stirs its body. The flying eye has no walk apart from its
+        // flight, the sheet it rests on: a clip of it would change nothing.
+        NSArray<NSString *> *packIdle = @[@"hop", @"leap", @"wiggle", @"peek", @"stretch", @"turn", @"bounce"];
+        NSArray<NSString *> *eyeIdle = @[@"leap", @"wiggle", @"peek", @"stretch", @"turn", @"bounce"];
         NSDictionary<NSString *, NSString *> *packEvents = @{
             @"work": @"hop", @"done": @"leap", @"failed": @"hurt", @"approval": @"hop", @"listening": @"rest",
         };
@@ -55,7 +59,7 @@ NSArray<ThinnyChibiInfo *> *ThinnyChibiAll(void) {
         // The four monsters of LuizMelo (CC0), in pixel art: four or five sheets, the same events.
         ThinnyChibiInfo *pixGoblin = ThinnyChibiMake(@"pix-goblin", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *pixMushroom = ThinnyChibiMake(@"pix-mushroom", YES, packClips, packIdle, packEvents);
-        ThinnyChibiInfo *pixEye = ThinnyChibiMake(@"pix-eye", YES, packClips, packIdle, packEvents);
+        ThinnyChibiInfo *pixEye = ThinnyChibiMake(@"pix-eye", YES, packClips, eyeIdle, packEvents);
         ThinnyChibiInfo *pixSkeleton = ThinnyChibiMake(@"pix-skeleton", YES, packClips, packIdle, packEvents);
         ThinnyChibiInfo *cat = ThinnyChibiMake(@"cat", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
         ThinnyChibiInfo *robot = ThinnyChibiMake(@"robot", NO, ThinnyChibiGestures(), ThinnyChibiGesturesOfRest(), ThinnyChibiGestureEvents());
@@ -395,10 +399,16 @@ NSTimeInterval ThinnyChibiClipDuration(NSString *chibi, NSString *clip) {
         return 0;
     }
     // A clip of the pack lasts as long as its sheet, even when a gesture drawn in code has the same
-    // name (the hop of the pack walks, the hop of the others jumps).
+    // name (the hop of the pack walks, the hop of the others jumps). A gesture of its body, played
+    // over the sheet of its mood, lasts as the gesture drawn in code.
     if (info.sheets) {
-        ThinnyChibiSheetInfo sheet = ThinnyChibiSheetInfoFor(info.identifier, ThinnyChibiSheetForClip(info.identifier, clip) ?: @"");
-        return sheet.frames / sheet.fps;
+        NSString *sheet = ThinnyChibiSheetForClip(info.identifier, clip);
+        if (sheet.length == 0) {
+            const ThinnyGesture *over = ThinnyGestureFor(clip);
+            return over ? over->seconds : 0;
+        }
+        ThinnyChibiSheetInfo infoOfSheet = ThinnyChibiSheetInfoFor(info.identifier, sheet);
+        return infoOfSheet.frames / infoOfSheet.fps;
     }
     const ThinnyGesture *gesture = ThinnyGestureFor(clip);
     return gesture ? gesture->seconds : 0;
@@ -478,6 +488,45 @@ NSArray<NSValue *> *ThinnyChibiGestureKeys(NSString *clip) {
 
 BOOL ThinnyChibiPoseHidesFace(ThinnyChibiPose pose) {
     return pose.sx < 0.35;
+}
+
+#pragma mark - The life of a chibi left alone
+
+BOOL ThinnyChibiFidgetsIn(NSString *mood) {
+    return [mood isEqualToString:@"idle"] || [mood isEqualToString:@"working"] || [mood isEqualToString:@"thinking"];
+}
+
+NSArray<NSString *> *ThinnyChibiFidgetClips(NSString *chibi, NSString *mood) {
+    if (!ThinnyChibiFidgetsIn(mood)) {
+        return @[];
+    }
+    NSArray<NSString *> *idle = ThinnyChibiInfoFor(chibi).idleClips;
+    if ([mood isEqualToString:@"idle"]) {
+        return idle;
+    }
+    // While it works or thinks, a pack keeps the sheet of its mood: only the gestures of its body come.
+    NSMutableArray<NSString *> *over = [NSMutableArray array];
+    for (NSString *clip in idle) {
+        if (ThinnyChibiSheetForClip(chibi, clip) == nil) {
+            [over addObject:clip];
+        }
+    }
+    return over;
+}
+
+BOOL ThinnyChibiClipIsSheet(NSString *chibi, NSString *clip) {
+    return ThinnyChibiSheetForClip(chibi, clip) != nil;
+}
+
+CGAffineTransform ThinnyChibiSheetStand(ThinnyChibiPose pose) {
+    // About the foot, in a square where y goes up: the body is brought to its foot, scaled there,
+    // turned, then set back with its offset. Core Graphics applies the first transform of a
+    // concatenation first.
+    CGAffineTransform stand = CGAffineTransformMakeTranslation(-ThinnyChibiSheetFoot.x, -ThinnyChibiSheetFoot.y);
+    stand = CGAffineTransformConcat(stand, CGAffineTransformMakeScale(pose.sx, pose.sy));
+    stand = CGAffineTransformConcat(stand, CGAffineTransformMakeRotation(pose.rotate * (CGFloat)M_PI / 180.0));
+    stand = CGAffineTransformConcat(stand, CGAffineTransformMakeTranslation(ThinnyChibiSheetFoot.x + pose.dx, ThinnyChibiSheetFoot.y + pose.dy));
+    return stand;
 }
 
 #pragma mark - Sheets

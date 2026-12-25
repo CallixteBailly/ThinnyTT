@@ -1119,8 +1119,14 @@ static NSMutableDictionary<NSString *, id> *PackRegistry(void) {
         // A pack in pixel art is drawn without smoothing while a pixel of its sheet covers a whole
         // pixel of the screen at the least, so that its pixels stay square; a small image, the menu,
         // keeps the smoothing. Its cell is then set on whole pixels of the screen: on a half one,
-        // the pixels along an edge of the art would come out uneven.
-        if (ThinnyChibiPackIsCrisp(_identifier) && ctm.b == 0.0 && ctm.c == 0.0 && scale * fabs(ctm.a) >= 1.0 && scale * fabs(ctm.d) >= 1.0) {
+        // the pixels along an edge of the art would come out uneven. Under a pose that scales it,
+        // only a pixel that still covers a whole number of them is drawn so: the moment of a stretch
+        // is smoothed, and the square pixels of the rest are back with the rest.
+        CGFloat across = scale * fabs(ctm.a);
+        CGFloat down = scale * fabs(ctm.d);
+        BOOL whole = fabs(across - round(across)) < 0.01 && fabs(down - round(down)) < 0.01;
+        if (ThinnyChibiPackIsCrisp(_identifier) && ctm.b == 0.0 && ctm.c == 0.0 && across >= 1.0 && down >= 1.0 &&
+            (!_stoodScaled || whole)) {
             CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
             rect.origin.x = (round(rect.origin.x * ctm.a + ctm.tx) - ctm.tx) / ctm.a;
             rect.origin.y = (round(rect.origin.y * ctm.d + ctm.ty) - ctm.ty) / ctm.d;

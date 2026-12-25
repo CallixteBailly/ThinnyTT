@@ -114,6 +114,19 @@ FOUNDATION_EXPORT NSArray<NSValue *> *ThinnyChibiGestureKeys(NSString *clip);
 /// YES when the body seen edge-on (a turn) hides its face.
 FOUNDATION_EXPORT BOOL ThinnyChibiPoseHidesFace(ThinnyChibiPose pose);
 
+/// YES when a chibi left alone plays a clip of its own in that mood: at rest, at work, in thought.
+FOUNDATION_EXPORT BOOL ThinnyChibiFidgetsIn(NSString *mood);
+/// The clips a chibi plays on its own in a mood: every clip of its rest at rest; while it works or
+/// thinks, those that are no sheet, for a pack keeps walking on the sheet of its mood while its
+/// body leans; nothing in any other mood. The same reading as avatarFidgetClips of the page.
+FOUNDATION_EXPORT NSArray<NSString *> *ThinnyChibiFidgetClips(NSString *chibi, NSString *mood);
+/// YES when a clip of a chibi plays one of the sheets of its pack.
+FOUNDATION_EXPORT BOOL ThinnyChibiClipIsSheet(NSString *chibi, NSString *clip);
+/// The transform that stands the sheet of a pack in a pose, in the square of 128 points (y up):
+/// the body moved, turned about its foot, then scaled about the line its foot stands on. The same
+/// reading as avatarSheetStand of the page.
+FOUNDATION_EXPORT CGAffineTransform ThinnyChibiSheetStand(ThinnyChibiPose pose);
+
 #pragma mark - Sheets
 
 /// One sheet of the pack: its frames, their rate, the cell they share and the point of the foot.

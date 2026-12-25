@@ -21,7 +21,7 @@ A floating companion (a chibi, the Slime by default among fourteen) that carries
 ## Operating Context
 
 - The user double-clicks the app or launches it from a terminal, then works in other apps while agents run.
-- The chibi sits permanently on screen; the user glances at it to see how many sessions are open and their state. It plays a gesture of its own when a session starts, ends, fails or waits for a decision.
+- The chibi sits permanently on screen; the user glances at it to see how many sessions are open and their state. It plays a gesture of its own when a session starts, ends, fails or waits for a decision, stirs by itself every 14 to 30 seconds at rest, at work or in thought, and says a short sentence in a bubble every 26 to 56 seconds and at each event.
 - The drawer and the control panel are opened on demand, for short periods, to check a transcript or approve a tool.
 - Jarvis speaks French and English; the user switches between them.
 - Agents are CLI tools with their own transcripts; ThinnyTT reads them read-only and drives them.

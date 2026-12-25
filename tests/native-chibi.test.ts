@@ -5,8 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AVATARS,
+  AVATAR_FIDGET_MOODS,
   AVATAR_MARK,
   AVATAR_MARK_MOVE,
+  AVATAR_PHRASES,
+  AVATAR_SAY_EVENT_LEAST,
+  AVATAR_SAY_LEAST,
+  AVATAR_SAY_MOST,
+  AVATAR_SAY_SLEEP_EVERY,
+  AVATAR_SAY_SOONEST,
+  AVATAR_SAY_SPREAD,
   AVATAR_STATES,
   AVATAR_ZOOM_SECONDS,
   GESTURE_FACES,
@@ -15,23 +23,29 @@ import {
   avatarClipName,
   avatarClipSeconds,
   avatarEventBetween,
+  avatarFidgetClips,
   avatarMarkAnchor,
   avatarMarkFrame,
   avatarMarkOf,
   avatarName,
+  avatarOccasionOf,
+  avatarOccasionOfEvent,
   avatarRestScale,
+  avatarSaySeconds,
   avatarSheet,
   avatarSheetCellRect,
   avatarSheetForClip,
   avatarSheetFrame,
   avatarSheetRole,
   avatarSheetScaleAt,
+  avatarSheetStand,
   avatarSheets,
   avatarStateFrame,
   gesturePose,
   type AvatarCounts,
   type AvatarEvent,
   type AvatarMark,
+  type AvatarOccasion,
   type GestureClip,
   type GestureFace,
   type SlimeMood,
@@ -123,6 +137,7 @@ suite("the chibis of the desktop", () => {
         join(SRC, "src", "ThinnySlime.m"),
         join(SRC, "src", "ThinnyChibi.m"),
         join(SRC, "src", "ThinnyChibiArt.m"),
+        join(SRC, "src", "ThinnyChibiSpeech.m"),
         join(SRC, "tests", "chibi-main.m"),
       ],
       { encoding: "utf8" },
@@ -235,6 +250,97 @@ suite("the chibis of the desktop", () => {
     const packHops = AVATARS.findIndex((avatar) => avatar.sheets) * universe.length + universe.indexOf("hop");
     expect(lines[packHops]).toBe("1.0000");
     expect(lines[universe.indexOf("hop")]).toBe("0.8400");
+  });
+
+  test("the gestures a chibi plays on its own are the same in the shell and in the page, mood by mood", () => {
+    const over = ["wiggle", "peek", "stretch", "turn", "bounce"];
+    const lines = run([
+      ...MOODS.map((mood) => `fidgetsin\t${mood}`),
+      ...AVATARS.flatMap((avatar) => MOODS.map((mood) => `fidgets\t${avatar.id}\t${mood}`)),
+      "fidgets\tdragon\tidle",
+      ...over.map((clip) => `duration\tsprout\t${clip}`),
+    ]);
+    expect(lines.slice(0, MOODS.length)).toEqual(MOODS.map((mood) => (AVATAR_FIDGET_MOODS.includes(mood) ? "1" : "0")));
+    let index = MOODS.length;
+    for (const avatar of AVATARS) {
+      for (const mood of MOODS) {
+        expect(lines[index++], `${avatar.id} ${mood}`).toBe(avatarFidgetClips(avatar.id, mood).join(" "));
+      }
+    }
+    expect(lines[index++]).toBe(avatarFidgetClips("slime", "idle").join(" "));
+    // The five gestures of the body of a pack last as the gesture drawn in code, in the shell as in the page.
+    expect(lines.slice(index).map(Number)).toEqual(over.map((clip) => avatarClipSeconds("sprout", clip)));
+  });
+
+  test("a sheet stands in a pose by one reading in the shell and in the page: about the foot, turned the other way from the square", () => {
+    const moments = GESTURES.flatMap((clip) => [0.1, 0.25, 0.5, 0.75, 0.9].map((share) => [clip, share * GESTURE_SECONDS[clip]] as const));
+    const lines = run(moments.map(([clip, at]) => `stand\t${clip}\t${at}`));
+    moments.forEach(([clip, at], index) => {
+      const expected = avatarSheetStand(gesturePose(clip, at));
+      numbers(lines[index]!).forEach((value, which) => expect(value, `${clip} ${at}`).toBeCloseTo(expected[which]!, 4));
+    });
+  });
+
+  test("the phrases are the same in the shell and in the page, occasion by occasion and language by language, and so is their clock", () => {
+    const occasions = Object.keys(AVATAR_PHRASES) as AvatarOccasion[];
+    expect(run(["occasions"])[0]!.split(" ")).toEqual(occasions);
+    expect(run(["phrases"])).toEqual(occasions.map((occasion) => `${occasion}\t${AVATAR_PHRASES[occasion].fr.length}\t${AVATAR_PHRASES[occasion].en.length}`));
+    for (const lang of ["fr", "en"] as const) {
+      const asks = occasions.flatMap((occasion) => AVATAR_PHRASES[occasion][lang].map((_, index) => `phrase\t${occasion}\t${index}`));
+      // Beyond the last phrase of an occasion, the first one comes again.
+      const beyond = occasions.map((occasion) => `phrase\t${occasion}\t${AVATAR_PHRASES[occasion][lang].length + 3}`);
+      // The language of the interface is set by the command "lang", before the phrases are read.
+      const lines = run([`lang\t${lang}`, ...asks, ...beyond]);
+      expect(lines.slice(0, asks.length)).toEqual(occasions.flatMap((occasion) => AVATAR_PHRASES[occasion][lang]));
+      expect(lines.slice(asks.length)).toEqual(occasions.map((occasion) => AVATAR_PHRASES[occasion][lang][0]));
+    }
+    // The occasion a mood speaks of on its own, and the one an event speaks of.
+    expect(run(MOODS.map((mood) => `occasionof\t${mood}`))).toEqual(MOODS.map((mood) => avatarOccasionOf(mood) ?? "-"));
+    expect(run([...EVENTS, "later"].map((event) => `occasionofevent\t${event}`))).toEqual([
+      ...EVENTS.map((event) => avatarOccasionOfEvent(event)),
+      avatarOccasionOfEvent("listening"),
+    ]);
+    // How long a phrase is said, and the clock of the phrases.
+    const said = [...AVATAR_PHRASES.idle.fr, "", "x".repeat(90)];
+    expect(run(said.map((phrase) => `sayseconds\t${phrase}`)).map(Number)).toEqual(said.map((phrase) => Number(avatarSaySeconds(phrase).toFixed(4))));
+    expect(numbers(run(["sayevery"])[0]!)).toEqual([AVATAR_SAY_SOONEST, AVATAR_SAY_SPREAD, AVATAR_SAY_SLEEP_EVERY, AVATAR_SAY_EVENT_LEAST, AVATAR_SAY_LEAST, AVATAR_SAY_MOST]);
+  });
+
+  test("every gesture of the body keeps every pack inside its square, over every frame of the three moods where it plays", () => {
+    const verdict = run(["fidgetfits"])[0]!;
+    expect(verdict).toMatch(/^ok (\d+)$/);
+    // Nine packs, three moods, five gestures, read every 20 ms over every frame of the sheet of the mood.
+    expect(Number(verdict.split(" ")[1])).toBeGreaterThan(9000);
+    // Nothing goes beyond a side: the room read for each gesture is nil on all four.
+    const room = run(["fidgetroom\t1\t1\t1"]).map((line) => line.split("\t"));
+    expect(room.map(([pack, gesture]) => `${pack} ${gesture}`)).toEqual(SPRITES.flatMap((avatar) => ["wiggle", "peek", "stretch", "turn", "bounce"].map((gesture) => `${avatar.id} ${gesture}`)));
+    for (const [pack, gesture, left, right, bottom, top] of room) {
+      expect([left, right, bottom, top].map(Number), `${pack} ${gesture}`).toEqual([0, 0, 0, 0]);
+    }
+  }, 30_000);
+
+  test("the bubble of a phrase holds every phrase of both languages on two lines at the most, tail down or up", () => {
+    const every = Object.values(AVATAR_PHRASES).flatMap((pool) => [...pool.fr, ...pool.en]);
+    // 150 points of text, the padding of both sides, and the stroke; two lines of 15 points, the padding and the tail.
+    const everySize = run(every.map((phrase) => `saysize\t${phrase}`)).map((line) => line.split(" ").map(Number));
+    for (const [phrase, [width, height]] of every.map((phrase, index) => [phrase, everySize[index]!] as const)) {
+      expect(width, phrase).toBeLessThanOrEqual(150 + 28 + 1);
+      expect(width, phrase).toBeGreaterThanOrEqual(40);
+      expect(height, phrase).toBeLessThanOrEqual(2 * 15 + 16 + 7 + 1);
+      expect(height, phrase).toBeGreaterThanOrEqual(15 + 16 + 7 + 1);
+    }
+    // The longest phrases fold on a second line rather than run wide.
+    expect(Math.max(...everySize.map(([, height]) => height!))).toBeGreaterThan(15 + 16 + 7 + 1);
+    // A few are written as images of twice their size: the pixels of a Retina screen.
+    const picked = [AVATAR_PHRASES.listening.fr[2]!, AVATAR_PHRASES.needs_approval.fr[3]!, AVATAR_PHRASES.error.en[4]!, AVATAR_PHRASES.standby.en[2]!];
+    const asks = picked.flatMap((phrase, index) => [1, 0].map((down) => `sayimage\t${phrase}\t${down}\t${join(workDir, `speech-${index}-${down}.png`)}`));
+    expect(run(asks)).toEqual(asks.map(() => "ok"));
+    const sizes = run(picked.map((phrase) => `saysize\t${phrase}`));
+    asks.forEach((_, which) => {
+      const [phrase, index] = [picked[Math.floor(which / 2)]!, Math.floor(which / 2)];
+      const [width, height] = sizes[index]!.split(" ").map(Number);
+      expect(pngSize(join(workDir, `speech-${index}-${which % 2}.png`)), phrase).toEqual([Math.ceil(width! * 2), Math.ceil(height! * 2)]);
+    });
   });
 
   test("every gesture starts and ends at rest, and none of its moves lasts more than 200 ms", () => {

@@ -11,7 +11,16 @@ import {
   AVATAR_MARK,
   AVATAR_MARK_MOVE,
   AVATAR_NAMES,
+  AVATAR_PHRASES,
+  AVATAR_PHRASE_LONGEST,
   AVATAR_REST_POSE,
+  AVATAR_SAY_EVENT_LEAST,
+  AVATAR_SAY_LEAST,
+  AVATAR_SAY_MOST,
+  AVATAR_SAY_SLEEP_EVERY,
+  AVATAR_SAY_SOONEST,
+  AVATAR_SAY_SPREAD,
+  AVATAR_SHEET_FOOT,
   AVATAR_STATES,
   AVATAR_ZOOM_SECONDS,
   CLIP_NAMES,
@@ -22,19 +31,28 @@ import {
   avatarClipName,
   avatarClipSeconds,
   avatarEventBetween,
+  avatarFidgetClip,
+  avatarFidgetClips,
   avatarIdleClip,
   avatarMarkAnchor,
   avatarMarkFrame,
   avatarMarkOf,
   avatarName,
+  avatarOccasionOf,
+  avatarOccasionOfEvent,
+  avatarPhrase,
+  avatarPhraseAt,
+  avatarPhraseOfTick,
   avatarPoseHidesFace,
   avatarRestScale,
+  avatarSaySeconds,
   avatarSheet,
   avatarSheetCellRect,
   avatarSheetForClip,
   avatarSheetFrame,
   avatarSheetRole,
   avatarSheetScaleAt,
+  avatarSheetStand,
   avatarSheets,
   avatarSpec,
   avatarStateFrame,
@@ -42,8 +60,10 @@ import {
   consoleEase,
   gesturePose,
   normalizeAvatarId,
+  AVATAR_FIDGET_MOODS,
   type AvatarCounts,
   type AvatarEvent,
+  type AvatarOccasion,
   type GestureClip,
   type GestureKey,
   type SlimeMood,
@@ -112,11 +132,16 @@ describe("the chibis", () => {
     }
   });
 
-  test("the nine packs published under CC0 keep their sheets, five each but the flying eye, and rest with two of them", () => {
+  test("the nine packs published under CC0 keep their sheets, five each but the flying eye, and play five gestures of their body over them", () => {
     expect(SPRITES.map((avatar) => avatar.id)).toEqual(["sprout", "mushroom", "king", "mech", "golem", "pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton"]);
     for (const avatar of SPRITES) {
-      expect(avatar.clips, avatar.id).toEqual(["rest", "hop", "leap", "hurt", "sleep"]);
-      expect(avatar.idle, avatar.id).toEqual(["rest", "hop"]);
+      expect(avatar.clips, avatar.id).toEqual(["rest", "hop", "leap", "hurt", "sleep", "wiggle", "peek", "stretch", "turn", "bounce"]);
+      // At rest a pack walks, attacks and stirs its body; the flying eye, whose walk is its flight, leaves the walk out.
+      const idle = avatar.id === "pix-eye" ? ["leap", "wiggle", "peek", "stretch", "turn", "bounce"] : ["hop", "leap", "wiggle", "peek", "stretch", "turn", "bounce"];
+      expect(avatar.idle, avatar.id).toEqual(idle);
+      expect(avatar.idle, avatar.id).not.toContain("rest");
+      expect(avatar.idle, avatar.id).not.toContain("hurt");
+      expect(avatar.idle, avatar.id).not.toContain("sleep");
       expect(avatar.events, avatar.id).toEqual({ work: "hop", done: "leap", failed: "hurt", approval: "hop", listening: "rest" });
       const pack = avatar.pack!;
       expect(pack.sheets, avatar.id).toHaveLength(avatar.id === "pix-eye" ? 4 : 5);
@@ -135,6 +160,11 @@ describe("the chibis", () => {
       expect(avatarSheetForClip(avatar.id, "hurt")).toBe(pack.roles.pain);
       expect(avatarSheetForClip(avatar.id, "sleep")).toBe(pack.roles.end);
       expect(avatarSheetForClip(avatar.id, "cheer")).toBe("");
+      // The gestures of its body play no sheet: the sheet of the mood goes on under them.
+      for (const gesture of ["wiggle", "peek", "stretch", "turn", "bounce"]) {
+        expect(avatarSheetForClip(avatar.id, gesture), `${avatar.id} ${gesture}`).toBe("");
+        expect(avatarClipSeconds(avatar.id, gesture), `${avatar.id} ${gesture}`).toBe(GESTURE_SECONDS[gesture as GestureClip]);
+      }
     }
     // A chibi drawn in code has no sheet and no folder.
     expect(avatarSheets("cat")).toEqual([]);
@@ -598,6 +628,131 @@ describe("the chibis", () => {
       expect(idle, avatar.id).toContain(avatarIdleClip(avatar.id, null) ?? "");
     }
     expect(avatarIdleClip("dragon", null, () => 0)).toBe(avatarSpec("slime").idle[0]);
+  });
+
+  test("left alone, a chibi keeps stirring while it works or thinks: a pack with the gestures of its body over its sheet, never a sheet that would stop its walk", () => {
+    expect([...AVATAR_FIDGET_MOODS]).toEqual(["idle", "working", "thinking"]);
+    for (const avatar of AVATARS) {
+      expect(avatarFidgetClips(avatar.id, "idle"), avatar.id).toEqual([...avatar.idle]);
+      const over = avatar.idle.filter((clip) => avatarSheetForClip(avatar.id, clip) === "");
+      expect(avatarFidgetClips(avatar.id, "working"), avatar.id).toEqual(over);
+      expect(avatarFidgetClips(avatar.id, "thinking"), avatar.id).toEqual(over);
+      // Never over a failure, a decision asked of the owner, a sleep, a microphone or a reply being read.
+      for (const mood of ["error", "needs_approval", "standby", "listening", "speaking"] as const) {
+        expect(avatarFidgetClips(avatar.id, mood), `${avatar.id} ${mood}`).toEqual([]);
+        expect(avatarFidgetClip(avatar.id, mood, null), `${avatar.id} ${mood}`).toBeNull();
+      }
+      // A chibi drawn in code plays all its idle clips while it works; a pack keeps at least five of them there.
+      if (avatar.sheets) expect(over.length, avatar.id).toBe(5);
+      else expect(over, avatar.id).toEqual([...avatar.idle]);
+      expect(over.length, avatar.id).toBeGreaterThanOrEqual(5);
+      // The last clip played is left out, whatever the mood.
+      for (const mood of AVATAR_FIDGET_MOODS) {
+        const every = avatarFidgetClips(avatar.id, mood);
+        expect(avatarFidgetClip(avatar.id, mood, every[0]!, () => 0), `${avatar.id} ${mood}`).not.toBe(every[0]);
+        expect(every, `${avatar.id} ${mood}`).toContain(avatarFidgetClip(avatar.id, mood, null, () => 0.999) ?? "");
+      }
+    }
+    expect(avatarFidgetClip("dragon", "working", null, () => 0)).toBe(avatarSpec("slime").idle[0]);
+  });
+
+  test("a sheet stands in a pose about its foot: the foot stays where it is, and a scale and a turn read as one matrix", () => {
+    const [fx, fy] = AVATAR_SHEET_FOOT;
+    const apply = (m: readonly number[], x: number, y: number): [number, number] => [m[0]! * x + m[2]! * y + m[4]!, m[1]! * x + m[3]! * y + m[5]!];
+    const rest = avatarSheetStand(AVATAR_REST_POSE);
+    [1, 0, 0, 1, 0, 0].forEach((value, index) => expect(rest[index]).toBeCloseTo(value!, 12));
+    for (const clip of Object.keys(GESTURE_SECONDS) as GestureClip[]) {
+      const seconds = GESTURE_SECONDS[clip];
+      for (let step = 0; step <= 20; step += 1) {
+        const pose = gesturePose(clip, (seconds * step) / 20);
+        const stand = avatarSheetStand(pose);
+        // Scaled about the line of the foot and turned about the foot: the foot itself never moves but by dx and dy.
+        const [x, y] = apply(stand, fx, fy);
+        expect(Math.abs(x - (fx + pose.dx)), `${clip} ${step}`).toBeLessThan(1e-9);
+        expect(Math.abs(y - (fy + pose.dy)), `${clip} ${step}`).toBeLessThan(1e-9);
+        // A point above the foot is drawn out by sy and swung round by the turn, counter-clockwise.
+        const height = 40;
+        const [topX, topY] = apply(stand, fx, fy + height);
+        const radians = (pose.rotate * Math.PI) / 180;
+        expect(Math.abs(topX - (fx + pose.dx - Math.sin(radians) * height * pose.sy)), `${clip} ${step}`).toBeLessThan(1e-9);
+        expect(Math.abs(topY - (fy + pose.dy + Math.cos(radians) * height * pose.sy)), `${clip} ${step}`).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  test("a chibi speaks according to its mood and to what happens, in short phrases that fit the bubble, never the same twice running", () => {
+    const moods: readonly SlimeMood[] = ["idle", "working", "thinking", "needs_approval", "error", "standby", "listening"];
+    for (const mood of moods) expect(avatarOccasionOf(mood) as string, mood).toBe(mood);
+    // The assistant is the one speaking: the chibi keeps quiet.
+    expect(avatarOccasionOf("speaking")).toBeNull();
+    expect(avatarOccasionOfEvent("work")).toBe("working");
+    expect(avatarOccasionOfEvent("done")).toBe("done");
+    expect(avatarOccasionOfEvent("failed")).toBe("error");
+    expect(avatarOccasionOfEvent("approval")).toBe("needs_approval");
+    expect(avatarOccasionOfEvent("listening")).toBe("listening");
+    for (const lang of ["fr", "en"] as const) {
+      for (const occasion of Object.keys(AVATAR_PHRASES) as AvatarOccasion[]) {
+        const pool = AVATAR_PHRASES[occasion][lang];
+        expect(pool.length, `${occasion} ${lang}`).toBeGreaterThanOrEqual(5);
+        expect(new Set(pool).size, `${occasion} ${lang}`).toBe(pool.length);
+        for (const phrase of pool) {
+          // Short enough for two lines of the bubble, in plain text: no dash, no emoji, no figure nor name.
+          expect(phrase.length, `${occasion} ${lang} ${phrase}`).toBeLessThanOrEqual(40);
+          expect(phrase, phrase).not.toContain(EM_DASH);
+          expect(phrase, phrase).not.toMatch(/\d/);
+          expect(phrase, phrase).not.toMatch(/\p{Extended_Pictographic}/u);
+          expect(phrase.trim(), phrase).toBe(phrase);
+        }
+        // Every phrase comes with the first pick, and never the one just said.
+        const drawn = new Set(pool.map((_, index) => avatarPhrase(occasion, lang, null, () => (index + 0.5) / pool.length)));
+        expect(drawn.size, `${occasion} ${lang}`).toBe(pool.length);
+        expect(avatarPhrase(occasion, lang, pool[0]!, () => 0), `${occasion} ${lang}`).not.toBe(pool[0]);
+        expect(avatarPhraseAt(occasion, lang, pool.length + 2), `${occasion} ${lang}`).toBe(pool[0]);
+      }
+      // Two languages as long as the other: what one says, the other can say.
+      for (const occasion of Object.keys(AVATAR_PHRASES) as AvatarOccasion[]) {
+        expect(AVATAR_PHRASES[occasion].en.length, `${occasion} ${lang}`).toBe(AVATAR_PHRASES[occasion].fr.length);
+      }
+    }
+    // The phrase of a tick comes from the tick alone, and no tick repeats the tick before.
+    for (const lang of ["fr", "en"] as const) {
+      for (const occasion of Object.keys(AVATAR_PHRASES) as AvatarOccasion[]) {
+        let previous: string | null = null;
+        const seen = new Set<string>();
+        for (let tick = 0; tick < 200; tick += 1) {
+          const phrase = avatarPhraseOfTick(occasion, lang, tick);
+          expect(AVATAR_PHRASES[occasion][lang], `${occasion} ${lang}`).toContain(phrase);
+          expect(phrase, `${occasion} ${lang} ${tick}`).not.toBe(previous);
+          expect(avatarPhraseOfTick(occasion, lang, tick)).toBe(phrase);
+          previous = phrase;
+          seen.add(phrase);
+        }
+        expect([...seen].sort(), `${occasion} ${lang}`).toEqual([...AVATAR_PHRASES[occasion][lang]].sort());
+      }
+    }
+  });
+
+  test("a phrase comes every 26 to 56 seconds, lasts long enough to be read, and in standby only every fourth call", () => {
+    expect(AVATAR_SAY_SOONEST).toBeGreaterThan(AVATAR_SAY_MOST);
+    expect(AVATAR_SAY_SOONEST + AVATAR_SAY_SPREAD).toBeLessThanOrEqual(60);
+    expect(AVATAR_SAY_EVENT_LEAST).toBeGreaterThan(AVATAR_SAY_MOST - AVATAR_SAY_LEAST);
+    expect(AVATAR_SAY_SLEEP_EVERY).toBe(4);
+    for (const lang of ["fr", "en"] as const) {
+      for (const pool of Object.values(AVATAR_PHRASES)) {
+        for (const phrase of [...pool.fr, ...pool.en]) {
+          const seconds = avatarSaySeconds(phrase);
+          expect(seconds, phrase).toBeGreaterThanOrEqual(AVATAR_SAY_LEAST);
+          expect(seconds, phrase).toBeLessThanOrEqual(AVATAR_SAY_MOST);
+          // A phrase reads at 55 ms a character from a base of 1.6 s, inside those two bounds.
+          expect(seconds, phrase).toBe(Math.min(AVATAR_SAY_MOST, Math.max(AVATAR_SAY_LEAST, 1.6 + 0.055 * phrase.length)));
+          expect(avatarSaySeconds(phrase), phrase).toBe(seconds);
+        }
+      }
+    }
+    expect(avatarSaySeconds("")).toBe(AVATAR_SAY_LEAST);
+    expect(avatarSaySeconds("x".repeat(400))).toBe(AVATAR_SAY_MOST);
+    expect(AVATAR_PHRASE_LONGEST).toBe(Math.max(...Object.values(AVATAR_PHRASES).flatMap((pool) => [...pool.fr, ...pool.en].map((phrase) => phrase.length))));
+    expect(AVATAR_PHRASE_LONGEST).toBeLessThanOrEqual(40);
   });
 
   test("each chibi and each clip is named in the two languages of the interface, in plain words", () => {

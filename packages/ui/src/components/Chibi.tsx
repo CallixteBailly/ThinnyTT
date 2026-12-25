@@ -13,13 +13,21 @@ import {
   AVATAR_BLINK_SECONDS,
   AVATAR_MARK,
   AVATAR_REST_POSE,
+  AVATAR_SAY_EVENT_LEAST,
+  AVATAR_SAY_SLEEP_EVERY,
+  AVATAR_SHEET_FOOT,
   avatarClipSeconds,
   avatarEventBetween,
-  avatarIdleClip,
+  avatarFidgetClip,
   avatarMarkAnchor,
   avatarMarkFrame,
   avatarMarkOf,
+  avatarOccasionOf,
+  avatarOccasionOfEvent,
+  avatarPhrase,
+  avatarPhraseOfTick,
   avatarPoseHidesFace,
+  avatarSaySeconds,
   avatarSheet,
   avatarSheetCellRect,
   avatarSheetForClip,
@@ -32,6 +40,7 @@ import {
   gesturePose,
   normalizeAvatarId,
   type AvatarCounts,
+  type AvatarEvent,
   type AvatarId,
   type AvatarMark,
   type AvatarMarkFrame,
@@ -52,6 +61,7 @@ import {
   type ChibiPaths,
 } from "../chibiArt";
 import { useChibiLife } from "../chibiLife";
+import { useLang } from "../i18n";
 import { prefersReducedMotion } from "../motion";
 import { chibiMoodClass } from "../chibiMood";
 
@@ -94,8 +104,6 @@ export function chibiCountsOf(mood: SlimeMood, listening = false): AvatarCounts 
     activeSessions: [],
   };
 }
-
-const restMood = (mood: SlimeMood): boolean => mood === "idle" || mood === "standby";
 
 const LINE = { fill: "none", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
@@ -344,9 +352,14 @@ const DrawnFigure: React.FC<{
   );
 };
 
+/** Whether a pose stands a body otherwise than at rest: moved, scaled or turned. */
+const stood = (pose: { dx: number; dy: number; sx: number; sy: number; rotate: number }): boolean =>
+  pose.dx !== 0 || pose.dy !== 0 || pose.sx !== 1 || pose.sy !== 1 || pose.rotate !== 0;
+
 /**
  * A chibi drawn from images: a frame of its sheet, recoloured in the tones of the mood as the shell
- * recolours it. It stands outside the group the page turns over, where an image lies upright.
+ * recolours it, stood in a pose when a gesture of its body plays over it. It stands outside the
+ * group the page turns over, where an image lies upright.
  */
 const SheetFigure: React.FC<{
   id: AvatarId;
@@ -356,7 +369,8 @@ const SheetFigure: React.FC<{
   mood: SlimeMood;
   listening: boolean;
   ids: string;
-}> = ({ id, sheet, frame, scale, mood, listening, ids }) => {
+  pose: AvatarPose;
+}> = ({ id, sheet, frame, scale, mood, listening, ids, pose }) => {
   const entry = avatarSheet(id, sheet);
   const [cellWidth, cellHeight] = entry.cell;
   const rows = Math.ceil(entry.frames / entry.perRow);
@@ -370,8 +384,16 @@ const SheetFigure: React.FC<{
   const theme = globalThis.document?.documentElement.getAttribute("data-theme") ?? "";
   const tables = useMemo(() => tritoneTables(signalLuminance(token)), [token, theme]);
   const filterId = `${ids}-tint`;
+  // The pose stands the sheet about its foot, as the shell does (ThinnyChibiSheetStand), read here in the
+  // coordinates of the page, where y grows downwards: a lean, a stretch, a turn, a bounce over the sheet of the mood.
+  // The foot of the character in the coordinates of the page, where y grows downwards.
+  const footX = AVATAR_SHEET_FOOT[0];
+  const footY = 128 - AVATAR_SHEET_FOOT[1];
+  const stand = stood(pose)
+    ? `translate(${n(footX + pose.dx)} ${n(footY - pose.dy)}) rotate(${n(-pose.rotate)}) scale(${n(pose.sx)} ${n(pose.sy)}) translate(${n(-footX)} ${n(-footY)})`
+    : undefined;
   return (
-    <g>
+    <g transform={stand}>
       {/* Three layers weighed by the light of each pixel: the ink, the tone, the ivory. The colours are the tokens of the console. */}
       <filter
         id={filterId}
@@ -431,6 +453,105 @@ const SheetFigure: React.FC<{
 
 const IVORY = "var(--slime-ivory)";
 const INK = "var(--slime-ink)";
+
+/** The bubble of a phrase: 12 pixels of text, ivory closed by ink as the marks are, a tail that points at the head. Every number is in pixels of the page; beside the figure, the tail stands at `besideAt` pixels under the top of its frame. */
+const SPEECH = { font: 12, lineHeight: 15, base: 12.2, padX: 10, padY: 6, radius: 8, tail: 6, tailHalf: 5, most: 150, gap: 2, besideAt: 14 } as const;
+
+/** The width a character takes at 12 pixels of the type of the console, as a share of an em: an estimate, wide on purpose so that the bubble is never tight. */
+const speechEm = (char: string): number => {
+  if (char === " ") return 0.27;
+  if ("iljtfrI.,;:'’!|()-".includes(char)) return 0.3;
+  if ("mwMW".includes(char)) return 0.88;
+  if ("ABCDEFGHKNPQRSTUVXYZ0123456789?&".includes(char)) return 0.66;
+  return 0.56;
+};
+
+const speechWidth = (text: string): number => [...text].reduce((width, char) => width + speechEm(char), 0) * SPEECH.font;
+
+/** The lines of a phrase in its bubble: a phrase is short, so it holds on two lines, cut at a space. */
+export function speechLines(text: string): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const tried = line ? `${line} ${word}` : word;
+    if (line && speechWidth(tried) > SPEECH.most) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = tried;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** A rounded rectangle in the coordinates of the page, where y grows downwards. */
+const speechBody = (x: number, y: number, width: number, height: number, radius: number): string => {
+  const r = Math.min(radius, width / 2, height / 2);
+  return (
+    `M${n(x + r)} ${n(y)}H${n(x + width - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x + width)} ${n(y + r)}` +
+    `V${n(y + height - r)}A${n(r)} ${n(r)} 0 0 1 ${n(x + width - r)} ${n(y + height)}` +
+    `H${n(x + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x)} ${n(y + height - r)}V${n(y + r)}A${n(r)} ${n(r)} 0 0 1 ${n(x + r)} ${n(y)}Z`
+  );
+};
+
+/** Where a chibi says its phrase: over its head, or beside it (to its right) where the top of the window leaves no room above. */
+export type SpeechSide = "above" | "beside";
+
+/**
+ * The bubble of a phrase, centred on the chibi: over the frame of the figure, or beside it. It is
+ * drawn in the square of the figure but outside the frame the console draws around it
+ * (CHIBI_VIEW), which lets its overflow show, so nothing of the page is moved to make room. It is
+ * the bubble of the shell (ThinnyChibiSpeech.m), in units of the figure: a pixel of the page is
+ * CHIBI_VIEW.width / size of them.
+ */
+export const Speech: React.FC<{ text: string; size: number; leaving?: boolean; side?: SpeechSide }> = ({
+  text,
+  size,
+  leaving = false,
+  side = "above",
+}) => {
+  const lines = speechLines(text);
+  const unit = CHIBI_VIEW.width / size;
+  // Every measure is taken in pixels of the page, from the corner of the frame, then carried to the figure.
+  const at = (x: number, y: number): readonly [number, number] => [CHIBI_VIEW.x + x * unit, CHIBI_VIEW.y + y * unit];
+  const path = (points: readonly (readonly [number, number])[], close: boolean): string =>
+    points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${n(x)} ${n(y)}`).join("") + (close ? "Z" : "");
+  const width = Math.max(...lines.map(speechWidth)) + 2 * SPEECH.padX;
+  const height = lines.length * SPEECH.lineHeight + 2 * SPEECH.padY;
+  const beside = side === "beside";
+  // The figure stands on the middle of its square (64), which the frame around it does not share.
+  const centre = (64 - CHIBI_VIEW.x) / unit;
+  // The tail reaches six pixels from the tip to the outer edge of the outline of the body: `reach`
+  // from the tip to the middle of that outline. The tail is rooted across the outline (its fill
+  // spans it) and the outline is drawn first: nothing crosses its root.
+  const reach = SPEECH.tail + 0.5;
+  const tip = beside ? at(size + SPEECH.gap, SPEECH.besideAt) : at(centre, -SPEECH.gap);
+  const left = beside ? size + SPEECH.gap + reach : centre - width / 2;
+  const top = beside ? SPEECH.besideAt - height / 2 : -SPEECH.gap - reach - height;
+  const bottom = top + height;
+  const rootA = beside ? at(left + 0.5, SPEECH.besideAt - SPEECH.tailHalf) : at(centre - SPEECH.tailHalf, bottom - 0.5);
+  const rootB = beside ? at(left + 0.5, SPEECH.besideAt + SPEECH.tailHalf) : at(centre + SPEECH.tailHalf, bottom - 0.5);
+  const corner = at(left, top);
+  const body = speechBody(corner[0], corner[1], width * unit, height * unit, SPEECH.radius * unit);
+  const textX = beside ? at(left + SPEECH.padX, 0)[0] : at(centre, 0)[0];
+  const textY = (index: number): number => at(0, top + SPEECH.padY + SPEECH.base + index * SPEECH.lineHeight)[1];
+  return (
+    <g className={`chibi-speech${leaving ? " is-leaving" : ""}`} data-chibi-speech={text}>
+      <path d={body} fill={IVORY} />
+      <path d={body} fill="none" stroke={INK} strokeWidth={n(unit)} />
+      <path d={path([rootA, tip, rootB], true)} fill={IVORY} />
+      <path d={path([rootA, tip, rootB], false)} fill="none" stroke={INK} strokeWidth={n(unit)} strokeLinejoin="round" />
+      <text x={n(textX)} fill={INK} fontSize={n(SPEECH.font * unit)} fontWeight={500} textAnchor={beside ? "start" : "middle"}>
+        {lines.map((line, index) => (
+          <tspan key={line} x={n(textX)} y={n(textY(index))}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+    </g>
+  );
+};
 
 /** A point of the bubble, at an angle in degrees counted from its centre, y up. */
 const onBubble = (x: number, y: number, degrees: number): [number, number] => {
@@ -547,6 +668,11 @@ export interface ChibiProps {
    * assistant, the welcome). Off for a chibi that only fills an empty state.
    */
   live?: boolean;
+  /**
+   * Where its phrase is said: over its head, or beside it for a chibi set under the top of the
+   * window, where nothing has room above.
+   */
+  sayWhere?: SpeechSide;
   /** Plays this clip when `play` changes, and nothing on its own: the preview of the settings. */
   clip?: string | null;
   play?: number;
@@ -580,11 +706,11 @@ const REST_FRAME: ChibiFrame = { pose: AVATAR_REST_POSE, phase: 0, breathe: 0, s
  * What a chibi shows at a moment. A chibi drawn from images plays the sheet of its mood from the
  * moment the mood began (`since`, on the clock of `now`), looping, playing again or holding its
  * last frame as its state says, and taking the size of that sheet from `from`, the size shown
- * just before; while a clip plays, it shows the clip, its sheet taking its size the same way. A
- * chibi drawn in code shows the frame of its clip, the breath of a body that works, and still
- * otherwise. Under Reduce Motion nothing moves: the first frame of rest, the last of the end in
- * standby, the marks whole. A function of the moment, so a test and a sheet of samples can read
- * any frame.
+ * just before; while a clip plays, it shows the clip, its sheet taking its size the same way, or,
+ * for a gesture of its body, its sheet of the mood stood in the pose of the gesture. A chibi drawn
+ * in code shows the frame of its clip, the breath of a body that works, and still otherwise. Under
+ * Reduce Motion nothing moves: the first frame of rest, the last of the end in standby, the marks
+ * whole. A function of the moment, so a test and a sheet of samples can read any frame.
  */
 export function chibiFrameOf(id: AvatarId, mood: SlimeMood, playing: Playing | null, now: number, reduced: boolean, since = now, from?: number): ChibiFrame {
   const spec = avatarSpec(id);
@@ -596,7 +722,9 @@ export function chibiFrameOf(id: AvatarId, mood: SlimeMood, playing: Playing | n
     const elapsed = (now - playing.startedAt) / 1000;
     if (elapsed < seconds) {
       if (!spec.sheets) return { ...REST_FRAME, phase, pose: gesturePose(playing.clip, elapsed) };
-      const sheet = avatarSheetForClip(id, playing.clip) || avatarSheetRole(id, "rest");
+      const sheet = avatarSheetForClip(id, playing.clip);
+      // A gesture of its body plays over the sheet of its mood: that sheet goes on playing under the pose.
+      if (!sheet) return { ...chibiFrameOf(id, mood, null, now, reduced, since, from), pose: gesturePose(playing.clip, elapsed) };
       return { ...REST_FRAME, phase, sheet, scale: avatarSheetScaleAt(id, sheet, elapsed, from), frame: avatarSheetFrame(id, sheet, elapsed, false) };
     }
   }
@@ -627,6 +755,8 @@ export const clipLeadsMood = (id: AvatarId, clip: string, mood: SlimeMood): bool
 
 /** What tells two frames of a chibi drawn from images apart: the page is not drawn again while it holds. */
 const frameKey = (frame: ChibiFrame): string => {
+  // A gesture of the body moves the sheet at every frame: nothing holds then.
+  if (stood(frame.pose)) return `pose|${[frame.pose.dx, frame.pose.dy, frame.pose.sx, frame.pose.sy, frame.pose.rotate].map(n).join(",")}`;
   if (frame.mark === "none") return `${frame.sheet}|${frame.frame}|${n(frame.scale ?? 0)}`;
   const mark = avatarMarkFrame(frame.mark, frame.markAt);
   return [
@@ -655,6 +785,12 @@ export interface ChibiStillProps {
   label?: string;
   /** The clip being shown, told to what reads the page. */
   clip?: string | null;
+  /** The phrase being said, over the head of the figure or beside it; none while it keeps quiet. */
+  say?: string | null;
+  /** The phrase is on its way out: it fades and leaves. */
+  sayLeaving?: boolean;
+  /** Over the head of the figure, or beside it. */
+  saySide?: SpeechSide;
 }
 
 /** A chibi for one frame, given in advance: what Chibi draws once it knows what to show. */
@@ -668,6 +804,9 @@ export const ChibiStill: React.FC<ChibiStillProps> = ({
   className,
   label,
   clip,
+  say = null,
+  sayLeaving = false,
+  saySide = "above",
 }) => {
   const id = normalizeAvatarId(avatar);
   // The clips of the drawing and the filter of a sheet are its own: two chibis in a page never share one.
@@ -676,7 +815,7 @@ export const ChibiStill: React.FC<ChibiStillProps> = ({
   const paths = avatarSpec(id).sheets ? null : chibiPaths(id, frame.breathe, frame.pose.sway);
   return (
     <svg
-      className={`chibi ${chibiMoodClass(mood, listening)}${className ? ` ${className}` : ""}`}
+      className={`chibi ${chibiMoodClass(mood, listening)}${say ? " is-speaking" : ""}${className ? ` ${className}` : ""}`}
       data-chibi={id}
       data-clip={clip ?? undefined}
       viewBox={`${CHIBI_VIEW.x} ${CHIBI_VIEW.y} ${CHIBI_VIEW.width} ${CHIBI_VIEW.height}`}
@@ -693,12 +832,14 @@ export const ChibiStill: React.FC<ChibiStillProps> = ({
           <DrawnFigure paths={paths} paint={paint} pose={frame.pose} mood={mood} blink={blink} phase={frame.phase} hears={listening} ids={ids} />
         </g>
       ) : (
-        <SheetFigure id={id} sheet={frame.sheet} frame={frame.frame} scale={frame.scale} mood={mood} listening={listening} ids={ids} />
+        <SheetFigure id={id} sheet={frame.sheet} frame={frame.frame} scale={frame.scale} mood={mood} listening={listening} ids={ids} pose={frame.pose} />
       )}
       {/* Over the figure, in the turned-over square: what says its state when its face cannot. */}
       <g transform="translate(0 128) scale(1 -1)">
         <Mark mark={frame.mark} frame={avatarMarkFrame(frame.mark, frame.markAt)} anchor={avatarMarkAnchor(id)} />
       </g>
+      {/* Over its head or beside it, outside the frame: what it says. */}
+      {say ? <Speech text={say} size={size} leaving={sayLeaving} side={saySide} /> : null}
     </svg>
   );
 };
@@ -708,9 +849,10 @@ const nowMs = (): number => globalThis.window?.performance.now() ?? 0;
 /**
  * The chibi in the window: the character the owner chose, wearing the tone of its mood and the
  * face that goes with it, as the chibi of the desktop (SlimeCanvasView). A live chibi answers
- * what happens around it with a clip, blinks, and plays a clip of its own from time to time at
- * rest, on the clock of every chibi of the console. Each clip is a line of moves of 200 ms at the
- * most that starts and ends at rest. Under Reduce Motion nothing moves.
+ * what happens around it with a clip and a phrase, blinks, plays a gesture of its own from time
+ * to time at rest, at work or in thought, and says a phrase of its own in a bubble over its head,
+ * on the clock of every chibi of the console. Each clip is a line of moves of 200 ms at the most
+ * that starts and ends at rest. Under Reduce Motion nothing moves; a phrase still comes.
  */
 export const Chibi: React.FC<ChibiProps> = ({
   mood,
@@ -720,6 +862,7 @@ export const Chibi: React.FC<ChibiProps> = ({
   className,
   label,
   live = false,
+  sayWhere = "above",
   clip,
   play = 0,
   onClipEnd,
@@ -734,6 +877,7 @@ export const Chibi: React.FC<ChibiProps> = ({
       className={className}
       label={label}
       live={live}
+      sayWhere={sayWhere}
       clip={clip}
       play={play}
       onClipEnd={onClipEnd}
@@ -749,6 +893,7 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
   className,
   label,
   live = false,
+  sayWhere = "above",
   clip,
   play = 0,
   onClipEnd,
@@ -760,15 +905,23 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
   const controlled = clip !== undefined;
   const lives = live && !controlled;
   const life = useChibiLife(lives || controlled);
+  const lang = useLang();
   const [now, setNow] = useState(nowMs);
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [blinkAt, setBlinkAt] = useState<number | null>(null);
+  // The phrase being said, when it began, and whether it is on its way out.
+  const [saying, setSaying] = useState<{ text: string; at: number } | null>(null);
+  const [sayLeaving, setSayLeaving] = useState(false);
   const before = useRef<{ mood: SlimeMood; listening: boolean; avatar: AvatarId } | null>(null);
   const playingRef = useRef<Playing | null>(null);
   playingRef.current = playing;
   const lastIdle = useRef<string | null>(null);
   const seenIdle = useRef<number | null>(null);
   const seenBlink = useRef<number | null>(null);
+  // The calls of the clock of the phrases already heard: a chibi shown late does not speak on appearing.
+  const seenSay = useRef<number>(life.sayTick);
+  const lastSaid = useRef<string | null>(null);
+  const lastEventSay = useRef<number>(Number.NEGATIVE_INFINITY);
   // The callbacks are read through a ref: a new function from the parent never plays a clip again.
   const ended = useRef(onClipEnd);
   ended.current = onClipEnd;
@@ -784,31 +937,75 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
     setPlaying({ clip, startedAt: nowMs() });
   }, [play, controlled, clip, reduced]);
 
-  // What happened around it: work that starts or ends, a failure, a decision asked of the owner, the microphone that opens.
+  // What happened around it: work that starts or ends, a failure, a decision asked of the owner, the microphone
+  // that opens. It answers with a clip, and says what happened: two phrases that answer an event are never nearer
+  // than AVATAR_SAY_EVENT_LEAST, so that many sessions do not make a chatterbox. As the shell does (reactTo).
   useEffect(() => {
     const previous = before.current;
     before.current = { mood, listening, avatar: id };
-    if (!lives || reduced || !previous) return;
+    if (!lives || !previous) return;
     let asked: string | null = null;
-    if (listening && !previous.listening) asked = spec.events.listening;
-    else if (previous.avatar !== id) asked = spec.clips.includes("turn") ? "turn" : spec.clips.includes("rest") ? "rest" : null;
-    else {
-      const event = avatarEventBetween(chibiCountsOf(previous.mood, previous.listening), chibiCountsOf(mood, listening));
+    let event: AvatarEvent | null = null;
+    if (listening && !previous.listening) {
+      asked = spec.events.listening;
+      event = "listening";
+    } else if (previous.avatar !== id) {
+      asked = spec.clips.includes("turn") ? "turn" : spec.clips.includes("rest") ? "rest" : null;
+    } else {
+      event = avatarEventBetween(chibiCountsOf(previous.mood, previous.listening), chibiCountsOf(mood, listening));
       if (event) asked = spec.events[event];
     }
-    if (asked) setPlaying({ clip: asked, startedAt: nowMs() });
-  }, [mood, listening, id, lives, reduced, spec]);
+    if (asked && !reduced) setPlaying({ clip: asked, startedAt: nowMs() });
+    const at = nowMs();
+    if (event && at - lastEventSay.current >= AVATAR_SAY_EVENT_LEAST * 1000) {
+      lastEventSay.current = at;
+      const text = avatarPhrase(avatarOccasionOfEvent(event), lang, lastSaid.current);
+      lastSaid.current = text;
+      setSayLeaving(false);
+      setSaying({ text, at });
+    }
+  }, [mood, listening, id, lives, reduced, spec, lang]);
 
-  // Left at rest, it plays a clip of its own when the clock of the console calls for one.
+  // Left alone, at rest, at work or in thought, it plays a gesture of its own when the clock of the console calls
+  // for one: every one of its gestures at rest; while it works or thinks, those that are no sheet.
   useEffect(() => {
     if (!lives || life.idleAt === null || seenIdle.current === life.idleAt) return;
     seenIdle.current = life.idleAt;
-    if (reduced || playingRef.current !== null || !restMood(mood) || listening) return;
-    const idle = avatarIdleClip(id, lastIdle.current);
+    if (reduced || playingRef.current !== null || listening) return;
+    const idle = avatarFidgetClip(id, mood, lastIdle.current);
     if (!idle) return;
     lastIdle.current = idle;
     setPlaying({ clip: idle, startedAt: life.idleAt });
   }, [life, mood, listening, id, reduced, lives]);
+
+  // It says a phrase of its own when the clock of the console calls for one, in the mood it is in: the same phrase
+  // in every place it is shown, never the same twice running, and in standby on every fourth call only.
+  useEffect(() => {
+    if (!lives || life.sayAt === null || seenSay.current === life.sayTick) return;
+    seenSay.current = life.sayTick;
+    const occasion = avatarOccasionOf(mood);
+    if (!occasion || (mood === "standby" && life.sayTick % AVATAR_SAY_SLEEP_EVERY !== 0)) return;
+    const text = avatarPhraseOfTick(occasion, lang, life.sayTick);
+    lastSaid.current = text;
+    setSayLeaving(false);
+    setSaying({ text, at: life.sayAt });
+  }, [life, mood, lang, lives]);
+
+  // The phrase leaves when it is said: it fades over its last 150 ms, then is gone.
+  const saySeconds = saying ? avatarSaySeconds(saying.text) : 0;
+  useEffect(() => {
+    if (!saying) return;
+    const view = globalThis.window;
+    if (!view) return;
+    const fade = reduced ? 0 : 150;
+    const left = saying.at + saySeconds * 1000 - nowMs();
+    const go = view.setTimeout(() => setSaying(null), Math.max(0, left));
+    const leave = fade > 0 ? view.setTimeout(() => setSayLeaving(true), Math.max(0, left - fade)) : 0;
+    return () => {
+      view.clearTimeout(go);
+      view.clearTimeout(leave);
+    };
+  }, [saying, saySeconds, reduced]);
 
   // The eyes close and open again with every chibi of the console.
   useEffect(() => {
@@ -895,6 +1092,9 @@ const ChibiDrawing: React.FC<Omit<ChibiProps, "avatar"> & { id: AvatarId }> = ({
       className={className}
       label={label}
       clip={clipRunning ? playing?.clip : null}
+      say={saying?.text ?? null}
+      sayLeaving={sayLeaving}
+      saySide={sayWhere}
     />
   );
 };

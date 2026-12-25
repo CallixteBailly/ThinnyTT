@@ -5,11 +5,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AVATARS,
+  AVATAR_PHRASES,
+  AVATAR_REST_POSE,
   AVATAR_SHEET_FOOT,
   DEFAULT_SETTINGS,
   avatarClipName,
   avatarClipSeconds,
   avatarEventBetween,
+  avatarFidgetClips,
   avatarIdleClip,
   avatarMarkAnchor,
   avatarMarkFrame,
@@ -18,6 +21,7 @@ import {
   avatarSheets,
   avatarSheet,
   avatarSheetCellRect,
+  avatarSheetForClip,
   avatarSheetFrame,
   avatarSheetRole,
   avatarSpec,
@@ -26,7 +30,7 @@ import {
   type SlimeMood,
   type ThinnySettings,
 } from "@thinnytt/shared";
-import { Chibi, AvatarProvider, ChibiStill, chibiCountsOf, chibiFrameOf, chibiSheetHref, clipLeadsMood } from "../src/components/Chibi";
+import { Chibi, AvatarProvider, ChibiStill, chibiCountsOf, chibiFrameOf, chibiSheetHref, clipLeadsMood, speechLines } from "../src/components/Chibi";
 import { CHIBI_VIEW, chibiPaint, chibiPaths, poseTransform, tritoneTables } from "../src/chibiArt";
 import { readChibiLife, subscribeChibiLife } from "../src/chibiLife";
 import { chibiMoodClass } from "../src/chibiMood";
@@ -769,9 +773,158 @@ describe("The clock of the chibis", () => {
   test("stands still where there is no page: nothing is scheduled, and nothing is said", () => {
     const seen: number[] = [];
     const leave = subscribeChibiLife(() => seen.push(1));
-    expect(readChibiLife()).toEqual({ blinkAt: null, idleAt: null });
+    expect(readChibiLife()).toEqual({ blinkAt: null, idleAt: null, sayAt: null, sayTick: 0 });
     expect(seen).toEqual([]);
     leave();
+  });
+});
+
+describe("The life of a chibi drawn from images", () => {
+  /** A measure as the page writes it: rounded to its hundredth. */
+  const n = (value: number): string => String(Math.round(value * 100) / 100);
+
+  test("a gesture of its body stands the sheet of its mood in a pose, and that sheet goes on playing under it", () => {
+    for (const avatar of AVATARS.filter((entry) => entry.sheets)) {
+      for (const mood of ["idle", "working", "thinking"] as const) {
+        // Without the gesture: the sheet of the mood from the moment it began.
+        const plain = chibiFrameOf(avatar.id, mood, null, 900, false, 0);
+        for (const clip of ["wiggle", "peek", "stretch", "turn", "bounce"]) {
+          const frame = chibiFrameOf(avatar.id, mood, { clip, startedAt: 200 }, 900, false, 0);
+          // The sheet, its frame and its size are those of the mood, untouched: the clock of the mood did not restart.
+          expect([frame.sheet, frame.frame, frame.scale, frame.mark, frame.markAt], `${avatar.id} ${mood} ${clip}`).toEqual([plain.sheet, plain.frame, plain.scale, plain.mark, plain.markAt]);
+          expect(frame.pose, `${avatar.id} ${mood} ${clip}`).toEqual(gesturePose(clip, 0.7));
+          expect(avatarClipSeconds(avatar.id, clip)).toBe(avatarClipSeconds("slime", clip));
+        }
+        // A clip of a sheet replaces the sheet of the mood, stood as it is: no pose comes with a sheet.
+        const walk = avatarSheetRole(avatar.id, "move");
+        expect(chibiFrameOf(avatar.id, mood, { clip: "hop", startedAt: 700 }, 900, false, 0)).toMatchObject({ sheet: walk, pose: AVATAR_REST_POSE });
+        // After the gesture, the mood again, exactly as if nothing had come.
+        expect(chibiFrameOf(avatar.id, mood, { clip: "wiggle", startedAt: 0 }, 5000, false, 0)).toEqual(chibiFrameOf(avatar.id, mood, null, 5000, false, 0));
+      }
+      // Outside the three moods that last, nothing is played: the decision is read before anything is drawn.
+      for (const mood of ["error", "needs_approval", "standby", "listening", "speaking"] as const) {
+        expect(avatarFidgetClips(avatar.id, mood)).toEqual([]);
+      }
+    }
+  });
+
+  test("the pose of a gesture is written around the foot of the figure, the body turned the other way round from the square of the shell", () => {
+    const footX = AVATAR_SHEET_FOOT[0];
+    // The foot of the figure in the coordinates of the page, where y grows downwards.
+    const footY = 128 - AVATAR_SHEET_FOOT[1];
+    const stood = (avatar: string, clip: string, at: number): string =>
+      renderToStaticMarkup(createElement(ChibiStill, { avatar: avatar as AvatarId, mood: "working", frame: chibiFrameOf(avatar as AvatarId, "working", { clip, startedAt: 0 }, at, false, 0) }));
+    // The lean of a wiggle, 128 ms in: turned by the angle of the pose, negated because the page counts y downwards.
+    const lean = gesturePose("wiggle", 0.128);
+    expect(lean.rotate).toBeLessThan(0);
+    expect(stood("sprout", "wiggle", 128)).toContain(`transform="translate(${n(footX + lean.dx)} ${n(footY - lean.dy)}) rotate(${n(-lean.rotate)}) scale(${n(lean.sx)} ${n(lean.sy)}) translate(${n(-footX)} ${n(-footY)})"`);
+    // The crouch of a bounce, 76.8 ms in: the body low, wide and lifted.
+    const low = gesturePose("bounce", 0.0768);
+    expect(low.dy).toBe(0);
+    expect(low.sx).toBeGreaterThan(1);
+    expect(stood("pix-goblin", "bounce", 76.8)).toContain(`translate(${n(footX)} ${n(footY)}) rotate(0) scale(${n(low.sx)} ${n(low.sy)}) translate(${n(-footX)} ${n(-footY)})`);
+    // A sheet of a clip, and the rest after a gesture: the sheet stands as it is, no transform on its group.
+    expect(stood("sprout", "hop", 300)).toMatch(/<g><filter/);
+    expect(stood("sprout", "wiggle", 900)).toMatch(/<g><filter/);
+    expect(renderToStaticMarkup(createElement(ChibiStill, { avatar: "sprout", mood: "idle" }))).toMatch(/<g><filter/);
+  });
+
+  test("a phrase is said in a bubble over the head: ivory closed by ink, its tail pointing at the figure, two lines at the most", () => {
+    for (const lang of ["fr", "en"] as const) {
+      for (const pool of Object.values(AVATAR_PHRASES)) {
+        for (const text of pool[lang]) {
+          const lines = speechLines(text);
+          expect(lines.length, `${lang} ${text}`).toBeGreaterThanOrEqual(1);
+          expect(lines.length, `${lang} ${text}`).toBeLessThanOrEqual(2);
+          expect(lines.join(" "), text).toBe(text);
+          for (const size of [44, 48, 64]) {
+            // The page writes an apostrophe as an entity: both sides are read as plain text.
+            const plain = (props: Record<string, unknown>): string => drawn("slime", "idle", { ...props, size }).replaceAll("&#x27;", "'");
+            const html = plain({ say: text });
+            const start = html.lastIndexOf("<g ", html.indexOf('class="chibi-speech"'));
+            expect(start, text).toBeGreaterThan(-1);
+            const bubble = html.slice(start);
+            expect(bubble, text).toMatch(new RegExp(`^<g class="chibi-speech" data-chibi-speech="${text.replaceAll("?", "\\?")}">`));
+            // Ivory under ink, a hairline of ink around the body and the two sides of the tail, the words in ink.
+            const ivory = [...bubble.matchAll(/fill="var\(--slime-ivory\)"/g)].map((found) => found.index);
+            expect(ivory, text).toHaveLength(2);
+            expect(bubble.match(/stroke="var\(--slime-ink\)"/g), text).toHaveLength(2);
+            // The outline of the body is drawn before the tail, whose fill spans it: nothing crosses its root.
+            const outline = bubble.indexOf('stroke="var(--slime-ink)"');
+            expect(outline, text).toBeGreaterThan(ivory[0]!);
+            expect(outline, text).toBeLessThan(ivory[1]!);
+            expect(bubble, text).toContain(`fill="var(--slime-ink)" font-size="${n((12 * CHIBI_VIEW.width) / size)}" font-weight="500" text-anchor="middle"`);
+            expect(bubble.match(/<tspan x="64" y="/g), text).toHaveLength(lines.length);
+            for (const line of lines) expect(bubble, text).toContain(`>${line}</tspan>`);
+            // The whole bubble stands above the frame of the figure, which lets its overflow show: its tail stops
+            // two pixels short of the frame.
+            const unit = CHIBI_VIEW.width / size;
+            const drawing = bubble.slice(0, bubble.indexOf("<text"));
+            for (const [, , y] of drawing.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) {
+              expect(Number(y), `${text} ${size}`).toBeLessThanOrEqual(CHIBI_VIEW.y - 2 * unit);
+            }
+            expect(drawing, text).toContain(`L64 ${n(CHIBI_VIEW.y - 2 * unit)}`);
+            // The figure under it is the one it draws without a word, but for the mark of one that speaks.
+            const quiet = html.replace(" is-speaking", "");
+            const said = quiet.lastIndexOf("<g ", quiet.indexOf('class="chibi-speech"'));
+            expect(quiet.slice(0, said) + quiet.slice(quiet.indexOf("</g>", said) + 4), text).toBe(plain({}));
+          }
+        }
+      }
+    }
+    // A phrase on its way out is marked: the style fades it. A chibi that says nothing draws no bubble.
+    expect(drawn("slime", "idle", { say: "Oui ?", sayLeaving: true })).toContain('class="chibi-speech is-leaving"');
+    expect(drawn("sprout", "working")).not.toContain("chibi-speech");
+    expect(drawn("slime", "idle", { say: null })).not.toContain("chibi-speech");
+    // While it speaks, the figure stands over what follows it in the page: its bubble draws outside its box.
+    expect(drawn("slime", "idle", { say: "Oui ?" })).toMatch(/^<svg class="chibi [^"]*is-speaking"/);
+    expect(drawn("slime", "idle", { say: null })).not.toContain("is-speaking");
+  });
+
+  test("beside the figure, for a chibi set under the top of the window, the bubble holds in the height of its row", () => {
+    const long = "Ça ne s'est pas passé comme prévu.";
+    expect(speechLines(long)).toHaveLength(2);
+    for (const size of [44, 48]) {
+      const unit = CHIBI_VIEW.width / size;
+      const drawingOf = (text: string): string => {
+        const html = drawn("slime", "idle", { say: text, saySide: "beside", size }).replaceAll("&#x27;", "'");
+        const start = html.lastIndexOf("<g ", html.indexOf('class="chibi-speech"'));
+        return html.slice(start, html.indexOf("<text", start));
+      };
+      for (const text of ["Oui ?", long]) {
+        const drawing = drawingOf(text);
+        // Everything stands to the right of the frame, from two pixels of it.
+        for (const [, x, y] of drawing.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) {
+          expect(Number(x), `${text} ${size}`).toBeGreaterThanOrEqual(CHIBI_VIEW.x + CHIBI_VIEW.width + 2 * unit - 0.01);
+          // And within the height of the row of the brand (66 pixels), the figure 12 pixels under its top.
+          expect(Number(y), `${text} ${size}`).toBeGreaterThanOrEqual(CHIBI_VIEW.y - 12 * unit);
+          expect(Number(y), `${text} ${size}`).toBeLessThanOrEqual(CHIBI_VIEW.y + 54 * unit);
+        }
+        // The tip of the tail, at the height of the head.
+        expect(drawing, text).toContain(`L${n(CHIBI_VIEW.x + CHIBI_VIEW.width + 2 * unit)} ${n(CHIBI_VIEW.y + 14 * unit)}`);
+      }
+      // The words begin after the padding of the body, on its left.
+      const words = drawn("slime", "idle", { say: "Oui ?", saySide: "beside", size }).replaceAll("&#x27;", "'");
+      expect(words).toContain('text-anchor="start"');
+      expect(words).toContain(`<tspan x="${n(CHIBI_VIEW.x + CHIBI_VIEW.width + (2 + 6.5 + 10) * unit)}"`);
+    }
+  });
+
+  test("the bubble comes and goes in 150 ms by opacity alone, and a Mac asked for less movement shows it at once", () => {
+    const sheet = readFileSync(join(uiRoot, "src", "console.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // It takes no click of its own, and the figure that speaks stands over what follows it.
+    expect(sheet).toMatch(/\.chibi\.is-speaking\s*\{\s*position: relative;\s*z-index: 3;\s*\}/);
+    expect(sheet).toMatch(/\.chibi-speech\s*\{\s*pointer-events: none;\s*animation: chibi-speech-in 150ms ease-out;\s*\}/);
+    expect(sheet).toMatch(/\.chibi-speech\.is-leaving\s*\{\s*animation: chibi-speech-out 150ms ease-in forwards;\s*\}/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.chibi-speech,\s*\.chibi-speech\.is-leaving\s*\{\s*animation: none;\s*\}\s*\}/);
+    const moves = sheet.matchAll(/@keyframes (chibi-speech-(?:in|out))\s*\{([\s\S]*?)\n\}/g);
+    const names: string[] = [];
+    for (const [, name, body] of moves) {
+      names.push(name!);
+      expect(body, name).not.toMatch(/transform|margin|top|left|width|height|color/);
+      expect(body, name).toMatch(/opacity/);
+    }
+    expect(names.sort()).toEqual(["chibi-speech-in", "chibi-speech-out"]);
   });
 });
 
@@ -885,17 +1038,28 @@ describe("The gallery of the chibis on the page Apparence", () => {
       "Tourne",
       "Rebond",
     ]);
-    // The packs have the five clips of their sheets, named after them when they say more than a hop.
-    expect(clipButtons(render("en", { avatar: "sprout" }))).toEqual(["Rest", "Hop", "Leap", "Hurt", "Sleep"]);
-    expect(clipButtons(render("fr", { avatar: "mushroom" }))).toEqual(["Repos", "Trot", "Attaque", "Blessure", "Sommeil"]);
-    expect(clipButtons(render("fr", { avatar: "king" }))).toEqual(["Repos", "Bond", "Fente", "Tape", "Sommeil"]);
-    expect(clipButtons(render("fr", { avatar: "mech" }))).toEqual(["Repos", "Marche", "Tir", "Surchauffe", "Extinction"]);
-    expect(clipButtons(render("en", { avatar: "mech" }))).toEqual(["Rest", "March", "Shot", "Overheat", "Shutdown"]);
-    expect(clipButtons(render("fr", { avatar: "golem" }))).toEqual(["Repos", "Marche", "Attaque", "Blessure", "Sommeil"]);
+    // The packs have the five clips of their sheets, named after them when they say more than a hop, then the
+    // five gestures their body plays over the sheet of their mood.
+    const gestures = (lang: UiLang): string[] => (lang === "fr" ? ["Ondule", "Regarde autour", "S'étire", "Tourne", "Rebond"] : ["Wiggle", "Look around", "Stretch", "Turn", "Bounce"]);
+    // What follows the clips of the sheets of a pack: the flying eye has five clips of a sheet over four sheets.
+    const afterSheets = (lang: UiLang, avatar: AvatarId): string[] =>
+      clipButtons(render(lang, { avatar })).slice(avatarSpec(avatar).clips.filter((clip) => avatarSheetForClip(avatar, clip) !== "").length);
+    expect(clipButtons(render("en", { avatar: "sprout" }))).toEqual(["Rest", "Hop", "Leap", "Hurt", "Sleep", ...gestures("en")]);
+    expect(clipButtons(render("fr", { avatar: "mushroom" }))).toEqual(["Repos", "Trot", "Attaque", "Blessure", "Sommeil", ...gestures("fr")]);
+    expect(clipButtons(render("fr", { avatar: "king" }))).toEqual(["Repos", "Bond", "Fente", "Tape", "Sommeil", ...gestures("fr")]);
+    expect(clipButtons(render("fr", { avatar: "mech" }))).toEqual(["Repos", "Marche", "Tir", "Surchauffe", "Extinction", ...gestures("fr")]);
+    expect(clipButtons(render("en", { avatar: "mech" }))).toEqual(["Rest", "March", "Shot", "Overheat", "Shutdown", ...gestures("en")]);
+    expect(clipButtons(render("fr", { avatar: "golem" }))).toEqual(["Repos", "Marche", "Attaque", "Blessure", "Sommeil", ...gestures("fr")]);
     // The packs in pixel art: a run, a flight, a walk, an attack and a hit taken, named after their sheets.
-    expect(clipButtons(render("fr", { avatar: "pix-goblin" }))).toEqual(["Repos", "Course", "Attaque", "Coup reçu", "Sommeil"]);
-    expect(clipButtons(render("en", { avatar: "pix-eye" }))).toEqual(["Rest", "Flight", "Attack", "Take hit", "Sleep"]);
-    expect(clipButtons(render("fr", { avatar: "pix-skeleton" }))).toEqual(["Repos", "Marche", "Attaque", "Coup reçu", "Sommeil"]);
+    expect(clipButtons(render("fr", { avatar: "pix-goblin" }))).toEqual(["Repos", "Course", "Attaque", "Coup reçu", "Sommeil", ...gestures("fr")]);
+    expect(clipButtons(render("en", { avatar: "pix-eye" }))).toEqual(["Rest", "Flight", "Attack", "Take hit", "Sleep", ...gestures("en")]);
+    expect(clipButtons(render("fr", { avatar: "pix-skeleton" }))).toEqual(["Repos", "Marche", "Attaque", "Coup reçu", "Sommeil", ...gestures("fr")]);
+    // Every pack has the same gestures after its own clips, in every language.
+    for (const lang of ["fr", "en"] as const) {
+      for (const avatar of ["sprout", "mushroom", "king", "mech", "golem", "pix-goblin", "pix-mushroom", "pix-eye", "pix-skeleton"]) {
+        expect(afterSheets(lang, avatar), `${lang} ${avatar}`).toEqual(gestures(lang));
+      }
+    }
   });
 
   test("gives the chosen chibi a button a state, the eight of them in a known order, rest on by default", () => {
@@ -921,7 +1085,7 @@ describe("The gallery of the chibis on the page Apparence", () => {
   test("says what the setting does and credits the sprites of the nine packs", () => {
     const html = render();
     expect(html).toContain("Le personnage qui flotte sur le bureau et signe la fenêtre. Il se change aussi par un clic droit sur lui.");
-    expect(html).toContain("Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul à ce qui se passe.");
+    expect(html).toContain("Un état montre le chibi tel qu'il est alors, une animation joue ce geste ici. Sur le bureau, tout cela se joue seul : il bouge de temps en temps et dit une phrase dans une bulle, selon ce qui se passe.");
     expect(html).toContain(
       "Les sprites des cinq packs peints (Slime Pousse, Champignon, Slime Roi, Mécha, Golem) sont de SpriteCanvas (spritecanvas.com), ceux des quatre en pixel art (Gobelin, Champignon, Œil volant, Squelette) de LuizMelo (luizmelo.itch.io), sous licence CC0.",
     );
