@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rules of the backup before API 31: the file of DataStore that holds the sealed
+     token of the watch never travels. -->
+<full-backup-content>
+  <exclude domain="file" path="datastore/thinnytt.pocket.tokens.preferences_pb" />
+</full-backup-content>

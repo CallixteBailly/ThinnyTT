@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">ThinnyTT Poche</string>
+
+  <string name="pairing_title">Appairer cette montre</string>
+  <string name="pairing_address_label">Adresse du démon</string>
+  <string name="pairing_address_placeholder">https://home.example.net:47321</string>
+  <string name="pairing_code_label">Code à six chiffres</string>
+  <string name="pairing_name_label">Nom de cette montre</string>
+  <string name="pairing_connect">Appairer</string>
+  <string name="pairing_working">Appairage</string>
+
+  <string name="glance_title">Coup d\'œil</string>
+  <string name="glance_refresh">Relire</string>
+  <string name="glance_reading">Lecture</string>
+  <string name="glance_running_header">Sessions en cours</string>
+  <string name="glance_last_header">Dernier résultat</string>
+  <string name="glance_next_header">Prochaine tâche</string>
+  <string name="glance_no_last">Aucun résultat</string>
+  <string name="glance_no_next">Rien de prévu</string>
+
+  <string name="error_no_network">Aucun réseau sur cette montre</string>
+  <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
+  <string name="error_unreadable">La réponse du démon est illisible</string>
+  <string name="error_bad_address">L\'adresse doit être en https, ou en http sur cette machine seulement</string>
+  <string name="pairing_error_bad_code">Le code fait six chiffres</string>
+  <string name="pairing_error_refused">Le démon a refusé ce code. Demandez-en un autre.</string>
+  <string name="pairing_error_too_many">Trop d\'essais sur ce code. Demandez-en un autre.</string>
+  <string name="pairing_error_rejected">Le démon a répondu %1$d</string>
+  <string name="glance_error_refused">Le démon n\'accepte plus cette montre. Appairez de nouveau.</string>
+
+  <string name="tile_label">Coup d\'œil ThinnyTT</string>
+  <string name="tile_description">L\'état du démon d\'un coup d\'œil</string>
+  <string name="tile_not_paired">Aucun appareil appairé. Touchez pour appairer.</string>
+  <string name="tile_unreachable">Le démon est injoignable</string>
+  <string name="tile_refused">Appairez de nouveau cette montre</string>
+
+  <string name="complication_label">Comptes ThinnyTT</string>
+  <string name="complication_not_paired">Non appairé</string>
+  <string name="complication_unreachable">Injoignable</string>
+  <string name="complication_preview">Au repos</string>
+</resources>
