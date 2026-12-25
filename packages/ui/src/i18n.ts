@@ -1100,6 +1100,11 @@ const dict = {
     // Session page: the full-page view of a session and its report tab
     report: "Rapport",
     back: "Retour",
+    // Phone: the marks of the head, and the label the reader gives the tab bar
+    phoneMarkRunning: "{n} en cours",
+    phoneMarkWaiting: "{n} à valider",
+    phoneMarkFailed: "{n} en échec",
+    phoneNavLabel: "Navigation",
     reportFactSchedule: "T\u00e2che planifi\u00e9e",
     reportFactLastRun: "Dernier lancer",
     reportFactStarted: "D\u00e9but",
@@ -2461,6 +2466,11 @@ const dict = {
     // Session page: the full-page view of a session and its report tab
     report: "Report",
     back: "Back",
+    // Phone: the marks of the head, and the label the reader gives the tab bar
+    phoneMarkRunning: "{n} running",
+    phoneMarkWaiting: "{n} awaiting approval",
+    phoneMarkFailed: "{n} failed",
+    phoneNavLabel: "Navigation",
     reportFactSchedule: "Scheduled task",
     reportFactLastRun: "Last run",
     reportFactStarted: "Started",

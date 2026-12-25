@@ -1,0 +1,216 @@
+/*
+ * The console of a phone.
+ *
+ * Drawn beside the sheets of the Mac, it speaks under .phone-shell alone and inside a media query
+ * of its own: the console of the Mac keeps its window, and this sheet never reaches it. The
+ * grammar stays the one of DESIGN.md: every tone read on the ladder of the theme through the
+ * tokens, the scale of the spacing, the corners of the console, opaque surfaces alone, nothing
+ * that lifts on hover, nothing over 200 ms. A press answers by a tone one step past the hover,
+ * as a row or a tab of the Mac answers; the two per cent of the buttons is not used here.
+ *
+ * The shell is one column: a head of 48 px that names the console and holds the marks of the
+ * state and the settings; a body that scrolls alone; a foot of 56 px of tabs. The safe areas of
+ * a notched phone are added to the head and to the foot, and the page element is asked to cover
+ * them (viewport-fit=cover in index.html). A page shown alone takes the body, and the foot
+ * steps aside with it.
+ */
+
+@media (max-width: 639px) {
+  .phone-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--mac-content);
+    color: var(--console-text);
+  }
+
+  /* The head: the name of the console, the three marks of the state, the settings */
+  .phone-shell .phone-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    height: calc(48px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--sp-2) 0;
+    background: var(--mac-material);
+    border-bottom: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--fs-title);
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The marks of the head: the state as a dot, the count as a plain figure, never a pill */
+  .phone-shell .phone-marks {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+
+  .phone-shell .phone-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+  }
+
+  .phone-shell .phone-mark-dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+  }
+
+  .phone-shell .phone-mark-dot.is-running {
+    background: var(--mark-yellow);
+  }
+
+  /* Waiting for the owner: the open ring of the checklist, drawn inside the circle */
+  .phone-shell .phone-mark-dot.is-waiting {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--mark-yellow);
+  }
+
+  .phone-shell .phone-mark-dot.is-failed {
+    background: var(--mark-red);
+  }
+
+  .phone-shell .phone-mark-count {
+    font-size: var(--fs-small);
+    color: var(--console-text-faint);
+  }
+
+  /* A count that asks for the owner reads in the red text tone, as in the source list */
+  .phone-shell .phone-mark.is-attention .phone-mark-count {
+    color: var(--signal-red-text);
+  }
+
+  /* A mark at zero stays drawn, one step dimmer */
+  .phone-shell .phone-mark.is-zero {
+    opacity: 0.45;
+  }
+
+  /* The buttons of the head: their figure at rest, a tone under the pointer and one more under
+     the finger; they never lift */
+  .phone-shell .phone-head-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--sp-2);
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--console-text-muted);
+    font-size: var(--fs-body);
+    transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-head-btn:hover {
+    background: var(--console-strip-hover);
+    color: var(--console-text);
+  }
+
+  .phone-shell .phone-head-btn:active {
+    background: var(--console-strip-active);
+    color: var(--console-text);
+  }
+
+  /* The body: the panel of the chosen tab, or the page shown alone; it scrolls alone */
+  .phone-shell .phone-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .phone-shell .phone-panel,
+  .phone-shell .phone-page {
+    padding: var(--sp-4) var(--sp-2);
+  }
+
+  /* A page keeps clear of the home indicator: the foot is away while it is shown */
+  .phone-shell .phone-page {
+    padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom));
+  }
+
+  /* The foot: three tabs above the safe area of the home indicator */
+  .phone-shell .phone-foot {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-left) env(safe-area-inset-bottom) env(safe-area-inset-right);
+    background: var(--mac-material);
+    border-top: 1px solid var(--console-line);
+  }
+
+  .phone-shell .phone-tab {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 var(--sp-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--console-text-muted);
+    font-size: var(--fs-small);
+    font-weight: 500;
+    transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+  }
+
+  .phone-shell .phone-tab:hover {
+    background: var(--console-strip-hover);
+    color: var(--console-text);
+  }
+
+  .phone-shell .phone-tab:active {
+    background: var(--console-strip-active);
+    color: var(--console-text);
+  }
+
+  /* The chosen tab wears the accent of the theme; under the pointer it keeps it */
+  .phone-shell .phone-tab.is-on {
+    color: var(--mark-yellow);
+  }
+
+  .phone-shell .phone-tab-word {
+    line-height: 1.2;
+  }
+
+  /* The badge of the Sessions tab: what asks for the owner, on the dim red of the notices */
+  .phone-shell .phone-tab-badge {
+    position: absolute;
+    top: var(--sp-1);
+    right: var(--sp-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 var(--sp-1);
+    border-radius: var(--radius-pill);
+    background: var(--signal-red-dim);
+    color: var(--signal-red-text);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    line-height: 1;
+  }
+}
