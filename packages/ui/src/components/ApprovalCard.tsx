@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 import { IconAlert } from "./Icons";
 import { useT } from "../i18n";
 
@@ -22,6 +22,10 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({
   onDeny,
 }) => {
   const t = useT();
+  // The two controls are bound to what they decide: the group names the tool that asks, the
+  // buttons point at the description of the call.
+  const descriptionId = useId();
+  const who = `${agentLabel ? `${agentLabel} / ` : ""}${toolName}`;
 
   return (
     <div className="approval" role="alert">
@@ -29,18 +33,31 @@ export const ApprovalCard: React.FC<ApprovalCardProps> = ({
         <span className="approval-glyph" aria-hidden="true">
           <IconAlert size={14} />
         </span>
-        <span className="approval-tool">
-          {agentLabel ? `${agentLabel} / ` : ""}
-          {toolName}
-        </span>
+        <span className="approval-tool">{who}</span>
         <span className="approval-state">{t("approvalNeeded")}</span>
       </div>
-      {description.trim() && <div className="approval-desc">{description}</div>}
-      <div className="approval-actions">
-        <button type="button" className="btn" disabled={disabled} onClick={() => void onDeny()}>
+      {description.trim() && (
+        <div id={descriptionId} className="approval-desc">
+          {description}
+        </div>
+      )}
+      <div className="approval-actions" role="group" aria-label={who}>
+        <button
+          type="button"
+          className="btn"
+          disabled={disabled}
+          aria-describedby={description.trim() ? descriptionId : undefined}
+          onClick={() => void onDeny()}
+        >
           {t("deny")}
         </button>
-        <button type="button" className="btn btn-go" disabled={disabled} onClick={() => void onAllow()}>
+        <button
+          type="button"
+          className="btn btn-go"
+          disabled={disabled}
+          aria-describedby={description.trim() ? descriptionId : undefined}
+          onClick={() => void onAllow()}
+        >
           {t("allow")}
         </button>
       </div>

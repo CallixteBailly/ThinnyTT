@@ -289,6 +289,14 @@ La première fois :
 
 Aucune clé d'API n'est nécessaire pour démarrer l'application. Les comptes et les abonnements des agents se configurent chez les agents eux-mêmes.
 
+## Le widget du Mac
+
+L'app embarque une extension WidgetKit : un widget petit et un widget moyen qui montrent le coup d'oeil des sessions.
+
+Pour le placer : clic droit sur le bureau, « Modifier les widgets », cherchez ThinnyTT, puis ajoutez le petit ou le moyen.
+
+Le petit widget montre les trois compteurs (en cours, en attente, échec) et le titre du dernier résultat. Le moyen liste les sessions en cours (quatre au plus, avec leur agent), les mêmes trois compteurs et la prochaine tâche planifiée. Un appui ouvre la console sur cette session. Les mots suivent la langue du système (français ou anglais). L'extension lit un fichier de coup d'oeil que le démon écrit dans son conteneur : il se rafraîchit quand l'état change, et au moins toutes les quinze minutes. Une construction sur une machine sans `swiftc` n'embarque pas l'extension, et la ligne de construction le dit.
+
 ## Développement
 
 Installez les dépendances avec `bun install`, puis démarrez le démon et la console dans deux terminaux.

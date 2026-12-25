@@ -62,6 +62,12 @@ import { speakReplyInBrowser } from "./tts-client";
 import { ConsoleShell } from "./components/ConsoleShell";
 import { AssistantThread } from "./components/AssistantThread";
 import { MemoryRulesPanel } from "./components/MemoryRulesPanel";
+import { PhoneShell } from "./components/PhoneShell";
+import { PhoneAssistant } from "./components/phone/PhoneAssistant";
+import { PhoneSessions } from "./components/phone/PhoneSessions";
+import { PhoneTasks } from "./components/phone/PhoneTasks";
+import { PhoneSettings } from "./components/phone/PhoneSettings";
+import { usePhoneLayout } from "./phoneLayout";
 import { ProjectView } from "./components/ProjectView";
 import { SimpleProjects } from "./components/SimpleProjects";
 import { createThrottle } from "./journalRefresh";
@@ -220,6 +226,13 @@ export const App: React.FC = () => {
   const [newSessionInitialCwd, setNewSessionInitialCwd] = useState<string | undefined>(undefined);
   // The open tab of the settings: the console keeps it, so they reopen where they were left.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  // The console of a phone: the switch of its shell (see PhoneShell below the nodes), the page of
+  // its tasks (the button Planifier of a session opens it with its prefill), the project that a
+  // session opens as a page, and the report of the usage that the page of the settings opens.
+  const phoneLayout = usePhoneLayout();
+  const [phoneTasksOpen, setPhoneTasksOpen] = useState(false);
+  const [phoneProjectKey, setPhoneProjectKey] = useState<string | null>(null);
+  const [phoneUsageOpen, setPhoneUsageOpen] = useState(false);
 
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -1043,6 +1056,14 @@ export const App: React.FC = () => {
       timing: { kind: "daily", time: "09:00" },
       target: "reuse",
     });
+    // The phone: the panel of the tasks opens as its page, with the prefill of this session; no
+    // section of the Simple and no view of the rail is drawn there.
+    if (phoneLayout) {
+      setSelectedSessionId(null);
+      setSelectedRunAt(null);
+      setPhoneTasksOpen(true);
+      return;
+    }
     if (resolveExperienceMode(settingsRef.current.experienceMode) === "simple") {
       setSelectedSessionId(null);
       setSimpleSection("tasks");
@@ -1466,13 +1487,20 @@ export const App: React.FC = () => {
   // The Simple alone while the Expert is closed, whatever was stored.
   const experienceMode: ExperienceMode = resolveExperienceMode(settings.experienceMode);
 
-  const simpleSessionContent = selectedSession ? (
-    <SessionPage
-      goalDefaults={settings}
-      session={selectedSession}
-      schedule={selectedSchedule}
-      reportAt={selectedRunAt}
-      onBack={handleBackFromSession}
+  // The page of a session, built once and handed to the Simple shell; the phone asks for it again
+  // with the way into the project and without the second Retour (the head owns the way back).
+  const sessionPageNode = (opts?: {
+    onOpenProject?: (projectId: string) => void;
+    withBack?: boolean;
+  }) =>
+    selectedSession ? (
+      <SessionPage
+        goalDefaults={settings}
+        session={selectedSession}
+        schedule={selectedSchedule}
+        reportAt={selectedRunAt}
+        onBack={opts?.withBack === false ? undefined : handleBackFromSession}
+        onOpenProject={opts?.onOpenProject}
       messages={messagesBySession[selectedSession.id] ?? []}
       approvals={approvals}
       diff={diffBySession[selectedSession.id] ?? ""}
@@ -1502,6 +1530,147 @@ export const App: React.FC = () => {
       subagents={subagentsBySession[selectedSession.id] ?? []}
       parent={parentBySession[selectedSession.id] ?? null}
       onOpenSession={(id) => openSessionPage(id)}
+        />
+      ) : null;
+
+  const simpleSessionContent = sessionPageNode({ withBack: true });
+
+  // The console of a phone: one shell for both experiences, fed with the nodes the shells of the
+  // Mac already hold. The pages stack: the project opens over the page of its session and the
+  // session stays beneath, the usage opens over the settings. The back control of the head closes
+  // the page on top alone; the button of the settings gives way to everything, since the shell
+  // shows its own settings page under the `page` prop only when no page stands.
+  const phoneClosePages = () => {
+    setPhoneProjectKey(null);
+    setSelectedSessionId(null);
+    setSelectedRunAt(null);
+    setPhoneUsageOpen(false);
+    setPhoneTasksOpen(false);
+  };
+  const phoneClosePage = () => {
+    if (phoneProjectKey) {
+      // The page of the session stays beneath: it comes back when the project is closed.
+      setPhoneProjectKey(null);
+      return;
+    }
+    if (selectedSessionId) {
+      setSelectedSessionId(null);
+      setSelectedRunAt(null);
+      return;
+    }
+    if (phoneUsageOpen) {
+      setPhoneUsageOpen(false);
+      return;
+    }
+    setPhoneTasksOpen(false);
+  };
+  const phoneOpenSession = (sessionId: string) => {
+    setSelectedSessionId(sessionId);
+    setSelectedRunAt(null);
+    setPhoneProjectKey(null);
+    void fetchSessionDetail(sessionId);
+  };
+  const phoneOpenProject = (projectId: string) => {
+    setPhoneProjectKey(projectId);
+  };
+  // The nodes of the phone are built under the switch alone: a render of the Mac builds none of
+  // them (the element trees and the search over the project groups stay out of its way).
+  const phoneSessionContent = phoneLayout
+    ? sessionPageNode({ onOpenProject: phoneOpenProject, withBack: false })
+    : null;
+  const phoneProjectGroup = phoneLayout && phoneProjectKey
+    ? projectGroups.find((group) => group.project?.id === phoneProjectKey) ?? null
+    : null;
+  const phoneProjectNode = phoneLayout && phoneProjectGroup ? (
+    <ProjectView
+      group={phoneProjectGroup}
+      refreshKey={journalRefreshKey}
+      streamBySession={streamBySession}
+      retryingSessions={retryingSessions}
+      onSelectSession={phoneOpenSession}
+      onNewSession={handleOpenNewSession}
+      onRetrySession={(id) => handleRetrySession(id)}
+      onCloseSession={handleCloseSession}
+      onArchiveSession={handleArchiveSession}
+      onReopenSession={handleReopenSession}
+      onDeleteSession={handleDeleteSession}
+      onDeleteProject={handleDeleteProject}
+      onProject={handleUpsertProject}
+      agents={agents}
+      agentModels={settings.agentModels}
+      showSubagents={settings.subagentsInLists}
+      onShowSubagentsChange={handleShowSubagentsChange}
+    />
+  ) : null;
+  const phonePage = phoneProjectGroup
+    ? phoneProjectNode
+    : selectedSessionId
+      ? phoneSessionContent
+      : phoneUsageOpen
+        ? usagePanelNode
+        : phoneTasksOpen
+          ? schedulesPanelNode
+          : null;
+  // What the back control of the head returns to, said after its word: the page beneath the one
+  // on top (the settings return to the tabs, the Assistant by default).
+  const phoneBackLabel = phoneProjectGroup
+    ? `${t("back")} : ${phoneProjectGroup.project?.name ?? phoneProjectGroup.name}`
+    : selectedSessionId
+      ? `${t("back")} : ${t("sessions")}`
+      : phoneUsageOpen
+        ? `${t("back")} : ${t("usageTitle")}`
+        : phoneTasksOpen
+          ? `${t("back")} : ${t("tasks")}`
+          : `${t("back")} : ${t("assistant")}`;
+  const phoneNode = phoneLayout ? (
+    <PhoneShell
+      title={phoneProjectGroup ? phoneProjectGroup.project?.name ?? phoneProjectGroup.name : t("appName")}
+      slimeState={slimeState}
+      assistant={
+        <PhoneAssistant
+          settings={settings}
+          slimeState={slimeState}
+          messages={assistantMessages}
+          missions={missions}
+          approvals={approvals}
+          sending={sendingAssistant}
+          resumingMissions={resumingMissions}
+          pendingProposal={pendingProposal}
+          onSend={handleSendAssistantMessage}
+          onDecideProposal={handleDecideProposal}
+          onResolveApproval={handleResolveApproval}
+          onStopMission={handleStopMission}
+          onResumeMission={handleResumeMission}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenSession={phoneOpenSession}
+        />
+      }
+      sessions={
+        <PhoneSessions
+          sessions={listed}
+          approvals={approvals}
+          onOpenSession={phoneOpenSession}
+          onResolveApproval={handleResolveApproval}
+        />
+      }
+      tasks={
+        <PhoneTasks
+          schedules={schedules}
+          sessions={listed}
+          missions={missions}
+          onOpenTasks={() => setPhoneTasksOpen(true)}
+        />
+      }
+      settings={
+        <PhoneSettings onOpenUsage={() => setPhoneUsageOpen(true)}>{settingsPanelNode}</PhoneSettings>
+      }
+      // While a page or the settings is shown, the shell gives the body back through these: the
+      // back control closes the page on top, the settings button makes room for its own page.
+      onOpenSettings={phoneClosePages}
+      page={phonePage}
+      onClosePage={phoneClosePage}
+      backLabel={phoneBackLabel}
+      lang={uiLang}
     />
   ) : null;
 
@@ -1510,7 +1679,7 @@ export const App: React.FC = () => {
     AvatarProvider,
     { avatar: settings.avatar },
     <LangProvider lang={uiLang}>
-      {experienceMode === "simple" ? (
+      {phoneNode ?? (experienceMode === "simple" ? (
         <SimpleWorkspace
           lang={uiLang}
           settings={settings}
@@ -1647,7 +1816,7 @@ export const App: React.FC = () => {
           sendingBySession={sendingBySession}
           onCreateProject={handleCreateProject}
         />
-      )}
+      ))}
 
       {newSessionOpen && (
         <NewSessionPanel
