@@ -1,6 +1,17 @@
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, readdirSync, readSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DEFAULT_CAPABILITIES } from "@thinnytt/shared";
 import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
@@ -175,6 +186,18 @@ function walBaseWithoutJournals(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A base open for a reading, and what to drop once it is closed. */
+interface OpenedBase {
+  db: Database;
+  dispose: () => void;
+}
+
+/** Closes the base and drops what the reading left behind (the folder of a copy). */
+function closeBase(base: OpenedBase): void {
+  base.db.close();
+  base.dispose();
 }
 
 interface CodexThreadRow {
@@ -607,7 +630,7 @@ export class CodexAdapter implements AgentAdapter {
       // A base written before it kept the version says nothing of it.
       return null;
     } finally {
-      base.db.close();
+      closeBase(base);
     }
   }
 
@@ -681,7 +704,7 @@ export class CodexAdapter implements AgentAdapter {
       // A base being written, or written by a Codex this reading does not know: nothing is answered.
       return [];
     } finally {
-      base.db.close();
+      closeBase(base);
     }
   }
 
@@ -691,12 +714,14 @@ export class CodexAdapter implements AgentAdapter {
    * go, the plain reader either refuses such a base (a Mac) or answers but writes the files of
    * journal again beside it (SQLite needs the file of shared memory to read a WAL base, and it
    * creates it when the folder is writable). The folder is the one of another program: nothing
-   * may be written beside the base, so a base in WAL mode without its files of journal is read as
-   * a file nobody changes, which writes nothing on every machine and holds for the few
-   * milliseconds of a reading. The base is asked a word at the opening, for it opens wide and
-   * fails at its first reading.
+   * may be written beside the base. A base in WAL mode without its files of journal is therefore
+   * read as a file nobody changes: through the immutable URI where the reader of SQLite honours
+   * it (a Mac), and where it does not (the bun of Linux passes `file:...` to SQLite without the
+   * flag of URI, and the name is taken for a file that does not exist), through a copy of the
+   * base in a folder of the system temp, dropped once the reading closed. The base is asked a
+   * word at the opening, for it opens wide and fails at its first reading.
    */
-  private openBase(path: string | null = stateDatabaseOf(this.codexHome)): { db: Database } | null {
+  private openBase(path: string | null = stateDatabaseOf(this.codexHome)): OpenedBase | null {
     if (path === null) return null;
     const settled = (db: Database): boolean => {
       try {
@@ -708,27 +733,43 @@ export class CodexAdapter implements AgentAdapter {
     };
     const immutableUrl = "file:" + path.split("?").join("%3f").split("#").join("%23") + "?immutable=1";
     if (walBaseWithoutJournals(path)) {
-      // The read that writes nothing goes first: on Linux the plain reader
-      // would recreate the files of journal beside the base, and on a Mac it
-      // would be refused all the same.
+      // The read that writes nothing goes first: the plain reader would
+      // recreate the files of journal beside the base, or be refused.
       try {
         const db = new Database(immutableUrl, { readonly: true });
-        if (settled(db)) return { db };
+        if (settled(db)) return { db, dispose: () => {} };
         db.close();
       } catch {
-        // Read plainly below: the files of journal may have come back.
+        // The URI may not be honoured: read the base through a copy below.
+      }
+      try {
+        const folder = mkdtempSync(join(tmpdir(), "thinny-codex-base-"));
+        const copy = join(folder, "state-copy.sqlite");
+        writeFileSync(copy, readFileSync(path));
+        const db = new Database(copy, { readonly: true });
+        if (settled(db)) {
+          return {
+            db,
+            dispose: () => rmSync(folder, { recursive: true, force: true }),
+          };
+        }
+        db.close();
+        rmSync(folder, { recursive: true, force: true });
+      } catch {
+        // A base being checkpointed while it was copied, or one the reader
+        // of this machine refuses in any form: nothing is answered this time.
       }
     }
     try {
       const db = new Database(path, { readonly: true });
-      if (settled(db)) return { db };
+      if (settled(db)) return { db, dispose: () => {} };
       db.close();
     } catch {
       // Read as immutable below.
     }
     try {
       const db = new Database(immutableUrl, { readonly: true });
-      if (settled(db)) return { db };
+      if (settled(db)) return { db, dispose: () => {} };
       db.close();
     } catch {
       // A base being written, or one this reader cannot open: nothing is answered this time.
@@ -875,7 +916,7 @@ export class CodexAdapter implements AgentAdapter {
     } catch {
       return null;
     } finally {
-      base.db.close();
+      closeBase(base);
     }
   }
 
@@ -894,7 +935,7 @@ export class CodexAdapter implements AgentAdapter {
     } catch {
       return parents;
     } finally {
-      base.db.close();
+      closeBase(base);
     }
   }
 
@@ -922,7 +963,7 @@ export class CodexAdapter implements AgentAdapter {
     } catch {
       return [];
     } finally {
-      base.db.close();
+      closeBase(base);
     }
   }
 
