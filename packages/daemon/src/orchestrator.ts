@@ -159,6 +159,7 @@ import {
 import { SpecialistRegistry } from "./specialists";
 import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 import { ProjectMemory, type ProjectModelAsk } from "./project-memory";
+import { clipPushTitle, type PushEventPayload, type PushEventState } from "./push-notifier";
 import { SessionTitler } from "./session-titles";
 import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
 import { MAX_SELECTED } from "./skill-match";
@@ -194,6 +195,8 @@ import { isInQuietHours, isMonthlyBudgetReached, monthRange } from "./usage-repo
 import { computeOutputFingerprint, evaluateOwnerPolicy } from "./policy-guard";
 
 const PROGRESS_THROTTLE_MS = 500;
+/** One push about a session a minute at the most: an end that repeats is told once. */
+const PUSH_DEDUP_MS = 60_000;
 
 /** The marker a Computer Use approval carries in place of a session of an agent (D16). */
 const COMPUTER_USE_APPROVAL_SESSION = "computer-use";
@@ -419,6 +422,13 @@ export class ThinnyOrchestrator {
    * count as configured.
    */
   public assistantConfiguredProbe: (() => boolean) | null = null;
+  /**
+   * The sender of the push events (a turn that ended, an approval that waits, a task whose run
+   * failed): the server sets it once its notifier exists, the way it sets the lane of the
+   * decider. Null sends nothing, and so do the setting off and a base without a subscription.
+   * The sender is called after the event is recorded, never awaited by what raised it.
+   */
+  public pushSender: ((payload: PushEventPayload) => void) | null = null;
   /** Creates, changes and runs the scheduled tasks. */
   public readonly hooks: HookRunner;
   public readonly schedules: ScheduleRunner;
@@ -496,6 +506,12 @@ export class ThinnyOrchestrator {
   private readonly recoveries = new Map<string, PendingRecovery>();
   /** The sessions whose last order the daemon already ran again: one automatic retry per order. */
   private readonly autoRetried = new Set<string>();
+  /**
+   * When a push was last sent for a key of a session (the turn that ended, the approval that
+   * waits), so one event a minute at the most per session. Cleared of its stale entries as it
+   * grows.
+   */
+  private readonly pushSentAt = new Map<string, number>();
   /** The inventories read, kept a minute: by id of project, or "" for the account. */
   private readonly harnessInventories = new Map<string, { at: number; inventory: HarnessInventory }>();
   private settling = false;
@@ -658,6 +674,8 @@ export class ThinnyOrchestrator {
     this.onEvent(event => this.hooks.onDaemonEvent(event));
     this.schedules = new ScheduleRunner({
       onRun: (schedule, run) => this.hooks.scheduleEvent(schedule, run),
+      // A run recorded as failed is told to the phone, when push is on and someone listens.
+      onScheduleFailed: (schedule) => this.sendScheduleFailedPush(schedule),
       db: this.db,
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
@@ -3146,6 +3164,7 @@ export class ThinnyOrchestrator {
           if (errored) {
             this.emit({ type: "session.updated", payload: errored });
             this.hooks.sessionEvent("session.silent", errored);
+            this.sendTurnEndedPush(errored, "error");
           }
           this.emit({ type: "session.stream_delta", payload: { sessionId, delta: "", done: true } });
           this.emit({
@@ -3178,6 +3197,7 @@ export class ThinnyOrchestrator {
           ...this.closeTurnFigures(sessionId, null),
         }) ?? session;
       this.emit({ type: "session.updated", payload: errored });
+      this.sendTurnEndedPush(errored, "error");
       this.emitSlimeState();
       if (invokedSpecialistId) {
         this.db.recordSpecialistOutcome(invokedSpecialistId, false, 0, new Date(this.now()).toISOString());
@@ -3267,6 +3287,10 @@ export class ThinnyOrchestrator {
           });
           if (updated) {
             this.emit({ type: "session.updated", payload: updated });
+            // A turn the owner cut went back to idle: not an end the phone is told of.
+            if (nextStatus === "completed" || nextStatus === "error") {
+              this.sendTurnEndedPush(updated, nextStatus);
+            }
           }
           // A turn that ended before its work was done may be run again by the daemon, once, when
           // its cause can pass. One the owner cut is left alone.
@@ -3315,6 +3339,7 @@ export class ThinnyOrchestrator {
         });
         if (updated) {
           this.emit({ type: "session.updated", payload: updated });
+          this.sendTurnEndedPush(updated, "error");
         }
         if (goalBound) this.stopFailedGoalTurn(sessionId, "turn-error", message);
         this.emitSlimeState();
@@ -3707,6 +3732,81 @@ export class ThinnyOrchestrator {
     return existing;
   }
 
+  // Pushes to the phone: three events (a turn that ended, an approval that waits, a task whose
+  // run failed), each raised after it is recorded, never awaited by what raised it, and silent
+  // about the work (see PushEventPayload in push-notifier.ts).
+
+  /** Whether a push may leave now: a sender is wired, the setting is on, a subscription lives. */
+  private pushReady(): boolean {
+    if (!this.pushSender) return false;
+    if (this.db.getSettings().pushNotificationsEnabled !== true) return false;
+    return this.db.listPushSubscriptions().length > 0;
+  }
+
+  /**
+   * Hands one push event to the sender, and nothing more. The setting and the subscriptions are
+   * read first, one event a minute at the most per session and per kind, and a sender that
+   * throws is written, never raised: the session keeps the state its turn gave it, whatever the
+   * sender did.
+   */
+  private sendPushEvent(payload: PushEventPayload, dedupKey: string | null): void {
+    try {
+      if (!this.pushReady()) return;
+      const now = this.now();
+      if (dedupKey) {
+        const sentAt = this.pushSentAt.get(dedupKey);
+        if (sentAt !== undefined && now - sentAt < PUSH_DEDUP_MS) return;
+        if (this.pushSentAt.size > 512) {
+          for (const [key, at] of this.pushSentAt) {
+            if (now - at >= PUSH_DEDUP_MS) this.pushSentAt.delete(key);
+          }
+        }
+        this.pushSentAt.set(dedupKey, now);
+      }
+      this.pushSender?.(payload);
+    } catch (err) {
+      console.error(`[push] the event could not be sent: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * The session a push names: the mother of a subagent (a subagent is never named), the session
+   * itself otherwise. Null when the mother is unknown: an orphan subagent names nobody, and
+   * sends nothing.
+   */
+  private pushNamedSession(session: SessionRecord): { id: string; title: string } | null {
+    return isSubagent(session) ? this.db.getSessionParent(session.id) : { id: session.id, title: session.title };
+  }
+
+  /** The push of a turn of a session run by the daemon that ended in completed or in error. */
+  private sendTurnEndedPush(session: SessionRecord, state: PushEventState): void {
+    const named = this.pushNamedSession(session);
+    if (!named) return;
+    this.sendPushEvent(
+      { type: "turn_ended", sessionId: named.id, title: clipPushTitle(named.title), state, at: new Date(this.now()).toISOString() },
+      `turn:${named.id}`,
+    );
+  }
+
+  /** The push of an approval that waits for the owner. */
+  private sendWaitingPush(session: SessionRecord): void {
+    const named = this.pushNamedSession(session);
+    if (!named) return;
+    this.sendPushEvent(
+      // The work did not complete: it waits for the owner, which the state says with "error".
+      { type: "waiting", sessionId: named.id, title: clipPushTitle(named.title), state: "error", at: new Date(this.now()).toISOString() },
+      `waiting:${named.id}`,
+    );
+  }
+
+  /** The push of a scheduled task whose run ended in error. Each failed run is told as it comes. */
+  private sendScheduleFailedPush(schedule: ScheduleRecord): void {
+    this.sendPushEvent(
+      { type: "schedule_failed", scheduleId: schedule.id, title: clipPushTitle(schedule.title), state: "error", at: new Date(this.now()).toISOString() },
+      null,
+    );
+  }
+
   // Approvals
 
   /**
@@ -3751,6 +3851,9 @@ export class ThinnyOrchestrator {
     this.emit({ type: "approval.created", payload: approval });
     if (updatedSession) {
       this.emit({ type: "session.updated", payload: updatedSession });
+      // The approval of a risky Computer Use step names no session of an agent: updateSession
+      // answers null for it, and no push is raised. A real session that waits is told.
+      this.sendWaitingPush(updatedSession);
     }
     this.emitSlimeState();
 

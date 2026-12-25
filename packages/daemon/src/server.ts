@@ -460,6 +460,23 @@ export async function createDaemonServer(
       },
     },
   });
+  // The three events the daemon raises itself (a turn that ended, an approval that waits, a task
+  // whose run failed) reach the notifier here. The orchestrator has already held back the events
+  // that must not leave (setting off, no subscription, one a minute at the most): what is left is
+  // sealed once and delivered to every subscription alive. The sends are never awaited by the
+  // event that raised them, and `deliver` answers every failure of its own.
+  orchestrator.pushSender = (payload) => {
+    const rows = orchestrator.db.listPushSubscriptions();
+    if (rows.length === 0) return;
+    const sealed = pushPayloadBytes(payload);
+    for (const row of rows) {
+      void push
+        .deliver({ id: row.id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth }, sealed)
+        .catch((err) => {
+          console.error(`[push] the send failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+    }
+  };
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
   const assistant =
     options.assistant ?? new AssistantSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
@@ -631,6 +648,9 @@ export async function createDaemonServer(
   try {
     server = listen();
   } catch (error) {
+    // The port could not be taken: an orchestrator handed in from outside must not keep a sender
+    // pointed at a server that never came up.
+    orchestrator.pushSender = null;
     if (ownedOrchestrator) await orchestrator.shutdown();
     throw error;
   }
