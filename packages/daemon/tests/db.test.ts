@@ -373,7 +373,7 @@ describe("ThinnyDatabase", () => {
     }
   });
 
-  test("manages messages, approvals, missions, jarvis messages, and settings merge", () => {
+  test("manages messages, approvals, missions, assistant messages, and settings merge", () => {
     db = new ThinnyDatabase(":memory:");
     const session = db.createSession({
       projectId: null,
@@ -417,8 +417,8 @@ describe("ThinnyDatabase", () => {
     });
     expect(db.getMission(mission.id)?.goal).toBe("Ship feature");
 
-    db.addJarvisMessage({
-      role: "jarvis",
+    db.addAssistantMessage({
+      role: "assistant",
       source: "voice",
       language: "fr",
       text: "Tout est pret.",
@@ -426,7 +426,7 @@ describe("ThinnyDatabase", () => {
       actions: [{ tool: "list_sessions", ok: true, summary: "0 active" }],
       missionId: null,
     });
-    expect(db.listJarvisMessages().length).toBe(1);
+    expect(db.listAssistantMessages().length).toBe(1);
 
     expect(db.getSettings().language).toBe(DEFAULT_SETTINGS.language);
     const updatedSettings = db.updateSettings({

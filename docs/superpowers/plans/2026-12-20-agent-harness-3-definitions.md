@@ -4,7 +4,7 @@
 
 **Goal:** A definition of subagent (name, description of when to use it, instructions, tools, model, skills of the base) lives in ThinnyTT: created by hand or from a specialist, imported from the inventory, given to the sessions Claude Code that ThinnyTT launches, written into the folder `agents` of Claude Code or ZCode with a mark, and delegated to by the assistant with the tool `delegate`.
 
-**Architecture:** One table `subagents` beside the table `specialists`, the same shape of store (slug unique, retire without delete). A file `subagents.ts` holds the pure helpers: the mark of a file written by ThinnyTT, the file built and read, the slug. The orchestrator validates, imports from the files the inventory lists, exports into `<home>/.<tool>/agents/`, and hands every available definition to each turn of Claude Code (`--agents <json>`, a capability `acceptsInlineSubagents`). Jarvis gains the tool `delegate`, an order tool, which creates a session titled « Sous-agent <name> : <task> », briefed by a block `[ThinnyTT subagent]` where the block of a specialist stands. The console gains a group « Sous-agents » in the page Agents.
+**Architecture:** One table `subagents` beside the table `specialists`, the same shape of store (slug unique, retire without delete). A file `subagents.ts` holds the pure helpers: the mark of a file written by ThinnyTT, the file built and read, the slug. The orchestrator validates, imports from the files the inventory lists, exports into `<home>/.<tool>/agents/`, and hands every available definition to each turn of Claude Code (`--agents <json>`, a capability `acceptsInlineSubagents`). The assistant gains the tool `delegate`, an order tool, which creates a session titled « Sous-agent <name> : <task> », briefed by a block `[ThinnyTT subagent]` where the block of a specialist stands. The console gains a group « Sous-agents » in the page Agents.
 
 **Tech Stack:** Bun 1.3, TypeScript, `bun:sqlite`, `node:fs` (write limited to the three folders `agents`), React 19 rendered on the server in the tests, Bun test.
 
@@ -21,7 +21,7 @@
 - No em dash (U+2014) in any source or test. The French of the interface says "tu", with the straight apostrophe (U+2019 is refused). No emoji, no Lucide; icons of `Icons.tsx` and `NodIcons.tsx` alone, 12, 14 or 16 px; neutral borders; no glass (no `backdrop-filter`, no half-transparent surface); no badge nor pill above or beside a title; a transition of 200 ms at most; the tokens of spacing (4, 8, 16, 24, 32, 48, 64) and of type; a button stays visible and readable at rest; on the hover a colour or an opacity alone; what is typed or copied in monospace (`code.is-code`).
 - The Expert console is closed by a flag: the Simple workspace is the interface to serve.
 - Tests run by path with `./`: `bun test --timeout 20000 ./packages/daemon/tests/<file>.test.ts`; in the interface `bun test --cwd packages/ui --timeout 20000 ./tests/<file>`. A test builds a temporary home with synthetic files (`mkdtempSync`): never a test on the real home, never an export into `~/.claude` of the owner. Never write a date in a test that leaves a window of hours: build it from the clock.
-- An Edit keeps its hunks away from the model requests of `jarvis.ts` and away from any `Bun.spawn` line: a security hook reads them as faults when the hunk touches them. The tool `delegate` is added as a `case` of `executeTool` and an entry of `getToolSchemas`, beside `create_session`, which touches neither.
+- An Edit keeps its hunks away from the model requests of `assistant.ts` and away from any `Bun.spawn` line: a security hook reads them as faults when the hunk touches them. The tool `delegate` is added as a `case` of `executeTool` and an entry of `getToolSchemas`, beside `create_session`, which touches neither.
 
 ## File structure
 
@@ -34,7 +34,7 @@
 | `packages/daemon/src/orchestrator.ts` | Creation by hand and from a specialist, import, export, the definitions handed to Claude Code, the brief of a delegated session, `CreateSessionInput.subagentSlug`. |
 | `packages/daemon/src/adapters/types.ts` | `InlineSubagent`, `StartTurnOptions.subagents`, `acceptsInlineSubagents`. |
 | `packages/daemon/src/adapters/claude.ts` | `--agents <json>` on the line of a turn. |
-| `packages/daemon/src/jarvis.ts` | The tool `delegate` (schema and `case`). |
+| `packages/daemon/src/assistant.ts` | The tool `delegate` (schema and `case`). |
 | `packages/daemon/src/tool-loop-guard.ts` | `delegate` in `ORDER_TOOLS`. |
 | `packages/daemon/src/harness-inventory.ts` | `thinnyHarnessItems` gains `definitions` (file created by plan 2). |
 | `packages/daemon/src/server.ts` | The five routes of the definitions. |
@@ -436,7 +436,7 @@ Ruling of the controller (2026-12-21), confirmed: no setting stops the passing (
 - Modify: `packages/daemon/src/subagents.ts` (`SubagentBrief`, `buildSubagentBrief`)
 - Modify: `packages/daemon/src/order-brief.ts` (`OrderInput` :14, the first step :55)
 - Modify: `packages/daemon/src/orchestrator.ts` (`CreateSessionInput` :227 gains `subagentSlug`; `createSession` :1742 writes it; the resolution of the specialist :2004-2013 and `buildOrder` :2054-2067)
-- Modify: `packages/daemon/src/jarvis.ts` (the schema in `getToolSchemas` beside `create_session` :3644-3655; the `case` beside `create_session` :1451-1497)
+- Modify: `packages/daemon/src/assistant.ts` (the schema in `getToolSchemas` beside `create_session` :3644-3655; the `case` beside `create_session` :1451-1497)
 - Modify: `packages/daemon/src/tool-loop-guard.ts` (`ORDER_TOOLS` :34-46)
 - Modify: `packages/ui/src/components/report/OrderPreview.tsx` (`BLOCK_KEYS` :13-23, if Task 1 did not already carry the key)
 - Test: `packages/daemon/tests/delegate.test.ts` (new), `packages/daemon/tests/order-brief.test.ts`, `packages/daemon/tests/tool-loop-guard.test.ts`, `packages/ui/tests/context-tab.test.tsx`
@@ -454,7 +454,7 @@ export function buildSubagentBrief(subagent: SubagentBrief, order: string): stri
 ```
 - Produces (order-brief): `OrderInput` gains `subagent?: SubagentBrief | null`; the block drawn is named `"subagent"` when the brief was used, `"specialist"` otherwise.
 - Produces (orchestrator): `CreateSessionInput` gains `subagentSlug?: string`; the session is written with `subagentType = subagentSlug` (the column plan 1 added, `db.ts:1912`). On every order of a session that carries a slug of definition available and is not itself a discovered child (`!isSubagent(session)`), the block of the definition replaces the one of the specialist: none is routed for that session.
-- Produces (jarvis): the tool `delegate`, an order tool (`ORDER_TOOLS` gains `delegate: 1`).
+- Produces (assistant): the tool `delegate`, an order tool (`ORDER_TOOLS` gains `delegate: 1`).
 
 **The code of the delicate parts:**
 ```ts
@@ -487,7 +487,7 @@ export function buildSubagentBrief(subagent: SubagentBrief, order: string): stri
 ],
 ```
 ```ts
-// jarvis.ts, the schema, beside create_session:
+// assistant.ts, the schema, beside create_session:
 {
   name: "delegate",
   description: "Run a task in a new session with one of the definitions of subagent of ThinnyTT.",
@@ -504,7 +504,7 @@ export function buildSubagentBrief(subagent: SubagentBrief, order: string): stri
 },
 ```
 ```ts
-// jarvis.ts, the case, beside create_session:
+// assistant.ts, the case, beside create_session:
 case "delegate": {
   const wanted = typeof args.name === "string" ? args.name.trim() : "";
   const task = typeof args.task === "string" ? args.task.trim() : "";
@@ -599,14 +599,14 @@ Ruling of the controller (2026-12-21), confirmed: the voice creation `create_sub
 **Tests:**
 1. (`tests/order-brief.test.ts`) "the block of a subagent stands where the specialist's stands": `buildOrder` with `subagent` and no specialist: the prompt holds `[ThinnyTT subagent]` and `[/ThinnyTT subagent]`, the blocks hold one named `subagent`, `before` the order; with both: the block of the subagent alone; with neither: no block of either.
 2. (`tests/tool-loop-guard.test.ts`) "delegate is an order tool": two calls of `delegate` with the same arguments: the second blocked; `reset()` frees it.
-3. (`tests/delegate.test.ts`) "the assistant delegates to a definition": a quiet server, a definition "Revieweur" in the base; `jarvis.executeTool("delegate", { name: "Revieweur", task: "Relis le module X", project: <name of a project of the support> })`: a session titled « Sous-agent Revieweur : Relis le module X », `subagentType` the slug, the model of the definition when it has one; the turn recorded holds the block `[ThinnyTT subagent]` in its prompt; the detail of the session (`GET /api/sessions/:id`) answers `subagentType` with the slug and `parent: null` (a delegated session is a main one).
+3. (`tests/delegate.test.ts`) "the assistant delegates to a definition": a quiet server, a definition "Revieweur" in the base; `assistant.executeTool("delegate", { name: "Revieweur", task: "Relis le module X", project: <name of a project of the support> })`: a session titled « Sous-agent Revieweur : Relis le module X », `subagentType` the slug, the model of the definition when it has one; the turn recorded holds the block `[ThinnyTT subagent]` in its prompt; the detail of the session (`GET /api/sessions/:id`) answers `subagentType` with the slug and `parent: null` (a delegated session is a main one).
 4. "an unknown name is refused with the list": `delegate` with a name nothing holds: `ok: false`, the error names the available ones; a name and a task missing: refused before anything is created.
 5. "a second order is briefed again": a follow-up sent to the delegated session (`dispatchOrder`): the prompt of the second turn holds the block again, and no block of specialist.
 6. "a definition retired stops briefing": the definition retired after the first order: the follow-up carries no `[ThinnyTT subagent]` block.
 7. (`tests/context-tab.test.tsx`) the preview draws the block `subagent` with the word « Sous-agent » (the same road the other blocks take).
 
 **Steps:**
-- [ ] Tests RED, then the brief, the step of `order-brief`, the input and the writing of the slug in the orchestrator, the tool and its gate, the key of the preview; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/order-brief.test.ts ./packages/daemon/tests/jarvis.test.ts` and typecheck.
+- [ ] Tests RED, then the brief, the step of `order-brief`, the input and the writing of the slug in the orchestrator, the tool and its gate, the key of the preview; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/order-brief.test.ts ./packages/daemon/tests/assistant.test.ts` and typecheck.
 - [ ] Commit: `feat: le tool delegate et le bloc sous-agent` (explicit paths, never pushed)
 
 ### Task 6: The group Sous-agents of the page Agents, and the README

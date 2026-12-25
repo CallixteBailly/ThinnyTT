@@ -5,7 +5,7 @@
  */
 import type {
   AgentType,
-  JarvisMessage,
+  AssistantMessage,
   ProjectRecord,
   ResolvedLanguage,
   ScheduleIdea,
@@ -21,7 +21,7 @@ export interface ScheduleIdeasInput {
   projects: readonly ProjectRecord[];
   schedules: readonly ScheduleRecord[];
   sessions: readonly SessionRecord[];
-  jarvisMessages: readonly JarvisMessage[];
+  assistantMessages: readonly AssistantMessage[];
   avgTurnCostUsd?: number | null;
 }
 
@@ -65,8 +65,8 @@ export function buildScheduleIdeas(input: ScheduleIdeasInput): ScheduleIdea[] {
     });
   };
 
-  // 1. Conversation-mined ideas: detect recurring user themes in recent Jarvis messages
-  const recentUserText = input.jarvisMessages
+  // 1. Conversation-mined ideas: detect recurring user themes in recent messages of the assistant
+  const recentUserText = input.assistantMessages
     .filter((m) => m.role === "user")
     .slice(-25)
     .map((m) => foldFact(m.text))

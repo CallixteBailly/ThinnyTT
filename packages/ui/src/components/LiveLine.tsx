@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { plainExcerpt, type ComputerUseMode, type ComputerUseStepEvent, type JarvisMission } from "@thinnytt/shared";
+import { plainExcerpt, type ComputerUseMode, type ComputerUseStepEvent, type AssistantMission } from "@thinnytt/shared";
 import { api, type UiSession } from "../api";
 import type { UiLang } from "../i18n";
 import { LIVE_PHRASES, ntr, type NodKey } from "../nodStrings";
@@ -18,7 +18,7 @@ export interface LiveLineProps {
   lang: UiLang;
   sending: boolean;
   runningSessions: readonly UiSession[];
-  activeMissions: readonly JarvisMission[];
+  activeMissions: readonly AssistantMission[];
   computerUseSteps: readonly ComputerUseStepEvent[];
   onOpenSession?: (sessionId: string) => void;
   /** The clock of the test: how fresh a stop is, seen from this instant. */

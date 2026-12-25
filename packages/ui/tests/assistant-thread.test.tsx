@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { buildSlimeState, DEFAULT_SETTINGS, type JarvisMessage } from "@thinnytt/shared";
+import { buildSlimeState, DEFAULT_SETTINGS, type AssistantMessage } from "@thinnytt/shared";
 import { dict, LangProvider } from "../src/i18n";
-import { JARVIS_TOOL_KEYS, JarvisThread } from "../src/components/JarvisThread";
+import { ASSISTANT_TOOL_KEYS, AssistantThread } from "../src/components/AssistantThread";
 
-function message(actions: JarvisMessage["actions"], createdAt = "2026-12-05T12:23:52.000Z"): JarvisMessage {
+function message(actions: AssistantMessage["actions"], createdAt = "2026-12-05T12:23:52.000Z"): AssistantMessage {
   return {
     id: "m1",
-    role: "jarvis",
+    role: "assistant",
     source: "text",
     language: "fr",
     text: "C'est fait.",
@@ -19,12 +19,12 @@ function message(actions: JarvisMessage["actions"], createdAt = "2026-12-05T12:2
   };
 }
 
-function renderThread(messages: JarvisMessage[]): string {
+function renderThread(messages: AssistantMessage[]): string {
   return renderToStaticMarkup(
     createElement(
       LangProvider,
       { lang: "fr" },
-      createElement(JarvisThread, {
+      createElement(AssistantThread, {
         slimeState: buildSlimeState({ voiceState: "idle", sessions: [], approvals: [] }),
         settings: DEFAULT_SETTINGS,
         messages,
@@ -44,7 +44,7 @@ function renderThread(messages: JarvisMessage[]): string {
   );
 }
 
-describe("The labels of the Jarvis actions", () => {
+describe("The labels of the actions of the assistant", () => {
   test("maps every tool of the supervisor to a key that exists in both languages", () => {
     const tools = [
       "list_projects",
@@ -90,7 +90,7 @@ describe("The labels of the Jarvis actions", () => {
       "computer_scroll",
     ];
     for (const tool of tools) {
-      const key = JARVIS_TOOL_KEYS[tool];
+      const key = ASSISTANT_TOOL_KEYS[tool];
       expect(key, tool).toBeDefined();
       expect(dict.fr[key!], `${tool} fr`).toBeDefined();
       expect(dict.en[key!], `${tool} en`).toBeDefined();
@@ -98,20 +98,20 @@ describe("The labels of the Jarvis actions", () => {
   });
 
   test("names the order sent, the session status and the opening, as the brief quotes them", () => {
-    expect(dict.fr[JARVIS_TOOL_KEYS.send_order!]).toBe("Ordre envoyé");
-    expect(dict.fr[JARVIS_TOOL_KEYS.session_status!]).toBe("État de la session");
-    expect(dict.fr[JARVIS_TOOL_KEYS.open_session!]).toBe("Ouverture de session");
-    expect(dict.en[JARVIS_TOOL_KEYS.session_status!]).toBe("Session status");
+    expect(dict.fr[ASSISTANT_TOOL_KEYS.send_order!]).toBe("Ordre envoyé");
+    expect(dict.fr[ASSISTANT_TOOL_KEYS.session_status!]).toBe("État de la session");
+    expect(dict.fr[ASSISTANT_TOOL_KEYS.open_session!]).toBe("Ouverture de session");
+    expect(dict.en[ASSISTANT_TOOL_KEYS.session_status!]).toBe("Session status");
   });
 
   test("leaves a tool the supervisor does not know without a mapped label", () => {
-    expect(JARVIS_TOOL_KEYS["some_unknown_tool"]).toBeUndefined();
+    expect(ASSISTANT_TOOL_KEYS["some_unknown_tool"]).toBeUndefined();
   });
 
   test("names a guide action by what it shows, in both languages", () => {
-    expect(JARVIS_TOOL_KEYS["computer_guide"]).toBe("jarvisToolComputerGuide");
-    expect(dict.fr.jarvisToolComputerGuide).toBe("Montre : {target}");
-    expect(dict.en.jarvisToolComputerGuide).toBe("Shows: {target}");
+    expect(ASSISTANT_TOOL_KEYS["computer_guide"]).toBe("assistantToolComputerGuide");
+    expect(dict.fr.assistantToolComputerGuide).toBe("Montre : {target}");
+    expect(dict.en.assistantToolComputerGuide).toBe("Shows: {target}");
     const html = renderThread([
       message([{ tool: "computer_guide", ok: true, summary: "Enregistrer" }]),
     ]);
@@ -122,7 +122,7 @@ describe("The labels of the Jarvis actions", () => {
   });
 });
 
-describe("The Jarvis thread", () => {
+describe("The thread of the assistant", () => {
   test("writes the message times as the transcript does: hours and minutes, without seconds", () => {
     const html = renderThread([message([{ tool: "send_order", ok: true, summary: "Refactor : ordre parti" }])]);
     const time = html.match(/<time[^>]*>([^<]*)<\/time>/);

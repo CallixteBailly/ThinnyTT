@@ -19,9 +19,9 @@ A solo macOS developer, voice-first, who glances at the screen between tasks. Jo
 
 ## Direction contract: The quick view in three bands (identity, reading, composer)
 
-Added on 2026-12-14 on the user's request quoted in FORM. It replaces the drawer of 2026-12-04: a cool navy panel of 368 x 464 with a titled header, a Jarvis box, then cards of approvals and of open sessions carrying Open, Close and Archive.
+Added on 2026-12-14 on the user's request quoted in FORM. It replaces the drawer of 2026-12-04: a cool navy panel of 368 x 464 with a titled header, an assistant box, then cards of approvals and of open sessions carrying Open, Close and Archive.
 
-THESIS: the quick view is a glance and a word, not a second console. Three bands, in the order the hand meets them from the Slime: the identity of the assistant and its state, one reading column of two counted groups (what is at work, then the automatic tasks with the report of their last run), and the Jarvis composer docked at the foot. It refuses the category default of a panel of bordered cards each carrying its row of buttons, and the fixed height that leaves an empty well when nothing runs.
+THESIS: the quick view is a glance and a word, not a second console. Three bands, in the order the hand meets them from the Slime: the identity of the assistant and its state, one reading column of two counted groups (what is at work, then the automatic tasks with the report of their last run), and the assistant composer docked at the foot. It refuses the category default of a panel of bordered cards each carrying its row of buttons, and the fixed height that leaves an empty well when nothing runs.
 
 OWN-WORLD: the console world, in AppKit. The panel is an overlay of the system: the Surface tone (#262522), 12 px corners, the strong hairline (#4a4943), the deepest shadow. Rows are quiet rounded rows on the surface (hover #35342f), told by the 8 px round dot and by its word. The foot band takes the Ground tone (#1f1e1c) and holds the signature composer shell (56 px, Surface, 16 px corners, the yellow Send). Inside the shell, Parler is a labelled pill: a yellow microphone glyph and its word, which becomes Arrêter while the dictation runs and Interrompre while the assistant speaks. Height follows the content up to the height of the screen less its margins, then the reading column scrolls.
 

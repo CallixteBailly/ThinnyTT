@@ -11,8 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)daemonBridgeDidDisconnect:(DaemonBridge *)bridge;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveSlimeState:(ThinnySlimeState *)state;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveSettings:(ThinnySettingsState *)settings;
-- (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisSpeech:(ThinnyJarvisSpeech *)speech;
-- (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisMessage:(ThinnyJarvisSpeech *)message;
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveAssistantSpeech:(ThinnyAssistantSpeech *)speech;
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveAssistantMessage:(ThinnyAssistantSpeech *)message;
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveApprovalCreated:(ThinnyApprovalItem *)approval;
 // The marks of the guide mode: the event of computer_use.ink, read as a dictionary (D12, D14).
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveInk:(NSDictionary *)event;
@@ -48,7 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The meta of a voice request (D3): requestId, speechEndedAt, committedAt, startedBy, stt,
 // wakeWord. Every field is optional for the daemon, and nil keeps the body as it was.
-- (void)sendJarvisMessage:(NSString *)text
+- (void)sendAssistantMessage:(NSString *)text
                  language:(nullable NSString *)language
                    source:(NSString *)source
                      meta:(nullable NSDictionary *)meta

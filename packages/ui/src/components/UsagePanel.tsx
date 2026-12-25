@@ -470,12 +470,12 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
                       const kindLabel =
                         entry.kind === "schedule"
                           ? ntr(lang, "usageKindSchedule")
-                          : entry.kind === "jarvis"
-                            ? ntr(lang, "usageKindJarvis")
+                          : entry.kind === "assistant"
+                            ? ntr(lang, "usageKindAssistant")
                             : ntr(lang, "usageKindSession");
                       const agentLabel =
-                        entry.agentType === "jarvis"
-                          ? "Jarvis"
+                        entry.agentType === "assistant"
+                          ? ntr(lang, "usageKindAssistant")
                           : AGENT_LABELS[entry.agentType];
                       return (
                         <li key={entry.id} className="nod-ledger-row">

@@ -4,9 +4,9 @@
 
 **Une application macOS locale qui pilote et surveille les agents de code par IA depuis un seul endroit, à la voix ou au clavier, en français et en anglais.**
 
-![Discussion avec Jarvis : un ordre donné au clavier, sa session au travail, un accord à donner et une ligne en direct](docs/screenshots/fr/chat.png)
+![Discussion avec l'assistant : un ordre donné au clavier, sa session au travail, un accord à donner et une ligne en direct](docs/screenshots/fr/chat.png)
 
-ThinnyTT pilote **Claude Code**, **ZCode**, **Hermes** et tout agent qui parle **ACP**. Il lit les conversations de **Codex**. Il a aussi son propre agent, `thinny`, qui ne demande aucun autre outil installé. Un chibi flottant garde les sessions ouvertes sur le bureau. **Jarvis**, l'assistant, répond par texte et à voix haute, et gère les projets, les sessions et les tâches planifiées.
+ThinnyTT pilote **Claude Code**, **ZCode**, **Hermes** et tout agent qui parle **ACP**. Il lit les conversations de **Codex**. Il a aussi son propre agent, `thinny`, qui ne demande aucun autre outil installé. Un chibi flottant garde les sessions ouvertes sur le bureau. **L'assistant** répond par texte et à voix haute, et gère les projets, les sessions et les tâches planifiées.
 
 Tout tourne sur le Mac : le démon, la base et les relevés restent locaux. Les modèles, les agents et les connecteurs n'appellent l'extérieur que lorsque vous les configurez.
 
@@ -33,7 +33,7 @@ ThinnyTT est fait pour une personne qui fait travailler plusieurs agents de code
 | Partie | Ce que c'est | Où |
 | --- | --- | --- |
 | La coque native | Objective-C et AppKit. La fenêtre, le chibi flottant, la voix, et une `WKWebView` qui contient la console. | `macos/ThinnyShell/` |
-| Le démon | Bun et TypeScript. Un serveur HTTP et WebSocket sur `127.0.0.1:47321`, la base SQLite, un adaptateur par agent, le planificateur et Jarvis. | `packages/daemon/` |
+| Le démon | Bun et TypeScript. Un serveur HTTP et WebSocket sur `127.0.0.1:47321`, la base SQLite, un adaptateur par agent, le planificateur et l'assistant. | `packages/daemon/` |
 | La console | React, servie par le démon et dessinée dans la WebView. | `packages/ui/` |
 
 - La WebView de la console est créée à l'ouverture de la fenêtre et détruite à sa fermeture.
@@ -56,9 +56,9 @@ Un chibi reste sur le bureau et porte les sessions ouvertes : un anneau de point
   <img src="docs/screenshots/chibi.png" alt="Le chibi flottant sur le bureau : un anneau de points, un par session, son badge et la ligne qui compte les sessions actives et ouvertes" width="188">
 </p>
 
-### Jarvis, à la voix et au clavier
+### L'assistant, à la voix et au clavier
 
-`Option+Espace` démarre une demande vocale. Tapez-la et la demande s'envoie après 1,2 s de silence, ou maintenez la touche et relâchez pour envoyer. Tout ce qui se dit peut se taper dans la discussion. Jarvis répond par texte et à voix haute, en français ou en anglais : demandez ce qui se passe, donnez un ordre dans un projet, créez ou mettez en pause une tâche planifiée, sauvegardez un souvenir. Chaque réponse mène à la session dont elle parle, et un accord peut se donner depuis la discussion.
+`Option+Espace` démarre une demande vocale. Tapez-la et la demande s'envoie après 1,2 s de silence, ou maintenez la touche et relâchez pour envoyer. Tout ce qui se dit peut se taper dans la discussion. L'assistant répond par texte et à voix haute, en français ou en anglais : demandez ce qui se passe, donnez un ordre dans un projet, créez ou mettez en pause une tâche planifiée, sauvegardez un souvenir. Chaque réponse mène à la session dont elle parle, et un accord peut se donner depuis la discussion.
 
 La voix d'Apple est utilisée par défaut. Un moteur local Qwen3-TTS ou un fournisseur cloud (Groq, OpenAI, ElevenLabs) peut la remplacer. Six horloges sont gardées pour chaque demande vocale, et Réglages > Voix affiche leurs médianes sur les sept derniers jours.
 
@@ -144,7 +144,7 @@ Les compétences viennent d'une bibliothèque embarquée de 494 compétences iss
 ### Objectifs, tâches planifiées et budget
 
 - **Les objectifs.** `/goal <objectif>` fixe l'objectif d'une session. Après chaque tour réussi, ThinnyTT renvoie l'objectif jusqu'à ce que l'agent écrive `OBJECTIF_ATTEINT` seul sur une ligne, dans des limites de tours, de coût et de temps (10 tours, 5 USD et 120 minutes par défaut) et avec un vérificateur local facultatif.
-- **Les tâches planifiées.** Une tâche tourne une fois, à intervalle, chaque jour ou chaque semaine, dans une nouvelle session ou dans une session réutilisée. Une tâche échue pendant que l'application était fermée part à la réouverture si elle a moins d'une heure de retard. Jarvis crée, liste, met en pause et supprime des tâches à la voix ou au clavier.
+- **Les tâches planifiées.** Une tâche tourne une fois, à intervalle, chaque jour ou chaque semaine, dans une nouvelle session ou dans une session réutilisée. Une tâche échue pendant que l'application était fermée part à la réouverture si elle a moins d'une heure de retard. L'assistant crée, liste, met en pause et supprime des tâches à la voix ou au clavier.
 - **L'activité et le budget.** La dépense du jour et du mois, une prévision pour la fin du mois, le budget restant, une limite mensuelle et un registre de chaque tour avec ses jetons et son coût, exportable en CSV.
 - **Les commandes.** `/goal`, `/pause`, `/resume`, `/stop`, `/retry`, `/skill`, `/close`, `/archive` et `/help` fonctionnent dans le champ d'une session.
 
@@ -152,7 +152,7 @@ Les compétences viennent d'une bibliothèque embarquée de 494 compétences iss
 
 ### La mémoire et les règles
 
-Jarvis garde des souvenirs par domaine (qui vous êtes, vos préférences, vos routines, vos leçons) et par stade (mentionné, appris, confirmé, archivé). Les règles et l'autonomie retiennent ce que vous avez demandé une fois et voulez garder. Les compétences apprises retiennent les procédures qui ont marché. Tout se modifie, s'importe et s'exporte en Markdown.
+L'assistant garde des souvenirs par domaine (qui vous êtes, vos préférences, vos routines, vos leçons) et par stade (mentionné, appris, confirmé, archivé). Les règles et l'autonomie retiennent ce que vous avez demandé une fois et voulez garder. Les compétences apprises retiennent les procédures qui ont marché. Tout se modifie, s'importe et s'exporte en Markdown.
 
 ![Mémoire et règles : quatre souvenirs avec leur domaine, leur stade et leur date](docs/screenshots/fr/memory.png)
 
@@ -210,14 +210,14 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 
 | Quand | Ce qui a changé | Où |
 | --- | --- | --- |
-| 13 décembre | Premier commit : la console, le chibi flottant, Jarvis à la voix et au clavier, les sessions de Claude Code, ZCode et Hermes. Le soir même : la mémoire de l'assistant, les confirmations, Telegram et Outlook. | [6af972e](https://github.com/CallixteBailly/ThinnyTT/commit/6af972e), [0f7f350](https://github.com/CallixteBailly/ThinnyTT/commit/0f7f350) |
+| 13 décembre | Premier commit : la console, le chibi flottant, l'assistant à la voix et au clavier, les sessions de Claude Code, ZCode et Hermes. Le soir même : la mémoire de l'assistant, les confirmations, Telegram et Outlook. | [6af972e](https://github.com/CallixteBailly/ThinnyTT/commit/6af972e), [0f7f350](https://github.com/CallixteBailly/ThinnyTT/commit/0f7f350) |
 | 14 décembre | Les modes Simple et Expert, les services externes (Linear, Notion, n8n, Composio, WhatsApp), le coffre-fort, le navigateur isolé. | [5c2c861](https://github.com/CallixteBailly/ThinnyTT/commit/5c2c861) |
 | 15 au 18 décembre | Les projets avec leurs compétences, leurs instructions et leur mémoire. Le journal, l'inspection et le rapport d'architecture d'un projet. Le relevé en direct d'une session au travail dans ZCode. La reprise d'un ordre coupé. Qwen3-TTS comme voix locale. Neuf thèmes de couleur. | [10118dc](https://github.com/CallixteBailly/ThinnyTT/commit/10118dc), [22ceecd](https://github.com/CallixteBailly/ThinnyTT/commit/22ceecd) |
 | 19 décembre | OpenConnector et ses 1 788 services. Les sessions au travail sur le tableau d'un projet. La logique métier et le schéma d'un projet. Le mode Expert fermé. Les serveurs locaux d'un projet. La passe de mouvement. Les réglages en colonne de pages. Les logos des services. | [#1](https://github.com/CallixteBailly/ThinnyTT/pull/1) à [#9](https://github.com/CallixteBailly/ThinnyTT/pull/9) |
 | 20 décembre | La finition de toute la console : une seule colonne, du monospace pour ce qui se tape ou se copie, aucun emoji. Un titre écrit par le modèle pour chaque session. Les sous-agents reliés à leur session mère. | [#10](https://github.com/CallixteBailly/ThinnyTT/pull/10), [#12](https://github.com/CallixteBailly/ThinnyTT/pull/12) |
 | 21 décembre | La console dessinée comme une application du Mac. Les sous-agents lus et rangés sous leur session mère. L'inventaire des outils des agents. Les fournisseurs avec leurs logos et les fournisseurs ajoutés à la main. L'ajout d'un projet depuis la vue Projets. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
 | 23 et 24 décembre | Les raccourcis vocaux sans modèle, et l'arrêt d'une série d'actions quand le propriétaire reprend la main. L'adaptateur Codex. Quatorze chibis avec une animation par état. Le guide, l'essai, une voix plus rapide, la page de préparation et le décideur. L'agent intégré et la matrice des capacités. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) à [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
-| 25 décembre | L'agent intégré devient celui par défaut et porte le canal du démon à chaque tour. Le chibi vit tout seul : des gestes et des phrases dans une bulle. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32) |
+| 25 décembre | L'agent intégré devient celui par défaut et porte le canal du démon à chaque tour. Le chibi vit tout seul : des gestes et des phrases dans une bulle. L'assistant prend le nom de l'application : il s'appelle Thinny, dans l'interface, le code et les documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32) |
 
 ## Feuille de route
 
@@ -304,7 +304,7 @@ Les [recommandations du dépôt](AGENTS.md) tiennent les conventions de code, de
 | Chemin | Contenu |
 | --- | --- |
 | `packages/shared/` | Les types, les contrats HTTP et WebSocket, le registre des chibis avec leurs gestes et leurs états. |
-| `packages/daemon/` | Le serveur Bun et TypeScript, la base SQLite, les adaptateurs des agents, le planificateur et Jarvis. |
+| `packages/daemon/` | Le serveur Bun et TypeScript, la base SQLite, les adaptateurs des agents, le planificateur et l'assistant. |
 | `packages/ui/` | La console React, ses composants, ses styles et ses ressources statiques. |
 | `macos/ThinnyShell/` | La coque native en Objective-C, le compagnon de bureau, la voix et la `WKWebView` créée à la demande. |
 | `macos/ThinnyCUA/` | L'aide native du contrôle du Mac. |

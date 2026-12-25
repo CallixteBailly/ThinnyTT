@@ -1042,9 +1042,9 @@ select.field {
   flex: none;
 }
 
-/* ============ Jarvis band (bottom, always present) ============ */
+/* ============ Assistant band (bottom, always present) ============ */
 
-.jarvis-band {
+.assistant-band {
   height: var(--h-band);
   flex: none;
   background: var(--console-ground);
@@ -1055,7 +1055,7 @@ select.field {
   padding: var(--sp-6) var(--sp-6) var(--sp-4);
 }
 
-.jarvis-id {
+.assistant-id {
   /* Takes the room its status line needs, never less than the old fixed width,
      never more than a third of the band. */
   flex: 0 1 auto;
@@ -1064,13 +1064,13 @@ select.field {
   max-width: 280px;
 }
 
-.jarvis-id b {
+.assistant-id b {
   display: block;
   font-size: var(--fs-title);
   font-weight: 600;
 }
 
-.jarvis-id span {
+.assistant-id span {
   font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
@@ -1098,7 +1098,7 @@ select.field {
   color: var(--on-yellow);
 }
 
-.jarvis-input {
+.assistant-input {
   flex: 1;
   height: 100%;
   background: transparent;
@@ -1110,16 +1110,16 @@ select.field {
   transition: border-color var(--speed) var(--ease);
 }
 
-.jarvis-input::placeholder {
+.assistant-input::placeholder {
   color: var(--console-text-faint);
 }
 
-.jarvis-input:focus {
+.assistant-input:focus {
   outline: none;
 }
 
 /* The shell says it holds the focus: its border steps up, like a field */
-.jarvis-band-form:focus-within {
+.assistant-band-form:focus-within {
   border-color: var(--console-text-faint);
 }
 
@@ -1433,7 +1433,7 @@ select.field {
   color: var(--console-text-faint);
 }
 
-/* Jarvis conversation thread: your orders as bubbles on the right, Jarvis' replies in plain text */
+/* Conversation thread of the assistant: your orders as bubbles on the right, its replies in plain text */
 .thread {
   flex: 1;
   min-height: 0;
@@ -1486,7 +1486,7 @@ select.field {
   border-bottom-right-radius: var(--radius-sm);
 }
 
-.bubble-jarvis {
+.bubble-assistant {
   align-self: flex-start;
 }
 
@@ -1589,7 +1589,7 @@ select.field {
   gap: var(--sp-1);
 }
 
-/* One Jarvis action: outcome, kind, summary, link to the session it drove. A quiet row, like a tool call. */
+/* One action of the assistant: outcome, kind, summary, link to the session it drove. A quiet row, like a tool call. */
 .action-row {
   display: flex;
   align-items: center;
@@ -1650,14 +1650,14 @@ select.field {
   margin: 0;
 }
 
-.jarvis-id span {
+.assistant-id span {
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.jarvis-band-form {
+.assistant-band-form {
   flex: 1;
   display: flex;
   align-items: center;

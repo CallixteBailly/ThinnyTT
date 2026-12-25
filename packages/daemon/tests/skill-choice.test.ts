@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import {
   SKILL_CHOICE_PROMPT,
@@ -294,12 +294,12 @@ describe("the assistant choosing the skills with its model", () => {
   // An invented key: the requests of these tests stop at the stand-in below.
   const SAVED = "fake-saved-key-for-tests";
   const KEY_VARS = [
-    "JARVIS_LLM_API_KEY",
+    "THINNY_LLM_API_KEY",
     "ZAI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
-    "JARVIS_LLM_BASE_URL",
+    "THINNY_LLM_BASE_URL",
     ASSISTANT_KEY_VAR,
   ] as const;
 
@@ -346,9 +346,9 @@ describe("the assistant choosing the skills with its model", () => {
       const model = modelServer(() => 'Voici :\n```json\n["redis-patterns"]\n```');
       try {
         const { orchestrator, db } = await start();
-        db.updateSettings({ jarvisProvider: "auto", language: "fr", jarvisModel: "glm-5.3-flash" });
-        const jarvis = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
-        orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+        db.updateSettings({ assistantProvider: "auto", language: "fr", assistantModel: "glm-5.3-flash" });
+        const assistant = new AssistantSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
+        orchestrator.skillChooser = (order, candidates) => assistant.chooseSkills(order, candidates);
         await orchestrator.createSession({ cwd: "/tmp/skill-demo", agentType: "claude", prompt: ORDER });
 
         // One request, apart from any turn: the rule in the system message, the order and its candidates.
@@ -374,13 +374,13 @@ describe("the assistant choosing the skills with its model", () => {
       try {
         const { orchestrator, db } = await start();
         db.updateSettings({
-          jarvisProvider: "openai-compatible",
-          jarvisBaseUrl: "https://api.z.ai/api/coding/paas/v4",
+          assistantProvider: "openai-compatible",
+          assistantBaseUrl: "https://api.z.ai/api/coding/paas/v4",
           language: "fr",
-          jarvisModel: "glm-5.3-flash",
+          assistantModel: "glm-5.3-flash",
         });
-        const jarvis = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
-        orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+        const assistant = new AssistantSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
+        orchestrator.skillChooser = (order, candidates) => assistant.chooseSkills(order, candidates);
         await orchestrator.createSession({ cwd: "/tmp/skill-demo", agentType: "claude", prompt: ORDER });
 
         expect(model.requests).toHaveLength(1);
@@ -398,7 +398,7 @@ describe("the assistant choosing the skills with its model", () => {
       const silent = modelServer(() => '["redis-patterns"]');
       try {
         const { orchestrator } = await start();
-        const keyless = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
+        const keyless = new AssistantSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
         expect(await keyless.chooseSkills(ORDER, candidates)).toBeNull();
         expect(silent.requests).toHaveLength(0);
       } finally {
@@ -409,8 +409,8 @@ describe("the assistant choosing the skills with its model", () => {
       const failing = modelServer(() => '["redis-patterns"]', 500);
       try {
         const { orchestrator } = await start();
-        const jarvis = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
-        expect(await jarvis.chooseSkills(ORDER, candidates)).toBeNull();
+        const assistant = new AssistantSupervisor(orchestrator, { skillChoiceTimeoutMs: 5000 });
+        expect(await assistant.chooseSkills(ORDER, candidates)).toBeNull();
       } finally {
         failing.restore();
       }
@@ -424,7 +424,7 @@ describe("the assistant choosing the skills with its model", () => {
       }) as unknown as typeof fetch;
       try {
         const { orchestrator } = await start();
-        const impatient = new JarvisSupervisor(orchestrator, { skillChoiceTimeoutMs: 40 });
+        const impatient = new AssistantSupervisor(orchestrator, { skillChoiceTimeoutMs: 40 });
         const before = Date.now();
         expect(await impatient.chooseSkills(ORDER, candidates)).toBeNull();
         expect(Date.now() - before).toBeLessThan(2000);

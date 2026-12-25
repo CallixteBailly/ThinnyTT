@@ -24,7 +24,7 @@ describe("classifyReplyPath, the two lanes of a reply", () => {
     expect(
       allFast([
         "Bonjour",
-        "Salut Jarvis !",
+        "Salut Thinny !",
         "hello",
         "hey, tu es là ?",
         "Merci beaucoup",

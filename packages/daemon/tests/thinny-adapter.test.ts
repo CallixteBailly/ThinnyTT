@@ -423,7 +423,7 @@ describe("the built-in agent on the API of the daemon", () => {
     const server = await startQuietServer({ ownAssistant: true, realThinny: true });
     try {
       // A provider that can never give a route: the agent answers unavailable.
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "local-cli" });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "local-cli" });
       const before = (await (await server.call("GET", "/api/agents")).json()) as AgentsPayload;
       const thinnyBefore = before.agents.find((agent) => agent.agentType === "thinny");
       expect(thinnyBefore?.installed).toBe(false);
@@ -432,8 +432,8 @@ describe("the built-in agent on the API of the daemon", () => {
       // A key and a provider the daemon knows: the agent answers installed, with no reason.
       process.env.THINNY_ASSISTANT_KEY = "test-assistant-key";
       await server.call("PATCH", "/api/settings", {
-        jarvisProvider: "openai-compatible",
-        jarvisModel: "custom-chat-model",
+        assistantProvider: "openai-compatible",
+        assistantModel: "custom-chat-model",
       });
       const after = (await (await server.call("GET", "/api/agents")).json()) as AgentsPayload;
       const thinnyAfter = after.agents.find((agent) => agent.agentType === "thinny");
@@ -457,8 +457,8 @@ describe("the built-in agent on the API of the daemon", () => {
     try {
       process.env.THINNY_ASSISTANT_KEY = "test-assistant-key";
       await server.call("PATCH", "/api/settings", {
-        jarvisProvider: "openai-compatible",
-        jarvisModel: "custom-chat-model",
+        assistantProvider: "openai-compatible",
+        assistantModel: "custom-chat-model",
         thinnyModel: "",
       });
       const models = (await (await server.call("GET", "/api/models")).json()) as ModelsCatalogPayload;
@@ -530,13 +530,13 @@ describe("the matrix follows the route on every path", () => {
    * route setting does. The model written back changes no lane: the route stays what it was.
    */
   async function reListThroughSettings(server: QuietServer): Promise<void> {
-    await server.call("PATCH", "/api/settings", { jarvisModel: "" });
+    await server.call("PATCH", "/api/settings", { assistantModel: "" });
   }
 
   test("the provider chosen, then the key of the assistant saved alone", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "openai-compatible" });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "openai-compatible" });
       expect(await thinnyRow(server)).toEqual({ installed: false, reason: "no-model" });
       // No settings patch follows: the console saves the key on its own route.
       await server.call("PUT", "/api/assistant-key", { value: "test-assistant-key" });
@@ -549,7 +549,7 @@ describe("the matrix follows the route on every path", () => {
   test("the key of the assistant deleted alone", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "openai-compatible" });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "openai-compatible" });
       await server.call("PUT", "/api/assistant-key", { value: "test-assistant-key" });
       await reListThroughSettings(server);
       expect(await thinnyRow(server)).toEqual({ installed: true, reason: null });
@@ -564,7 +564,7 @@ describe("the matrix follows the route on every path", () => {
   test("BYOK on, the binding left on auto, a key of BYOK saved alone", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "local-cli", byokEnabled: true });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "local-cli", byokEnabled: true });
       expect(await thinnyRow(server)).toEqual({ installed: false, reason: "no-model" });
       // One key alone feeds the lane deep (every provider with a key sits on it, whatever the binding).
       await server.call("PUT", "/api/byok/keys/openai", { value: "test-byok-key-1" });
@@ -577,7 +577,7 @@ describe("the matrix follows the route on every path", () => {
   test("the last key of BYOK removed", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "local-cli", byokEnabled: true });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "local-cli", byokEnabled: true });
       await server.call("PUT", "/api/byok/keys/openai", { value: "test-byok-key-2" });
       await reListThroughSettings(server);
       expect(await thinnyRow(server)).toEqual({ installed: true, reason: null });
@@ -591,7 +591,7 @@ describe("the matrix follows the route on every path", () => {
   test("the lane deep patched alone, onto a provider that has a key, then onto one that has none", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "local-cli", byokEnabled: true });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "local-cli", byokEnabled: true });
       await server.call("PUT", "/api/byok/keys/openai", { value: "test-byok-key-3" });
       await reListThroughSettings(server);
       await server.call("PATCH", "/api/settings", { byokDeep: { providerId: "openai", model: "" } });
@@ -608,7 +608,7 @@ describe("the matrix follows the route on every path", () => {
   test("a provider added by hand bound to the lane deep, then deleted", async () => {
     const server = await startRealThinny();
     try {
-      await server.call("PATCH", "/api/settings", { jarvisProvider: "local-cli", byokEnabled: true });
+      await server.call("PATCH", "/api/settings", { assistantProvider: "local-cli", byokEnabled: true });
       const created = await server.call("POST", "/api/byok/custom", {
         name: "Hand",
         baseUrl: "https://byok.example.test/v1",

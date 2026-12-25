@@ -44,7 +44,7 @@ async function start(fetchImpl = blockedFetch) {
 function mcpSocket(server: QuietServer): ComputerUseSocketCall {
   return async (request) => ({
     id: 1,
-    ...await runComputerUseIpcRequest(request, service, (name, args) => server.jarvis.handleThinnyTool(name, args)),
+    ...await runComputerUseIpcRequest(request, service, (name, args) => server.assistant.handleThinnyTool(name, args)),
   });
 }
 
@@ -109,11 +109,11 @@ test("assistant saves can replace authored skills, refuse unsafe paths, and prom
   const server = await start();
   const output = join(home, ".thinnytt", "skills", "review", "SKILL.md");
   for (const name of ["", "../outside", "a/b", "z".repeat(90)]) {
-    expect((await server.jarvis.executeTool("save_skill", { name, body: "Fixture" })).ok).toBe(false);
+    expect((await server.assistant.executeTool("save_skill", { name, body: "Fixture" })).ok).toBe(false);
   }
   expect(existsSync(join(home, ".thinnytt", "skills"))).toBe(false);
-  expect((await server.jarvis.executeTool("save_skill", { name: "review", body: "First instructions." })).ok).toBe(true);
-  expect(await server.jarvis.executeTool("save_skill", { name: "review", body: "Second instructions." }))
+  expect((await server.assistant.executeTool("save_skill", { name: "review", body: "First instructions." })).ok).toBe(true);
+  expect(await server.assistant.executeTool("save_skill", { name: "review", body: "Second instructions." }))
     .toMatchObject({ ok: true, result: { replaced: true }, action: { summary: expect.stringContaining("replaced") } });
   expect(readFileSync(output, "utf8")).toContain("Second instructions.");
 
@@ -121,7 +121,7 @@ test("assistant saves can replace authored skills, refuse unsafe paths, and prom
   writeFileSync(outside, "Protected fixture");
   rmSync(output);
   symlinkSync(outside, output);
-  expect((await server.jarvis.executeTool("save_skill", { name: "review", body: "Third instructions." })).ok).toBe(false);
+  expect((await server.assistant.executeTool("save_skill", { name: "review", body: "Third instructions." })).ok).toBe(false);
   expect(readFileSync(outside, "utf8")).toBe("Protected fixture");
 
   const learned = server.db.upsertLearnedSkill({ name: "Audit notes", description: "Audit a fixture", body: "Read the note." })!;
@@ -136,7 +136,7 @@ test("assistant saves can replace authored skills, refuse unsafe paths, and prom
   expect((await server.call("POST", "/api/assistant/skills/missing/promote")).status).toBe(404);
 
   const other = server.db.upsertLearnedSkill({ name: "Refine draft", description: "", body: "Refine the draft." })!;
-  expect(await server.jarvis.executeTool("promote_learned_skill", { name: other.name.toUpperCase() }))
+  expect(await server.assistant.executeTool("promote_learned_skill", { name: other.name.toUpperCase() }))
     .toMatchObject({ ok: true, result: { skill: { id: other.id }, saved: { name: "refine-draft" } } });
 });
 
@@ -160,10 +160,10 @@ test("MCP installation waits for approval and uses the inspected fixture", async
   const id = reply.data.id;
   expect(typeof id).toBe("string");
   expect(reply).toMatchObject({ isError: false, data: { waiting: true } });
-  expect(server.jarvis.getPendingProposal()?.id).toBe(id);
+  expect(server.assistant.getPendingProposal()?.id).toBe(id);
   expect(server.db.marketplace.listInstalledExtensions()).toEqual([]);
   expect(existsSync(join(home, ".thinnytt", "skills", "pinned"))).toBe(false);
-  expect((await server.call("POST", `/api/jarvis/proposal/${id}`, { accepted: true })).status).toBe(200);
+  expect((await server.call("POST", `/api/assistant/proposal/${id}`, { accepted: true })).status).toBe(200);
   expect(server.db.marketplace.listInstalledExtensions()).toMatchObject([{ name: "pinned", commit, targets: [] }]);
   expect(readFileSync(join(home, ".thinnytt", "skills", "pinned", "SKILL.md"), "utf8")).toContain("Read the fixture.");
   expect(await callTool(server, "thinny_save_skill", { name: "pinned", body: "Protected installation." }))
@@ -180,13 +180,13 @@ test("assistant goal authoring validates its target and seeks consent before pro
   const server = await start();
   const project = server.project("GoalFixture").record;
   const { session } = await server.orchestrator.createSession({ projectId: project.id, agentType: "claude" });
-  expect((await server.jarvis.executeTool("set_goal", { sessionId: "missing", objective: "Check" })).ok).toBe(false);
+  expect((await server.assistant.executeTool("set_goal", { sessionId: "missing", objective: "Check" })).ok).toBe(false);
   const args = { sessionId: session.id, objective: "Check fixture", verifyCommand: "bun test", maxRounds: 1, maxCostUsd: 2, maxMinutes: 30 };
-  expect(await server.jarvis.executeTool("set_goal", args)).toMatchObject({ ok: true, result: { waiting: true } });
+  expect(await server.assistant.executeTool("set_goal", args)).toMatchObject({ ok: true, result: { waiting: true } });
   expect(server.db.getSessionGoal(session.id)).toBeNull();
-  const proposal = server.jarvis.getPendingProposal()!;
-  expect((await server.call("POST", `/api/jarvis/proposal/${proposal.id}`, { accepted: false })).status).toBe(200);
+  const proposal = server.assistant.getPendingProposal()!;
+  expect((await server.call("POST", `/api/assistant/proposal/${proposal.id}`, { accepted: false })).status).toBe(200);
   expect(server.db.getSessionGoal(session.id)).toBeNull();
-  expect(await server.jarvis.executeTool("set_goal", { ...args, verifyCommand: undefined }))
+  expect(await server.assistant.executeTool("set_goal", { ...args, verifyCommand: undefined }))
     .toMatchObject({ ok: true, result: { objective: "Check fixture", maxRounds: 1, maxCostUsd: 2, maxMinutes: 30 } });
 });

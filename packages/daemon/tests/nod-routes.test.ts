@@ -88,7 +88,7 @@ async function bootTestServer() {
   writeFileSync(join(uiDir, "index.html"), "<!doctype html><html><body>OK</body></html>", "utf8");
 
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "deterministic", language: "fr" });
+  db.updateSettings({ assistantProvider: "deterministic", language: "fr" });
   const claude = new QuietMockAdapter("claude");
   const orchestrator = new ThinnyOrchestrator({
     db,
@@ -112,7 +112,7 @@ async function bootTestServer() {
     Authorization: `Bearer ${handle.token}`,
     "Content-Type": "application/json",
   };
-  return { db, orchestrator, claude, base, headers, jarvis: handle.jarvis };
+  return { db, orchestrator, claude, base, headers, assistant: handle.assistant };
 }
 
 describe("Nod-inspired daemon HTTP routes and guards", () => {
@@ -281,7 +281,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     await orchestrator.addProject({ name: "ThinnyTT", path: projDir, defaultAgent: "claude" });
 
     for (const cmd of ["/help", "/status", "/usage", "/memory", "/rules", "/tasks"]) {
-      const res = await fetch(`${base}/api/jarvis/message`, {
+      const res = await fetch(`${base}/api/assistant/message`, {
         method: "POST",
         headers,
         body: JSON.stringify({ text: cmd, language: "fr", source: "text" }),
@@ -298,15 +298,15 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(ideasBody.ideas.some((i) => i.source === "project")).toBe(true);
     expect(ideasBody.ideas.every((i) => i.estimatedMonthlyRuns > 0)).toBe(true);
 
-    expect(db.countJarvisMessages()).toBeGreaterThanOrEqual(6);
-    const clearRes = await fetch(`${base}/api/jarvis/message`, {
+    expect(db.countAssistantMessages()).toBeGreaterThanOrEqual(6);
+    const clearRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({ text: "/clear", language: "fr", source: "text" }),
     });
     expect(clearRes.status).toBe(200);
     // Prior turns are cleared; only the short confirmation reply remains (or 0).
-    expect(db.countJarvisMessages()).toBeLessThanOrEqual(1);
+    expect(db.countAssistantMessages()).toBeLessThanOrEqual(1);
   });
 
   test("budget guard skips scheduled deliveries when monthly cap is reached", async () => {
@@ -351,8 +351,8 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     const events: ServerEvent[] = [];
     orchestrator.onEvent((ev) => events.push(ev));
 
-    // Trigger a genuine mission proposal through the real Jarvis endpoint.
-    const msgRes = await fetch(`${base}/api/jarvis/message`, {
+    // Trigger a genuine mission proposal through the real endpoint of the assistant.
+    const msgRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -363,13 +363,13 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     });
     expect(msgRes.status).toBe(200);
 
-    const getRes = await fetch(`${base}/api/jarvis/proposal`, { headers });
+    const getRes = await fetch(`${base}/api/assistant/proposal`, { headers });
     expect(getRes.status).toBe(200);
     const getBody = (await getRes.json()) as { proposal: { id: string; summary: string } | null };
     expect(getBody.proposal).not.toBeNull();
     const propId = getBody.proposal!.id;
 
-    const declineRes = await fetch(`${base}/api/jarvis/proposal/${encodeURIComponent(propId)}`, {
+    const declineRes = await fetch(`${base}/api/assistant/proposal/${encodeURIComponent(propId)}`, {
       method: "POST",
       headers,
       body: JSON.stringify({ accepted: false, language: "fr" }),
@@ -378,7 +378,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     const declineBody = (await declineRes.json()) as { proposal: null; reply: { replyText: string } };
     expect(declineBody.proposal).toBeNull();
     expect(declineBody.reply.replyText.length).toBeGreaterThan(0);
-    expect(events.some((e) => e.type === "jarvis.proposal")).toBe(true);
+    expect(events.some((e) => e.type === "assistant.proposal")).toBe(true);
   });
 
   test("taskCheckInUsd blocks the next continuation round inside startGoalRound()", async () => {
@@ -413,28 +413,28 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(goal!.blockedReason?.message).toContain("$0.65");
   });
 
-  test("all 7 Nod Jarvis tools execute cleanly end-to-end", async () => {
-    const { db, jarvis } = await bootTestServer();
+  test("all 7 Nod tools of the assistant execute cleanly end-to-end", async () => {
+    const { db, assistant } = await bootTestServer();
 
     // 1. add_rule & 2. list_rules
-    const addRule = await jarvis.executeTool("add_rule", {
+    const addRule = await assistant.executeTool("add_rule", {
       text: "Toujours demander avant de publier",
       category: "approval",
     });
     expect(addRule.ok).toBe(true);
     const createdRuleId = (addRule.result as { id: string }).id;
 
-    const listRules = await jarvis.executeTool("list_rules", {});
+    const listRules = await assistant.executeTool("list_rules", {});
     expect(listRules.ok).toBe(true);
     expect((listRules.result as { rules: Array<{ id: string }> }).rules.some((r) => r.id === createdRuleId)).toBe(true);
 
     // 3. delete_rule
-    const delRule = await jarvis.executeTool("delete_rule", { id: createdRuleId });
+    const delRule = await assistant.executeTool("delete_rule", { id: createdRuleId });
     expect(delRule.ok).toBe(true);
     expect(db.listRules().some((r) => r.id === createdRuleId)).toBe(false);
 
     // 4. save_learned_skill & 5. list_learned_skills
-    const saveV1 = await jarvis.executeTool("save_learned_skill", {
+    const saveV1 = await assistant.executeTool("save_learned_skill", {
       name: "Revue PR",
       description: "Checklist standard",
       body: "1. Verifier les tests\n2. Verifier la securite",
@@ -442,7 +442,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(saveV1.ok).toBe(true);
     expect((saveV1.result as { version: number }).version).toBe(1);
 
-    const saveV2 = await jarvis.executeTool("save_learned_skill", {
+    const saveV2 = await assistant.executeTool("save_learned_skill", {
       name: "Revue PR",
       description: "Checklist standard",
       body: "1. Verifier les tests\n2. Verifier la securite\n3. Verifier le build",
@@ -450,26 +450,26 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(saveV2.ok).toBe(true);
     expect((saveV2.result as { version: number }).version).toBe(2);
 
-    const listSkills = await jarvis.executeTool("list_learned_skills", {});
+    const listSkills = await assistant.executeTool("list_learned_skills", {});
     expect(listSkills.ok).toBe(true);
     expect((listSkills.result as Array<{ name: string; version: number }>)[0]?.version).toBe(2);
 
     // 6. set_spending_limit & 7. get_usage_summary
-    const setCap = await jarvis.executeTool("set_spending_limit", { monthlyBudgetUsd: 35 });
+    const setCap = await assistant.executeTool("set_spending_limit", { monthlyBudgetUsd: 35 });
     expect(setCap.ok).toBe(true);
     expect(db.getSettings().monthlyBudgetUsd).toBe(35);
 
-    const usage = await jarvis.executeTool("get_usage_summary", {});
+    const usage = await assistant.executeTool("get_usage_summary", {});
     expect(usage.ok).toBe(true);
     expect((usage.result as { monthlyBudgetUsd: number | null }).monthlyBudgetUsd).toBe(35);
 
-    const clearCap = await jarvis.executeTool("set_spending_limit", { monthlyBudgetUsd: null });
+    const clearCap = await assistant.executeTool("set_spending_limit", { monthlyBudgetUsd: null });
     expect(clearCap.ok).toBe(true);
     expect(db.getSettings().monthlyBudgetUsd).toBeNull();
   });
 
   test("server enforces owner rules before mutating tools and scheduled runs", async () => {
-    const { db, orchestrator, jarvis, claude } = await bootTestServer();
+    const { db, orchestrator, assistant, claude } = await bootTestServer();
     const projDir = mkdtempSync(join(tmpdir(), "thinny-policy-"));
     tempDirs.push(projDir);
     const { session } = await orchestrator.createSession({
@@ -480,17 +480,17 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
 
     // Hard deny rule blocks archive_session deterministically on the server
     db.addRule({ text: "Ne jamais archiver une session", category: "approval" });
-    const deniedArchive = await jarvis.executeTool("archive_session", { session: session.id });
+    const deniedArchive = await assistant.executeTool("archive_session", { session: session.id });
     expect(deniedArchive.ok).toBe(false);
     expect(deniedArchive.action.summary).toContain("Ne jamais archiver");
     expect(db.getSession(session.id)?.archivedAt).toBeNull();
 
     // Ask-first rule wraps close_session in a server-side confirmation proposal
     db.addRule({ text: "Toujours demander avant de fermer une session", category: "approval" });
-    const gatedClose = await jarvis.executeTool("close_session", { session: session.id });
+    const gatedClose = await assistant.executeTool("close_session", { session: session.id });
     expect(gatedClose.ok).toBe(true);
     expect((gatedClose.result as { waiting?: boolean }).waiting).toBe(true);
-    const proposal = jarvis.getPendingProposal();
+    const proposal = assistant.getPendingProposal();
     expect(proposal).not.toBeNull();
     expect(proposal!.kind).toBe("tool");
     expect(proposal!.ruleText).toContain("fermer");
@@ -498,7 +498,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(db.getSession(session.id)?.closedAt).toBeNull();
 
     // Confirming the proposal executes the tool once and closes the session
-    const confirmed = await jarvis.settlePendingProposal(proposal!.id, true, "fr");
+    const confirmed = await assistant.settlePendingProposal(proposal!.id, true, "fr");
     expect(confirmed).not.toBeNull();
     expect(db.getSession(session.id)?.closedAt).not.toBeNull();
 
@@ -520,7 +520,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     const { db, orchestrator, claude, base, headers } = await bootTestServer();
 
     // 1. Memory provenance stored via applyFactUpdate & returned by GET /api/assistant/memory
-    const msg = db.addJarvisMessage({
+    const msg = db.addAssistantMessage({
       role: "user",
       source: "text",
       language: "fr",
@@ -612,7 +612,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     const emailRuleText = "Toujours demander avant d'envoyer un e-mail ou un message externe.";
     db.addRule({ text: emailRuleText, category: "approval" });
 
-    const launchRes = await fetch(`${base}/api/jarvis/message`, {
+    const launchRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -630,7 +630,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     // Session MUST NOT be created yet!
     expect(db.listSessions().length).toBe(0);
 
-    const propRes = await fetch(`${base}/api/jarvis/proposal`, { headers });
+    const propRes = await fetch(`${base}/api/assistant/proposal`, { headers });
     expect(propRes.status).toBe(200);
     const propBody = (await propRes.json()) as {
       proposal: { id: string; kind: string; ruleText: string | null } | null;
@@ -639,7 +639,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(propBody.proposal?.ruleText).toBe(emailRuleText);
 
     // Replying bare "oui" executes the held create_session once
-    const yesRes = await fetch(`${base}/api/jarvis/message`, {
+    const yesRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({ text: "oui", language: "fr", source: "text" }),
@@ -650,7 +650,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
 
     // 2. Deterministic close_session gated by owner rule must ask instead of claiming closed
     db.addRule({ text: "Toujours demander avant de fermer une session", category: "approval" });
-    const closeRes = await fetch(`${base}/api/jarvis/message`, {
+    const closeRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -666,9 +666,9 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
     expect(db.getSession(createdSession.id)?.closedAt).toBeNull();
 
     // Confirm via interactive proposal endpoint closes it cleanly
-    const prop2Res = await fetch(`${base}/api/jarvis/proposal`, { headers });
+    const prop2Res = await fetch(`${base}/api/assistant/proposal`, { headers });
     const prop2 = ((await prop2Res.json()) as { proposal: { id: string } | null }).proposal!;
-    const confirm2Res = await fetch(`${base}/api/jarvis/proposal/${encodeURIComponent(prop2.id)}`, {
+    const confirm2Res = await fetch(`${base}/api/assistant/proposal/${encodeURIComponent(prop2.id)}`, {
       method: "POST",
       headers,
       body: JSON.stringify({ accepted: true, language: "fr" }),
@@ -678,7 +678,7 @@ describe("Nod-inspired daemon HTTP routes and guards", () => {
 
     // 3. Deterministic computer_open_url gated by browser rule must ask instead of claiming navigation started
     db.addRule({ text: "Toujours demander avant d'ouvrir une url dans le navigateur", category: "approval" });
-    const urlRes = await fetch(`${base}/api/jarvis/message`, {
+    const urlRes = await fetch(`${base}/api/assistant/message`, {
       method: "POST",
       headers,
       body: JSON.stringify({

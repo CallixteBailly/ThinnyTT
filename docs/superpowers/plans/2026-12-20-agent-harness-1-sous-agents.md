@@ -20,7 +20,7 @@
 - No em dash (U+2014) in any source or test. The French of the interface says "tu", with the straight apostrophe (U+2019 is refused). No emoji, no Lucide; icons of 12, 14 or 16 px from `Icons.tsx` and `NodIcons.tsx`; the tokens of spacing and of type only.
 - The Expert console is closed by a flag: the Simple workspace is the interface to serve. The page of a session is one component for both (`SessionPage.tsx`).
 - Tests run by path with `./`: `bun test --timeout 20000 ./packages/daemon/tests/<file>.test.ts` (a bare path leaks a file descriptor per folder). In the interface: `bun test --cwd packages/ui --timeout 20000 ./tests/<file>`. The bundle test runs by absolute path.
-- An Edit keeps its hunks away from the model requests of `jarvis.ts` and away from any `Bun.spawn` line: a security hook reads them as faults when the hunk touches them.
+- An Edit keeps its hunks away from the model requests of `assistant.ts` and away from any `Bun.spawn` line: a security hook reads them as faults when the hunk touches them.
 - Never write a date in a test that leaves a window of hours: build it from the clock.
 
 ## File structure

@@ -38,7 +38,7 @@ import { Chibi } from "./Chibi";
 import { ReadinessNotice } from "./settings/ReadinessPane";
 import type { SettingsTab } from "./settings/settingsNav";
 import type { ComposerSkills, ComposerStage } from "./chat/FollowUpComposer";
-import { JarvisBand } from "./JarvisBand";
+import { AssistantBand } from "./AssistantBand";
 import { IconPlus, IconRefresh, IconSearch } from "./Icons";
 
 export interface ConsoleShellProps {
@@ -62,10 +62,10 @@ export interface ConsoleShellProps {
   diffBySession: Record<string, string>;
   gitBranchBySession?: Record<string, string | null>;
   retryingSessions: Record<string, boolean>;
-  sendingJarvis: boolean;
+  sendingAssistant: boolean;
   lang: UiLang;
   syncing?: boolean;
-  lastJarvisReply?: string | null;
+  lastAssistantReply?: string | null;
   voiceLanguage?: LanguageCode;
   /** Name given to the assistant in the settings: rail entry and band. */
   assistantName?: string;
@@ -88,12 +88,12 @@ export interface ConsoleShellProps {
   settingsActive?: boolean;
   /** Opens a page of the settings (the notice of readiness and its fixes go through it). */
   onOpenSettingsTab?: (tab: SettingsTab) => void;
-  onSubmitJarvis: (text: string, source: "voice" | "text") => void | Promise<void>;
+  onSubmitAssistant: (text: string, source: "voice" | "text") => void | Promise<void>;
   onDiscoverSessions: () => void | Promise<void>;
-  /** Opens the Jarvis conversation thread from the rail. */
-  onSelectJarvis?: () => void;
-  /** True while the Jarvis thread is the active centre view (lights the rail entry). */
-  jarvisActive?: boolean;
+  /** Opens the assistant conversation thread from the rail. */
+  onSelectAssistant?: () => void;
+  /** True while the assistant thread is the active centre view (lights the rail entry). */
+  assistantActive?: boolean;
   /** Creates a project (name, path, default agent) from the session list header. */
   onCreateProject?: (input: { name?: string; path: string; defaultAgent?: AgentType }) => Promise<void>;
   /** Sends a follow-up order to a session's agent. */
@@ -106,7 +106,7 @@ export interface ConsoleShellProps {
   onRevealSessionPath?: (sessionId: string, path: string) => void | Promise<void>;
   /** Per-session sending state for the follow-up composer. */
   sendingBySession?: Record<string, boolean>;
-  /** When provided, replaces the dashboard in the centre (Jarvis thread or project table). */
+  /** When provided, replaces the dashboard in the centre (assistant thread or project table). */
   centreContent?: React.ReactNode;
   /** Title shown in the centre header when centreContent is provided. */
   centreTitle?: string;
@@ -203,10 +203,10 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   diffBySession,
   gitBranchBySession = {},
   retryingSessions,
-  sendingJarvis,
+  sendingAssistant,
   lang,
   syncing = false,
-  lastJarvisReply = null,
+  lastAssistantReply = null,
   voiceLanguage,
   assistantName,
   banner,
@@ -222,14 +222,14 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   onSelectSettings,
   settingsActive = false,
   onOpenSettingsTab,
-  onSubmitJarvis,
+  onSubmitAssistant,
   onDiscoverSessions,
   onSendSessionMessage,
   onRevealSessionPath,
   sendingBySession,
   onCreateProject,
-  onSelectJarvis,
-  jarvisActive = false,
+  onSelectAssistant,
+  assistantActive = false,
   centreContent,
   centreTitle: centreContentTitle,
   centreHeadView,
@@ -366,8 +366,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
               selectedGroup?.path ?? undefined
             )
           }
-          onSelectJarvis={onSelectJarvis}
-          jarvisActive={jarvisActive}
+          onSelectAssistant={onSelectAssistant}
+          assistantActive={assistantActive}
           onSelectSchedules={onSelectSchedules}
           schedulesActive={schedulesActive}
           onSelectUsage={onSelectUsage}
@@ -722,13 +722,13 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
         </section>
       </div>
 
-      <JarvisBand
+      <AssistantBand
         slimeState={slimeState}
         language={voiceLanguage ?? lang}
         assistantName={assistantName}
-        sending={sendingJarvis}
-        lastReply={lastJarvisReply}
-        onSubmit={onSubmitJarvis}
+        sending={sendingAssistant}
+        lastReply={lastAssistantReply}
+        onSubmit={onSubmitAssistant}
       />
     </div>
   );

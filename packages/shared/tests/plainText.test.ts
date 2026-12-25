@@ -60,7 +60,7 @@ describe("plainExcerpt", () => {
   });
 
   test("keeps a separator between a title and the items of its list, once the text reads on one line", () => {
-    // The answer an agent wrote to Jarvis: a title, an empty line, then a list whose items carry emoji.
+    // The answer an agent wrote to the assistant: a title, an empty line, then a list whose items carry emoji.
     expect(
       plainExcerpt(
         "✅ **Ce qui est fait**\n\n- Le lecteur de sessions `adapters/zcode.ts` est réécrit.\n- 📁 Le rapport d'architecture est à jour (`docs/architecture/REPORT.md`).",

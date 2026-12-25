@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { MemorySecretStore } from "../src/secrets";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
@@ -58,12 +58,12 @@ afterEach(async () => {
 // An invented key: nothing here reaches a model or the real Keychain.
 const KEY = "fake-key-for-tests-only";
 const KEY_VARS = [
-  "JARVIS_LLM_API_KEY",
+  "THINNY_LLM_API_KEY",
   "ZAI_API_KEY",
   "OPENROUTER_API_KEY",
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
-  "JARVIS_LLM_BASE_URL",
+  "THINNY_LLM_BASE_URL",
   ASSISTANT_KEY_VAR,
 ] as const;
 
@@ -83,7 +83,7 @@ async function withoutKeyVariables<T>(run: () => Promise<T>): Promise<T> {
 
 async function startServer() {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "auto", language: "fr", jarvisModel: "glm-5.3-flash" });
+  db.updateSettings({ assistantProvider: "auto", language: "fr", assistantModel: "glm-5.3-flash" });
   const orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
@@ -94,13 +94,13 @@ async function startServer() {
     },
   });
   const secrets = new MemorySecretStore();
-  const jarvis = new JarvisSupervisor(orchestrator);
+  const assistant = new AssistantSupervisor(orchestrator);
   handle = await createDaemonServer({
     port: 0,
     writeDaemonJson: false,
     uiDir: "",
     orchestrator,
-    jarvis,
+    assistant,
     secrets,
     computerUseSocket: false,
   });
@@ -108,7 +108,7 @@ async function startServer() {
     Authorization: `Bearer ${handle.token}`,
     "Content-Type": "application/json",
   };
-  return { baseUrl: handle.baseUrl, headers, secrets, jarvis };
+  return { baseUrl: handle.baseUrl, headers, secrets, assistant };
 }
 
 describe("API key of the assistant", () => {
@@ -167,10 +167,10 @@ describe("API key of the assistant", () => {
 
   test("makes the assistant answer through the model once saved", async () => {
     await withoutKeyVariables(async () => {
-      const { baseUrl, headers, jarvis } = await startServer();
+      const { baseUrl, headers, assistant } = await startServer();
 
       // No key: the assistant says it has no model.
-      const first = await jarvis.handleMessage({ text: "Comment ça va", source: "text", language: "fr" });
+      const first = await assistant.handleMessage({ text: "Comment ça va", source: "text", language: "fr" });
       expect(first.replyText).toContain("aucun modèle n'est configuré");
 
       // Saved through the route: the same assistant answers through the model.
@@ -191,7 +191,7 @@ describe("API key of the assistant", () => {
         });
       }) as typeof fetch;
       try {
-        const second = await jarvis.handleMessage({ text: "Comment ça va", source: "text", language: "fr" });
+        const second = await assistant.handleMessage({ text: "Comment ça va", source: "text", language: "fr" });
         expect(second.replyText).toBe("Ça va bien.");
         expect(urls).toEqual(["https://api.z.ai/api/coding/paas/v4/chat/completions"]);
       } finally {

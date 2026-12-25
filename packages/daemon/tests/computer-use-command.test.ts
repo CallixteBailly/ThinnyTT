@@ -5,7 +5,7 @@ import { ComputerUseService, type ComputerUseRunner } from "../src/computer-use"
 import { commandEnd, commandLine, commandProblem, freshText, lineShown, shownCommand } from "../src/computer-use-command";
 import { computerUseToolSchemas } from "../src/computer-use-tools";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { evaluateOwnerPolicy } from "../src/policy-guard";
 
@@ -87,9 +87,9 @@ afterEach(async () => {
   }
 });
 
-async function start(computerUse: ComputerUseService): Promise<JarvisSupervisor> {
+async function start(computerUse: ComputerUseService): Promise<AssistantSupervisor> {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "deterministic", language: "fr", computerUseEnabled: true });
+  db.updateSettings({ assistantProvider: "deterministic", language: "fr", computerUseEnabled: true });
   orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
@@ -97,7 +97,7 @@ async function start(computerUse: ComputerUseService): Promise<JarvisSupervisor>
     computerUse,
   });
   await orchestrator.init();
-  return new JarvisSupervisor(orchestrator);
+  return new AssistantSupervisor(orchestrator);
 }
 
 describe("the text of a window, whole", () => {
@@ -283,8 +283,8 @@ describe("a command run in the Terminal", () => {
 describe("the Slime after a command", () => {
   test("stopping the daemon while a step is still shown on the Slime leaves no timer behind", async () => {
     const term = new FakeTerminal();
-    const jarvis = await start(term.service());
-    await jarvis.executeTool("computer_run_command", { command: "echo ok", waitMs: 200 });
+    const assistant = await start(term.service());
+    await assistant.executeTool("computer_run_command", { command: "echo ok", waitMs: 200 });
     const live = orchestrator as unknown as { computerUseClearTimer: ReturnType<typeof setTimeout> | null };
     // The step stays a few seconds on the Slime, then goes.
     expect(live.computerUseClearTimer).not.toBeNull();
@@ -309,8 +309,8 @@ describe("the command tool of the assistant", () => {
     term.onEnter = () => {
       term.text += "\n22G\t/Users/me/Documents\n thinny:end:0\n➜  ";
     };
-    const jarvis = await start(term.service());
-    const res = await jarvis.executeTool("computer_run_command", { command: "du -sh ~/Documents" });
+    const assistant = await start(term.service());
+    const res = await assistant.executeTool("computer_run_command", { command: "du -sh ~/Documents" });
     expect(res.ok).toBe(true);
     expect(res.result).toMatchObject({ output: "22G\t/Users/me/Documents", exitCode: 0, stillRunning: false });
     expect(res.action.ok).toBe(true);
@@ -322,16 +322,16 @@ describe("the command tool of the assistant", () => {
     term.onEnter = () => {
       term.text += "\n 10%\n";
     };
-    const jarvis = await start(term.service());
-    const res = await jarvis.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
+    const assistant = await start(term.service());
+    const res = await assistant.executeTool("computer_run_command", { command: "sleep 30", waitMs: 200 });
     expect(res.ok).toBe(true);
     expect(res.result).toMatchObject({ output: " 10%", stillRunning: true, exitCode: null });
   });
 
   test("through the assistant, a command that cannot be typed is refused with its reason", async () => {
     const term = new FakeTerminal();
-    const jarvis = await start(term.service());
-    const res = await jarvis.executeTool("computer_run_command", { command: "" });
+    const assistant = await start(term.service());
+    const res = await assistant.executeTool("computer_run_command", { command: "" });
     expect(res.ok).toBe(false);
     expect(res.action.ok).toBe(false);
     expect(String(res.action.summary)).toContain("required");
@@ -368,8 +368,8 @@ describe("the guide tool of the assistant", () => {
         return out({ ok: true });
       },
     });
-    const jarvis = await start(service);
-    const res = await jarvis.executeTool("computer_guide", {
+    const assistant = await start(service);
+    const res = await assistant.executeTool("computer_guide", {
       ink: "circle",
       rect: { x: 10, y: 10, width: 100, height: 50 },
     });
@@ -416,8 +416,8 @@ describe("the guide tool of the assistant", () => {
         return out({ ok: true });
       },
     });
-    const jarvis = await start(service);
-    const res = await jarvis.executeTool("computer_click_element", { query: "Envoyer", press: "mouse" });
+    const assistant = await start(service);
+    const res = await assistant.executeTool("computer_click_element", { query: "Envoyer", press: "mouse" });
     const call = calls.find((entry) => entry[0] === "click-element");
     expect(call).toContain("--press");
     expect(call).toContain("mouse");

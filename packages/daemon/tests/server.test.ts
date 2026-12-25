@@ -68,13 +68,13 @@ afterEach(async () => {
 });
 
 describe("Daemon HTTP REST & WebSocket Server", () => {
-  test("enforces bearer auth, executes full REST lifecycle, hooks, Jarvis, and streams live WS events", async () => {
+  test("enforces bearer auth, executes full REST lifecycle, hooks, the assistant, and streams live WS events", async () => {
     const uiDir = mkdtempSync(join(tmpdir(), "thinny-ui-test-"));
     tempDirs.push(uiDir);
     writeFileSync(join(uiDir, "index.html"), "<!doctype html><html><body>ThinnyUI</body></html>", "utf8");
 
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "en" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "en" });
     const orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
@@ -232,8 +232,8 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(archiveRes.status).toBe(200);
     expect(((await archiveRes.json()) as { session: { status: string } }).session.status).toBe("archived");
 
-    // 9. Jarvis message endpoint (must expose speakId matching the jarvis.speak WS event)
-    const jarvisRes = await fetch(`${handle.baseUrl}/api/jarvis/message`, {
+    // 9. Assistant message endpoint (must expose speakId matching the assistant.speak WS event)
+    const assistantRes = await fetch(`${handle.baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
@@ -242,26 +242,26 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
         source: "voice",
       }),
     });
-    expect(jarvisRes.status).toBe(200);
-    const jarvisBody = (await jarvisRes.json()) as {
+    expect(assistantRes.status).toBe(200);
+    const assistantBody = (await assistantRes.json()) as {
       speakId: string;
       messageId: string;
       replyText: string;
       speechText: string;
       language: string;
     };
-    expect(jarvisBody.language).toBe("en");
-    expect(jarvisBody.speechText.length).toBeGreaterThan(0);
-    expect(typeof jarvisBody.speakId).toBe("string");
-    expect(jarvisBody.speakId.length).toBeGreaterThan(0);
-    expect(jarvisBody.messageId.length).toBeGreaterThan(0);
+    expect(assistantBody.language).toBe("en");
+    expect(assistantBody.speechText.length).toBeGreaterThan(0);
+    expect(typeof assistantBody.speakId).toBe("string");
+    expect(assistantBody.speakId.length).toBeGreaterThan(0);
+    expect(assistantBody.messageId.length).toBeGreaterThan(0);
 
-    // 9b. speakId in HTTP response matches the speakId broadcast on jarvis.speak
+    // 9b. speakId in HTTP response matches the speakId broadcast on assistant.speak
     await Bun.sleep(40);
-    const speakEvents = wsEvents.filter((e): e is Extract<ServerEvent, { type: "jarvis.speak" }> => e.type === "jarvis.speak");
-    const matchingSpeak = speakEvents.find((e) => e.payload.messageId === jarvisBody.messageId);
+    const speakEvents = wsEvents.filter((e): e is Extract<ServerEvent, { type: "assistant.speak" }> => e.type === "assistant.speak");
+    const matchingSpeak = speakEvents.find((e) => e.payload.messageId === assistantBody.messageId);
     expect(matchingSpeak).toBeDefined();
-    expect(matchingSpeak!.payload.speakId).toBe(jarvisBody.speakId);
+    expect(matchingSpeak!.payload.speakId).toBe(assistantBody.speakId);
 
     // 10. Settings PATCH & GET: the assistant name is stored clean, the wake word setting round-trips
     const patchSettings = await fetch(`${handle.baseUrl}/api/settings`, {
@@ -316,7 +316,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(eventTypes.has("session.message")).toBe(true);
     expect(eventTypes.has("approval.created")).toBe(true);
     expect(eventTypes.has("approval.resolved")).toBe(true);
-    expect(eventTypes.has("jarvis.speak")).toBe(true);
+    expect(eventTypes.has("assistant.speak")).toBe(true);
     expect(eventTypes.has("slime.state")).toBe(true);
 
     ws.close();
@@ -356,7 +356,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(image.headers.get("content-security-policy")).toBeNull();
   });
 
-  test("exposes POST /api/sessions/:id/retry and POST /api/jarvis/missions/:id/resume for error recovery", async () => {
+  test("exposes POST /api/sessions/:id/retry and POST /api/assistant/missions/:id/resume for error recovery", async () => {
     let shouldFail = true;
     class FlakyMockAdapter implements AgentAdapter {
       public readonly agentType: AgentType = "claude";
@@ -407,7 +407,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     }
 
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "deterministic", language: "en" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "en" });
     const orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
@@ -525,7 +525,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     });
 
     shouldFail = false;
-    const resumeRes = await fetch(`${handle.baseUrl}/api/jarvis/missions/${missionId}/resume`, {
+    const resumeRes = await fetch(`${handle.baseUrl}/api/assistant/missions/${missionId}/resume`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({ retryPrompt: "Retry deploy with rollback plan" }),
@@ -546,7 +546,7 @@ describe("Daemon HTTP REST & WebSocket Server", () => {
     expect(finishedMission.steps[0]!.lastOutput).toContain("Retry deploy with rollback plan");
 
     // Resuming an unknown mission returns 404
-    const missingRes = await fetch(`${handle.baseUrl}/api/jarvis/missions/does-not-exist/resume`, {
+    const missingRes = await fetch(`${handle.baseUrl}/api/assistant/missions/does-not-exist/resume`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({}),

@@ -960,7 +960,7 @@ static NSData *ThinnyReadInput(void) {
 int main(void) {
     @autoreleasepool {
         ThinnySetInterfaceLanguage(@"fr");
-        ThinnySetAssistantName(@"Jarvis");
+        ThinnySetAssistantName(@"Thinny");
         NSString *fromEnvironment = [[NSProcessInfo processInfo] environment][@"THINNY_CHIBI_PACK"];
         ThinnyPacks = [NSMutableDictionary dictionary];
         if (fromEnvironment.length > 0) {

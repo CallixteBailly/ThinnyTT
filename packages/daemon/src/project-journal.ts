@@ -9,7 +9,7 @@ import type {
   ActionCounts,
   AgentType,
   AssistantFact,
-  JarvisMission,
+  AssistantMission,
   JournalEntry,
   JournalSection,
   JournalState,
@@ -191,7 +191,7 @@ export function scheduleEntry(schedule: ScheduleRecord, routine: SlimeRoutineIte
 }
 
 /** The step a mission is on: the one running, else the next one, else the last one. */
-function currentStep(mission: JarvisMission) {
+function currentStep(mission: AssistantMission) {
   const steps = mission.steps;
   return (
     steps.find((step) => step.status === "running") ??
@@ -203,7 +203,7 @@ function currentStep(mission: JarvisMission) {
 
 /** One mission of the assistant, when it is about this project. Null when it is not, or when it was stopped. */
 export function missionEntry(
-  mission: JarvisMission,
+  mission: AssistantMission,
   sessionIds: ReadonlySet<string>,
   projectPath: string | null,
   now: Date,
@@ -328,7 +328,7 @@ export interface JournalSources {
   schedules: ScheduleRecord[];
   /** The scheduled tasks, each with how its last run ended. */
   routines: SlimeRoutineItem[];
-  missions: JarvisMission[];
+  missions: AssistantMission[];
   /** The notes kept in the memory of the project. */
   facts: AssistantFact[];
   /** How many actions the project holds in each column. */

@@ -10,9 +10,9 @@ Two things: the report of a scheduled task reads on a full page, and a session o
 
 ## Decisions
 
-- Opening a session replaces the centre of the console with its page. The rail and the session list stay, so another session is one click away. The 360 px inspector on the right disappears: the console is the rail, the list, the centre, and the Jarvis band.
+- Opening a session replaces the centre of the console with its page. The rail and the session list stay, so another session is one click away. The 360 px inspector on the right disappears: the console is the rail, the list, the centre, and the assistant band.
 - The dashboard (Simple or Advanced) shows when no session is open. Its header (title, counts, theme switch, New Session, Sync) shows on the dashboard only.
-- A button `Retour` in the page closes it. It returns to the view the page was opened from (the schedules, the Jarvis thread, a project) when there was one, else to the dashboard. A session opened from the list while another page shows keeps that view: Retour goes back to where the reader came from before browsing sessions.
+- A button `Retour` in the page closes it. It returns to the view the page was opened from (the schedules, the assistant thread, a project) when there was one, else to the dashboard. A session opened from the list while another page shows keeps that view: Retour goes back to where the reader came from before browsing sessions.
 - The structure of the page is the data sheet (Fiche technique), chosen by the user among four structures on 2026-12-05. Mode: read.
 - The report tab is the first tab of a session whose last finished turn carries a recap (a scheduled task or a mission). It opens by itself, as the recap tab did. Any other session opens on its transcript.
 - A scheduled task that takes over the screen is not launched to verify this page: its next planned run produces its report.
@@ -20,7 +20,7 @@ Two things: the report of a scheduled task reads on a full page, and a session o
 Decisions taken while building (2026-12-05, in autonomy):
 
 - The report opens on the first frame. The record of a session carries `recapAt` when its last turn wrote a recap: the page opens on the report tab before the messages arrive (a line `Chargement` while they load), instead of flashing an empty thread.
-- A view of the rail (the Jarvis thread, the scheduled tasks, a project) closes the open session: no session stays open behind the view.
+- A view of the rail (the assistant thread, the scheduled tasks, a project) closes the open session: no session stays open behind the view.
 - A session closed or archived from its page leaves the page (back to the view it came from, else the dashboard).
 - While the record of the open session is still on its way, the page already offers `Retour`.
 - The facts grid follows the widths measured in the browser, not one breakpoint: six cells on one row stop fitting under about 1050 px of centre.
@@ -57,7 +57,7 @@ From top to bottom, inside the centre (`section.session-page`, a flex column):
 ### Reading and writing
 
 - Text of the page in French and in English, through the translator of the interface.
-- The Jarvis band stays at the bottom of the page, as on every view.
+- The assistant band stays at the bottom of the page, as on every view.
 - Widths: the centre is 1096 px at a window of 1440, 856 px at 1200, 596 px at 900 (the minimum of the app). The column never exceeds the centre; the facts grid wraps; the top bar keeps its title one line and its actions at the right.
 
 ## What changes in the console

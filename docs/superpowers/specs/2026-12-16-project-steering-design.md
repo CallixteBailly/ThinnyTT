@@ -431,7 +431,7 @@ All under `/api`, all behind the token of the daemon.
 | `POST /api/projects/:id/preview-order` | An order as the agent will read it: stage, model and its source, specialist, skills and their reason, the blocks, the whole prompt. Writes nothing. |
 | `GET /api/projects/:id/context-files` | The files the agent loads itself: there or not, size, date. |
 | `GET /api/projects/:id/context-files/:name` | The text of one of the three files (64 KB at the most). |
-| The tools of Jarvis | `list_actions`, `create_action`, `move_action`. |
+| The tools of the assistant | `list_actions`, `create_action`, `move_action`. |
 
 A refused write answers 400 (a bad value), 404 (no such project, action or specialist) or 409 (a guard: sessions at work, a protected branch), always `{ error }`.
 

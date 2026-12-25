@@ -12,10 +12,10 @@ import {
   readinessSentence,
   readinessSettingsUrl,
   type AgentType,
-  type JarvisActionResult,
-  type JarvisMessage,
-  type JarvisMission,
-  type JarvisSpeakPayload,
+  type AssistantActionResult,
+  type AssistantMessage,
+  type AssistantMission,
+  type AssistantSpeakPayload,
   type LanguageCode,
   type LocalCommandMatch,
   type MissionStep,
@@ -119,7 +119,7 @@ import { SpokenReplies } from "./voice-echo";
 import { LiveShortcutTracker } from "./voice-shortcuts-live";
 import { VOICE_REQUEST_ID_PATTERN } from "./voice-clocks";
 
-export interface JarvisInput {
+export interface AssistantInput {
   text: string;
   language?: LanguageCode;
   source: "voice" | "text";
@@ -156,17 +156,17 @@ interface VoiceRunState {
   model: string | null;
 }
 
-export interface JarvisReply {
+export interface AssistantReply {
   speakId: string;
-  message: JarvisMessage;
+  message: AssistantMessage;
   replyText: string;
   speechText: string;
   language: ResolvedLanguage;
-  actions: JarvisActionResult[];
+  actions: AssistantActionResult[];
   missionId: string | null;
 }
 
-export interface JarvisSupervisorOptions {
+export interface AssistantSupervisorOptions {
   /**
    * When true the assistant recalls the conversation and what it learned about the user. Off
    * unless the daemon turns it on, like the scheduler and the base of skills: a supervisor built
@@ -234,7 +234,7 @@ interface ReplyDraft {
   source: "voice" | "text" | "autonomous";
   replyText: string;
   speechText: string;
-  actions: JarvisActionResult[];
+  actions: AssistantActionResult[];
   missionId: string | null;
   quiet?: boolean;
 }
@@ -562,14 +562,14 @@ async function fetchLiveWeather(
   };
 }
 
-export class JarvisSupervisor {
+export class AssistantSupervisor {
   private readonly orchestrator: ThinnyOrchestrator;
   /** The keys of the BYOK providers, read for each turn: a key saved in the settings is picked up at once. */
   private byokKeys: ByokKeyStore;
-  private readonly missionPromises = new Map<string, Promise<JarvisMission>>();
+  private readonly missionPromises = new Map<string, Promise<AssistantMission>>();
   private readonly missionPlans = new Map<string, PlannedStep[]>();
   private readonly stoppedMissions = new Set<string>();
-  /** What Jarvis said aloud lately, so its own voice coming back through the microphone is not an order. */
+  /** What the assistant said aloud lately, so its own voice coming back through the microphone is not an order. */
   private readonly spoken = new SpokenReplies();
   /** Counts the tool calls of the message being answered, to stop a model that repeats itself. */
   private readonly loopGuard = new ToolLoopGuard();
@@ -630,13 +630,13 @@ export class JarvisSupervisor {
     return this.guideTurn;
   }
 
-  constructor(orchestrator: ThinnyOrchestrator, options: JarvisSupervisorOptions = {}) {
+  constructor(orchestrator: ThinnyOrchestrator, options: AssistantSupervisorOptions = {}) {
     this.orchestrator = orchestrator;
     this.memoryWired = options.memory === true;
     this.now = options.now ?? (() => Date.now());
     this.skillChoiceTimeoutMs = options.skillChoiceTimeoutMs ?? SKILL_CHOICE_TIMEOUT_MS;
     this.byokKeys = options.byokKeys ?? new MemoryByokKeyStore();
-    // The readiness reads the lanes of the assistant through what Jarvis already knows (D7):
+    // The readiness reads the lanes of the assistant through what it already knows (D7):
     // a boolean, never a key nor an account.
     orchestrator.assistantConfiguredProbe = () => this.hasAssistantModel();
   }
@@ -661,15 +661,15 @@ export class JarvisSupervisor {
     this.memoryStopped = true;
   }
 
-  public listMissions(): JarvisMission[] {
+  public listMissions(): AssistantMission[] {
     return this.orchestrator.db.listMissions();
   }
 
-  public waitForMission(missionId: string): Promise<JarvisMission> | null {
+  public waitForMission(missionId: string): Promise<AssistantMission> | null {
     return this.missionPromises.get(missionId) ?? null;
   }
 
-  public async stopMission(missionId: string): Promise<JarvisMission | null> {
+  public async stopMission(missionId: string): Promise<AssistantMission | null> {
     const mission = this.orchestrator.db.getMission(missionId);
     if (!mission) return null;
 
@@ -683,7 +683,7 @@ export class JarvisSupervisor {
       }
     }
 
-    const updated: JarvisMission = {
+    const updated: AssistantMission = {
       ...mission,
       status: "stopped",
       summary:
@@ -693,21 +693,21 @@ export class JarvisSupervisor {
       updatedAt: new Date().toISOString(),
     };
     this.orchestrator.db.upsertMission(updated);
-    this.orchestrator.emit({ type: "jarvis.mission_updated", payload: updated });
+    this.orchestrator.emit({ type: "assistant.mission_updated", payload: updated });
     return updated;
   }
 
   public resumeMission(
     missionId: string,
     opts?: { skipFailedStep?: boolean; retryPrompt?: string },
-  ): JarvisMission | null {
+  ): AssistantMission | null {
     const existing = this.orchestrator.db.getMission(missionId);
     if (!existing) return null;
     if (existing.status !== "waiting_human") {
       return existing;
     }
 
-    const resumedMission: JarvisMission = {
+    const resumedMission: AssistantMission = {
       ...existing,
       status: "running",
       steps: existing.steps.map((s) => ({ ...s })),
@@ -757,7 +757,7 @@ export class JarvisSupervisor {
 
     this.stoppedMissions.delete(missionId);
     this.orchestrator.db.upsertMission(resumedMission);
-    this.orchestrator.emit({ type: "jarvis.mission_updated", payload: resumedMission });
+    this.orchestrator.emit({ type: "assistant.mission_updated", payload: resumedMission });
 
     const completionPromise = (async () => {
       await Promise.resolve();
@@ -782,9 +782,9 @@ export class JarvisSupervisor {
     };
   }
 
-  public async handleMessage(input: JarvisInput): Promise<JarvisReply> {
+  public async handleMessage(input: AssistantInput): Promise<AssistantReply> {
     const settings = this.orchestrator.db.getSettings();
-    // D13: a "montre moi" runs its turn in guide, even in live: Jarvis is told to guide and the
+    // D13: a "montre moi" runs its turn in guide, even in live: the assistant is told to guide and the
     // acting tools of Computer Use are refused for that turn alone. The flag lives for the
     // request, whatever path it takes.
     this.guideTurn = isGuideOrder(input.text);
@@ -797,7 +797,7 @@ export class JarvisSupervisor {
     }
   }
 
-  private async handleMessageInner(input: JarvisInput, settings: ThinnySettings): Promise<JarvisReply> {
+  private async handleMessageInner(input: AssistantInput, settings: ThinnySettings): Promise<AssistantReply> {
     // D7: before a voice request the readiness asks the helper again, bounded to 300 ms; a
     // failure of the refresh never fails the request.
     if (input.source === "voice") {
@@ -939,7 +939,7 @@ export class JarvisSupervisor {
    * answer it (a pending agreement, a slash command, the question of the name, a mission, the
    * model, the deterministic router). The Slime comes back from thinking at the end.
    */
-  private async runTurn(input: JarvisInput, language: ResolvedLanguage, settings: ThinnySettings): Promise<JarvisReply> {
+  private async runTurn(input: AssistantInput, language: ResolvedLanguage, settings: ThinnySettings): Promise<AssistantReply> {
     // What the tools of this turn answer. A bare yes or no confirms what was asked just before:
     // the question stays the one of that request.
     if (!isBareAgreement(input.text)) this.currentQuestion = { text: input.text, language };
@@ -951,9 +951,9 @@ export class JarvisSupervisor {
     const remember = this.memoryOn();
     if (remember) this.orchestrator.db.forgetStaleFacts(new Date(this.now()));
     const history = remember
-      ? buildConversationHistory(this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK), null)
+      ? buildConversationHistory(this.orchestrator.db.listAssistantMessages(HISTORY_LOOKBACK), null)
       : [];
-    const userMsg = this.orchestrator.db.addJarvisMessage({
+    const userMsg = this.orchestrator.db.addAssistantMessage({
       role: "user",
       source: input.source,
       language,
@@ -962,7 +962,7 @@ export class JarvisSupervisor {
       actions: [],
       missionId: null,
     });
-    this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
+    this.orchestrator.emit({ type: "assistant.message", payload: userMsg });
 
     this.orchestrator.setVoiceState(
       "thinking",
@@ -986,13 +986,13 @@ export class JarvisSupervisor {
 
       // Chat slash commands (/tasks, /status, /usage, /memory, /rules, /stop, /clear, /help)
       if (input.text.trim().toLowerCase() === "/clear") {
-        const removed = this.orchestrator.db.clearJarvisMessages();
+        const removed = this.orchestrator.db.clearAssistantMessages();
         const text =
           language !== "en"
             ? `Conversation effacée (${removed} message(s)).`
             : `Conversation cleared (${removed} message(s)).`;
         const nowIso = new Date().toISOString();
-        const ephemeralId = `jarvis-clear-${Date.now()}`;
+        const ephemeralId = `assistant-clear-${Date.now()}`;
         return {
           speakId: ephemeralId,
           replyText: text,
@@ -1002,7 +1002,7 @@ export class JarvisSupervisor {
           missionId: null,
           message: {
             id: ephemeralId,
-            role: "jarvis",
+            role: "assistant",
             text,
             speechText: text,
             language,
@@ -1054,9 +1054,9 @@ export class JarvisSupervisor {
       const streamReply = settings.ttsEnabled && settings.autoSpeakReplies && !input.quiet;
       const llmReply = await this.tryCloudLlm(input.text, language, history, remember, streamReply);
       if (llmReply) {
-        if (this.voiceRun) this.voiceRun.model = settings.jarvisProvider;
+        if (this.voiceRun) this.voiceRun.model = settings.assistantProvider;
         // An agent run as the supervisor through its CLI is not an API to ask again.
-        if (remember && settings.jarvisProvider !== "local-cli") {
+        if (remember && settings.assistantProvider !== "local-cli") {
           this.rememberExchange(input.text, llmReply.replyText, {
             messageId: userMsg.id,
             excerpt: input.text,
@@ -1100,7 +1100,7 @@ export class JarvisSupervisor {
     if (!problem) return draft;
     const lang: "fr" | "en" = draft.language === "en" ? "en" : "fr";
     const sentence = readinessSentence(problem, lang);
-    const action: JarvisActionResult = {
+    const action: AssistantActionResult = {
       tool: "open_settings",
       ok: true,
       summary: lang === "en" ? "Open Settings" : "Ouvrir Réglages",
@@ -1272,13 +1272,13 @@ export class JarvisSupervisor {
    * message of the user, the reply through `finalizeReply`, quiet when it worked (D4: a shortcut
    * that worked says nothing aloud, its effect is on the screen).
    */
-  private keepShortcutExchange(orderText: string, language: ResolvedLanguage, outcome: LocalCommandOutcome, quiet: boolean): JarvisReply {
+  private keepShortcutExchange(orderText: string, language: ResolvedLanguage, outcome: LocalCommandOutcome, quiet: boolean): AssistantReply {
     // The clock `action` of the shortcut path (D4): the helper acknowledged the command. When the
     // action already ran while the owner spoke, the live stamp wins (the first stamp of a clock).
     if (this.voiceRun) {
       this.orchestrator.voiceClocks.stamp(this.voiceRun.requestId, "action", this.now());
     }
-    const userMsg = this.orchestrator.db.addJarvisMessage({
+    const userMsg = this.orchestrator.db.addAssistantMessage({
       role: "user",
       source: "voice",
       language,
@@ -1287,7 +1287,7 @@ export class JarvisSupervisor {
       actions: [],
       missionId: null,
     });
-    this.orchestrator.emit({ type: "jarvis.message", payload: userMsg });
+    this.orchestrator.emit({ type: "assistant.message", payload: userMsg });
     try {
       return this.finalizeReply({
         language,
@@ -1315,7 +1315,7 @@ export class JarvisSupervisor {
     language: ResolvedLanguage,
     orderText: string,
     quiet: boolean,
-  ): Promise<JarvisReply | null> {
+  ): Promise<AssistantReply | null> {
     const outcome = await this.runShortcutAction(shortcut, language);
     if (!outcome) return null;
     return this.keepShortcutExchange(orderText, language, outcome, quiet);
@@ -1345,19 +1345,19 @@ export class JarvisSupervisor {
   }
 
   /**
-   * Persist and broadcast a Jarvis reply.
+   * Persist and broadcast an assistant reply.
    *
    * Speech deduplication contract:
-   * Every Jarvis reply generates a fresh `speakId` (independent of `message.id`).
-   * The daemon emits at most ONE `jarvis.speak` event with this `speakId`, and
-   * `POST /api/jarvis/message` returns the identical `speakId` in its JSON body.
+   * Every assistant reply generates a fresh `speakId` (independent of `message.id`).
+   * The daemon emits at most ONE `assistant.speak` event with this `speakId`, and
+   * `POST /api/assistant/message` returns the identical `speakId` in its JSON body.
    * Native shells deduplicate spoken TTS playback on `speakId` across both channels.
    */
-  private finalizeReply(params: ReplyDraft): JarvisReply {
+  private finalizeReply(params: ReplyDraft): AssistantReply {
     const cleanSpeech = toSpeechText(params.speechText || params.replyText);
     const speakId = crypto.randomUUID();
-    const jarvisMsg = this.orchestrator.db.addJarvisMessage({
-      role: "jarvis",
+    const assistantMsg = this.orchestrator.db.addAssistantMessage({
+      role: "assistant",
       source: params.source,
       language: params.language,
       text: params.replyText,
@@ -1366,7 +1366,7 @@ export class JarvisSupervisor {
       missionId: params.missionId,
     });
 
-    this.orchestrator.emit({ type: "jarvis.message", payload: jarvisMsg });
+    this.orchestrator.emit({ type: "assistant.message", payload: assistantMsg });
 
     // The first non-empty text of the reply stamps the clock `answer` of the voice request (D4).
     if (this.voiceRun && params.replyText.trim() !== "") {
@@ -1377,22 +1377,22 @@ export class JarvisSupervisor {
     const settings = this.orchestrator.db.getSettings();
     if (!params.quiet && settings.ttsEnabled && settings.autoSpeakReplies) {
       this.spoken.remember(cleanSpeech);
-      const speakPayload: JarvisSpeakPayload = {
+      const speakPayload: AssistantSpeakPayload = {
         speakId,
         text: params.replyText,
         speechText: cleanSpeech,
         language: params.language,
-        messageId: jarvisMsg.id,
+        messageId: assistantMsg.id,
       };
       this.orchestrator.emit({
-        type: "jarvis.speak",
+        type: "assistant.speak",
         payload: speakPayload,
       });
     }
 
     return {
       speakId,
-      message: jarvisMsg,
+      message: assistantMsg,
       replyText: params.replyText,
       speechText: cleanSpeech,
       language: params.language,
@@ -1402,17 +1402,17 @@ export class JarvisSupervisor {
   }
 
   /**
-   * The microphone sent back a sentence Jarvis just said. Nothing is launched, and nothing is said
+   * The microphone sent back a sentence the assistant just said. Nothing is launched, and nothing is said
    * aloud: an answer would be heard again in turn. The thread keeps the trace of what was heard.
    */
-  private ignoreEcho(heard: string, language: ResolvedLanguage): JarvisReply {
-    const actions: JarvisActionResult[] = [{ tool: "ignored_echo", ok: false, summary: heard }];
+  private ignoreEcho(heard: string, language: ResolvedLanguage): AssistantReply {
+    const actions: AssistantActionResult[] = [{ tool: "ignored_echo", ok: false, summary: heard }];
     const text =
       language === "en"
         ? `I heard my own reply coming back through the microphone, so I did nothing: "${truncateSummary(heard, 120)}".`
         : `J'ai entendu ma propre réponse revenir par le micro, je ne fais rien : « ${truncateSummary(heard, 120)} ».`;
-    const message = this.orchestrator.db.addJarvisMessage({
-      role: "jarvis",
+    const message = this.orchestrator.db.addAssistantMessage({
+      role: "assistant",
       source: "voice",
       language,
       text,
@@ -1420,7 +1420,7 @@ export class JarvisSupervisor {
       actions,
       missionId: null,
     });
-    this.orchestrator.emit({ type: "jarvis.message", payload: message });
+    this.orchestrator.emit({ type: "assistant.message", payload: message });
     return {
       speakId: crypto.randomUUID(),
       message,
@@ -1523,7 +1523,7 @@ export class JarvisSupervisor {
   }
 
   private emitPendingProposal(): void {
-    this.orchestrator.emit({ type: "jarvis.proposal", payload: this.getPendingProposal() });
+    this.orchestrator.emit({ type: "assistant.proposal", payload: this.getPendingProposal() });
   }
 
   /** Settles a live proposal from an interactive button click in the UI. */
@@ -1531,7 +1531,7 @@ export class JarvisSupervisor {
     id: string,
     accepted: boolean,
     preferredLanguage?: LanguageCode,
-  ): Promise<JarvisReply | null> {
+  ): Promise<AssistantReply | null> {
     const pending = this.livePending();
     if (!pending || pending.id !== id) return null;
     const settings = this.orchestrator.db.getSettings();
@@ -1555,7 +1555,7 @@ export class JarvisSupervisor {
     const fr = language !== "en";
 
     if (cmd === "/clear") {
-      const removed = this.orchestrator.db.clearJarvisMessages();
+      const removed = this.orchestrator.db.clearAssistantMessages();
       const text = fr
         ? `Conversation effacée (${removed} message(s)).`
         : `Conversation cleared (${removed} message(s)).`;
@@ -1695,7 +1695,7 @@ export class JarvisSupervisor {
 
   /** The last message of the user in the thread, when there is one. */
   private lastUserMessageId(): string | null {
-    const messages = this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK);
+    const messages = this.orchestrator.db.listAssistantMessages(HISTORY_LOOKBACK);
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index]!;
       if (message.role === "user") return message.id;
@@ -1710,7 +1710,7 @@ export class JarvisSupervisor {
   private userAgreedSince(afterMessageId: string | null): boolean {
     let seen = afterMessageId === null;
     let agreed = false;
-    for (const message of this.orchestrator.db.listJarvisMessages(HISTORY_LOOKBACK)) {
+    for (const message of this.orchestrator.db.listAssistantMessages(HISTORY_LOOKBACK)) {
       if (!seen) {
         if (message.id === afterMessageId) seen = true;
         continue;
@@ -1724,7 +1724,7 @@ export class JarvisSupervisor {
   private async runPending(pending: PendingAction, toolName: string): Promise<{
     ok: boolean;
     result: unknown;
-    action: JarvisActionResult;
+    action: AssistantActionResult;
   }> {
     if (pending.kind === "install") {
       try {
@@ -1830,7 +1830,7 @@ export class JarvisSupervisor {
 
   /** The reply that says a mission started, with the steps it was planned with. */
   private missionStarted(
-    mission: JarvisMission,
+    mission: AssistantMission,
     language: ResolvedLanguage,
     source: "voice" | "text" | "autonomous",
   ): ReplyDraft {
@@ -1856,7 +1856,7 @@ export class JarvisSupervisor {
   private async unknownTool(
     toolName: string,
     args: Record<string, unknown>,
-  ): Promise<{ ok: boolean; result: unknown; action: JarvisActionResult }> {
+  ): Promise<{ ok: boolean; result: unknown; action: AssistantActionResult }> {
     const lent = this.integrations ? await this.integrations.perform(toolName, args) : null;
     return lent ?? refused(toolName, "Unknown tool");
   }
@@ -1947,7 +1947,7 @@ export class JarvisSupervisor {
     toolName: string,
     args: Record<string, unknown>,
     options?: { skipConfirmPolicy?: boolean; confirmedOperation?: OpenConnectorOperation },
-  ): Promise<{ ok: boolean; result: unknown; action: JarvisActionResult }> {
+  ): Promise<{ ok: boolean; result: unknown; action: AssistantActionResult }> {
     // A model that repeats an action is stopped before it acts again.
     // An explicitly confirmed replay bypasses the duplicate-call loop guard.
     if (!options?.skipConfirmPolicy) {
@@ -2879,7 +2879,7 @@ export class JarvisSupervisor {
   public startAutonomousMission(
     goal: string,
     language: ResolvedLanguage,
-  ): { mission: JarvisMission; completionPromise: Promise<JarvisMission> } {
+  ): { mission: AssistantMission; completionPromise: Promise<AssistantMission> } {
     const now = new Date().toISOString();
     const planned = this.planStepsDeterministic(goal);
     const steps: MissionStep[] = planned.map((step) => ({
@@ -2893,7 +2893,7 @@ export class JarvisSupervisor {
       lastOutput: "",
     }));
 
-    const mission: JarvisMission = {
+    const mission: AssistantMission = {
       id: crypto.randomUUID(),
       goal,
       language,
@@ -2909,7 +2909,7 @@ export class JarvisSupervisor {
 
     this.missionPlans.set(mission.id, planned);
     this.orchestrator.db.upsertMission(mission);
-    this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+    this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
 
     const completionPromise = this.executeMissionLoop(mission, planned, 0);
     this.missionPromises.set(mission.id, completionPromise);
@@ -2954,12 +2954,12 @@ export class JarvisSupervisor {
   }
 
   private async executeMissionLoop(
-    mission: JarvisMission,
+    mission: AssistantMission,
     planned: PlannedStep[],
     startIndex = 0,
     initialOverridePrompt?: string,
-  ): Promise<JarvisMission> {
-    const maxRetries = Math.max(0, this.orchestrator.db.getSettings().jarvisMaxRetries);
+  ): Promise<AssistantMission> {
+    const maxRetries = Math.max(0, this.orchestrator.db.getSettings().assistantMaxRetries);
 
     for (let i = startIndex; i < mission.steps.length; i++) {
       if (this.stoppedMissions.has(mission.id)) {
@@ -2979,7 +2979,7 @@ export class JarvisSupervisor {
       step.status = "running";
       mission.updatedAt = new Date().toISOString();
       this.orchestrator.db.upsertMission(mission);
-      this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+      this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
 
       let sessionId = step.sessionId;
       if (sessionId && this.orchestrator.db.getSession(sessionId)) {
@@ -3014,7 +3014,7 @@ export class JarvisSupervisor {
         step.attempts += 1;
         mission.updatedAt = new Date().toISOString();
         this.orchestrator.db.upsertMission(mission);
-        this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+        this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
 
         const { turnPromise } = await this.orchestrator.dispatchOrder(sessionId, currentPrompt, {
           taskRecap: true,
@@ -3048,7 +3048,7 @@ export class JarvisSupervisor {
             : `Intervention requise : l'etape "${step.title}" a echoue apres ${step.attempts} tentative(s) : ${lastError}. Relance ou passe cette etape pour reprendre la mission.`;
         mission.updatedAt = new Date().toISOString();
         this.orchestrator.db.upsertMission(mission);
-        this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+        this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
 
         const speech =
           mission.language === "en"
@@ -3075,7 +3075,7 @@ export class JarvisSupervisor {
 
       mission.updatedAt = new Date().toISOString();
       this.orchestrator.db.upsertMission(mission);
-      this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+      this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
     }
 
     if (this.stoppedMissions.has(mission.id)) {
@@ -3091,7 +3091,7 @@ export class JarvisSupervisor {
         : `Mission terminee (${mission.steps.length}/${mission.steps.length} etapes).\n${stepBullets}`;
     mission.updatedAt = new Date().toISOString();
     this.orchestrator.db.upsertMission(mission);
-    this.orchestrator.emit({ type: "jarvis.mission_updated", payload: mission });
+    this.orchestrator.emit({ type: "assistant.mission_updated", payload: mission });
 
     const speech =
       mission.language === "en"
@@ -3124,9 +3124,9 @@ export class JarvisSupervisor {
    * Deterministic branches must surface that confirmation prompt instead of reporting success.
    */
   private waitingConfirmationReply(
-    exec: { ok: boolean; result: unknown; action: JarvisActionResult },
+    exec: { ok: boolean; result: unknown; action: AssistantActionResult },
     language: ResolvedLanguage,
-  ): { replyText: string; speechText: string; actions: JarvisActionResult[] } | null {
+  ): { replyText: string; speechText: string; actions: AssistantActionResult[] } | null {
     const res =
       exec.result && typeof exec.result === "object"
         ? (exec.result as Record<string, unknown>)
@@ -3156,7 +3156,7 @@ export class JarvisSupervisor {
   private async routeDeterministic(
     rawText: string,
     language: ResolvedLanguage,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[]; missionId?: string | null }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[]; missionId?: string | null }> {
     const text = rawText.trim();
     const lower = text.toLowerCase();
 
@@ -3844,7 +3844,7 @@ export class JarvisSupervisor {
     const settings = this.orchestrator.db.getSettings();
     if (
       this.llmOutcome !== "error" &&
-      settings.jarvisAutonomousEnabled &&
+      settings.assistantAutonomousEnabled &&
       text.split(/\s+/).length >= 5 &&
       this.orchestrator.db.listProjects().length > 0
     ) {
@@ -3875,7 +3875,7 @@ export class JarvisSupervisor {
   private unansweredReply(language: ResolvedLanguage): {
     replyText: string;
     speechText: string;
-    actions: JarvisActionResult[];
+    actions: AssistantActionResult[];
   } {
     const commands =
       language === "en"
@@ -3927,16 +3927,16 @@ export class JarvisSupervisor {
     history: readonly ChatTurn[],
     remember: boolean,
     stream = false,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] } | null> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] } | null> {
     const settings = this.orchestrator.db.getSettings();
     this.llmOutcome = "ok";
     this.llmError = "";
-    if (settings.jarvisProvider === "deterministic") {
+    if (settings.assistantProvider === "deterministic") {
       this.llmOutcome = "off";
       return null;
     }
 
-    if (settings.jarvisProvider === "local-cli") {
+    if (settings.assistantProvider === "local-cli") {
       try {
         const reply = await this.runLocalCliSupervisor(userText, language);
         if (!reply) {
@@ -3971,7 +3971,7 @@ export class JarvisSupervisor {
     const onDelta: ReplyDeltaSink | undefined = stream
       ? (delta, reset) => {
           if (firstTokenMs === null) firstTokenMs = this.now() - startedAt;
-          this.orchestrator.emit({ type: "jarvis.reply_delta", payload: { delta, language, reset } });
+          this.orchestrator.emit({ type: "assistant.reply_delta", payload: { delta, language, reset } });
         }
       : undefined;
     // What the assistant keeps about the user goes into the prompt, as notes.
@@ -4051,7 +4051,7 @@ export class JarvisSupervisor {
     facts: readonly string[],
     onDelta?: ReplyDeltaSink,
     startedAt: number = this.now(),
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] } | null> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] } | null> {
     for (let index = 0; index < lane.length; index++) {
       const candidate = lane[index]!;
       const next = lane[index + 1];
@@ -4094,7 +4094,7 @@ export class JarvisSupervisor {
     history: readonly ChatTurn[],
     facts: readonly string[],
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const client = createLlmClient({
       providerId: candidate.providerId,
       apiKey: candidate.key,
@@ -4102,7 +4102,7 @@ export class JarvisSupervisor {
     });
     // From here on, a failure is the model's: it is said so unless a reply comes back.
     this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
-    const actions: JarvisActionResult[] = [];
+    const actions: AssistantActionResult[] = [];
     // The earlier exchanges, then the message being answered.
     const messages: LlmChatMessage[] = [
       { role: "system", content: this.buildSystemPrompt(language, facts) },
@@ -4183,10 +4183,10 @@ export class JarvisSupervisor {
     model: string,
     messages: LlmChatMessage[],
     content: string,
-    actions: JarvisActionResult[],
+    actions: AssistantActionResult[],
     language: ResolvedLanguage,
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const whole = content.trim();
     if (whole) return { replyText: whole, speechText: toSpeechText(whole), actions };
     const again = await this.askByokAnswer(client, model, messages, onDelta);
@@ -4202,10 +4202,10 @@ export class JarvisSupervisor {
     client: ReturnType<typeof createLlmClient>,
     model: string,
     messages: LlmChatMessage[],
-    actions: JarvisActionResult[],
+    actions: AssistantActionResult[],
     language: ResolvedLanguage,
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const answer = await this.askByokAnswer(
       client,
       model,
@@ -4266,8 +4266,8 @@ export class JarvisSupervisor {
    * The model the assistant talks to, given the provider of the settings and the keys of the
    * environment. The first route that applies is the one.
    *
-   * The outbound request host is NEVER derived from user input. `jarvisProvider` and
-   * `jarvisBaseUrl` are only used as lookup keys into the static LLM_PROVIDERS table,
+   * The outbound request host is NEVER derived from user input. `assistantProvider` and
+   * `assistantBaseUrl` are only used as lookup keys into the static LLM_PROVIDERS table,
    * and the exact HTTPS endpoint is rebuilt from trusted constants.
    */
   private chatRoute(settings: ThinnySettings): ChatRoute | null {
@@ -4277,10 +4277,10 @@ export class JarvisSupervisor {
     const envAnthropic = process.env.ANTHROPIC_API_KEY?.trim() || "";
     const envOpenai = process.env.OPENAI_API_KEY?.trim() || "";
     // The key saved in the app serves the provider chosen in the settings, nowhere else.
-    const anthropicKey = envAnthropic || (settings.jarvisProvider === "anthropic" ? assistantKey : "");
-    const openaiKey = settings.jarvisProvider === "openai" ? envOpenai || assistantKey : "";
+    const anthropicKey = envAnthropic || (settings.assistantProvider === "anthropic" ? assistantKey : "");
+    const openaiKey = settings.assistantProvider === "openai" ? envOpenai || assistantKey : "";
     const compatKey =
-      process.env.JARVIS_LLM_API_KEY?.trim() ||
+      process.env.THINNY_LLM_API_KEY?.trim() ||
       process.env.ZAI_API_KEY?.trim() ||
       process.env.OPENROUTER_API_KEY?.trim() ||
       assistantKey ||
@@ -4288,35 +4288,35 @@ export class JarvisSupervisor {
     const compatProviderId = this.pickCompatProviderId(settings);
 
     if (
-      settings.jarvisProvider === "openai-compatible" &&
+      settings.assistantProvider === "openai-compatible" &&
       compatProviderId !== null &&
       compatKey.length > 0
     ) {
       return {
         style: "openai",
         key: compatKey,
-        model: settings.jarvisModel?.trim() || "glm-5.4",
+        model: settings.assistantModel?.trim() || "glm-5.4",
         providerId: compatProviderId,
       };
     }
 
     if (
-      (settings.jarvisProvider === "anthropic" || settings.jarvisProvider === "auto") &&
+      (settings.assistantProvider === "anthropic" || settings.assistantProvider === "auto") &&
       anthropicKey.length > 0
     ) {
-      return { style: "anthropic", key: anthropicKey, model: settings.jarvisModel, providerId: "anthropic" };
+      return { style: "anthropic", key: anthropicKey, model: settings.assistantModel, providerId: "anthropic" };
     }
 
     if (
-      (settings.jarvisProvider === "openai" || settings.jarvisProvider === "auto") &&
+      (settings.assistantProvider === "openai" || settings.assistantProvider === "auto") &&
       (openaiKey.length > 0 || compatKey.length > 0)
     ) {
       return {
         style: "openai",
         key: openaiKey || compatKey,
-        model: settings.jarvisModel?.trim() || "gpt-5.4-mini",
+        model: settings.assistantModel?.trim() || "gpt-5.4-mini",
         providerId:
-          settings.jarvisProvider === "auto" && compatProviderId ? compatProviderId : "openai",
+          settings.assistantProvider === "auto" && compatProviderId ? compatProviderId : "openai",
       };
     }
 
@@ -4335,7 +4335,7 @@ export class JarvisSupervisor {
    * so the URL can never steer the request host.
    */
   private pickCompatProviderId(settings: ThinnySettings): keyof typeof LLM_PROVIDERS | null {
-    const raw = (settings.jarvisBaseUrl || process.env.JARVIS_LLM_BASE_URL || "").trim();
+    const raw = (settings.assistantBaseUrl || process.env.THINNY_LLM_BASE_URL || "").trim();
     // Without a URL, the origin of the key says the provider (OpenAI for a key of no known one).
     if (!raw) return defaultProviderForCompatKey(compatKeyOrigin(process.env));
     let parsed: URL;
@@ -4361,9 +4361,9 @@ export class JarvisSupervisor {
   private async runLocalCliSupervisor(
     userText: string,
     language: ResolvedLanguage,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] } | null> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] } | null> {
     const settings = this.orchestrator.db.getSettings();
-    const modelChoice = settings.jarvisModel.trim().toLowerCase();
+    const modelChoice = settings.assistantModel.trim().toLowerCase();
     const chosenAgent: AgentType =
       modelChoice === "claude" || modelChoice === "zcode" || modelChoice === "hermes"
         ? modelChoice
@@ -4410,7 +4410,7 @@ export class JarvisSupervisor {
         tool?: string | null;
         args?: Record<string, unknown>;
       };
-      const actions: JarvisActionResult[] = [];
+      const actions: AssistantActionResult[] = [];
       if (typeof parsed.tool === "string" && parsed.tool.trim()) {
         const exec = await this.executeTool(parsed.tool.trim(), parsed.args ?? {});
         actions.push(exec.action);
@@ -4901,10 +4901,10 @@ export class JarvisSupervisor {
     history: readonly ChatTurn[],
     facts: readonly string[],
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     // From here on, a failure is the model's: it is said so unless a reply comes back.
     this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
-    const actions: JarvisActionResult[] = [];
+    const actions: AssistantActionResult[] = [];
     // The earlier exchanges, then the message being answered.
     const messages: Array<{ role: "user" | "assistant"; content: unknown }> = history.map((turn) => ({
       role: turn.role,
@@ -5052,7 +5052,7 @@ export class JarvisSupervisor {
     facts: readonly string[] = [],
     onDelta?: ReplyDeltaSink,
     reasoning = true,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const safeUrl = this.staticEndpointForProvider(providerId);
     // Z.ai reasons before it answers, within the budget of tokens. The light lane leaves the
     // reasoning out: on 2026-12-18 it used the whole budget of a short answer, which came back empty.
@@ -5061,7 +5061,7 @@ export class JarvisSupervisor {
     // From here on, a failure is the model's: it is said so unless a reply comes back.
     this.noteModelError(new Error(language === "en" ? "no detail" : "sans détail"));
 
-    const actions: JarvisActionResult[] = [];
+    const actions: AssistantActionResult[] = [];
     // The earlier exchanges, then the message being answered.
     const messages: Array<Record<string, unknown>> = [
       { role: "system", content: this.buildSystemPrompt(language, facts) },
@@ -5178,9 +5178,9 @@ export class JarvisSupervisor {
     route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
     msg: OpenAiAssistantMessage,
     messages: Array<Record<string, unknown>>,
-    actions: JarvisActionResult[],
+    actions: AssistantActionResult[],
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const text = msg.content.trim();
     if (text && !answerIsCut(msg.finish_reason)) {
       return { replyText: text, speechText: toSpeechText(text), actions };
@@ -5200,9 +5200,9 @@ export class JarvisSupervisor {
   private async closeOpenAiTurn(
     route: { url: string; key: string; model: string; providerId: keyof typeof LLM_PROVIDERS; language: ResolvedLanguage },
     messages: Array<Record<string, unknown>>,
-    actions: JarvisActionResult[],
+    actions: AssistantActionResult[],
     onDelta?: ReplyDeltaSink,
-  ): Promise<{ replyText: string; speechText: string; actions: JarvisActionResult[] }> {
+  ): Promise<{ replyText: string; speechText: string; actions: AssistantActionResult[] }> {
     const answer = (
       await this.askOpenAiAnswer(route, [...messages, { role: "user", content: closingInstruction() }], onDelta)
     )?.content.trim();
@@ -5282,7 +5282,7 @@ export class JarvisSupervisor {
     try {
       this.followUps?.watchSession(sessionId, { ...this.questionOfTurn(order), orderSent: order });
     } catch (error) {
-      console.error("[jarvis] the follow-up of a session could not be kept:", error);
+      console.error("[assistant] the follow-up of a session could not be kept:", error);
     }
   }
 
@@ -5291,7 +5291,7 @@ export class JarvisSupervisor {
     try {
       this.followUps?.watchCommand({ ...this.questionOfTurn(shownCommand(typed)), app, typed });
     } catch (error) {
-      console.error("[jarvis] the follow-up of a command could not be kept:", error);
+      console.error("[assistant] the follow-up of a command could not be kept:", error);
     }
   }
 

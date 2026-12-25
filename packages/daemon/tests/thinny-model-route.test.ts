@@ -10,10 +10,10 @@ import { startQuietServer } from "./support/quietServer";
 const KEY_VARS = [
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
-  "JARVIS_LLM_API_KEY",
+  "THINNY_LLM_API_KEY",
   "ZAI_API_KEY",
   "OPENROUTER_API_KEY",
-  "JARVIS_LLM_BASE_URL",
+  "THINNY_LLM_BASE_URL",
   "THINNY_ASSISTANT_KEY",
 ] as const;
 const KEY_BACKUP = KEY_VARS.map((name) => [name, process.env[name]] as const);
@@ -32,9 +32,9 @@ describe("the route of the model of the built-in agent", () => {
     try {
       const store = new MemoryByokKeyStore();
       await store.set("deepseek", "test-key-not-a-secret");
-      server.jarvis.setByokKeysForTest(store);
+      server.assistant.setByokKeysForTest(store);
       await server.db.updateSettings({ byokEnabled: true, byokDeep: { providerId: "deepseek", model: "deepseek-reasoner" } });
-      const route = await server.jarvis.chatModelRoute();
+      const route = await server.assistant.chatModelRoute();
       expect(route).toEqual({ providerId: "deepseek", apiKey: "test-key-not-a-secret", model: "deepseek-reasoner", label: "deepseek / deepseek-reasoner" });
     } finally {
       await server.stop();
@@ -44,11 +44,11 @@ describe("the route of the model of the built-in agent", () => {
   test("the chat route of the settings otherwise, and null when none is configured", async () => {
     const server = await startQuietServer({ ownAssistant: true });
     try {
-      expect(await server.jarvis.chatModelRoute()).toBeNull();
-      await server.db.updateSettings({ jarvisProvider: "auto", jarvisModel: "glm-5.3-flash" });
+      expect(await server.assistant.chatModelRoute()).toBeNull();
+      await server.db.updateSettings({ assistantProvider: "auto", assistantModel: "glm-5.3-flash" });
       process.env.THINNY_ASSISTANT_KEY = "test-key-not-a-secret";
       try {
-        expect(await server.jarvis.chatModelRoute()).toEqual({ providerId: "zai-coding-plan", apiKey: "test-key-not-a-secret", model: "glm-5.3-flash", label: "zai-coding-plan / glm-5.3-flash" });
+        expect(await server.assistant.chatModelRoute()).toEqual({ providerId: "zai-coding-plan", apiKey: "test-key-not-a-secret", model: "glm-5.3-flash", label: "zai-coding-plan / glm-5.3-flash" });
       } finally {
         delete process.env.THINNY_ASSISTANT_KEY;
       }

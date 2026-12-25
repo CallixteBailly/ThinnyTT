@@ -213,7 +213,6 @@ const WORDS: Record<SettingsTab, readonly string[]> = {
     "gateway",
   ],
   assistant: [
-    "Jarvis",
     "nom",
     "name",
     "identité",

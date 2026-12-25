@@ -28,7 +28,7 @@ Codex can select relevant skills automatically. Invoke a skill directly with `$t
 | Skill | Scope |
 | --- | --- |
 | [tt-contracts](skills/tt-contracts/SKILL.md) | HTTP and WebSocket contracts, Slime state |
-| [tt-daemon](skills/tt-daemon/SKILL.md) | Bun, SQLite, sessions and Jarvis |
+| [tt-daemon](skills/tt-daemon/SKILL.md) | Bun, SQLite, sessions and the assistant |
 | [tt-ui](skills/tt-ui/SKILL.md) | React, themes and translations |
 | [tt-macos](skills/tt-macos/SKILL.md) | Shell, speech, helper and app bundle |
 | [tt-harness](skills/tt-harness/SKILL.md) | Inventory, project tools and bundled skills |

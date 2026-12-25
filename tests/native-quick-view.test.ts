@@ -216,7 +216,7 @@ suite("native quick view of the Slime", () => {
         `status\t${JSON.stringify({ ...empty, activeMissions: [1, 2, 3].map((n) => ({ id: `mis-${n}`, goal: `Question ${n}`, language: "fr", status: "waiting_human", steps: [], summary: "", createdAt: minutesAgo(60), updatedAt: minutesAgo(60) })) })}\tidle\t${NOW}`,
         `status\t${JSON.stringify({ ...empty, activeMissions: [{ id: "mis-1", goal: "Question", language: "fr", status: "waiting_human", steps: [], summary: "", createdAt: minutesAgo(60), updatedAt: minutesAgo(60) }] })}\tidle\t${NOW}`,
       ]),
-    ).toEqual(["Rien en cours", "En veille · Dis « hello Jarvis »", "À l'écoute", "Parle", "3 missions en attente", "1 mission en attente"]);
+    ).toEqual(["Rien en cours", "En veille · Dis « hello Thinny »", "À l'écoute", "Parle", "3 missions en attente", "1 mission en attente"]);
     expect(rows("fr", loaded, "listening")[0]).toBe("À l'écoute · 1 accord à donner · 2 en cours · 1 en échec");
     expect(rows("en", loaded)[0]).toBe("1 approval to give · 2 running · 1 failed");
   });

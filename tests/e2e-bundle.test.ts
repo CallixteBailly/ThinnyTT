@@ -116,7 +116,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     expect(snapshot.settings.language).toBe("fr");
     expect(snapshot.settings.voiceMode).toBe("local");
     // The assistant keeps its default name and the wake word is on, but the microphone is not armed until asked.
-    expect(snapshot.settings.assistantName).toBe("Jarvis");
+    expect(snapshot.settings.assistantName).toBe("Thinny");
     expect(snapshot.settings.wakeWordEnabled).toBe(true);
     expect(snapshot.settings.alwaysOnMicrophone).toBe(false);
 
@@ -142,8 +142,8 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     await fetch(`${baseUrl}/api/voice/state`, { method: "POST", headers: voiceHeaders, body: JSON.stringify({ state: "idle" }) });
   });
 
-  test("Jarvis responds in both French and English with dual text + speech output", async () => {
-    const frRes = await fetch(`${baseUrl}/api/jarvis/message`, {
+  test("The assistant responds in both French and English with dual text + speech output", async () => {
+    const frRes = await fetch(`${baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${testToken}`,
@@ -161,7 +161,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
     expect(frBody.replyText.length).toBeGreaterThan(0);
     expect(frBody.speechText.length).toBeGreaterThan(0);
 
-    const enRes = await fetch(`${baseUrl}/api/jarvis/message`, {
+    const enRes = await fetch(`${baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${testToken}`,

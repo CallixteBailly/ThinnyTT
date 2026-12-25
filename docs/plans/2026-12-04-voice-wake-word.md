@@ -1,17 +1,17 @@
 # Plan : voix sans les mains (mot de réveil, nom modifiable, double lecture)
 
-Demande : « declenchement deux fois lorsqu'il me repond / le nom jarvis peux etre changer et je peux declencher directement le la discussion lorsque je fais hello jarivs ou le nouveau nom donc tu dois donner les acces micro tout le temps ». Plan approuvé, mis en œuvre le 4 décembre 2026.
+Demande : « declenchement deux fois lorsqu'il me repond / le nom de l'assistant peux etre changer et je peux declencher directement le la discussion lorsque je fais hello suivi du nom ou le nouveau nom donc tu dois donner les acces micro tout le temps ». Plan approuvé, mis en œuvre le 4 décembre 2026.
 
 ## 1. Diagnostic
 
-- **Double lecture.** La réponse arrive au synthétiseur par deux chemins : le shell natif la lit sur l'événement `jarvis.speak` (avec une déduplication sur `speakId`), et la page web, qui reçoit le même événement, renvoie au shell un ordre « parle » qui passe outre cette déduplication. Le shell coupe alors la réponse et la relance depuis le début. L'historique de la matinée le confirme : « Météo Paris » à la voix a produit un seul ordre et une seule réponse.
-- **Nom en dur.** « Jarvis » était écrit en dur dans 18 textes de l'interface, 10 des tables natives, 2 prompts du démon et l'indice de reconnaissance.
+- **Double lecture.** La réponse arrive au synthétiseur par deux chemins : le shell natif la lit sur l'événement `assistant.speak` (avec une déduplication sur `speakId`), et la page web, qui reçoit le même événement, renvoie au shell un ordre « parle » qui passe outre cette déduplication. Le shell coupe alors la réponse et la relance depuis le début. L'historique de la matinée le confirme : « Météo Paris » à la voix a produit un seul ordre et une seule réponse.
+- **Nom en dur.** Le nom par défaut de l'assistant était écrit en dur dans 18 textes de l'interface, 10 des tables natives, 2 prompts du démon et l'indice de reconnaissance.
 - **Micro toujours actif.** Le mode existait, sans mot de réveil : chaque phrase était un ordre. Sa reconnaissance ne redémarrait pas quand elle s'arrêtait d'elle-même (silence, environ une minute d'audio).
 - **Fait mesuré sur le Mac** (macOS 26.3.1) : `supportsOnDeviceRecognition` n'est vrai que pour `en-US`. Le français passe par les serveurs d'Apple.
 
 ## 2. Conception
 
-1. **Une seule lecture.** Dans le shell, la page ne lit plus rien : `voice-speak.ts` décide (`webSpeaksJarvisReplies`), la lecture sur la réponse HTTP est retirée. Dans un navigateur seul, la page lit sur l'événement.
+1. **Une seule lecture.** Dans le shell, la page ne lit plus rien : `voice-speak.ts` décide (`webSpeaksAssistantReplies`), la lecture sur la réponse HTTP est retirée. Dans un navigateur seul, la page lit sur l'événement.
 2. **Nom** (`assistantName`, 24 caractères, lettres, chiffres, apostrophes, tirets, points). Réglage `assistantName` dans les réglages, passé en paramètre des textes (`{name}`) dans l'interface et les tables natives ; prompts et titres de session du démon ; indice de reconnaissance. « Comment tu t'appelles », « quel est ton nom », « who are you » sont répondus par le nom, sans modèle.
 3. **Mot de réveil** (`wakeWordEnabled`, activé par défaut, n'agit que sous « Micro toujours actif »). Trois états vocaux s'ajoutent à la machine : `standby` (veille), l'ordre après réveil, la relance.
    - Veille : reconnaissance `en-US` sur l'appareil quand le modèle y est (`requiresOnDeviceRecognition`), sinon celle de la langue réglée. Elle est renouvelée toutes les 120 s ou dès qu'elle s'arrête, avec un délai qui croît, et abandonne après 6 échecs d'affilée.
@@ -44,7 +44,7 @@ Demande : « declenchement deux fois lorsqu'il me repond / le nom jarvis peux et
 
 Les étapes ci-dessous demandent la voix et les haut-parleurs, et les autorisations ci-dessus.
 
-1. Dire « hello Jarvis » puis un ordre, et vérifier que la réponse n'est lue qu'une fois.
+1. Dire « hello Thinny » puis un ordre, et vérifier que la réponse n'est lue qu'une fois.
 2. `open "thinnytt://wake-test"` et lire le résultat.
 3. Changer le nom dans les réglages et réessayer avec un nom francisé.
 4. Mesurer la mémoire au repos en veille.

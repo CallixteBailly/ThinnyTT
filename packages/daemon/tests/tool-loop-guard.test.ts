@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ASSISTANT_KEY_VAR, DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { MAX_IDENTICAL_ACTION_CALLS, ORDER_TOOLS, ToolLoopGuard } from "../src/tool-loop-guard";
 
@@ -114,16 +114,16 @@ describe("ToolLoopGuard", () => {
   });
 });
 
-describe("JarvisSupervisor and a model that repeats itself", () => {
+describe("AssistantSupervisor and a model that repeats itself", () => {
   // An invented key: the requests of these tests stop at the stand-in below.
   const SAVED = "fake-saved-key-for-tests";
   const KEY_VARS = [
-    "JARVIS_LLM_API_KEY",
+    "THINNY_LLM_API_KEY",
     "ZAI_API_KEY",
     "OPENROUTER_API_KEY",
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
-    "JARVIS_LLM_BASE_URL",
+    "THINNY_LLM_BASE_URL",
   ] as const;
 
   type Answer = { toolCalls: Array<{ name: string; arguments: string }> } | { text: string };
@@ -161,14 +161,14 @@ describe("JarvisSupervisor and a model that repeats itself", () => {
 
   async function start(adapter: RecordingAdapter) {
     const db = new ThinnyDatabase(":memory:");
-    db.updateSettings({ jarvisProvider: "auto", language: "fr", jarvisModel: "glm-5.3-flash" });
+    db.updateSettings({ assistantProvider: "auto", language: "fr", assistantModel: "glm-5.3-flash" });
     orchestrator = new ThinnyOrchestrator({
       db,
       autoDiscoverOnInit: false,
       adapters: { claude: adapter, hermes: new RecordingAdapter("hermes") },
     });
     await orchestrator.init();
-    return new JarvisSupervisor(orchestrator);
+    return new AssistantSupervisor(orchestrator);
   }
 
   async function withoutKeyVariables<T>(run: () => Promise<T>): Promise<T> {
@@ -197,8 +197,8 @@ describe("JarvisSupervisor and a model that repeats itself", () => {
       );
       try {
         const adapter = new RecordingAdapter("claude");
-        const jarvis = await start(adapter);
-        const reply = await jarvis.handleMessage({
+        const assistant = await start(adapter);
+        const reply = await assistant.handleMessage({
           text: "Lance Claude pour ajouter les tests",
           source: "text",
           language: "fr",
@@ -222,9 +222,9 @@ describe("JarvisSupervisor and a model that repeats itself", () => {
       const model = modelServer((toolResults) => (toolResults === 0 ? { toolCalls: [create] } : { text: "Fait." }));
       try {
         const adapter = new RecordingAdapter("claude");
-        const jarvis = await start(adapter);
-        await jarvis.handleMessage({ text: "Un premier ordre", source: "text", language: "fr" });
-        await jarvis.handleMessage({ text: "Un second ordre", source: "text", language: "fr" });
+        const assistant = await start(adapter);
+        await assistant.handleMessage({ text: "Un premier ordre", source: "text", language: "fr" });
+        await assistant.handleMessage({ text: "Un second ordre", source: "text", language: "fr" });
         // The same order in two messages is two orders: each starts its session.
         expect(adapter.started).toBe(2);
       } finally {

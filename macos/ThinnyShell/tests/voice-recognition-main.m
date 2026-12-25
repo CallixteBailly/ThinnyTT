@@ -419,7 +419,7 @@ int main(void) {
         [wake rememberPreRoll:Buffer(0.25f)];
         [wake rememberPreRoll:Buffer(0.5f)];
         dispatch_sync([wake valueForKey:@"audioDataQueue"], ^{});
-        [wake wakeUpWithTranscript:@"hello Jarvis"];
+        [wake wakeUpWithTranscript:@"hello Thinny"];
         FakeTask *woken = recognizers.lastObject.task;
         NSString *wakeProblem = nil;
         if (woken == waiting) {

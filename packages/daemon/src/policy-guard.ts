@@ -523,7 +523,6 @@ const STOPWORDS = new Set([
   "agents",
   "assistant",
   "thinny",
-  "jarvis",
   "session",
   "sessions",
   "projet",

@@ -47,14 +47,14 @@
 | `packages/shared/src/readiness.ts` | ids, pages, sentences in two languages | 1 |
 | `packages/daemon/src/voice-shortcuts-live.ts` | the grace of a shortcut on a partial (pure) | 2 |
 | `packages/daemon/src/voice-clocks.ts` | the recorder, percentiles, retention (pure, a folder) | 2 |
-| `packages/daemon/src/server.ts`, `jarvis.ts` | socket messages, route of latency, meta of a request | 2 |
+| `packages/daemon/src/server.ts`, `assistant.ts` | socket messages, route of latency, meta of a request | 2 |
 | `scripts/voice-replay.ts`, `scripts/bench-voice.ts` | the table in the Terminal, the bench | 2 |
 | `packages/daemon/src/readiness.ts` | the report, its file, the cache of the helper | 3 |
 | `scripts/doctor.ts` | the report in plain words | 3 |
 | `macos/ThinnyShell/src/ThinnyInkOverlay.{h,m}` | the ink: geometry and panels | 4 |
 | `macos/ThinnyCUA/main.m` | the press by Accessibility, the rect of an element | 5 |
 | `packages/daemon/src/computer-use.ts`, `computer-use-tools.ts`, `local-commands-runner.ts` | the three modes, the ink events, the action guide | 6 |
-| `packages/daemon/src/decider.ts`, `jarvis.ts` | the four questions and where they are asked | 7 |
+| `packages/daemon/src/decider.ts`, `assistant.ts` | the four questions and where they are asked | 7 |
 | `macos/ThinnyShell/src/VoiceController.m`, `DaemonBridge.m`, `AppDelegate.m` | the tap and the hold, the partials, the meta, the clocks | 8 |
 | `packages/ui/src/components/settings/ReadinessPane.tsx` and neighbours | the page, the notice, the button | 9 |
 | `packages/ui/src/components/settings/MacControlPane.tsx`, `VoicePane.tsx`, `LiveLine.tsx` | the mode, the table, the badges | 10 |
@@ -65,7 +65,7 @@
 ### Task 1: The shared contract
 
 **Files:**
-- Modify: `packages/shared/src/index.ts` (Computer Use types at 1434-1517, `JarvisActionResult` at 582, `ServerEvent` at 1644, `Settings` at 1170-1200, defaults at 2324-2336)
+- Modify: `packages/shared/src/index.ts` (Computer Use types at 1434-1517, `AssistantActionResult` at 582, `ServerEvent` at 1644, `Settings` at 1170-1200, defaults at 2324-2336)
 - Modify: `packages/shared/src/local-commands.ts`
 - Create: `packages/shared/src/readiness.ts`
 - Test: `packages/shared/tests/protocol.test.ts`, `packages/shared/tests/local-commands.test.ts`, `packages/shared/tests/readiness.test.ts`
@@ -293,7 +293,7 @@ export type ComputerUseStopReason = "owner" | "no_change" | "cancelled" | "stale
   mode?: ComputerUseMode;
   risk?: DeciderVerdictDto;
 
-// JarvisActionResult gains:
+// AssistantActionResult gains:
   /** For open_settings: the id of the readiness check whose page opens. */
   target?: string;
 
@@ -501,7 +501,7 @@ Expected: PASS on all three files; the existing tests of the two files still pas
 
 **Files:**
 - Create: `packages/daemon/src/voice-shortcuts-live.ts`, `packages/daemon/src/voice-clocks.ts`
-- Modify: `packages/daemon/src/server.ts` (the socket `message` at 443-461; `POST /api/jarvis/message` at 1771; a new route), `packages/daemon/src/jarvis.ts` (`JarvisInput` at 105, `handleMessage` at 696-720, `runVoiceShortcut` at 889, `finalizeReply`)
+- Modify: `packages/daemon/src/server.ts` (the socket `message` at 443-461; `POST /api/assistant/message` at 1771; a new route), `packages/daemon/src/assistant.ts` (`AssistantInput` at 105, `handleMessage` at 696-720, `runVoiceShortcut` at 889, `finalizeReply`)
 - Create: `scripts/voice-replay.ts`, `scripts/bench-voice.ts`
 - Modify: `package.json` (scripts)
 - Test: `packages/daemon/tests/voice-shortcuts-live.test.ts`, `packages/daemon/tests/voice-clocks.test.ts`, `packages/daemon/tests/voice-live-route.test.ts`
@@ -511,8 +511,8 @@ Expected: PASS on all three files; the existing tests of the two files still pas
 - Produces:
   - `class LiveShortcutTracker` (below), used again by nobody else;
   - `class VoiceClockRecorder` (below), used by Task 7 (`stamp(requestId, "action" | "pointer")`), Task 9 and Task 10;
-  - `JarvisInput.voice?: VoiceRequestMeta`;
-  - `Jarvis.considerVoicePartial(msg: { requestId: string; text: string; seq: number; at: number }): Promise<void>`, which runs the shortcut and emits `voice.shortcut`;
+  - `AssistantInput.voice?: VoiceRequestMeta`;
+  - `Assistant.considerVoicePartial(msg: { requestId: string; text: string; seq: number; at: number }): Promise<void>`, which runs the shortcut and emits `voice.shortcut`;
   - `GET /api/voice/latency?days=7` answering `{ report: VoiceLatencyReport }`;
   - socket messages from the shell: `{ type: "voice.partial", requestId, text, seq, at }` and `{ type: "voice.clock", requestId, clock, at }`;
   - `bun run voice:replay [--days 7]`, `bun run bench:voice [--out <file>]`.
@@ -697,19 +697,19 @@ Run: `bun test --cwd packages/daemon --timeout 20000 tests/voice-clocks.test.ts`
 
 - [ ] **Step 8: Wire the daemon (tests first)**
 
-`voice-live-route.test.ts` starts the server in memory as the other route tests of the folder do (read `computer-use-cancel-route.test.ts` for the harness: a temporary database, a `ThinnyOrchestrator`, a port 0) with a Jarvis whose supervisor answers a fixed text, and checks:
+`voice-live-route.test.ts` starts the server in memory as the other route tests of the folder do (read `computer-use-cancel-route.test.ts` for the harness: a temporary database, a `ThinnyOrchestrator`, a port 0) with an assistant whose supervisor answers a fixed text, and checks:
 
 1. A socket message `{ type: "voice.partial", requestId: "r1", text: "recharge", seq: 1, at: Date.now() }` followed by 300 ms makes the daemon emit `voice.shortcut` with `kind: "reload"`; the Computer Use runner given to the test received the `key` command.
 2. A message with a foreign `requestId` ("../../x") is ignored.
-3. `POST /api/jarvis/message` with `{ text: "bonjour", source: "voice", requestId: "r2", startedBy: "hotkey_hold", speechEndedAt, committedAt }` answers 200, and the folder of runs of the test (the recorder takes its folder from an option of the orchestrator; default `join(home(), ".thinnytt", "runs")`) holds `voice-r2.jsonl` with a summary of kind `turn`.
+3. `POST /api/assistant/message` with `{ text: "bonjour", source: "voice", requestId: "r2", startedBy: "hotkey_hold", speechEndedAt, committedAt }` answers 200, and the folder of runs of the test (the recorder takes its folder from an option of the orchestrator; default `join(home(), ".thinnytt", "runs")`) holds `voice-r2.jsonl` with a summary of kind `turn`.
 4. `GET /api/voice/latency?days=7` answers `{ report }` with the three groups (empty ones count 0).
 5. A message `{ type: "voice.clock", requestId: "r2", clock: "feedback", at }` stamps the clock.
 
 - [ ] **Step 9: Implement the wiring**
 
-- `server.ts`, socket `message`: `voice.partial` calls `void jarvis.considerVoicePartial(...)`, guarded by the same try; `voice.clock` calls `orchestrator.stampVoiceClock(requestId, clock, at)` when `clock` is one of the six names.
-- `JarvisInput` gains `voice?: VoiceRequestMeta`. `/api/jarvis/message` copies `requestId`, `speechEndedAt`, `committedAt`, `startedBy`, `stt`, `wakeWord` of the body into it.
-- `Jarvis.handleMessage`: for `source === "voice"` with `input.voice?.requestId`, `voiceClocks.open(requestId, ...)` at the entry (no-op when already open); after the shortcut hook or the turn: `end(...)`. The first text of the reply stamps `answer` (in `finalizeReply`, when the reply is not empty); the end of the turn stamps `done`; the text of the order received stamps `transcript`.
+- `server.ts`, socket `message`: `voice.partial` calls `void assistant.considerVoicePartial(...)`, guarded by the same try; `voice.clock` calls `orchestrator.stampVoiceClock(requestId, clock, at)` when `clock` is one of the six names.
+- `AssistantInput` gains `voice?: VoiceRequestMeta`. `/api/assistant/message` copies `requestId`, `speechEndedAt`, `committedAt`, `startedBy`, `stt`, `wakeWord` of the body into it.
+- `Assistant.handleMessage`: for `source === "voice"` with `input.voice?.requestId`, `voiceClocks.open(requestId, ...)` at the entry (no-op when already open); after the shortcut hook or the turn: `end(...)`. The first text of the reply stamps `answer` (in `finalizeReply`, when the reply is not empty); the end of the turn stamps `done`; the text of the order received stamps `transcript`.
 - `considerVoicePartial`: a tracker by `requestId` (a `Map`, emptied by `onFinal` and by a timeout of 30 s); one timer by tracker for `dueAt`; on `run`: the same path as `runVoiceShortcut` (the settings, the owner rules, the mode of D10) then `broadcast({ type: "voice.shortcut", payload: { requestId, kind, ok, at } })`, `voiceClocks.open(...)`, `voiceClocks.stamp(requestId, "action", Date.now())`. A partial does not open a turn.
 - `handleMessage` at the commit: when the request had a tracker, `onFinal(text)` replaces the plain `matchLocalCommand`: `run` runs the shortcut at once, and a non-empty `remainder` goes on to the model (an empty remainder ends the request: nothing is said beyond the sentence of the shortcut).
 - The orchestrator builds `VoiceClockRecorder` with `dir: join(home(), ".thinnytt", "runs")` unless an option of the constructor says otherwise, and exposes `stampVoiceClock`.
@@ -719,7 +719,7 @@ Run: `bun test --cwd packages/daemon --timeout 20000 tests/voice-clocks.test.ts`
 
 `scripts/voice-replay.ts`: reads `~/.thinnytt/runs`, builds a recorder on that folder and prints the table of `latency(days)` (three rows, the columns of D5) and the last 20 summaries (the request id, the kind, the clocks; never a text). `--days N`.
 
-`scripts/bench-voice.ts`: as D6. It imports the server and the orchestrator of the daemon (a relative import), builds them in memory with a runner of Computer Use that answers `{ ok: true }` to every command after 5 ms and a Jarvis whose supervisor lane answers "Bien." after 1200 ms (the harness of `jarvis.test.ts` shows how a lane is faked), sends 30 requests by scenario and prints:
+`scripts/bench-voice.ts`: as D6. It imports the server and the orchestrator of the daemon (a relative import), builds them in memory with a runner of Computer Use that answers `{ ok: true }` to every command after 5 ms and an assistant whose supervisor lane answers "Bien." after 1200 ms (the harness of `assistant.test.ts` shows how a lane is faked), sends 30 requests by scenario and prints:
 
 ```
 simulator: stub model (1200 ms), stand-in helper
@@ -735,7 +735,7 @@ turn         30   ...
 
 - [ ] **Step 11: Typecheck, tests, commit**
 
-Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/voice-shortcuts-live.test.ts tests/voice-clocks.test.ts tests/voice-live-route.test.ts tests/jarvis.test.ts tests/jarvis-speech.test.ts tests/local-commands-runner.test.ts`, then `bun run bench:voice`.
+Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/voice-shortcuts-live.test.ts tests/voice-clocks.test.ts tests/voice-live-route.test.ts tests/assistant.test.ts tests/assistant-speech.test.ts tests/local-commands-runner.test.ts`, then `bun run bench:voice`.
 Expected: PASS; the bench prints its three lines.
 
 `git add -A packages/daemon scripts package.json && git commit -m 'feat(voice): horloges de la voix et raccourcis pendant la parole'`
@@ -827,7 +827,7 @@ When the report differs from the last one written, it is written to the file and
 
 - `server.ts`: `GET /api/readiness` answers `{ report: await orchestrator.readiness.report() }`; `POST /api/shell/readiness` reads `{ microphone, speechRecognition, hotkey, wakeWord }` (each `boolean | null`), calls `setShell({ ...parsed, at: Date.now() })`, broadcasts the event and answers 204.
 - `orchestrator.ts`: builds the service with `probeHelper` running the helper for its `status` command through the same runner Computer Use uses (`ComputerUseService.getStatus()` already answers `accessibility` and `screenRecording`: reuse it), `helperInstalled` from the path of the helper, `assistantConfigured` from what the daemon already knows of the lanes of the assistant, `filePath: join(home(), ".thinnytt", "readiness.json")`.
-- Before a voice request (`Jarvis.handleMessage` with `source === "voice"`) and before each Computer Use run (`executeAction` and `executeBatch` when an acting action is in it), call `readiness.refresh()` but never await more than 300 ms: `Promise.race([refresh, sleep(300)])`.
+- Before a voice request (`Assistant.handleMessage` with `source === "voice"`) and before each Computer Use run (`executeAction` and `executeBatch` when an acting action is in it), call `readiness.refresh()` but never await more than 300 ms: `Promise.race([refresh, sleep(300)])`.
 
 - [ ] **Step 5: The doctor**
 
@@ -837,7 +837,7 @@ When the report differs from the last one written, it is written to the file and
 
 - [ ] **Step 6: Typecheck, tests, commit**
 
-Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/readiness.test.ts tests/computer-use-run.test.ts tests/jarvis.test.ts`.
+Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/readiness.test.ts tests/computer-use-run.test.ts tests/assistant.test.ts`.
 Expected: PASS.
 
 `git add -A packages/daemon scripts package.json && git commit -m 'feat(daemon): état de préparation et docteur'`
@@ -1011,7 +1011,7 @@ After an acting action acknowledged by the helper in `live`: `this.options.onClo
 
 `executeBatch`: `defaultDelayMs` unset gives 60 (the clamp of 3000 stays); in `guide` the acting steps are refused and the batch goes on (they count as errors when `stopOnError` is on, as any refused step does).
 
-The tools: `computer_guide` (described as: "Shows where a thing is on the screen with a mark, without acting: a point, a circle, a highlight, an arrow or a label. Use it to guide the owner instead of clicking."), added to `TOOL_ACTIONS` and to the names the tools of Jarvis accept; `computer_click_element` gains `press` (`auto` or `mouse`).
+The tools: `computer_guide` (described as: "Shows where a thing is on the screen with a mark, without acting: a point, a circle, a highlight, an arrow or a label. Use it to guide the owner instead of clicking."), added to `TOOL_ACTIONS` and to the names the tools of the assistant accept; `computer_click_element` gains `press` (`auto` or `mouse`).
 
 `local-commands-runner.ts`:
 
@@ -1045,8 +1045,8 @@ Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon 
 
 **Files:**
 - Create: `packages/daemon/src/decider.ts`
-- Modify: `packages/daemon/src/computer-use.ts` (`executeBatch`, `executeAction`), `packages/daemon/src/jarvis.ts` (`handleMessage`, `executeTool`, the proposal of an approval), `packages/daemon/src/orchestrator.ts` (the wiring)
-- Test: `packages/daemon/tests/decider.test.ts`, `packages/daemon/tests/computer-use-decider.test.ts`, `packages/daemon/tests/jarvis-guide-order.test.ts`
+- Modify: `packages/daemon/src/computer-use.ts` (`executeBatch`, `executeAction`), `packages/daemon/src/assistant.ts` (`handleMessage`, `executeTool`, the proposal of an approval), `packages/daemon/src/orchestrator.ts` (the wiring)
+- Test: `packages/daemon/tests/decider.test.ts`, `packages/daemon/tests/computer-use-decider.test.ts`, `packages/daemon/tests/assistant-guide-order.test.ts`
 
 **Interfaces:**
 - Consumes (Task 1): `DeciderVerdictDto`, `deciderMode`, `computerUseRequireApproval`.
@@ -1123,7 +1123,7 @@ The local answers, with their confidences:
 | kind | answer | confidence | when |
 | --- | --- | --- | --- |
 | `for_me` | true | 0.9 | wake word or key |
-| `for_me` | true | 0.6 | the order begins with a word that calls the assistant (`jarvis`, `thinny`, `bonjour`, `hello`, `hey`), holds a question mark in its raw form or one of the words of a question (`quel`, `quelle`, `quand`, `ou`, `combien`, `pourquoi`, `comment`, `who`, `what`, `when`, `where`, `why`, `how`), or is a phrase of the shortcuts |
+| `for_me` | true | 0.6 | the order begins with a word that calls the assistant (`thinnytt`, `thinny`, `bonjour`, `hello`, `hey`), holds a question mark in its raw form or one of the words of a question (`quel`, `quelle`, `quand`, `ou`, `combien`, `pourquoi`, `comment`, `who`, `what`, `when`, `where`, `why`, `how`), or is a phrase of the shortcuts |
 | `for_me` | false | 0.6 | otherwise |
 | `done` | true | 0.5 | every acting step changed the screen |
 | `done` | false | 0.7 | the last acting step changed nothing |
@@ -1148,7 +1148,7 @@ The model backend: `askModel(kind, facts)` receives the facts in English without
 5. `done`: a batch of two acting steps asks `done` once at its end, and the result carries `done`; a batch of one step does not ask it; an answer that comes after 900 ms gives `done: null`.
 6. In `guide` nothing is asked: no `risky`, no `done`.
 
-`jarvis-guide-order.test.ts`:
+`assistant-guide-order.test.ts`:
 1. "montre moi où est le bouton envoyer" by voice runs its turn with the acting tools refused: `computer_click` answers `refused: true, reason: "guide_mode"` for that turn alone, and the next turn acts again.
 2. The prompt of that turn holds the sentence: "Guide the owner: show where the thing is with computer_guide. Do not act: clicks, typing and keys are refused for this turn."
 3. `for_me`: a voice request with `voice.startedBy` absent and no wake word, whose order "je pense que oui" is judged false, answers without a turn: no call to the model, the request counts as `ignored` in its summary of clocks, and one sentence is said ("Je ne crois pas que c'était pour moi.").
@@ -1159,13 +1159,13 @@ The model backend: `askModel(kind, facts)` receives the facts in English without
 
 - `ComputerUseService` options gain `decider?: Decider` and `confirm?: (ask: { title: string; detail: string; risk: DeciderVerdictDto }) => Promise<boolean>`.
 - `executeBatch`: from the second step, `stale` compares the signature taken at the end of the previous step (the one `visibleChangeAfter` already takes) with the one taken before this one; true stops the batch with `stopped: "stale"`. Before each acting step in `live`, `risky` is started in parallel with the preparation of the step and awaited at most until the step is ready; the verdict goes on the result and on the step event. When `requireApproval` is on and the verdict is `true` with a confidence of 0.6 or more, `confirm` is awaited before the step. At the end of a batch of two acting steps or more, `done` is awaited at most 900 ms.
-- `orchestrator.ts`: builds the `Decider` with `getMode: () => settings.deciderMode`, `askModel` through the lane of the assistant (a small method of `Jarvis`: `askDecider(kind, facts)`, with no tool and 80 tokens at most), and `confirm` through the approval of the owner that already exists for a tool (the proposal of `policy-guard.ts`: create the request, wait for its resolution, true when approved).
-- `jarvis.ts`: `handleMessage` asks `for_me` when `source === "voice"`, `input.voice?.wakeWord` is not true and `startedBy` is not `hotkey_tap` nor `hotkey_hold` (the always-on microphone and the standby after a reply); a false answer ends the request with the sentence. `isGuideOrder(input.text)` sets a flag of the turn: the prompt gains the sentence of the test and `executeTool` refuses the acting tools of Computer Use with `reason: "guide_mode"`.
+- `orchestrator.ts`: builds the `Decider` with `getMode: () => settings.deciderMode`, `askModel` through the lane of the assistant (a small method of `Assistant`: `askDecider(kind, facts)`, with no tool and 80 tokens at most), and `confirm` through the approval of the owner that already exists for a tool (the proposal of `policy-guard.ts`: create the request, wait for its resolution, true when approved).
+- `assistant.ts`: `handleMessage` asks `for_me` when `source === "voice"`, `input.voice?.wakeWord` is not true and `startedBy` is not `hotkey_tap` nor `hotkey_hold` (the always-on microphone and the standby after a reply); a false answer ends the request with the sentence. `isGuideOrder(input.text)` sets a flag of the turn: the prompt gains the sentence of the test and `executeTool` refuses the acting tools of Computer Use with `reason: "guide_mode"`.
 - D8: the error of a permission, read in `executeTool` (the result of a Computer Use tool whose `error` names a permission), adds the action `open_settings` and the sentence to the reply.
 
 - [ ] **Step 6: Run the tests, typecheck, commit**
 
-Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/decider.test.ts tests/computer-use-decider.test.ts tests/jarvis-guide-order.test.ts tests/computer-use-modes.test.ts tests/jarvis.test.ts tests/computer-use-guard.test.ts`. Expected: PASS.
+Run: `bun run --cwd packages/daemon typecheck && bun test --cwd packages/daemon --timeout 20000 tests/decider.test.ts tests/computer-use-decider.test.ts tests/assistant-guide-order.test.ts tests/computer-use-modes.test.ts tests/assistant.test.ts tests/computer-use-guard.test.ts`. Expected: PASS.
 
 `git add -A packages/daemon && git commit -m 'feat(daemon): décideur à quatre questions et mode guide pour un tour'`
 
@@ -1212,7 +1212,7 @@ Run: `cd tests && bun test --timeout 20000 native-voice-hold.test.ts`. Expected:
 `DaemonBridge`:
 - `- (void)sendVoicePartial:(NSString *)text requestId:(NSString *)requestId seq:(NSInteger)seq;` sends `{ type: "voice.partial", requestId, text, seq, at }`.
 - `- (void)sendVoiceClock:(NSString *)clock requestId:(NSString *)requestId;` sends `{ type: "voice.clock", requestId, clock, at }`.
-- The message to `/api/jarvis/message` and the transcribe gain the meta (`requestId`, `speechEndedAt`, `committedAt`, `startedBy`, `stt`, `wakeWord`).
+- The message to `/api/assistant/message` and the transcribe gain the meta (`requestId`, `speechEndedAt`, `committedAt`, `startedBy`, `stt`, `wakeWord`).
 - `- (void)postShellReadiness:(NSDictionary *)readiness;` posts `/api/shell/readiness` and ignores a 404 (an older daemon).
 
 `AppDelegate`: `handleVoiceToggle` calls `beginHotkeyRequest`; the readiness is posted at the start, when the app comes back to the front, after each voice request and every 60 s.
@@ -1233,7 +1233,7 @@ Run: `cd tests && bun test --timeout 20000 native-voice-hold.test.ts native-voic
 
 **Files:**
 - Create: `packages/ui/src/components/settings/ReadinessPane.tsx`
-- Modify: `packages/ui/src/components/settings/settingsNav.ts` (`SettingsTab` gains `"readiness"`, placed right after `"general"` in the group of preferences; its label key), `settingsStrings.ts` (fr and en), `SettingsPanel.tsx` (the page, the dot of attention), `packages/ui/src/api.ts` (`getReadiness`), `packages/ui/src/components/SimpleWorkspace.tsx`, `ConsoleShell.tsx` (the notice), `JarvisThread.tsx` (the button), `i18n.ts` (the words of the notice and of the pane that are not settings strings)
+- Modify: `packages/ui/src/components/settings/settingsNav.ts` (`SettingsTab` gains `"readiness"`, placed right after `"general"` in the group of preferences; its label key), `settingsStrings.ts` (fr and en), `SettingsPanel.tsx` (the page, the dot of attention), `packages/ui/src/api.ts` (`getReadiness`), `packages/ui/src/components/SimpleWorkspace.tsx`, `ConsoleShell.tsx` (the notice), `AssistantThread.tsx` (the button), `i18n.ts` (the words of the notice and of the pane that are not settings strings)
 - Test: `packages/ui/tests/readiness-pane.test.tsx`, and the test that pins the count of the pages of the settings (it gains one)
 
 **Interfaces:**
@@ -1246,7 +1246,7 @@ Run: `cd tests && bun test --timeout 20000 native-voice-hold.test.ts native-voic
 
 The notice: a workspace whose report holds a problem that blocks the voice or Computer Use shows one sentence and two buttons ("Ouvrir Réglages", "Voir"); a report without such a problem shows no notice.
 
-`JarvisThread`: an action `{ tool: "open_settings", ok: true, summary: "Ouvrir Réglages", target: "microphone" }` draws a button that opens the page of the microphone.
+`AssistantThread`: an action `{ tool: "open_settings", ok: true, summary: "Ouvrir Réglages", target: "microphone" }` draws a button that opens the page of the microphone.
 
 - [ ] **Step 2: Run and see it fail**
 
@@ -1269,7 +1269,7 @@ Run: `bun run --cwd packages/ui typecheck && bun test --cwd packages/ui --timeou
 ### Task 10: The mode, the table of latency and the badges (lane C, after Task 9)
 
 **Files:**
-- Modify: `packages/ui/src/components/settings/MacControlPane.tsx` (the segmented control of the mode, the line on the marker), `VoicePane.tsx` (the table of latency, the line on the tap and the hold), `AssistantPane.tsx` (the switch local or model), `LiveLine.tsx`, `ComputerUseFeed.tsx` (the mode, the badge of a risky step, the sentence of a stale stop), `JarvisThread.tsx` (the label of `computer_guide`), `api.ts`, `settingsStrings.ts`, `i18n.ts`
+- Modify: `packages/ui/src/components/settings/MacControlPane.tsx` (the segmented control of the mode, the line on the marker), `VoicePane.tsx` (the table of latency, the line on the tap and the hold), `AssistantPane.tsx` (the switch local or model), `LiveLine.tsx`, `ComputerUseFeed.tsx` (the mode, the badge of a risky step, the sentence of a stale stop), `AssistantThread.tsx` (the label of `computer_guide`), `api.ts`, `settingsStrings.ts`, `i18n.ts`
 - Test: `packages/ui/tests/mac-mode-control.test.tsx`, `packages/ui/tests/voice-latency-table.test.tsx`
 
 **Interfaces:**

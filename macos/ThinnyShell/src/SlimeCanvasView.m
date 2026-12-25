@@ -1086,7 +1086,7 @@ static NSString *SlimePictureKey(SlimePackFrame shown, ThinnyChibiMarkFrame sign
     NSString *voice = self.moodOverride.length > 0 ? self.moodOverride : @"idle";
     self.accessibilityElement = YES;
     self.accessibilityRole = NSAccessibilityButtonRole;
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@ · %@", ThinnyT(ThinnyTextJarvis),
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@ · %@", ThinnyT(ThinnyTextAssistant),
                                ThinnyQuickStatusLine(self.slimeState, voice, [NSDate date])];
     self.accessibilityHelp = ThinnyT(ThinnyTextSlimeHint);
 }

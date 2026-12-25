@@ -132,7 +132,7 @@ interface SocketReader {
 
 /**
  * The daemon side: actions asked on the local socket run through its `ComputerUseService`, so
- * they are checked like the ones of Jarvis and fill the same live feed. Only the user may
+ * they are checked like the ones of the assistant and fill the same live feed. Only the user may
  * connect (mode 0600).
  */
 export class ComputerUseSocketServer {

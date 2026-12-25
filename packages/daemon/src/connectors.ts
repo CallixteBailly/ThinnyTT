@@ -23,7 +23,7 @@ import { ConnectorError, connectorErrorMessage } from "./connector-error";
 import { COMPOSIO_API_KEY_VAR, COMPOSIO_TOOLKITS, ComposioConnector } from "./composio-connector";
 import { DaemonIntegrationTools } from "./integrations";
 import { IsolatedBrowserService } from "./isolated-browser";
-import type { JarvisSupervisor } from "./jarvis";
+import type { AssistantSupervisor } from "./assistant";
 import type { ThinnyOrchestrator } from "./orchestrator";
 import { LINEAR_API_KEY_VAR, LinearConnector } from "./linear-connector";
 import { N8N_API_KEY_VAR, N8N_BASE_URL_VAR, N8nConnector, validateN8nBaseUrl } from "./n8n-connector";
@@ -114,7 +114,7 @@ export interface ConnectorStores {
 
 export interface ConnectorsOptions {
   orchestrator: ThinnyOrchestrator;
-  jarvis: JarvisSupervisor;
+  assistant: AssistantSupervisor;
   stores: ConnectorStores;
   env?: Record<string, string | undefined>;
   fetch?: Fetcher;
@@ -271,8 +271,8 @@ export class ConnectorsService {
       browser: (runner) => this.browserFor(runner),
       settings: () => options.orchestrator.db.getSettings(),
     });
-    options.jarvis.integrations = this.tools;
-    options.jarvis.preparer = (language) => this.prepareDay(language);
+    options.assistant.integrations = this.tools;
+    options.assistant.preparer = (language) => this.prepareDay(language);
     this.nudges = new NudgeService({
       settings: () => options.orchestrator.db.getSettings(),
       readInbox: async (inboxOptions) => {
@@ -282,8 +282,8 @@ export class ConnectorsService {
           throw new Error(connectorErrorMessage(error));
         }
       },
-      askModel: (system, user, maxTokens) => options.jarvis.askModelText(system, user, maxTokens),
-      announce: (text) => options.jarvis.announce(text, { language: this.uiLanguage() }),
+      askModel: (system, user, maxTokens) => options.assistant.askModelText(system, user, maxTokens),
+      announce: (text) => options.assistant.announce(text, { language: this.uiLanguage() }),
       language: () => this.uiLanguage(),
     });
     this.unsubscribe = options.orchestrator.onEvent((event) => this.onEvent(event));
@@ -292,7 +292,7 @@ export class ConnectorsService {
     options.orchestrator.onScheduledTurn = (session, schedule) => {
       this.awaited.set(session.id, schedule.title);
     };
-    options.jarvis.inboxReader = (opts) => this.readOutlookInbox(opts);
+    options.assistant.inboxReader = (opts) => this.readOutlookInbox(opts);
     void this.tools.refresh();
     this.refreshTimer = setInterval(() => void this.tools.refresh(), REFRESH_TOOLS_MS);
     this.refreshTimer.unref?.();
@@ -909,7 +909,7 @@ export class ConnectorsService {
     const sent = await this.outlook.readSentItems({ limit: WRITING_STYLE_SAMPLE_MAX });
     const samples = styleSamples(sent);
     if (samples.length === 0) throw new Error("No sent email to learn from");
-    const answer = await this.options.jarvis.askModelText(WRITING_STYLE_SYSTEM_PROMPT, writingStyleRequest(samples), 500);
+    const answer = await this.options.assistant.askModelText(WRITING_STYLE_SYSTEM_PROMPT, writingStyleRequest(samples), 500);
     if (answer === null) throw new Error("The assistant has no model to read these samples");
     const style = parseWritingStyle(answer);
     if (!style) throw new Error("Nothing could be learned from these samples");
@@ -937,15 +937,15 @@ export class ConnectorsService {
         ? { replyText: "Rien a preparer : ta boite de reception n'a rien de non lu.", speechText: "Rien a preparer." }
         : { replyText: "Nothing to prepare: your inbox has nothing unread.", speechText: "Nothing to prepare." };
     }
-    const { jarvis } = this.options;
-    const asked = await jarvis.askModelText(NUDGE_SYSTEM_PROMPT, nudgeRequest(mails), 900);
+    const { assistant } = this.options;
+    const asked = await assistant.askModelText(NUDGE_SYSTEM_PROMPT, nudgeRequest(mails), 900);
     const items: NudgeItem[] = asked === null ? heuristicVerdicts(mails) : parseNudgeVerdicts(asked, mails);
     const toAnswer = mails
       .filter((mail) => items.some((item) => item.id === mail.id && item.verdict === "action"))
       .slice(0, PREPARE_DRAFT_MAX);
     let drafts: PreparedDraft[] = [];
     if (toAnswer.length > 0) {
-      const drafted = await jarvis.askModelText(
+      const drafted = await assistant.askModelText(
         DRAFT_SYSTEM_PROMPT,
         draftRequest(toAnswer, lang, this.options.orchestrator.db.getSettings().writingStyle),
         1400,
@@ -1022,7 +1022,7 @@ export class ConnectorsService {
 
   /** A message of an allowed conversation: "relance" reruns a task, anything else goes to the assistant. */
   private async answer(text: string): Promise<string> {
-    const { orchestrator, jarvis } = this.options;
+    const { orchestrator, assistant } = this.options;
     const asked = rerunRequest(text);
     if (asked) {
       return rerunReply(asked, orchestrator.schedules.list(), async (task) => {
@@ -1031,7 +1031,7 @@ export class ConnectorsService {
       });
     }
     // Read on the channel: nothing of it is said aloud.
-    const reply = await jarvis.handleMessage({ text, source: "text", quiet: true });
+    const reply = await assistant.handleMessage({ text, source: "text", quiet: true });
     return reply.replyText;
   }
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type JarvisMission, type SessionStatus } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type AssistantMission, type SessionStatus } from "@thinnytt/shared";
 import type {
   AgentAdapter,
   DiscoveredSession,
@@ -190,7 +190,7 @@ describe("The routines the slime state carries", () => {
 
   test("carries the missions of the assistant at work, and answers the slime state alone", async () => {
     const { db, orch } = await build(false);
-    const mission = (id: string, status: JarvisMission["status"], minutesAgo: number) => {
+    const mission = (id: string, status: AssistantMission["status"], minutesAgo: number) => {
       const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
       db.upsertMission({ id, goal: `Mission ${id}`, language: "fr", status, steps: [], summary: "", createdAt: at, updatedAt: at });
     };

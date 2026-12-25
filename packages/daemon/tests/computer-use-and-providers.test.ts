@@ -184,7 +184,7 @@ describe("Providers, Models, ACP custom & Computer Use API", () => {
     const badPatch = await fetch(`${srv.baseUrl}/api/settings`, {
       method: "PATCH",
       headers,
-      body: JSON.stringify({ jarvisBaseUrl: "http://127.0.0.1:11434/v1" }),
+      body: JSON.stringify({ assistantBaseUrl: "http://127.0.0.1:11434/v1" }),
     });
     expect(badPatch.status).toBe(400);
 
@@ -193,9 +193,9 @@ describe("Providers, Models, ACP custom & Computer Use API", () => {
       method: "PATCH",
       headers,
       body: JSON.stringify({
-        jarvisProvider: "openai-compatible",
-        jarvisBaseUrl: "https://api.z.ai/api/paas/v4",
-        jarvisModel: "glm-5.4",
+        assistantProvider: "openai-compatible",
+        assistantBaseUrl: "https://api.z.ai/api/paas/v4",
+        assistantModel: "glm-5.4",
         agentModels: { claude: "claude-opus-4-6", zcode: "glm-5.4", hermes: "glm-5.4", acp: "" },
         acpCommand: "/bin/echo",
         computerUseEnabled: true,
@@ -203,10 +203,10 @@ describe("Providers, Models, ACP custom & Computer Use API", () => {
     });
     expect(goodPatch.status).toBe(200);
     const patchBody = (await goodPatch.json()) as {
-      settings: { jarvisModel: string; acpCommand: string; computerUseEnabled: boolean; agentModels: { claude: string } };
+      settings: { assistantModel: string; acpCommand: string; computerUseEnabled: boolean; agentModels: { claude: string } };
       agents: Array<{ agentType: string; installed: boolean; acpAvailable: boolean }>;
     };
-    expect(patchBody.settings.jarvisModel).toBe("glm-5.4");
+    expect(patchBody.settings.assistantModel).toBe("glm-5.4");
     expect(patchBody.settings.agentModels.claude).toBe("claude-opus-4-6");
     expect(patchBody.settings.computerUseEnabled).toBe(true);
     const acpAgent = patchBody.agents.find((a) => a.agentType === "acp");

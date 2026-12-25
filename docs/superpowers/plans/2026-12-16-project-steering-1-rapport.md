@@ -396,7 +396,7 @@ import { join } from "node:path";
 import type { AgentAvailability, AgentType, ProjectRecord } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../../src/adapters/types";
 import { ThinnyDatabase } from "../../src/db";
-import { JarvisSupervisor } from "../../src/jarvis";
+import { AssistantSupervisor } from "../../src/assistant";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../../src/server";
 
@@ -460,7 +460,7 @@ export async function startQuietServer(options: { skillBaseDir?: string } = {}):
     writeDaemonJson: false,
     uiDir: "",
     orchestrator,
-    jarvis: new JarvisSupervisor(orchestrator, { memory: true }),
+    assistant: new AssistantSupervisor(orchestrator, { memory: true }),
     computerUseSocket: false,
   });
   const headers = { Authorization: `Bearer ${handle.token}`, "Content-Type": "application/json" };

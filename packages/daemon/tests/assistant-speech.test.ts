@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toSpeechText } from "../src/jarvis";
+import { toSpeechText } from "../src/assistant";
 
 // On 2026-12-16 the replies were cut at 220 characters before they reached the voice: a story of
 // 1 259 characters was read as 201. The texts here are invented, of the same shape.

@@ -4,7 +4,7 @@
 
 **Goal:** A goal of a session ends on the word of a machine, not of the model alone: an optional verifier (a shell command whose exit 0 says the objective is met) and three caps (rounds, dollars, minutes) that stop the loop and say which one stopped it. A scheduled task may carry a goal, and `/loop` names `/goal`. The assistant writes its own tools: a skill saved in the store of ThinnyTT, a savoir-faire appris promoted into a skill, a definition of subagent, and the goal of a session, each at once; and in a session that ThinnyTT launches in Claude Code, the server MCP of the daemon gains `thinny_save_skill`, `thinny_save_subagent` and `thinny_install_skill`, which write in the store of ThinnyTT alone, the install asking first.
 
-**Architecture:** The columns of `session_goals` (`verify_command`, `max_cost_usd`, `max_minutes`, `started_at`) are additive, and three settings hold the defaults of the caps. The round of a goal becomes one async continuation (`continueGoal`) that checks the caps, runs the verifier in the folder of the session through a guarded runner of its own (the guards of `computer_run_command`, two minutes at most), and only then opens the round; a cap reached blocks the goal, writes a note that names it, and nothing is launched again on its own. A scheduled task carries `goal_json`, applied to the session it runs in with a fresh window at each run. A new small file `skill-writer.ts` writes `~/.thinnytt/skills/<name>/SKILL.md`, which joins the base through the source `user` plan 4 planted. The thinny tools travel the socket the Computer Use tools already travel, and land in one dispatcher of Jarvis.
+**Architecture:** The columns of `session_goals` (`verify_command`, `max_cost_usd`, `max_minutes`, `started_at`) are additive, and three settings hold the defaults of the caps. The round of a goal becomes one async continuation (`continueGoal`) that checks the caps, runs the verifier in the folder of the session through a guarded runner of its own (the guards of `computer_run_command`, two minutes at most), and only then opens the round; a cap reached blocks the goal, writes a note that names it, and nothing is launched again on its own. A scheduled task carries `goal_json`, applied to the session it runs in with a fresh window at each run. A new small file `skill-writer.ts` writes `~/.thinnytt/skills/<name>/SKILL.md`, which joins the base through the source `user` plan 4 planted. The thinny tools travel the socket the Computer Use tools already travel, and land in one dispatcher of the assistant.
 
 **Division with plan 5, fixed by the controller:** plan 5 owns everything about hooks and commands (their tables, their runner with its caps, the depth a session launched by a hook carries, the tools `create_hook`, `create_command` and their lists and deletions, `thinny_save_command`). Plan 6 owns the goals, the schedules that carry a goal, and the tools of this plan. A round of a goal is not a fire of a hook: it is launched by the loop of the session under its three ceilings, and nothing in this plan reads nor writes the tables of the hooks. The file `goal-verifier.ts` is this plan's own guarded runner and shares no code with the runner of the hooks; both follow the same guards (one line, clamped time, capped output), and keeping them in step is the price of the split.
 
@@ -20,7 +20,7 @@
 - The writes on the disk of the owner are limited to `<home>/.thinnytt/skills/` (the store of the skills, where the source `user` of the base lives, planted by plan 4's `ensureStoreMarker`). A path is always built through the name rule before the first byte is written; nothing of the folders of the agents (`~/.claude`, `~/.zcode`, `~/.hermes`) is read or written by this plan; the store of ThinnyTT alone is open to a session and to its MCP tools (the spec, "What stays out, and leads").
 - The home is the function `harnessHome()` of `orchestrator.ts:197` (`process.env.HOME` when it holds a value, else `homedir()`, read at each call). No option `home` anywhere: in Bun 1.3 `os.homedir()` does not read `process.env.HOME` again at each call. The tests give a temporary home by setting `process.env.HOME` before the server starts and restoring it in a hook that always runs, before the folder is removed (the road of `harness-routes.test.ts`).
 - The verifier and the caps never launch a paid session on their own: a cap reached blocks and waits; a verifier is a local shell command; the ECC rules of the spec are the contract (line 310): the "done" of a loop with a verifier is never the word of the model alone, and each creation of the assistant is a line in the thread of the assistant (an action card with its summary) and a row the settings pages show.
-- The spawn of the verifier lives in `goal-verifier.ts` alone, its hunk holding the spawn and nothing else, built on the road `runGit` takes (`git.ts:26-60`): fixed argument array `["/bin/zsh", "-c", command]`, pipes, a timer that kills at the timeout. An Edit keeps its hunks away from the model requests of `jarvis.ts` and away from any `Bun.spawn` line outside that one file: a security hook reads them as faults when the hunk touches them.
+- The spawn of the verifier lives in `goal-verifier.ts` alone, its hunk holding the spawn and nothing else, built on the road `runGit` takes (`git.ts:26-60`): fixed argument array `["/bin/zsh", "-c", command]`, pipes, a timer that kills at the timeout. An Edit keeps its hunks away from the model requests of `assistant.ts` and away from any `Bun.spawn` line outside that one file: a security hook reads them as faults when the hunk touches them.
 - No network in a test. The verifier of a test is a runner given to the orchestrator (an option `verifyRunner` of the support, like `fetchImpl` of plan 4); a loop is proven by unit tests with a clock and a runner given, never by launching a paid session. A real `/bin/zsh -c` call is allowed for a two-line command (`exit 0`, `sleep 5`).
 - The phone: what it holds today for the goals is kept. `isRemotePathAllowed` (`remote-access.ts:48-67`) refuses today only what it names, and a phone may already set, pause, resume, complete and clear the goal of a session (`PUT` and `POST /api/sessions/:id/goal*` cross): it keeps that, and the new fields ride the same routes. A phone never writes the settings (`PATCH /api/settings` is refused today and stays refused, which covers the three cap settings), never promotes a learned skill (`POST /api/assistant/skills/:id/promote` is refused by a new rule), and never creates a schedule with a goal beyond what it may already do with a schedule (nothing added).
 - No em dash (U+2014) in any source, test or text of this plan, and no U+2019: the French of the interface says "tu" with the straight apostrophe. No emoji in a heading, a label, a badge nor a button; no Lucide (icons of `Icons.tsx` and `NodIcons.tsx` alone, 12, 14 or 16 px); neutral borders; opaque surfaces, no `backdrop-filter`; no badge nor pill above or beside a title; a transition of 200 ms at most; the tokens of spacing (4, 8, 16, 24, 32, 48, 64) and of type; a button stays visible and readable at rest; on the hover a colour or an opacity alone; what is typed or copied in monospace (`code.is-code`); the console draws itself as an application of the Mac (`DESIGN.md` at the root holds the tokens).
@@ -39,7 +39,7 @@
 | `packages/daemon/src/orchestrator.ts` | `continueGoal`, the caps in the loop, the fields of `setSessionGoal`, the goal of a scheduled delivery, `saveSkill`, `promoteLearnedSkill`, the option `verifyRunner`. |
 | `packages/daemon/src/schedule.ts` | `normalizeScheduleGoal`, the goal read and written with a schedule. |
 | `packages/daemon/src/commands.ts` | `/loop`, another name of `/goal`. |
-| `packages/daemon/src/jarvis.ts` | The tools `save_skill`, `promote_learned_skill`, `create_subagent`, `set_goal`; `handleThinnyTool`, the dispatcher of the MCP tools. |
+| `packages/daemon/src/assistant.ts` | The tools `save_skill`, `promote_learned_skill`, `create_subagent`, `set_goal`; `handleThinnyTool`, the dispatcher of the MCP tools. |
 | `packages/daemon/src/tool-loop-guard.ts` | The four tools of creation in `ORDER_TOOLS`. |
 | `packages/daemon/src/computer-use-ipc.ts` | The request `thinnyTool` and the executor `ThinnyToolExecutor` on the socket. |
 | `packages/daemon/src/computer-use-mcp.ts` | The three tools listed by the MCP server, and the routing of their calls. |
@@ -391,7 +391,7 @@ Off, or an objective that folds to nothing: null. The numbers read with the same
 **Files:**
 - Create: `packages/daemon/src/skill-writer.ts`
 - Modify: `packages/daemon/src/orchestrator.ts` (the methods beside the marketplace ones, plan 4's place)
-- Modify: `packages/daemon/src/jarvis.ts` (the two schemas beside `save_learned_skill` :3877, the two cases beside it)
+- Modify: `packages/daemon/src/assistant.ts` (the two schemas beside `save_learned_skill` :3877, the two cases beside it)
 - Modify: `packages/daemon/src/tool-loop-guard.ts` (`ORDER_TOOLS` :34-46)
 - Modify: `packages/daemon/src/server.ts` (after the routes of the learned skills :1990-2036)
 - Modify: `packages/daemon/src/remote-access.ts` (beside the rules of the memory export :61-62)
@@ -441,7 +441,7 @@ public promoteLearnedSkill(idOrName: string):
 - `promoteLearnedSkill`: the learned skill found by id, else by name with the capitals set aside (the roads of `db.ts:3470` and `:3494`); unknown answers the error in words naming the ones held (at most ten names). The file carries the body of the learned skill, its description, and the promotion line with its name. The learned row is not changed (it stays a savoir-faire appris; the skill written is a copy that lives on its own).
 - The store dir missing or the home absent: the error in words, nothing written.
 
-**Tools of Jarvis (the schemas beside `save_learned_skill` :3877, at once: a skill of ThinnyTT is inside ThinnyTT, decision 22):**
+**Tools of the assistant (the schemas beside `save_learned_skill` :3877, at once: a skill of ThinnyTT is inside ThinnyTT, decision 22):**
 ```ts
 {
   name: "save_skill",
@@ -480,7 +480,7 @@ The cases answer at once; the summary of the action card is the line of the thre
 **Words (`i18n.ts`):** `memoryPromoteSkill` « Promouvoir en compétence » / "Make it a skill"; `memoryPromoted` « Compétence écrite dans le dossier des compétences. » / "Skill written into the skills folder."; `memoryPromoteFailed` « La compétence n'a pas pu être écrite. » / "The skill could not be written."
 
 **Tests (`tests/skill-save.test.ts`, a temporary home by `process.env.HOME`, a base of the support by `skillBaseDir`):**
-1. "a skill is written in the store with its front matter": `jarvis.executeTool("save_skill", { name, description, body })`: the file `<home>/.thinnytt/skills/<name>/SKILL.md` starts with `---`, holds the name and the description on one line, holds the body, ends with the mark; `SOURCE.json` exists in the store; `GET /api/skills/base` holds a source of id `user` whose skills carry the name; an order matched against the base finds it (the road `skill-base.test.ts` takes).
+1. "a skill is written in the store with its front matter": `assistant.executeTool("save_skill", { name, description, body })`: the file `<home>/.thinnytt/skills/<name>/SKILL.md` starts with `---`, holds the name and the description on one line, holds the body, ends with the mark; `SOURCE.json` exists in the store; `GET /api/skills/base` holds a source of id `user` whose skills carry the name; an order matched against the base finds it (the road `skill-base.test.ts` takes).
 2. "a name that cannot name a folder is refused": `../x`, `a/b`, the empty name, a name of 100 characters: `ok: false` with the reason in words, and nothing written under the store.
 3. "the same name is replaced and the answer says so": two saves of the same name: the second answers `replaced: true` and the file holds the second body; the summary of the second card says `replaced`.
 4. "the sources of another hand are out of reach": a foreign folder written by the test in the base dir of the support (a vendored source): byte-identical after a save; the write of the save sits under `~/.thinnytt/skills` alone.
@@ -491,15 +491,15 @@ The cases answer at once; the summary of the action card is the line of the thre
 9. (`tests/memory-promote.test.tsx`) "the learned row offers the promotion": `LearnedSkillRow` rendered with props: the button « Promouvoir en compétence » visible at rest, the click calls `onPromote`; the note of success drawn; no emoji, no U+2019, no em dash, no `lucide` in the source.
 
 **Steps:**
-- [ ] Tests RED; then `skill-writer.ts`, the two methods, the two tools and their gates, the route, the rule of the phone, the row and the words; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/skill-base.test.ts ./packages/daemon/tests/jarvis.test.ts` and `bun test --cwd packages/ui --timeout 20000 ./tests/memory-promote.test.tsx` and `bun run typecheck`
+- [ ] Tests RED; then `skill-writer.ts`, the two methods, the two tools and their gates, the route, the rule of the phone, the row and the words; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/skill-base.test.ts ./packages/daemon/tests/assistant.test.ts` and `bun test --cwd packages/ui --timeout 20000 ./tests/memory-promote.test.tsx` and `bun run typecheck`
 - [ ] Commit: `feat: l'assistant ecrit une competence et promeut un savoir-faire` (explicit paths, never pushed)
 
 ### Task 6: The assistant creates a subagent and sets a goal
 
 **Files:**
-- Modify: `packages/daemon/src/jarvis.ts` (the two schemas after those of Task 5, the two cases beside `create_session` :1451-1497)
+- Modify: `packages/daemon/src/assistant.ts` (the two schemas after those of Task 5, the two cases beside `create_session` :1451-1497)
 - Modify: `packages/daemon/src/tool-loop-guard.ts` (`ORDER_TOOLS` :34-46)
-- Test: `packages/daemon/tests/jarvis-creates.test.ts` (new), `packages/daemon/tests/tool-loop-guard.test.ts`
+- Test: `packages/daemon/tests/assistant-creates.test.ts` (new), `packages/daemon/tests/tool-loop-guard.test.ts`
 
 **Interfaces (the schemas):**
 ```ts
@@ -541,7 +541,7 @@ The cases answer at once; the summary of the action card is the line of the thre
 - `set_goal` reads the session (`db.getSession`): unknown, refused in words before anything. It calls `this.orchestrator.setSessionGoal(sessionId, { objective, verifyCommand, maxCostUsd, maxMinutes })` and answers the goal; the summary is `Goal set on "<title>": <objective> (caps: <rounds> rounds, <cost> USD, <minutes> min)` with the effective caps. It runs at once: a goal is a row of ThinnyTT and the session it drives is one the owner can stop.
 - `ORDER_TOOLS` gains `create_subagent: 1` and `set_goal: 1`: the same goal or the same definition asked twice in one message is refused by the guard, as an order twice would be.
 
-**Tests (`tests/jarvis-creates.test.ts`, a quiet server, a base of the support):**
+**Tests (`tests/assistant-creates.test.ts`, a quiet server, a base of the support):**
 1. "the assistant writes a definition at once": `executeTool("create_subagent", { name: "Revieweur", description, instructions })`: `ok: true`, `GET /api/subagents` holds it with the slug of the name; the summary of the card names the slug.
 2. "a skill outside the base is refused with the words of the store": `create_subagent` with a skill the base does not hold: `ok: false`, the error of `createSubagentByHand` passes through, nothing written.
 3. "the assistant sets a goal with a verifier and caps": `executeTool("set_goal", { sessionId, objective, verifyCommand: "bun test", maxCostUsd: 2, maxMinutes: 30 })`: the goal of the session carries the four values, a turn opens (the prompt holds the objective), the summary names the caps.
@@ -549,7 +549,7 @@ The cases answer at once; the summary of the action card is the line of the thre
 5. (`tests/tool-loop-guard.test.ts`) "the creations count once": two identical `create_subagent` calls and two identical `set_goal` calls in one message: the second of each refused; `reset()` frees them.
 
 **Steps:**
-- [ ] Tests RED; then the schemas, the cases, the gates; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/tool-loop-guard.test.ts ./packages/daemon/tests/jarvis.test.ts` and `bun run typecheck`
+- [ ] Tests RED; then the schemas, the cases, the gates; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/tool-loop-guard.test.ts ./packages/daemon/tests/assistant.test.ts` and `bun run typecheck`
 - [ ] Commit: `feat: l'assistant cree un sous-agent et fixe un objectif` (explicit paths, never pushed)
 
 ### Task 7: The tools thinny of the server MCP, and the README
@@ -558,7 +558,7 @@ The cases answer at once; the summary of the action card is the line of the thre
 - Modify: `packages/daemon/src/computer-use-ipc.ts` (`ComputerUseIpcRequest` :16, `runComputerUseIpcRequest` :44, `ComputerUseSocketServer` :118)
 - Modify: `packages/daemon/src/computer-use-mcp.ts` (`mcpTools` :24, `callTool` :62)
 - Modify: `packages/daemon/src/server.ts` (the socket server :536-550)
-- Modify: `packages/daemon/src/jarvis.ts` (`handleThinnyTool`, beside `executeTool`)
+- Modify: `packages/daemon/src/assistant.ts` (`handleThinnyTool`, beside `executeTool`)
 - Modify: `README.md` (a paragraph in English, after the one plan 5 adds)
 - Test: `packages/daemon/tests/thinny-mcp.test.ts` (new)
 
@@ -577,9 +577,9 @@ export async function runComputerUseIpcRequest(
 ```
 In `runComputerUseIpcRequest`, before the branches of `action` and `batch`: a request that holds `thinnyTool` (an object with a `name` of text and `args` an object or absent, read as `{}`) goes to the executor; none held on the socket answers `No ThinnyTT tool on this socket`. The allowlist is the executor's, not the socket's: the socket is a road, ThinnyTT is the door.
 
-**Interfaces (`computer-use-mcp.ts`):** `mcpTools()` appends the three schemas (literals of this file, shaped like the ones of Jarvis: `thinny_save_skill` with `name`, `description`, `body`; `thinny_save_subagent` with `name`, `description`, `instructions`, `tools`, `model`, `skills`; `thinny_install_skill` with `kind`, `source`, `name`, `pathInRepo`, `targets`); `callTool` routes a name that starts with `thinny_` to `call({ thinnyTool: { name, args } })` before the road of the Computer Use actions, and answers `Unknown ThinnyTT tool: <name>` for a thinny name the daemon refused. The sessions already carry `--allowedTools mcp__thinnytt` (`adapters/claude.ts:146`), so the three tools are allowed up front: nothing to change on the line of a turn.
+**Interfaces (`computer-use-mcp.ts`):** `mcpTools()` appends the three schemas (literals of this file, shaped like the ones of the assistant: `thinny_save_skill` with `name`, `description`, `body`; `thinny_save_subagent` with `name`, `description`, `instructions`, `tools`, `model`, `skills`; `thinny_install_skill` with `kind`, `source`, `name`, `pathInRepo`, `targets`); `callTool` routes a name that starts with `thinny_` to `call({ thinnyTool: { name, args } })` before the road of the Computer Use actions, and answers `Unknown ThinnyTT tool: <name>` for a thinny name the daemon refused. The sessions already carry `--allowedTools mcp__thinnytt` (`adapters/claude.ts:146`), so the three tools are allowed up front: nothing to change on the line of a turn.
 
-**Interfaces (jarvis):**
+**Interfaces (assistant):**
 ```ts
 /** The tools of ThinnyTT an agent may ask on the socket of Computer Use. Plan 5 adds thinny_save_command here. */
 export const THINNY_TOOL_NAMES: ReadonlySet<string> = new Set(["thinny_save_skill", "thinny_save_subagent", "thinny_install_skill"]);
@@ -587,9 +587,9 @@ public async handleThinnyTool(name: string, args: Record<string, unknown>): Prom
 ```
 - `thinny_save_skill` calls `this.orchestrator.saveSkill(args)` (Task 5): the result of the store, the errors in words.
 - `thinny_save_subagent` calls `this.orchestrator.createSubagentByHand(args)` (plan 3): the definition read back.
-- `thinny_install_skill`: the input validated like the route `install_skill` validates (plan 4), then proposed: `this.propose({ kind: "install", input, what: 'install the <kind> "<name>" from <source>', title: name })`, and the answer to the agent is `{ waiting: true, id, action, note: PROPOSAL_NOTE }`. The console draws the pending proposal it already draws (the event `jarvis.proposal`), and a yes of the owner runs the install through `runPending` (plan 4's branch): the card of approval of the spec, with no mechanism of its own.
+- `thinny_install_skill`: the input validated like the route `install_skill` validates (plan 4), then proposed: `this.propose({ kind: "install", input, what: 'install the <kind> "<name>" from <source>', title: name })`, and the answer to the agent is `{ waiting: true, id, action, note: PROPOSAL_NOTE }`. The console draws the pending proposal it already draws (the event `assistant.proposal`), and a yes of the owner runs the install through `runPending` (plan 4's branch): the card of approval of the spec, with no mechanism of its own.
 - Any other name: `{ ok: false, error: "Unknown ThinnyTT tool. Known: thinny_save_skill, thinny_save_subagent, thinny_install_skill." }`.
-- server.ts, where the socket server is built (:536-550): the constructor gains `thinny: (name, args) => jarvis.handleThinnyTool(name, args)` (the jarvis the server holds, the same instance in the daemon and in the support).
+- server.ts, where the socket server is built (:536-550): the constructor gains `thinny: (name, args) => assistant.handleThinnyTool(name, args)` (the assistant the server holds, the same instance in the daemon and in the support).
 
 Ruling of the controller, to confirm at the reading of this plan: `thinny_install_skill` reuses the proposal kind `install` of plan 4, so the agent of a session asks and the owner answers on the card the console already draws; the cost if wrong: one more shape of proposal to draw and to settle, for the same yes.
 
@@ -597,10 +597,10 @@ Ruling of the controller, to confirm at the reading of this plan: the three tool
 
 **Tests (`tests/thinny-mcp.test.ts`, a quiet server with a temporary home, the fake socket call `handleMcpMessage` takes):**
 1. "the MCP server lists the three tools": `handleMcpMessage({ jsonrpc, id, method: "tools/list" })`: the names hold `thinny_save_skill`, `thinny_save_subagent`, `thinny_install_skill`, each with an input schema.
-2. "a save of skill goes to the store alone": `tools/call` `thinny_save_skill` with the call forwarded to `jarvis.handleThinnyTool`: the file written under `<home>/.thinnytt/skills/<name>/SKILL.md`, the answer carries no error; nothing outside the store written.
+2. "a save of skill goes to the store alone": `tools/call` `thinny_save_skill` with the call forwarded to `assistant.handleThinnyTool`: the file written under `<home>/.thinnytt/skills/<name>/SKILL.md`, the answer carries no error; nothing outside the store written.
 3. "a save of subagent writes a definition": `tools/call` `thinny_save_subagent`: `GET /api/subagents` holds the definition; the source says `by hand`.
 4. "an unknown thinny tool is refused": `thinny_save_command` (plan 5's, not yet on the list): the error names the three known tools, nothing written.
-5. "an install asks before it writes": `tools/call` `thinny_install_skill` with a source and a name: the answer `{ waiting: true, id }`, the pending proposal live (`getPendingProposal`), `GET /api/marketplace/installed` still empty; the yes arranged the way `jarvis.test.ts` arranges a proposal (a message of the user after the proposal): the install ran (the fake `fetchImpl` of the support recorded the download).
+5. "an install asks before it writes": `tools/call` `thinny_install_skill` with a source and a name: the answer `{ waiting: true, id }`, the pending proposal live (`getPendingProposal`), `GET /api/marketplace/installed` still empty; the yes arranged the way `assistant.test.ts` arranges a proposal (a message of the user after the proposal): the install ran (the fake `fetchImpl` of the support recorded the download).
 6. "the socket carries the request": `runComputerUseIpcRequest({ id: 1, thinnyTool: { name: "thinny_save_skill", args: { name: "x" } } }, service, executor)`: the executor received the name and the args; without an executor: the error of a socket without the door; a malformed `thinnyTool` (a name that is not a text): refused before the executor.
 
 **The README paragraph**, after the one plan 5 adds, written in ENGLISH in the style of the README as it stands, no em dash, straight quotes:
@@ -608,7 +608,7 @@ Ruling of the controller, to confirm at the reading of this plan: the three tool
 
 **Steps:**
 - [ ] Tests RED: `bun test --timeout 20000 ./packages/daemon/tests/thinny-mcp.test.ts`
-- [ ] Write the ipc, the mcp tools, the dispatcher, the executor of the server; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/computer-use-and-providers.test.ts ./packages/daemon/tests/jarvis.test.ts` and `bun run typecheck`
+- [ ] Write the ipc, the mcp tools, the dispatcher, the executor of the server; GREEN; `bun test --timeout 20000 ./packages/daemon/tests/computer-use-and-providers.test.ts ./packages/daemon/tests/assistant.test.ts` and `bun run typecheck`
 - [ ] Commit: `feat: les outils thinny du serveur MCP` (explicit paths, never pushed)
 - [ ] Add the README paragraph; check `/usr/bin/grep -c $'\xe2\x80\x94' README.md` still answers 0 and that no U+2019 crossed the words.
 - [ ] Commit: `docs: les boucles et les outils de l'agent dans le README` (explicit paths, never pushed)

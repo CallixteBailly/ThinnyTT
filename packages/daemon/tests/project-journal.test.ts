@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
-  JarvisMission,
+  AssistantMission,
   ProjectRecord,
   ScheduleRecord,
   SessionRecord,
@@ -108,7 +108,7 @@ function routineOf(task: ScheduleRecord, lastRun: SlimeRoutineItem["lastRun"] = 
   };
 }
 
-function mission(id: string, overrides: Partial<JarvisMission> = {}): JarvisMission {
+function mission(id: string, overrides: Partial<AssistantMission> = {}): AssistantMission {
   return {
     id,
     goal: id,

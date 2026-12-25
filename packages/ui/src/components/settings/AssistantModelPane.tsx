@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { PROVIDER_MODEL_PRESETS, type JarvisProvider, type ThinnySettings } from "@thinnytt/shared";
+import { PROVIDER_MODEL_PRESETS, type AssistantProvider, type ThinnySettings } from "@thinnytt/shared";
 import { api } from "../../api";
 import { useT, type TKey } from "../../i18n";
 import { SelectRow, SettingGroup, SettingRow, TextField, keyMissing, useSettings, useStr } from "./primitives";
@@ -9,7 +9,7 @@ import { ProviderLogo, ProviderLogoSlot } from "./ProviderLogo";
 const CUSTOM_MODEL_SENTINEL = "__custom__";
 
 /** The providers of the assistant. The two that have a mark wear it; the others keep its room. */
-const PROVIDER_OPTIONS: ReadonlyArray<{ value: JarvisProvider; labelKey: TKey; logo?: string }> = [
+const PROVIDER_OPTIONS: ReadonlyArray<{ value: AssistantProvider; labelKey: TKey; logo?: string }> = [
   { value: "auto", labelKey: "langAuto" },
   { value: "anthropic", labelKey: "providerAnthropic", logo: "anthropic" },
   { value: "openai", labelKey: "providerOpenai", logo: "openai" },
@@ -26,8 +26,8 @@ export const AssistantModelPane: React.FC = () => {
   const t = useT();
   const s = useStr();
   const { settings, change, status, setAssistantKeySaved } = useSettings();
-  const provider = settings.jarvisProvider;
-  const model = settings.jarvisModel;
+  const provider = settings.assistantProvider;
+  const model = settings.assistantModel;
   const [assistantKey, setAssistantKey] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyMessage, setKeyMessage] = useState("");
@@ -64,17 +64,17 @@ export const AssistantModelPane: React.FC = () => {
   const modelValue = presets.includes(model) ? model : CUSTOM_MODEL_SENTINEL;
 
   const handleProvider = (next: string) => {
-    const nextProvider = next as JarvisProvider;
+    const nextProvider = next as AssistantProvider;
     const nextPresets =
       status.catalog?.providers?.[nextProvider] ?? PROVIDER_MODEL_PRESETS[nextProvider] ?? [];
-    const patch: Partial<ThinnySettings> = { jarvisProvider: nextProvider };
-    if (nextPresets.length > 0 && !nextPresets.includes(model)) patch.jarvisModel = nextPresets[0]!;
+    const patch: Partial<ThinnySettings> = { assistantProvider: nextProvider };
+    if (nextPresets.length > 0 && !nextPresets.includes(model)) patch.assistantModel = nextPresets[0]!;
     void change(patch);
   };
 
   const handleModelPreset = (next: string) => {
-    if (next !== CUSTOM_MODEL_SENTINEL) void change({ jarvisModel: next });
-    else if (presets.includes(model)) void change({ jarvisModel: "" });
+    if (next !== CUSTOM_MODEL_SENTINEL) void change({ assistantModel: next });
+    else if (presets.includes(model)) void change({ assistantModel: "" });
   };
 
   // The key goes to the Keychain of the Mac through the daemon. The interface keeps nothing of it.
@@ -152,18 +152,18 @@ export const AssistantModelPane: React.FC = () => {
             value={model}
             placeholder={presets[0] ?? "claude-sonnet-4-6"}
             mono
-            onCommit={(next) => change({ jarvisModel: next.trim() || settings.jarvisModel })}
+            onCommit={(next) => change({ assistantModel: next.trim() || settings.assistantModel })}
           />
         )}
         {provider === "openai-compatible" && (
           <TextField
             id="set-base-url"
-            label={t("jarvisBaseUrl")}
-            description={t("jarvisBaseUrlHint")}
+            label={t("assistantBaseUrl")}
+            description={t("assistantBaseUrlHint")}
             type="url"
-            value={settings.jarvisBaseUrl ?? ""}
-            placeholder={t("jarvisBaseUrlPlaceholder")}
-            onCommit={(next) => change({ jarvisBaseUrl: next.trim() })}
+            value={settings.assistantBaseUrl ?? ""}
+            placeholder={t("assistantBaseUrlPlaceholder")}
+            onCommit={(next) => change({ assistantBaseUrl: next.trim() })}
           />
         )}
         {showsKey && (

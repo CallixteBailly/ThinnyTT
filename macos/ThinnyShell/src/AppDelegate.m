@@ -41,7 +41,7 @@
 @property (nonatomic, strong) ThinnySettingsState *latestSettings;
 @property (nonatomic, copy, nullable) NSString *lastSpokenKey;
 @property (nonatomic, assign) NSTimeInterval lastSpokenAt;
-@property (nonatomic, assign) BOOL isJarvisThinking;
+@property (nonatomic, assign) BOOL isAssistantThinking;
 @property (nonatomic, assign) BOOL webVoiceCaptureActive;
 @property (nonatomic, assign) BOOL alwaysOnMicrophone;
 @property (nonatomic, assign) BOOL wakeWordEnabled;
@@ -253,8 +253,8 @@
 
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *talkItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextTalkToJarvis)
-                                                      action:@selector(menuTalkToJarvis:)
+    NSMenuItem *talkItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextTalkToAssistant)
+                                                      action:@selector(menuTalkToAssistant:)
                                                keyEquivalent:@""];
     talkItem.target = self;
     [menu addItem:talkItem];
@@ -343,12 +343,12 @@
     self.wakeWordMenuItem.title = ThinnyT(ThinnyTextWakeWord);
     self.wakeWordMenuItem.state = (self.alwaysOnMicrophone && self.wakeWordEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
     self.wakeWordMenuItem.enabled = self.alwaysOnMicrophone;
-    self.talkMenuItem.title = ThinnyT(ThinnyTextTalkToJarvis);
+    self.talkMenuItem.title = ThinnyT(ThinnyTextTalkToAssistant);
 }
 
 #pragma mark - Menu Bar Actions
 
-- (void)menuTalkToJarvis:(id)sender {
+- (void)menuTalkToAssistant:(id)sender {
     [self handleVoiceToggle];
 }
 
@@ -373,7 +373,7 @@
     [self applyAlwaysOnMicrophone:!self.alwaysOnMicrophone];
 }
 
-// Keeps the microphone armed between orders. Jarvis still cuts the mic while it speaks
+// Keeps the microphone armed between orders. The assistant still cuts the mic while it speaks
 // (so it never hears itself) and re-arms it once the reply is done.
 - (void)applyAlwaysOnMicrophone:(BOOL)enabled {
     self.alwaysOnMicrophone = enabled;
@@ -450,14 +450,14 @@
 - (void)applyMicrophoneMode {
     NSString *state = self.voiceController.state;
     ThinnyVoiceLog(@"microphone mode: armed=%d wake=%d state=%@ thinking=%d web=%d",
-                   self.alwaysOnMicrophone, self.wakeWordEnabled, state, self.isJarvisThinking, self.webVoiceCaptureActive);
+                   self.alwaysOnMicrophone, self.wakeWordEnabled, state, self.isAssistantThinking, self.webVoiceCaptureActive);
     if (!self.alwaysOnMicrophone) {
         if ([self voiceControllerIsArmed] && !self.webVoiceCaptureActive) {
             [self.voiceController stopListeningAndCommit:NO];
         }
         return;
     }
-    if (self.isJarvisThinking || self.webVoiceCaptureActive || [state isEqualToString:@"speaking"]) {
+    if (self.isAssistantThinking || self.webVoiceCaptureActive || [state isEqualToString:@"speaking"]) {
         return;
     }
     if (self.wakeWordEnabled) {
@@ -488,7 +488,7 @@
         if (!strongSelf || token != strongSelf.standbyReturnToken || !strongSelf.alwaysOnMicrophone) {
             return;
         }
-        if (strongSelf.isJarvisThinking || strongSelf.webVoiceCaptureActive) {
+        if (strongSelf.isAssistantThinking || strongSelf.webVoiceCaptureActive) {
             return;
         }
         if (![strongSelf.voiceController.state isEqualToString:@"idle"]) {
@@ -534,17 +534,17 @@
 }
 
 - (void)reportWakeTest:(NSString *)report {
-    [self.slimeController updateJarvisDisplayText:report isLiveTranscript:NO];
+    [self.slimeController updateAssistantDisplayText:report isLiveTranscript:NO];
     [self publishVoiceState:self.voiceController.state ?: @"idle" subtitle:report];
 }
 
-// Shows the voice state on the slime, sends it to the daemon and to the web page. While Jarvis
-// is thinking, an idle or standby microphone is shown as thinking. Standby sends no line of its
+// Shows the voice state on the slime, sends it to the daemon and to the web page. While the
+// assistant is thinking, an idle or standby microphone is shown as thinking. Standby sends no line of its
 // own: the phrase to say is in the drawer, and the line under the slime stays free for what
 // asks for attention (a result, an approval, a running session).
 - (void)publishVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle {
     BOOL quiet = [state isEqualToString:@"idle"] || [state isEqualToString:@"standby"];
-    NSString *effective = (quiet && self.isJarvisThinking) ? @"thinking" : state;
+    NSString *effective = (quiet && self.isAssistantThinking) ? @"thinking" : state;
     [self.slimeController updateVoiceState:effective];
     [self.daemonBridge sendVoiceState:effective subtitle:subtitle];
     [self.mainWindowController notifyWebVoiceState:effective transcript:nil];
@@ -613,7 +613,7 @@
         [self refreshMenuItems];
     }
     if ([self.voiceController.state isEqualToString:@"speaking"]) {
-        // Barge-in: interrupt Jarvis and take the next order
+        // Barge-in: interrupt the assistant and take the next order
         [self.voiceController stopSpeaking];
         [self.voiceController startListening];
         return;
@@ -660,22 +660,22 @@
     }];
 }
 
-- (void)submitJarvisMessage:(NSString *)text source:(NSString *)source {
+- (void)submitAssistantMessage:(NSString *)text source:(NSString *)source {
     NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0) {
         return;
     }
 
-    self.isJarvisThinking = YES;
+    self.isAssistantThinking = YES;
     [self.slimeController updateVoiceState:@"thinking"];
-    [self.slimeController updateJarvisDisplayText:ThinnyTF(ThinnyTextQuickThinkingAbout, trimmed) isLiveTranscript:NO];
+    [self.slimeController updateAssistantDisplayText:ThinnyTF(ThinnyTextQuickThinkingAbout, trimmed) isLiveTranscript:NO];
     [self.mainWindowController notifyWebVoiceState:@"thinking" transcript:trimmed];
 
     __weak typeof(self) weakSelf = self;
     // The meta of the voice request (D3) rides with an order that was spoken. The controller
     // keeps it until the next request begins, so a cloud transcription carries its own.
     NSDictionary *voiceMeta = [source isEqualToString:@"voice"] ? self.voiceController.lastRequestMeta : nil;
-    [self.daemonBridge sendJarvisMessage:trimmed
+    [self.daemonBridge sendAssistantMessage:trimmed
                                 language:self.latestSettings.language
                                   source:source
                                     meta:voiceMeta
@@ -684,23 +684,23 @@
         if (!strongSelf) {
             return;
         }
-        strongSelf.isJarvisThinking = NO;
+        strongSelf.isAssistantThinking = NO;
         // Standby sends no state change of its own when the thinking ends
         if ([strongSelf.voiceController.state isEqualToString:@"idle"] || [strongSelf.voiceController.state isEqualToString:@"standby"]) {
             [strongSelf publishVoiceState:strongSelf.voiceController.state subtitle:nil];
         }
 
         if (error) {
-            NSString *errMsg = ThinnyTF(ThinnyTextJarvisError, error.localizedDescription ?: @"request failed");
-            [strongSelf.slimeController updateJarvisDisplayText:errMsg isLiveTranscript:NO];
+            NSString *errMsg = ThinnyTF(ThinnyTextAssistantError, error.localizedDescription ?: @"request failed");
+            [strongSelf.slimeController updateAssistantDisplayText:errMsg isLiveTranscript:NO];
             [strongSelf scheduleArmedMicrophoneReturn];
             return;
         }
 
-        ThinnyJarvisSpeech *reply = [ThinnyJarvisSpeech fromDictionary:response ?: @{}];
+        ThinnyAssistantSpeech *reply = [ThinnyAssistantSpeech fromDictionary:response ?: @{}];
         if (reply) {
-            [strongSelf.slimeController updateJarvisDisplayText:reply.text isLiveTranscript:NO];
-            [strongSelf speakJarvisReplyOnce:reply];
+            [strongSelf.slimeController updateAssistantDisplayText:reply.text isLiveTranscript:NO];
+            [strongSelf speakAssistantReplyOnce:reply];
             if (reply.speechText.length > 0 && strongSelf.latestSettings.ttsEnabled && strongSelf.latestSettings.autoSpeakReplies) {
                 // Spoken, or already being spoken: the end of the reply re-arms the microphone
                 return;
@@ -710,10 +710,10 @@
     }];
 }
 
-// Single speaking path for Jarvis replies. The same reply reaches the shell through the HTTP
-// response AND the WebSocket jarvis.speak event; both carry the same speakId, so whichever
+// Single speaking path for the replies of the assistant. The same reply reaches the shell through
+// the HTTP response AND the WebSocket assistant.speak event; both carry the same speakId, so whichever
 // arrives first speaks and the other one is dropped.
-- (void)speakJarvisReplyOnce:(ThinnyJarvisSpeech *)reply {
+- (void)speakAssistantReplyOnce:(ThinnyAssistantSpeech *)reply {
     if (!self.latestSettings.ttsEnabled || !self.latestSettings.autoSpeakReplies) {
         return;
     }
@@ -732,7 +732,7 @@
 
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     // Same reply delivered twice: never speak it again. After a long pause the same text is
-    // allowed again so Jarvis can legitimately repeat an answer later in the conversation.
+    // allowed again so the assistant can legitimately repeat an answer later in the conversation.
     if (self.lastSpokenKey.length > 0 && [self.lastSpokenKey isEqualToString:dedupeKey] && (now - self.lastSpokenAt) < 30.0) {
         return;
     }
@@ -764,7 +764,7 @@
     BOOL micModeChanged = (settings.alwaysOnMicrophone != self.alwaysOnMicrophone);
     BOOL wakeModeChanged = (settings.wakeWordEnabled != self.wakeWordEnabled);
     BOOL nameChanged = ![settings.assistantName isEqualToString:self.voiceController.assistantName];
-    // The whole native interface follows the Jarvis language: drawer labels, buttons, menus.
+    // The whole native interface follows the language of the assistant: drawer labels, buttons, menus.
     ThinnySetInterfaceLanguage(settings.language);
     ThinnySetAssistantName(settings.assistantName);
     ThinnyVoiceLog(@"settings received: always-on=%d wake=%d voice mode=%@",
@@ -795,19 +795,19 @@
     }
 }
 
-- (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisSpeech:(ThinnyJarvisSpeech *)speech {
-    [self.slimeController updateJarvisDisplayText:speech.text isLiveTranscript:NO];
-    [self speakJarvisReplyOnce:speech];
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveAssistantSpeech:(ThinnyAssistantSpeech *)speech {
+    [self.slimeController updateAssistantDisplayText:speech.text isLiveTranscript:NO];
+    [self speakAssistantReplyOnce:speech];
 }
 
-- (void)daemonBridge:(DaemonBridge *)bridge didReceiveJarvisMessage:(ThinnyJarvisSpeech *)message {
-    // Text only: Jarvis speech is handled exclusively by jarvis.speak and the HTTP reply path
-    [self.slimeController updateJarvisDisplayText:message.text isLiveTranscript:NO];
+- (void)daemonBridge:(DaemonBridge *)bridge didReceiveAssistantMessage:(ThinnyAssistantSpeech *)message {
+    // Text only: the speech of the assistant is handled exclusively by assistant.speak and the HTTP reply path
+    [self.slimeController updateAssistantDisplayText:message.text isLiveTranscript:NO];
 }
 
 - (void)daemonBridge:(DaemonBridge *)bridge didReceiveApprovalCreated:(ThinnyApprovalItem *)approval {
     NSString *notice = ThinnyTF(ThinnyTextApprovalNeededFor, [NSString stringWithFormat:@"%@ - %@", approval.toolName, approval.itemDescription]);
-    [self.slimeController updateJarvisDisplayText:notice isLiveTranscript:NO];
+    [self.slimeController updateAssistantDisplayText:notice isLiveTranscript:NO];
     if (self.slimeController.isSlimeVisible && !self.slimeController.isDrawerOpen) {
         [self.slimeController openDrawer];
     }
@@ -828,7 +828,7 @@
         [self postShellReadinessNow];
     }
     if ([state isEqualToString:@"listening"]) {
-        [self.slimeController updateJarvisDisplayText:@"..." isLiveTranscript:YES];
+        [self.slimeController updateAssistantDisplayText:@"..." isLiveTranscript:YES];
         if (self.webVoiceCaptureActive) {
             [self.mainWindowController notifyWebVoiceEventType:@"listening" text:nil error:nil];
         }
@@ -850,7 +850,7 @@
 }
 
 - (void)voiceController:(VoiceController *)controller didPartialTranscript:(NSString *)transcript {
-    [self.slimeController updateJarvisDisplayText:transcript isLiveTranscript:YES];
+    [self.slimeController updateAssistantDisplayText:transcript isLiveTranscript:YES];
     [self.mainWindowController notifyWebVoiceState:@"listening" transcript:transcript];
     if (self.webVoiceCaptureActive) {
         [self.mainWindowController notifyWebVoiceEventType:@"partial" text:transcript error:nil];
@@ -881,7 +881,7 @@
     }
 
     // The same dictated sentence can be delivered twice (final result + end-of-audio commit).
-    // Submit it to Jarvis only once per short window.
+    // Submit it to the assistant only once per short window.
     NSString *clean = [transcript stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (clean.length == 0) {
         [self scheduleArmedMicrophoneReturn];
@@ -894,11 +894,11 @@
     }
     self.lastFinalTranscriptKey = lowerKey;
     self.lastFinalTranscriptAt = now;
-    [self submitJarvisMessage:clean source:@"voice"];
+    [self submitAssistantMessage:clean source:@"voice"];
 }
 
 - (void)voiceController:(VoiceController *)controller didFailWithError:(NSString *)message {
-    [self.slimeController updateJarvisDisplayText:message isLiveTranscript:NO];
+    [self.slimeController updateAssistantDisplayText:message isLiveTranscript:NO];
     // The failure is said once: the microphone is not brought back to fail the same way again
     self.standbyReturnToken += 1;
     [self postShellReadinessNow];
@@ -914,8 +914,8 @@
     [self handleVoiceToggle];
 }
 
-- (void)slimePanel:(SlimePanelController *)controller didSubmitJarvisPrompt:(NSString *)prompt {
-    [self submitJarvisMessage:prompt source:@"text"];
+- (void)slimePanel:(SlimePanelController *)controller didSubmitAssistantPrompt:(NSString *)prompt {
+    [self submitAssistantMessage:prompt source:@"text"];
 }
 
 - (void)slimePanel:(SlimePanelController *)controller didRequestOpenDashboardWithSessionId:(nullable NSString *)sessionId {

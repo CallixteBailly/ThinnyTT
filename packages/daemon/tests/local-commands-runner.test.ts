@@ -15,7 +15,7 @@ import { matchLocalCommand } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import type { ComputerUseService } from "../src/computer-use";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { LocalCommandRunner } from "../src/local-commands-runner";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
@@ -114,7 +114,7 @@ afterEach(async () => {
 // `computerUseEnabled` in the settings.
 async function start(fake: FakeComputerUse | null) {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "auto", language: "fr" });
+  db.updateSettings({ assistantProvider: "auto", language: "fr" });
   orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
@@ -122,23 +122,23 @@ async function start(fake: FakeComputerUse | null) {
     ...(fake ? { computerUse: fake as unknown as ComputerUseService } : {}),
   });
   await orchestrator.init();
-  const jarvis = new JarvisSupervisor(orchestrator);
+  const assistant = new AssistantSupervisor(orchestrator);
   const speakEvents: Array<{ speakId: string; speechText: string }> = [];
   orchestrator.onEvent((ev: ServerEvent) => {
-    if (ev.type === "jarvis.speak") {
+    if (ev.type === "assistant.speak") {
       speakEvents.push({ speakId: ev.payload.speakId, speechText: ev.payload.speechText });
     }
   });
-  return { db, jarvis, speakEvents };
+  return { db, assistant, speakEvents };
 }
 
 const KEY_VARS = [
-  "JARVIS_LLM_API_KEY",
+  "THINNY_LLM_API_KEY",
   "ZAI_API_KEY",
   "OPENROUTER_API_KEY",
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
-  "JARVIS_LLM_BASE_URL",
+  "THINNY_LLM_BASE_URL",
   "THINNY_ROUTE_LLM_FALLBACK",
   ASSISTANT_KEY_VAR,
 ] as const;
@@ -174,15 +174,15 @@ function modelServer(): { calls: string[]; restore: () => void } {
   return { calls, restore: () => void (globalThis.fetch = real) };
 }
 
-describe("JarvisSupervisor runs the spoken shortcuts", () => {
+describe("AssistantSupervisor runs the spoken shortcuts", () => {
   test("runs Onglet suivant by voice with no model call and says nothing aloud", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis, speakEvents } = await start(fake);
+      const { assistant, speakEvents } = await start(fake);
       const model = modelServer();
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+        const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
         expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+tab" }]);
         expect(reply.replyText).toBe("Onglet suivant.");
         expect(model.calls).toEqual([]);
@@ -197,11 +197,11 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("leaves Onglet suivant typed to the model", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const model = modelServer();
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "text" });
+        const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "text" });
         expect(model.calls.length).toBe(1);
         expect(reply.replyText).toBe(MODEL_REPLY);
         expect(fake.actions).toEqual([]);
@@ -214,12 +214,12 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("leaves the shortcuts to the model when voiceLocalCommands is off", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { db, jarvis } = await start(fake);
+      const { db, assistant } = await start(fake);
       db.updateSettings({ voiceLocalCommands: false });
       const model = modelServer();
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
-        const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+        const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
         expect(model.calls.length).toBe(1);
         expect(reply.replyText).toBe(MODEL_REPLY);
         expect(fake.actions).toEqual([]);
@@ -232,10 +232,10 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("opens the app the order names", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const model = modelServer();
       try {
-        const reply = await jarvis.handleMessage({ text: "Ouvre Chrome", source: "voice" });
+        const reply = await assistant.handleMessage({ text: "Ouvre Chrome", source: "voice" });
         expect(fake.actions).toEqual([{ action: "open_app", app: "Chrome" }]);
         expect(reply.replyText).toContain("Chrome");
         expect(model.calls).toEqual([]);
@@ -248,10 +248,10 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("clicks where the pointer is", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const model = modelServer();
       try {
-        const reply = await jarvis.handleMessage({ text: "Clique", source: "voice" });
+        const reply = await assistant.handleMessage({ text: "Clique", source: "voice" });
         expect(fake.actions).toEqual([{ action: "click", x: 120, y: 80 }]);
         expect(reply.actions[0]?.tool).toBe("local_command");
         expect(model.calls).toEqual([]);
@@ -264,9 +264,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("says the reason in the thread, and a plain sentence aloud, when the action fails", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis, speakEvents } = await start(fake);
+      const { assistant, speakEvents } = await start(fake);
       fake.nextResult = { ok: false, error: "Native helper thinny-cua not found" };
-      const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+      const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
       expect(fake.actions.length).toBe(1);
       expect(reply.replyText).toContain("thinny-cua not found");
       expect(reply.speechText).toBe("Je n'ai pas pu.");
@@ -279,9 +279,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("says nothing aloud for a failure read on a quiet channel", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis, speakEvents } = await start(fake);
+      const { assistant, speakEvents } = await start(fake);
       fake.nextResult = { ok: false, error: "Native helper thinny-cua not found" };
-      const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice", quiet: true });
+      const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice", quiet: true });
       expect(reply.replyText).toContain("thinny-cua not found");
       expect(speakEvents).toEqual([]);
       expect(reply.actions[0]?.ok).toBe(false);
@@ -291,7 +291,7 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("shows thinking on the Slime while the shortcut runs, and puts the state back when it hands over", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const moods: string[] = [];
       orchestrator!.onEvent((ev: ServerEvent) => {
         if (ev.type === "slime.state") moods.push(ev.payload.mood);
@@ -301,14 +301,14 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
         moodAtAction = moods[moods.length - 1] ?? null;
       };
 
-      await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+      await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
       expect(moodAtAction === "thinking").toBe(true);
       expect(moods[moods.length - 1]).toBe("idle");
 
       // A stop with no batch goes on to the model: the thinking set for the shortcut is put back
       // where it was, before the main path sets its own.
       moods.length = 0;
-      await jarvis.handleMessage({ text: "Stoppe", source: "voice" });
+      await assistant.handleMessage({ text: "Stoppe", source: "voice" });
       expect(moods[0]).toBe("thinking");
       expect(moods[1]).toBe("idle");
       expect(moods[moods.length - 1]).toBe("idle");
@@ -318,7 +318,7 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("does not leave the Slime in thinking when the shortcut throws, and the error goes through", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const moods: string[] = [];
       orchestrator!.onEvent((ev: ServerEvent) => {
         if (ev.type === "slime.state") moods.push(ev.payload.mood);
@@ -327,7 +327,7 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
         throw new Error("Helper exploded");
       };
       // The rejection travels to the caller exactly as it does today.
-      await expect(jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" })).rejects.toThrow(
+      await expect(assistant.handleMessage({ text: "Onglet suivant.", source: "voice" })).rejects.toThrow(
         "Helper exploded",
       );
       // The hook of the shortcuts sits outside the try of handleMessage: nothing else would put
@@ -339,9 +339,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("answers the exact refusal when a rule forbids the action, and runs nothing", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { db, jarvis, speakEvents } = await start(fake);
+      const { db, assistant, speakEvents } = await start(fake);
       db.addRule({ text: "Ne jamais toucher au clavier" });
-      const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+      const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
       expect(reply.replyText).toBe("Cette action est bloquée par tes règles.");
       expect(speakEvents.map((ev) => ev.speechText)).toEqual(["Cette action est bloquée par tes règles."]);
       expect(fake.actions).toEqual([]);
@@ -352,9 +352,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("runs the action when a rule only asks before acting", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { db, jarvis } = await start(fake);
+      const { db, assistant } = await start(fake);
       db.addRule({ text: "Demande avant de toucher au clavier", category: "approval" });
-      const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+      const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
       expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+tab" }]);
       expect(reply.actions[0]?.ok).toBe(true);
     });
@@ -363,19 +363,19 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("stops the run in progress on Stoppe, and leaves it to the model when none runs", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       const model = modelServer();
       try {
         process.env[ASSISTANT_KEY_VAR] = SAVED;
         fake.runningBatch = true;
-        const stopped = await jarvis.handleMessage({ text: "Stoppe", source: "voice" });
+        const stopped = await assistant.handleMessage({ text: "Stoppe", source: "voice" });
         expect(fake.isRunningCalls).toBe(1);
         expect(fake.cancelCalls).toBe(1);
         expect(stopped.replyText).toBe("C'est arrêté.");
         expect(fake.actions).toEqual([]);
 
         fake.runningBatch = false;
-        const none = await jarvis.handleMessage({ text: "Stoppe", source: "voice" });
+        const none = await assistant.handleMessage({ text: "Stoppe", source: "voice" });
         // With no batch, cancelRun is not even asked: the runner asked isRunning first, and the
         // order went on to the model.
         expect(fake.cancelCalls).toBe(1);
@@ -389,9 +389,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   });
 
   test("says plainly that Computer Use is off when the settings disable it", async () => {
-    const { jarvis, speakEvents, db } = await start(null);
+    const { assistant, speakEvents, db } = await start(null);
     db.updateSettings({ computerUseEnabled: false });
-    const reply = await jarvis.handleMessage({ text: "Onglet suivant.", source: "voice" });
+    const reply = await assistant.handleMessage({ text: "Onglet suivant.", source: "voice" });
     expect(reply.replyText).toBe("Computer Use est désactivé dans les réglages.");
     expect(speakEvents.map((ev) => ev.speechText)).toEqual(["Computer Use est désactivé dans les réglages."]);
     expect(reply.actions[0]?.tool).toBe("local_command");
@@ -401,9 +401,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("repeats the last scroll on Encore, within the fifteen seconds only", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
-      await jarvis.handleMessage({ text: "Descends.", source: "voice" });
-      await jarvis.handleMessage({ text: "Encore", source: "voice" });
+      const { assistant } = await start(fake);
+      await assistant.handleMessage({ text: "Descends.", source: "voice" });
+      await assistant.handleMessage({ text: "Encore", source: "voice" });
       expect(fake.actions).toEqual([
         { action: "scroll", dy: -8 },
         { action: "scroll", dy: -8 },
@@ -413,9 +413,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
 
   test("repeats an upward scroll on Encore", async () => {
     const fake = new FakeComputerUse();
-    const { jarvis } = await start(fake);
-    await jarvis.handleMessage({ text: "Monte.", source: "voice" });
-    await jarvis.handleMessage({ text: "Encore", source: "voice" });
+    const { assistant } = await start(fake);
+    await assistant.handleMessage({ text: "Monte.", source: "voice" });
+    await assistant.handleMessage({ text: "Encore", source: "voice" });
     expect(fake.actions).toEqual([
       { action: "scroll", dy: 8 },
       { action: "scroll", dy: 8 },
@@ -425,9 +425,9 @@ describe("JarvisSupervisor runs the spoken shortcuts", () => {
   test("runs five scrolls for five Descends, with no guard against a repeated call", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { jarvis } = await start(fake);
+      const { assistant } = await start(fake);
       for (let index = 0; index < 5; index++) {
-        await jarvis.handleMessage({ text: "Descends.", source: "voice" });
+        await assistant.handleMessage({ text: "Descends.", source: "voice" });
       }
       expect(fake.actions).toEqual(Array.from({ length: 5 }, () => ({ action: "scroll", dy: -8 })));
     });
@@ -621,18 +621,18 @@ describe("LocalCommandRunner", () => {
   });
 });
 
-describe("JarvisSupervisor runs the shortcuts of the Mac", () => {
+describe("AssistantSupervisor runs the shortcuts of the Mac", () => {
   test("runs Plein écran by voice as ctrl+cmd+f, and Mode essai patches the settings", async () => {
     await withoutKeyVariables(async () => {
       const fake = new FakeComputerUse();
-      const { db, jarvis } = await start(fake);
+      const { db, assistant } = await start(fake);
       const model = modelServer();
       try {
-        const reply = await jarvis.handleMessage({ text: "Plein écran", source: "voice" });
+        const reply = await assistant.handleMessage({ text: "Plein écran", source: "voice" });
         expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+cmd+f" }]);
         expect(model.calls).toEqual([]);
 
-        const modeReply = await jarvis.handleMessage({ text: "Mode essai", source: "voice" });
+        const modeReply = await assistant.handleMessage({ text: "Mode essai", source: "voice" });
         expect(db.getSettings().computerUseMode).toBe("dry_run");
         expect(modeReply.speechText).toBe("Mode essai : je montre la cible sans agir.");
         expect(fake.actions).toEqual([{ action: "key", combo: "ctrl+cmd+f" }]);

@@ -216,7 +216,7 @@ describe("the wires of the stop on the live line", () => {
     const uiRoot = new URL("..", import.meta.url).pathname;
     const source = readFileSync(join(uiRoot, "src/components/SimpleWorkspace.tsx"), "utf8");
     expect(source).toMatch(
-      /const liveActive = sendingJarvis \|\| runningSessions\.length > 0 \|\| activeMissions\.length > 0 \|\| batchRunning;/,
+      /const liveActive = sendingAssistant \|\| runningSessions\.length > 0 \|\| activeMissions\.length > 0 \|\| batchRunning;/,
     );
     expect(source).toMatch(/computerUseSteps\.some\(\(step\) => batchStillRunning\(step, Date\.now\(\)\)\)/);
   });

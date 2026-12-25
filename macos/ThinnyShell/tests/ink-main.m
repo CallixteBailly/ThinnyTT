@@ -84,7 +84,7 @@ static void InkMockScreen(CGContextRef ctx, CGRect canvas, BOOL dark) {
     CGPathRelease(right);
 }
 
-// The marks on one sheet, laid out like the marks Jarvis leaves while it guides. The ring
+// The marks on one sheet, laid out like the marks the assistant leaves while it guides. The ring
 // follows its rect with a margin of 6: it circles the right button of the row at the foot.
 static NSArray<NSDictionary *> *InkDemoShapes(void) {
     return @[

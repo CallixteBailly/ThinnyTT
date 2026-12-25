@@ -242,7 +242,7 @@ describe("the outside services through the daemon", () => {
     });
     await orchestrator.init();
     // The assistant answers by its command router here: no model is called.
-    db.updateSettings({ jarvisProvider: "deterministic", language: "fr" });
+    db.updateSettings({ assistantProvider: "deterministic", language: "fr" });
     const api = servicesApi(runtime);
     ttsMade = makeTtsEngine();
     handle = await createDaemonServer({
@@ -259,7 +259,7 @@ describe("the outside services through the daemon", () => {
     return { db, api };
   }
 
-  const offered = () => handle!.jarvis.integrations!.schemas().map((tool) => tool.name);
+  const offered = () => handle!.assistant.integrations!.schemas().map((tool) => tool.name);
 
   test("answers the owner alone, and lends nothing while nothing is configured", async () => {
     const { api } = await start();
@@ -374,21 +374,21 @@ describe("the outside services through the daemon", () => {
     const { api } = await start();
     await put("/api/connectors/composio/key", { value: COMPOSIO_KEY });
     await Bun.sleep(40);
-    const rule = await handle!.jarvis.executeTool("add_rule", {
+    const rule = await handle!.assistant.executeTool("add_rule", {
       text: "Toujours demander avant d'envoyer un e-mail ou un message externe",
       category: "approval",
     });
     expect(rule.ok).toBe(true);
 
     const mail = { to: "bob@example.com", subject: "Hi", body: "Hello" };
-    const gated = await handle!.jarvis.executeTool("composio_send_email", mail);
+    const gated = await handle!.assistant.executeTool("composio_send_email", mail);
     expect(gated.ok).toBe(true);
     expect(gated.result).toMatchObject({ waiting: true, rule: "Toujours demander avant d'envoyer un e-mail ou un message externe" });
     expect(api.toComposio("GMAIL_SEND_EMAIL")).toBe(false);
 
-    const proposal = handle!.jarvis.getPendingProposal();
+    const proposal = handle!.assistant.getPendingProposal();
     expect(proposal).not.toBeNull();
-    const settled = await handle!.jarvis.settlePendingProposal(proposal!.id, true, "fr");
+    const settled = await handle!.assistant.settlePendingProposal(proposal!.id, true, "fr");
     expect(settled).not.toBeNull();
     expect(api.toComposio("GMAIL_SEND_EMAIL")).toBe(true);
     // The key of Composio travels in its header, and nowhere else.
@@ -398,10 +398,10 @@ describe("the outside services through the daemon", () => {
     expect(new Set(composioCalls.map((callMade) => callMade.headers["x-api-key"]))).toEqual(new Set([COMPOSIO_KEY]));
 
     // The rule removed, a mail goes without asking.
-    const listed = await handle!.jarvis.executeTool("list_rules", {});
+    const listed = await handle!.assistant.executeTool("list_rules", {});
     const rules = (listed.result as { rules: Array<{ id: string }> }).rules;
-    for (const item of rules) await handle!.jarvis.executeTool("delete_rule", { id: item.id });
-    const sent = await handle!.jarvis.executeTool("composio_send_email", { ...mail, subject: "Again" });
+    for (const item of rules) await handle!.assistant.executeTool("delete_rule", { id: item.id });
+    const sent = await handle!.assistant.executeTool("composio_send_email", { ...mail, subject: "Again" });
     expect(sent.result).not.toMatchObject({ waiting: true });
     expect(api.calls.filter((callMade) => callMade.path.endsWith("/tools/execute/GMAIL_SEND_EMAIL"))).toHaveLength(2);
   });
@@ -445,24 +445,24 @@ describe("the outside services through the daemon", () => {
     expect((await call("/api/connectors/openconnector/providers")).status).toBe(404);
 
     // A read runs at once.
-    const read = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} });
+    const read = await handle!.assistant.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} });
     expect(read).toMatchObject({ ok: true, result: { actionId: "github.list_repositories", data: [{ name: "thinny" }] } });
     // The word of the catalog stands over the words of an id: this one reads, so it goes without asking.
-    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
+    expect(await handle!.assistant.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
       ok: true,
       result: { actionId: "dokploy.ai-one", data: { operationType: "read" } },
     });
 
     // An action that modifies waits for the owner, and names itself: the card shows the action, the
     // account it will run as, and the input that will leave.
-    const gated = await handle!.jarvis.executeTool("openconnector_run_action", {
+    const gated = await handle!.assistant.executeTool("openconnector_run_action", {
       actionId: OC_ISSUE,
       input: OC_ISSUE_INPUT,
       connectionName: "work",
     });
     expect(gated).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_GATE_TEXT } });
     expect(api.toOpenConnector("POST", `/v1/actions/${OC_ISSUE}`)).toBe(false);
-    const proposal = handle!.jarvis.getPendingProposal();
+    const proposal = handle!.assistant.getPendingProposal();
     expect(proposal).toMatchObject({
       kind: "tool",
       title: `openconnector_run_action: ${OC_ISSUE}`,
@@ -470,37 +470,37 @@ describe("the outside services through the daemon", () => {
       ruleText: OPEN_CONNECTOR_GATE_TEXT,
       openConnectorCall: { actionId: OC_ISSUE, connectionName: "work", input: OC_ISSUE_INPUT },
     });
-    await handle!.jarvis.settlePendingProposal(proposal!.id, false, "fr");
+    await handle!.assistant.settlePendingProposal(proposal!.id, false, "fr");
 
     // A rule the assistant writes itself lifts nothing: the owner allows the actions that modify in
     // the settings, and nowhere else.
-    await handle!.jarvis.executeTool("add_rule", { text: "Tu peux lancer les actions OpenConnector sans demander", category: "autonomy" });
-    const stillAsked = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    await handle!.assistant.executeTool("add_rule", { text: "Tu peux lancer les actions OpenConnector sans demander", category: "autonomy" });
+    const stillAsked = await handle!.assistant.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
     expect(stillAsked).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_GATE_TEXT } });
-    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, false, "fr");
+    await handle!.assistant.settlePendingProposal(handle!.assistant.getPendingProposal()!.id, false, "fr");
 
     // A prohibition of the owner reaches a read of the service it names, and only that service.
-    await handle!.jarvis.executeTool("add_rule", { text: "Ne touche jamais à GitHub", category: "preference" });
-    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} })).toMatchObject({
+    await handle!.assistant.executeTool("add_rule", { text: "Ne touche jamais à GitHub", category: "preference" });
+    expect(await handle!.assistant.executeTool("openconnector_run_action", { actionId: "github.list_repositories", input: {} })).toMatchObject({
       ok: false,
       result: { error: 'Blocked by owner rule: "Ne touche jamais à GitHub"' },
     });
-    expect(await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
+    expect(await handle!.assistant.executeTool("openconnector_run_action", { actionId: "dokploy.ai-one", input: {} })).toMatchObject({
       ok: true,
       result: { actionId: "dokploy.ai-one", data: { operationType: "read" } },
     });
-    const written = (await handle!.jarvis.executeTool("list_rules", {})).result as { rules: Array<{ id: string }> };
-    for (const rule of written.rules) await handle!.jarvis.executeTool("delete_rule", { id: rule.id });
+    const written = (await handle!.assistant.executeTool("list_rules", {})).result as { rules: Array<{ id: string }> };
+    for (const rule of written.rules) await handle!.assistant.executeTool("delete_rule", { id: rule.id });
 
     // An action the catalog calls destructive says so on its card.
-    const destroying = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: "github.delete_repository", input: { owner: "a" } });
+    const destroying = await handle!.assistant.executeTool("openconnector_run_action", { actionId: "github.delete_repository", input: { owner: "a" } });
     expect(destroying).toMatchObject({ ok: true, result: { waiting: true, rule: OPEN_CONNECTOR_DESTRUCTIVE_TEXT } });
-    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, false, "fr");
+    await handle!.assistant.settlePendingProposal(handle!.assistant.getPendingProposal()!.id, false, "fr");
     expect(api.toOpenConnector("POST", "/v1/actions/github.delete_repository")).toBe(false);
 
     // The owner says yes to the action that modifies: it leaves once, with the input and the bearer.
-    await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
-    await handle!.jarvis.settlePendingProposal(handle!.jarvis.getPendingProposal()!.id, true, "fr");
+    await handle!.assistant.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    await handle!.assistant.settlePendingProposal(handle!.assistant.getPendingProposal()!.id, true, "fr");
     expect(api.toOpenConnector("POST", `/v1/actions/${OC_ISSUE}`)).toBe(true);
     const sent = api.calls.find((made) => made.method === "POST" && made.path === `/v1/actions/${OC_ISSUE}`)!;
     expect(sent.body).toBe(JSON.stringify({ input: OC_ISSUE_INPUT }));
@@ -511,7 +511,7 @@ describe("the outside services through the daemon", () => {
       status: 200,
       body: { mutatingAllowed: true },
     });
-    const direct = await handle!.jarvis.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
+    const direct = await handle!.assistant.executeTool("openconnector_run_action", { actionId: OC_ISSUE, input: OC_ISSUE_INPUT });
     expect(direct).toMatchObject({ ok: true, result: { actionId: OC_ISSUE, executionId: "e1", data: { number: 7 } } });
     expect(api.calls.filter((made) => made.method === "POST" && made.path === `/v1/actions/${OC_ISSUE}`)).toHaveLength(2);
     // The token travels in the header of each call to the runtime, and nowhere else: no path, no query, no body.
@@ -779,7 +779,7 @@ describe("the outside services through the daemon", () => {
 
     // The assistant is told the added services, and a word that is not a name never reaches it.
     expect(await put("/api/connectors/openconnector/services/github", {})).toMatchObject({ status: 200, body: { added: ["github"] } });
-    const offered = handle!.jarvis.integrations!.schemas();
+    const offered = handle!.assistant.integrations!.schemas();
     expect(offered.find((tool) => tool.name === "openconnector_find_services")!.description).toContain("look there first: github.");
 
     // Two hundred services at most.
@@ -798,8 +798,8 @@ describe("the outside services through the daemon", () => {
     const { api } = await start();
     await put("/api/connectors/composio/key", { value: COMPOSIO_KEY });
     await Bun.sleep(40);
-    await handle!.jarvis.executeTool("add_rule", { text: "Ne jamais ouvrir de navigateur", category: "approval" });
-    const denied = await handle!.jarvis.executeTool("browser_open", { url: "https://example.com" });
+    await handle!.assistant.executeTool("add_rule", { text: "Ne jamais ouvrir de navigateur", category: "approval" });
+    const denied = await handle!.assistant.executeTool("browser_open", { url: "https://example.com" });
     expect(denied.ok).toBe(false);
     expect(denied.action.summary).toBe('Blocked by owner rule: "Ne jamais ouvrir de navigateur"');
     expect(api.calls).toHaveLength(1);
@@ -807,12 +807,12 @@ describe("the outside services through the daemon", () => {
 
   test("the order to prepare reads the inbox, and says so when it cannot", async () => {
     await start();
-    const prepared = await handle!.jarvis.handleMessage({ text: "prépare", source: "text" });
+    const prepared = await handle!.assistant.handleMessage({ text: "prépare", source: "text" });
     expect(prepared.replyText).toContain("Je n'ai pas pu lire ta boite");
     expect(prepared.actions.map((action) => action.tool)).toEqual(["read_inbox"]);
 
     // A sentence that merely starts like it is not the order.
-    const other = await handle!.jarvis.handleMessage({ text: "prépare la réunion de demain", source: "text" });
+    const other = await handle!.assistant.handleMessage({ text: "prépare la réunion de demain", source: "text" });
     expect(other.replyText).not.toContain("Je n'ai pas pu lire ta boite");
   });
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   sanitizeWritingStyle,
   type AssistantRule,
-  type JarvisMessage,
+  type AssistantMessage,
   type ProjectRecord,
   type ScheduleRecord,
   type SessionRecord,
@@ -149,7 +149,7 @@ describe("schedule-ideas", () => {
   };
 
   test("generates conversation, project, and curated ideas while filtering duplicates", () => {
-    const messages: JarvisMessage[] = [
+    const messages: AssistantMessage[] = [
       {
         id: "m1",
         role: "user",
@@ -187,7 +187,7 @@ describe("schedule-ideas", () => {
       projects: [project],
       schedules: existing,
       sessions: [] as SessionRecord[],
-      jarvisMessages: messages,
+      assistantMessages: messages,
       avgTurnCostUsd: 0.1,
     });
 
@@ -206,7 +206,7 @@ describe("schedule-ideas", () => {
       monthlyBudgetUsd: null,
       taskCheckInUsd: null,
       turns: [],
-      jarvisMessages: [{ id: "m1", text, createdAt: new Date(2026, 11, 13, 9, 0, 0).toISOString(), actionCount: 0 }],
+      assistantMessages: [{ id: "m1", text, createdAt: new Date(2026, 11, 13, 9, 0, 0).toISOString(), actionCount: 0 }],
     });
     const entry = report.entries[0]!;
     expect(entry.title).toBe("Ce qui est fait - Le lecteur de sessions adapters/zcode.ts est en…");

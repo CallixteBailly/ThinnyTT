@@ -1,6 +1,6 @@
 ---
 name: tt-daemon
-description: Change ThinnyTT's Bun server, SQLite storage, Jarvis or session adapters.
+description: Change ThinnyTT's Bun server, SQLite storage, assistant or session adapters.
 ---
 
 Trace requests from the route to orchestration or storage in `packages/daemon/src/`. Separate shared session behavior from provider translation in `adapters/`. Reproduce the failing transition, including stop or resume when relevant.

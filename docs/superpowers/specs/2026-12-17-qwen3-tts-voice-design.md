@@ -24,8 +24,8 @@ Read in the tree on 2026-12-17 (branch `feat/dsh-harness-features`), and measure
 
 The voice today:
 
-- The shell speaks: `speakText:language:` (`VoiceController.m:1088`) strips emoji, pauses an armed microphone, then either asks the daemon for audio (`cloud`, one request for the whole text, played by `AVAudioPlayer`) or speaks through the system synthesizer, sentence by sentence (`splitIntoSpeakableSentences`, `VoiceController.m:1234`). The reply comes as `jarvis.speak` (`AppDelegate.m:615-641`), deduplicated on `speakId`.
-- The daemon emits one `jarvis.speak` per reply with a `speechText` cleaned by `toSpeechText` (`packages/daemon/src/jarvis.ts:282`): no cap, no emoji, no Markdown.
+- The shell speaks: `speakText:language:` (`VoiceController.m:1088`) strips emoji, pauses an armed microphone, then either asks the daemon for audio (`cloud`, one request for the whole text, played by `AVAudioPlayer`) or speaks through the system synthesizer, sentence by sentence (`splitIntoSpeakableSentences`, `VoiceController.m:1234`). The reply comes as `assistant.speak` (`AppDelegate.m:615-641`), deduplicated on `speakId`.
+- The daemon emits one `assistant.speak` per reply with a `speechText` cleaned by `toSpeechText` (`packages/daemon/src/assistant.ts:282`): no cap, no emoji, no Markdown.
 - The settings: `voiceMode: "local" | "cloud"` (`packages/shared/src/index.ts:47`), the tab Voix has two groups (`packages/ui/src/components/settings/VoicePane.tsx`). In a plain browser the page speaks with `speechSynthesis` (`packages/ui/src/api.ts:1651`); inside the shell the page asks it through the bridge (`speakViaShellOrBrowser`, `api.ts:1640`).
 - The settings are one JSON row merged with the defaults (`db.ts:2852`): a field added with a default needs no migration.
 

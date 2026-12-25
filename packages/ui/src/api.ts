@@ -19,9 +19,9 @@ import type {
   ComputerUseStatus,
   DaemonSnapshot,
   DetectProjectsResponse,
-  JarvisActionResult,
-  JarvisMessage,
-  JarvisMission,
+  AssistantActionResult,
+  AssistantMessage,
+  AssistantMission,
   KnowledgePart,
   LanguageCode,
   LearnedSkill,
@@ -425,13 +425,13 @@ export interface CreateScheduleInput {
   onlyWhenChanged?: boolean;
 }
 
-export interface JarvisReplyResponse {
+export interface AssistantReplyResponse {
   replyText: string;
   speechText: string;
   language: ResolvedLanguage;
-  actions: JarvisActionResult[];
+  actions: AssistantActionResult[];
   missionId?: string | null;
-  message?: JarvisMessage;
+  message?: AssistantMessage;
 }
 
 export interface TelegramStatusPayload {
@@ -1339,28 +1339,28 @@ export const api = {
     );
   },
 
-  async sendJarvisMessage(input: {
+  async sendAssistantMessage(input: {
     text: string;
     language?: LanguageCode;
     source: "voice" | "text";
     autonomous?: boolean;
-  }): Promise<JarvisReplyResponse> {
-    return requestJson<JarvisReplyResponse>("/api/jarvis/message", {
+  }): Promise<AssistantReplyResponse> {
+    return requestJson<AssistantReplyResponse>("/api/assistant/message", {
       method: "POST",
       body: JSON.stringify(input),
     });
   },
 
-  async listMissions(): Promise<JarvisMission[]> {
-    const res = await requestJson<JarvisMission[] | { missions: JarvisMission[] }>(
-      "/api/jarvis/missions"
+  async listMissions(): Promise<AssistantMission[]> {
+    const res = await requestJson<AssistantMission[] | { missions: AssistantMission[] }>(
+      "/api/assistant/missions"
     );
     return Array.isArray(res) ? res : res.missions ?? [];
   },
 
-  async stopMission(id: string): Promise<JarvisMission | { mission?: JarvisMission; ok?: boolean }> {
-    return requestJson<JarvisMission | { mission?: JarvisMission; ok?: boolean }>(
-      `/api/jarvis/missions/${encodeURIComponent(id)}/stop`,
+  async stopMission(id: string): Promise<AssistantMission | { mission?: AssistantMission; ok?: boolean }> {
+    return requestJson<AssistantMission | { mission?: AssistantMission; ok?: boolean }>(
+      `/api/assistant/missions/${encodeURIComponent(id)}/stop`,
       { method: "POST" }
     );
   },
@@ -1368,9 +1368,9 @@ export const api = {
   async resumeMission(
     id: string,
     opts?: ResumeMissionOptions
-  ): Promise<{ mission: JarvisMission }> {
-    const res = await requestJson<JarvisMission | { mission: JarvisMission }>(
-      `/api/jarvis/missions/${encodeURIComponent(id)}/resume`,
+  ): Promise<{ mission: AssistantMission }> {
+    const res = await requestJson<AssistantMission | { mission: AssistantMission }>(
+      `/api/assistant/missions/${encodeURIComponent(id)}/resume`,
       {
         method: "POST",
         body: JSON.stringify(opts ?? {}),
@@ -1648,8 +1648,8 @@ export const api = {
     return requestJson<{ cleared: number }>("/api/assistant/memory", { method: "DELETE" });
   },
 
-  async forgetJarvisConversation(): Promise<{ cleared: number }> {
-    return requestJson<{ cleared: number }>("/api/jarvis/messages", { method: "DELETE" });
+  async forgetAssistantConversation(): Promise<{ cleared: number }> {
+    return requestJson<{ cleared: number }>("/api/assistant/messages", { method: "DELETE" });
   },
 
   async getComputerUseStatus(): Promise<ComputerUseStatus> {
@@ -1934,7 +1934,7 @@ export const api = {
   },
 
   async getPendingProposal(): Promise<PendingProposal | null> {
-    const res = await requestJson<{ proposal: PendingProposal | null }>("/api/jarvis/proposal");
+    const res = await requestJson<{ proposal: PendingProposal | null }>("/api/assistant/proposal");
     return res.proposal ?? null;
   },
 
@@ -1942,9 +1942,9 @@ export const api = {
     id: string,
     accepted: boolean,
     language?: LanguageCode
-  ): Promise<{ reply: JarvisReplyResponse; proposal: PendingProposal | null }> {
-    return requestJson<{ reply: JarvisReplyResponse; proposal: PendingProposal | null }>(
-      `/api/jarvis/proposal/${encodeURIComponent(id)}`,
+  ): Promise<{ reply: AssistantReplyResponse; proposal: PendingProposal | null }> {
+    return requestJson<{ reply: AssistantReplyResponse; proposal: PendingProposal | null }>(
+      `/api/assistant/proposal/${encodeURIComponent(id)}`,
       {
         method: "POST",
         body: JSON.stringify({ accepted, language }),
@@ -2294,7 +2294,7 @@ export function pickFolder(options: { path?: string } = {}): Promise<string | nu
 
 /**
  * Speaks a text the reader asked for again (a replay button): through the shell when there is
- * one, else in the page. Never use it for Jarvis replies: see `webSpeaksJarvisReplies`.
+ * one, else in the page. Never use it for the assistant's replies: see `webSpeaksAssistantReplies`.
  */
 export function speakViaShellOrBrowser(text: string, language: ResolvedLanguage): void {
   const cleaned = text.trim();

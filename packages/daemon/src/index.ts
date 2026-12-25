@@ -9,7 +9,7 @@ import { createSecretStore, KEYCHAIN_SERVICE } from "./secrets";
 
 export { ThinnyDatabase } from "./db";
 export { ThinnyOrchestrator } from "./orchestrator";
-export { JarvisSupervisor, detectLanguage } from "./jarvis";
+export { AssistantSupervisor, detectLanguage } from "./assistant";
 export { createDaemonServer } from "./server";
 export { AcpClient, AcpAgentAdapter } from "./adapters/acp-client";
 export { ClaudeAdapter } from "./adapters/claude";

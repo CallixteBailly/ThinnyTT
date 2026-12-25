@@ -1,4 +1,4 @@
-import type { JarvisActionResult } from "@thinnytt/shared";
+import type { AssistantActionResult } from "@thinnytt/shared";
 
 /**
  * How a turn of the assistant ends when the model gives no answer to give away.
@@ -59,7 +59,7 @@ export function readToolArguments(text: string | null | undefined): Record<strin
 }
 
 /** Each line of a list of actions, the identical ones counted together. */
-function actionLines(actions: readonly JarvisActionResult[]): string {
+function actionLines(actions: readonly AssistantActionResult[]): string {
   const counts = new Map<string, { count: number; label: string }>();
   for (const action of actions) {
     const label = `${action.tool} (${action.summary})`;
@@ -78,7 +78,7 @@ function actionLines(actions: readonly JarvisActionResult[]): string {
  * model answered nothing, twice.
  */
 export function closingReport(
-  actions: readonly JarvisActionResult[],
+  actions: readonly AssistantActionResult[],
   language: "fr" | "en",
   cause: "turns-over" | "model-silent",
 ): { replyText: string; speechText: string } {

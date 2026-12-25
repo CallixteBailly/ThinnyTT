@@ -57,17 +57,17 @@ ThinnyTextKey const ThinnyTextWorking = @"working";
 ThinnyTextKey const ThinnyTextError = @"error";
 ThinnyTextKey const ThinnyTextDashboard = @"dashboard";
 ThinnyTextKey const ThinnyTextClose = @"close";
-ThinnyTextKey const ThinnyTextJarvis = @"jarvis";
+ThinnyTextKey const ThinnyTextAssistant = @"assistant";
 ThinnyTextKey const ThinnyTextSpeak = @"speak";
 ThinnyTextKey const ThinnyTextStop = @"stop";
 ThinnyTextKey const ThinnyTextInterrupt = @"interrupt";
-ThinnyTextKey const ThinnyTextAskJarvis = @"askJarvis";
+ThinnyTextKey const ThinnyTextAskAssistant = @"askAssistant";
 ThinnyTextKey const ThinnyTextSend = @"send";
 ThinnyTextKey const ThinnyTextAgent = @"agent";
 ThinnyTextKey const ThinnyTextAllow = @"allow";
 ThinnyTextKey const ThinnyTextDeny = @"deny";
 ThinnyTextKey const ThinnyTextOpen = @"open";
-ThinnyTextKey const ThinnyTextTalkToJarvis = @"talkToJarvis";
+ThinnyTextKey const ThinnyTextTalkToAssistant = @"talkToAssistant";
 ThinnyTextKey const ThinnyTextOpenWindow = @"openWindow";
 ThinnyTextKey const ThinnyTextSwitchFrench = @"switchFrench";
 ThinnyTextKey const ThinnyTextSwitchEnglish = @"switchEnglish";
@@ -79,7 +79,7 @@ ThinnyTextKey const ThinnyTextQuit = @"quit";
 ThinnyTextKey const ThinnyTextConnecting = @"connecting";
 ThinnyTextKey const ThinnyTextApprovalCount = @"approvalCount";
 ThinnyTextKey const ThinnyTextListeningWith = @"listeningWith";
-ThinnyTextKey const ThinnyTextJarvisError = @"jarvisError";
+ThinnyTextKey const ThinnyTextAssistantError = @"assistantError";
 ThinnyTextKey const ThinnyTextApprovalNeededFor = @"approvalNeededFor";
 ThinnyTextKey const ThinnyTextMicDenied = @"micDenied";
 ThinnyTextKey const ThinnyTextSpeechDenied = @"speechDenied";
@@ -182,17 +182,17 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"error": @"\u00c9chec",
                 @"dashboard": @"Tableau de bord",
                 @"close": @"Fermer",
-                @"jarvis": @"{name}",
+                @"assistant": @"{name}",
                 @"speak": @"Parler",
                 @"stop": @"Arr\u00eater",
                 @"interrupt": @"Interrompre",
-                @"askJarvis": @"Écris un ordre…",
+                @"askAssistant": @"Écris un ordre…",
                 @"send": @"Envoyer",
                 @"agent": @"Agent",
                 @"allow": @"Autoriser",
                 @"deny": @"Refuser",
                 @"open": @"Ouvrir",
-                @"talkToJarvis": @"Parler \u00e0 {name} (Option+Espace)",
+                @"talkToAssistant": @"Parler \u00e0 {name} (Option+Espace)",
                 @"openWindow": @"Ouvrir la fen\u00eatre compl\u00e8te",
                 @"switchFrench": @"Passer l'interface en fran\u00e7ais",
                 @"switchEnglish": @"Passer l'interface en anglais",
@@ -204,7 +204,7 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"connecting": @"Connexion\u2026",
                 @"approvalCount": @"Validations en attente (%@)",
                 @"listeningWith": @"Écoute",
-                @"jarvisError": @"Erreur de {name} : %@",
+                @"assistantError": @"Erreur de {name} : %@",
                 @"approvalNeededFor": @"Validation requise : %@ - %@",
                 @"micDenied": @"Micro non autorisé",
                 @"speechDenied": @"Reconnaissance vocale non autorisée",
@@ -300,17 +300,17 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"error": @"Error",
                 @"dashboard": @"Dashboard",
                 @"close": @"Close",
-                @"jarvis": @"{name}",
+                @"assistant": @"{name}",
                 @"speak": @"Speak",
                 @"stop": @"Stop",
                 @"interrupt": @"Interrupt",
-                @"askJarvis": @"Type an order...",
+                @"askAssistant": @"Type an order...",
                 @"send": @"Send",
                 @"agent": @"Agent",
                 @"allow": @"Allow",
                 @"deny": @"Deny",
                 @"open": @"Open",
-                @"talkToJarvis": @"Talk to {name} (Option+Space)",
+                @"talkToAssistant": @"Talk to {name} (Option+Space)",
                 @"openWindow": @"Open Full Window",
                 @"switchFrench": @"Switch interface to French",
                 @"switchEnglish": @"Switch interface to English",
@@ -322,7 +322,7 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
                 @"connecting": @"Connecting...",
                 @"approvalCount": @"Pending Approvals (%@)",
                 @"listeningWith": @"Listening",
-                @"jarvisError": @"{name} error: %@",
+                @"assistantError": @"{name} error: %@",
                 @"approvalNeededFor": @"Approval needed: %@ - %@",
                 @"micDenied": @"Microphone permission denied",
                 @"speechDenied": @"Speech recognition permission denied",
@@ -413,11 +413,11 @@ static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *ThinnyT
     return tables;
 }
 
-static NSString *gThinnyAssistantName = @"Jarvis";
+static NSString *gThinnyAssistantName = @"Thinny";
 
 void ThinnySetAssistantName(NSString *name) {
     NSString *clean = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    gThinnyAssistantName = clean.length > 0 ? [clean copy] : @"Jarvis";
+    gThinnyAssistantName = clean.length > 0 ? [clean copy] : @"Thinny";
 }
 
 void ThinnySetInterfaceLanguage(NSString *language) {
@@ -672,7 +672,7 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     settings.avatar = @"slime";
     settings.alwaysOnMicrophone = NO;
     settings.wakeWordEnabled = YES;
-    settings.assistantName = @"Jarvis";
+    settings.assistantName = @"Thinny";
     return settings;
 }
 
@@ -689,13 +689,13 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
     settings.avatar = ThinnySafeString(dict[@"avatar"], @"slime");
     settings.alwaysOnMicrophone = ThinnySafeBool(dict[@"alwaysOnMicrophone"], NO);
     settings.wakeWordEnabled = ThinnySafeBool(dict[@"wakeWordEnabled"], YES);
-    settings.assistantName = ThinnySafeString(dict[@"assistantName"], @"Jarvis");
+    settings.assistantName = ThinnySafeString(dict[@"assistantName"], @"Thinny");
     return settings;
 }
 
 @end
 
-@implementation ThinnyJarvisSpeech
+@implementation ThinnyAssistantSpeech
 
 + (nullable instancetype)fromDictionary:(NSDictionary *)dict {
     if (![dict isKindOfClass:[NSDictionary class]]) {
@@ -716,7 +716,7 @@ NSString *ThinnyTF(ThinnyTextKey key, id value) {
         text = speech;
     }
 
-    ThinnyJarvisSpeech *obj = [[ThinnyJarvisSpeech alloc] init];
+    ThinnyAssistantSpeech *obj = [[ThinnyAssistantSpeech alloc] init];
     obj.text = text;
     obj.speechText = speech;
     obj.language = ThinnySafeString(dict[@"language"], @"fr");

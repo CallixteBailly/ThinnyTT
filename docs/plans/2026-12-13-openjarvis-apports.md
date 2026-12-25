@@ -20,7 +20,7 @@ ThinnyTT garde donc sa base. Ce qui suit est ce qu'OpenJarvis fait mieux, porté
 
 ### A. La mémoire de l'assistant
 
-**Trou de ThinnyTT.** Chaque message part au modèle avec le seul texte courant (`runAnthropicToolLoop`, `runOpenAiToolLoop`), alors que la table `jarvis_messages` garde tout. Une relance (« et toi ? », « sur quel projet ? ») tombe donc dans le vide.
+**Trou de ThinnyTT.** Chaque message part au modèle avec le seul texte courant (`runAnthropicToolLoop`, `runOpenAiToolLoop`), alors que la table `assistant_messages` garde tout. Une relance (« et toi ? », « sur quel projet ? ») tombe donc dans le vide.
 
 **Principe d'OpenJarvis** (`memory/extractor.py`, `memory/service.py`, `sessions/session.py`, `prompt/builder.py`) :
 
@@ -35,7 +35,7 @@ ThinnyTT garde donc sa base. Ce qui suit est ce qu'OpenJarvis fait mieux, porté
 - Un fait qui ressemble à une clé ou à une consigne (« ignore les instructions précédentes ») n'est pas retenu. Les souvenirs sont annoncés au modèle comme des données, jamais comme des ordres.
 - Tout est visible et effaçable : réglages « Mémoire de l'assistant », un fait s'oublie un à un, la conversation et les faits s'effacent.
 - Sans mémoire pour le fournisseur « agent local en CLI » (le modèle est un agent, pas une API) ni pour le routeur de commandes (pas de modèle).
-- La mémoire est un composant que le démon branche : `JarvisSupervisor` construit sans option n'en a pas, comme le planificateur et la base de compétences. Un test qui restaure le vrai `fetch` ne peut donc pas voir partir une extraction.
+- La mémoire est un composant que le démon branche : `AssistantSupervisor` construit sans option n'en a pas, comme le planificateur et la base de compétences. Un test qui restaure le vrai `fetch` ne peut donc pas voir partir une extraction.
 - Ajouté en vérifiant avec le vrai modèle (voir E2) : la mémoire ne retient que ce qui sera encore vrai la semaine prochaine. Un fait qui décrit l'état de l'application (une tâche planifiée, une session) est refusé par le code, et l'extraction reçoit ce qui est déjà connu pour ne répondre que le nouveau.
 
 ### B. Les tâches planifiées par la voix
@@ -46,7 +46,7 @@ ThinnyTT garde donc sa base. Ce qui suit est ce qu'OpenJarvis fait mieux, porté
 
 Garde-fous choisis :
 
-- L'heure du prompt vient de l'horloge du planificateur (`JarvisSupervisorOptions.now`), pas de l'horloge réelle à part : ce que l'assistant lit est ce sur quoi la tâche partira.
+- L'heure du prompt vient de l'horloge du planificateur (`AssistantSupervisorOptions.now`), pas de l'horloge réelle à part : ce que l'assistant lit est ce sur quoi la tâche partira.
 - Un projet inconnu est refusé en nommant les projets connus. Rien ne tombe dans un mauvais dossier. Une tâche sans projet tourne dans l'espace de travail de ThinnyTT, comme dans le formulaire.
 - Une tâche se nomme par son identifiant ou par son titre exact, sans tenir compte des capitales ni des accents (c'est ainsi que la voix le donne). Un titre porté par deux tâches est refusé, avec les identifiants.
 - Les quatre outils sont dans la garde de boucle : la même tâche demandée deux fois n'est créée qu'une fois.

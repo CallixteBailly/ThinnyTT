@@ -167,9 +167,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>ThinnyTT uses the microphone to capture voice commands for Jarvis in French and English.</string>
+  <string>ThinnyTT uses the microphone to capture the voice commands of its assistant, in French and English.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>ThinnyTT uses on-device speech recognition to transcribe your voice orders for Jarvis.</string>
+  <string>ThinnyTT uses on-device speech recognition to transcribe the voice orders given to its assistant.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

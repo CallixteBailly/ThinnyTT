@@ -43,7 +43,7 @@ static NSArray<NSString *> *ThinnySplit(NSString *text) {
 int main(void) {
     @autoreleasepool {
         ThinnySetInterfaceLanguage(@"fr");
-        ThinnySetAssistantName(@"Jarvis");
+        ThinnySetAssistantName(@"Thinny");
 
         NSData *all = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
         NSString *source = [[NSString alloc] initWithData:all encoding:NSUTF8StringEncoding] ?: @"";

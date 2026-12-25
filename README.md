@@ -4,9 +4,9 @@
 
 **A local macOS app that runs and supervises AI coding agents from one place, by voice or by text, in French and in English.**
 
-![Chat with Jarvis: an order given by text, its session at work, an approval to give and a live line](docs/screenshots/en/chat.png)
+![Chat with the assistant: an order given by text, its session at work, an approval to give and a live line](docs/screenshots/en/chat.png)
 
-ThinnyTT drives **Claude Code**, **ZCode**, **Hermes** and any agent that speaks **ACP**. It reads the conversations of **Codex**. It also has an agent of its own, `thinny`, that needs no other tool installed. A floating chibi keeps the open sessions on the desktop. **Jarvis**, the assistant, answers in text and out loud, and manages projects, sessions and scheduled tasks.
+ThinnyTT drives **Claude Code**, **ZCode**, **Hermes** and any agent that speaks **ACP**. It reads the conversations of **Codex**. It also has an agent of its own, `thinny`, that needs no other tool installed. A floating chibi keeps the open sessions on the desktop. **The assistant** answers in text and out loud, and manages projects, sessions and scheduled tasks.
 
 Everything runs on the Mac: the daemon, the database and the transcripts stay local. Models, agents and connectors call outside only when you configure them.
 
@@ -33,7 +33,7 @@ ThinnyTT is built for one person who runs several AI coding agents in parallel o
 | Part | What it is | Where |
 | --- | --- | --- |
 | The native shell | Objective-C and AppKit. The window, the floating chibi, speech, and a `WKWebView` that holds the console. | `macos/ThinnyShell/` |
-| The daemon | Bun and TypeScript. An HTTP and WebSocket server on `127.0.0.1:47321`, the SQLite database, one adapter per agent, the scheduler and Jarvis. | `packages/daemon/` |
+| The daemon | Bun and TypeScript. An HTTP and WebSocket server on `127.0.0.1:47321`, the SQLite database, one adapter per agent, the scheduler and the assistant. | `packages/daemon/` |
 | The console | React, served by the daemon and drawn in the WebView. | `packages/ui/` |
 
 - The WebView of the console is created when the window opens and destroyed when it closes.
@@ -56,9 +56,9 @@ A chibi stays on the desktop and carries the open sessions: a ring of dots, one 
   <img src="docs/screenshots/chibi.png" alt="The floating chibi on the desktop: a ring of dots, one per session, its badge and the line that counts the active and open sessions" width="188">
 </p>
 
-### Jarvis, by voice and by text
+### The assistant, by voice and by text
 
-`Option+Space` starts a voice request. Tap it and the request ends after 1.2 s of silence, or hold the key and release to send. Anything said can be typed in the chat. Jarvis answers in text and out loud, in French or in English: ask what is happening, give an order in a project, create or pause a scheduled task, save a memory. Every answer links to the session it is about, and an approval can be given from the chat.
+`Option+Space` starts a voice request. Tap it and the request ends after 1.2 s of silence, or hold the key and release to send. Anything said can be typed in the chat. The assistant answers in text and out loud, in French or in English: ask what is happening, give an order in a project, create or pause a scheduled task, save a memory. Every answer links to the session it is about, and an approval can be given from the chat.
 
 Apple Speech is used by default. A local Qwen3-TTS engine or a cloud provider (Groq, OpenAI, ElevenLabs) can replace the voice. Six clocks are kept for each voice request, and Settings > Voice shows their medians over the last seven days.
 
@@ -144,7 +144,7 @@ Skills come from a bundled library of 494 skills from ten pinned sources, from t
 ### Goals, schedules and budget
 
 - **Goals.** `/goal <objective>` sets the objective of a session. After each successful turn, ThinnyTT sends the goal again until the agent writes `OBJECTIF_ATTEINT` on a line of its own, within limits of rounds, cost and time (10 rounds, USD 5 and 120 minutes by default) and an optional local verifier.
-- **Schedules.** A task runs once, at an interval, every day or every week, in a new session or in one it reuses. A task that fell due while the app was closed runs on reopening when less than an hour late. Jarvis creates, lists, pauses and deletes tasks by voice or by text.
+- **Schedules.** A task runs once, at an interval, every day or every week, in a new session or in one it reuses. A task that fell due while the app was closed runs on reopening when less than an hour late. The assistant creates, lists, pauses and deletes tasks by voice or by text.
 - **Usage and budget.** The spending of the day and of the month, a forecast for the month, the remaining budget, a monthly limit and a ledger of each turn with its tokens and its cost, exportable as CSV.
 - **Commands.** `/goal`, `/pause`, `/resume`, `/stop`, `/retry`, `/skill`, `/close`, `/archive` and `/help` work in the composer of a session.
 
@@ -152,7 +152,7 @@ Skills come from a bundled library of 494 skills from ten pinned sources, from t
 
 ### Memory and rules
 
-Jarvis keeps memories by area (about you, your preferences, your routines, your lessons) and by stage (mentioned, learned, confirmed, archived). Rules and autonomy hold what you asked once and want kept. Learned skills hold the procedures that worked. Everything is edited, imported and exported as Markdown.
+The assistant keeps memories by area (about you, your preferences, your routines, your lessons) and by stage (mentioned, learned, confirmed, archived). Rules and autonomy hold what you asked once and want kept. Learned skills hold the procedures that worked. Everything is edited, imported and exported as Markdown.
 
 ![Memory and rules: four memories with their area, their stage and their date](docs/screenshots/en/memory.png)
 
@@ -210,14 +210,14 @@ The design specification is dated December 1, 2026. The first commit is dated De
 
 | When | What changed | Where |
 | --- | --- | --- |
-| December 13 | First commit: the console, the floating chibi, Jarvis by voice and by text, the sessions of Claude Code, ZCode and Hermes. Same evening: assistant memory, confirmations, Telegram and Outlook. | [6af972e](https://github.com/CallixteBailly/ThinnyTT/commit/6af972e), [0f7f350](https://github.com/CallixteBailly/ThinnyTT/commit/0f7f350) |
+| December 13 | First commit: the console, the floating chibi, the assistant by voice and by text, the sessions of Claude Code, ZCode and Hermes. Same evening: assistant memory, confirmations, Telegram and Outlook. | [6af972e](https://github.com/CallixteBailly/ThinnyTT/commit/6af972e), [0f7f350](https://github.com/CallixteBailly/ThinnyTT/commit/0f7f350) |
 | December 14 | Simple and Expert modes, external services (Linear, Notion, n8n, Composio, WhatsApp), the credential vault, the isolated browser. | [5c2c861](https://github.com/CallixteBailly/ThinnyTT/commit/5c2c861) |
 | December 15 to 18 | Projects with their own skills, instructions and memory. The journal, the inspection and the architecture report of a project. The live transcript of a session at work in ZCode. The retry of a cut order. Qwen3-TTS as a local voice. Nine colour themes. | [10118dc](https://github.com/CallixteBailly/ThinnyTT/commit/10118dc), [22ceecd](https://github.com/CallixteBailly/ThinnyTT/commit/22ceecd) |
 | December 19 | OpenConnector and its 1,788 services. Sessions at work on the board of a project. Business logic and schema of a project. Expert mode closed. Local servers of a project. Motion pass. Settings in a column of pages. Logos of the services. | [#1](https://github.com/CallixteBailly/ThinnyTT/pull/1) to [#9](https://github.com/CallixteBailly/ThinnyTT/pull/9) |
 | December 20 | Polish of the whole console: one column, monospace for what is typed or copied, no emoji. A title written by the model for each session. Subagents linked to their mother session. | [#10](https://github.com/CallixteBailly/ThinnyTT/pull/10), [#12](https://github.com/CallixteBailly/ThinnyTT/pull/12) |
 | December 21 | The console drawn as an application of the Mac. Subagents read and ranged under their mother session. The inventory of the tools of the agents. Providers with their logos and providers added by hand. Adding a project from the Projects view. | [#13](https://github.com/CallixteBailly/ThinnyTT/pull/13), [#15](https://github.com/CallixteBailly/ThinnyTT/pull/15), [#16](https://github.com/CallixteBailly/ThinnyTT/pull/16), [#18](https://github.com/CallixteBailly/ThinnyTT/pull/18), [#19](https://github.com/CallixteBailly/ThinnyTT/pull/19) |
 | December 23 and 24 | Voice shortcuts without a model, and the stop of a batch when the owner takes over. The Codex adapter. Fourteen chibis with an animation per state. Guide, dry run, faster voice, readiness page and decider. The built-in agent and the capability matrix. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) to [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
-| December 25 | The built-in agent becomes the default and carries the channel of the daemon on every turn. The chibi lives on its own: gestures and sentences in a bubble. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32) |
+| December 25 | The built-in agent becomes the default and carries the channel of the daemon on every turn. The chibi lives on its own: gestures and sentences in a bubble. The assistant takes the name of the app: it is called Thinny, in the interface, the code and the documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32) |
 
 ## Roadmap
 
@@ -304,7 +304,7 @@ The [repository guidelines](AGENTS.md) hold the coding, testing and contribution
 | Path | Contents |
 | --- | --- |
 | `packages/shared/` | Types, HTTP and WebSocket contracts, the registry of the chibis with their gestures and states. |
-| `packages/daemon/` | Bun and TypeScript server, SQLite storage, agent adapters, scheduling and Jarvis. |
+| `packages/daemon/` | Bun and TypeScript server, SQLite storage, agent adapters, scheduling and the assistant. |
 | `packages/ui/` | React console, components, styles and static assets. |
 | `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech and the on-demand `WKWebView`. |
 | `macos/ThinnyCUA/` | Native helper for Computer Use. |

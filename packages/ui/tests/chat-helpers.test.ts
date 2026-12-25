@@ -108,7 +108,7 @@ describe("Tool call presentation", () => {
   });
 
   test("shows the Computer Use tools of the agents as computer cards", () => {
-    // The MCP server of the daemon names them mcp__thinnytt__computer_*; Jarvis uses the bare names.
+    // The MCP server of the daemon names them mcp__thinnytt__computer_*; the assistant uses the bare names.
     expect(describeTool("mcp__thinnytt__computer_click_element", '{"app":"Outlook","query":"Send"}')).toMatchObject({
       category: "computer",
       name: "mcp:thinnytt/computer_click_element",

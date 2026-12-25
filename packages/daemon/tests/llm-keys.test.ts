@@ -3,7 +3,7 @@ import { ASSISTANT_KEY_VAR } from "@thinnytt/shared";
 import { compatKeyOrigin, defaultProviderForCompatKey, type CompatKeyOrigin } from "../src/llm-keys";
 
 const VAR: Record<CompatKeyOrigin, string> = {
-  jarvis: "JARVIS_LLM_API_KEY",
+  llm: "THINNY_LLM_API_KEY",
   zai: "ZAI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
   assistant: ASSISTANT_KEY_VAR,
@@ -29,8 +29,8 @@ describe("where the key of a compatible provider comes from", () => {
     expect(compatKeyOrigin(environment(["assistant", "openai"]))).toBe("assistant");
     expect(compatKeyOrigin(environment(["openrouter", "assistant", "openai"]))).toBe("openrouter");
     expect(compatKeyOrigin(environment(["zai", "openrouter", "assistant", "openai"]))).toBe("zai");
-    expect(compatKeyOrigin(environment(["jarvis", "zai", "openrouter", "assistant", "openai"]))).toBe(
-      "jarvis",
+    expect(compatKeyOrigin(environment(["llm", "zai", "openrouter", "assistant", "openai"]))).toBe(
+      "llm",
     );
   });
 
@@ -52,7 +52,7 @@ describe("provider of a key when no URL names one", () => {
   });
 
   test("OpenAI, where a key of no known provider always went", () => {
-    expect(defaultProviderForCompatKey("jarvis")).toBe("openai");
+    expect(defaultProviderForCompatKey("llm")).toBe("openai");
     expect(defaultProviderForCompatKey(null)).toBe("openai");
   });
 });

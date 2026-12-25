@@ -167,7 +167,7 @@ describe("The rules of the second ear", () => {
     for (const [method, path] of [
       ["GET", "/api/state"],
       ["POST", "/api/sessions"],
-      ["POST", "/api/jarvis/message"],
+      ["POST", "/api/assistant/message"],
       ["POST", "/api/computer-use/action"],
       ["POST", "/api/approvals/abc/resolve"],
       ["GET", "/api/settings"],

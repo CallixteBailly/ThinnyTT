@@ -9,7 +9,7 @@ import {
   computerUseToolSchemas,
 } from "../src/computer-use-tools";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class QuietAdapter implements AgentAdapter {
@@ -67,16 +67,16 @@ afterEach(async () => {
   }
 });
 
-async function start(): Promise<JarvisSupervisor> {
+async function start(): Promise<AssistantSupervisor> {
   const db = new ThinnyDatabase(":memory:");
-  db.updateSettings({ jarvisProvider: "deterministic", language: "fr", computerUseEnabled: true });
+  db.updateSettings({ assistantProvider: "deterministic", language: "fr", computerUseEnabled: true });
   orchestrator = new ThinnyOrchestrator({
     db,
     autoDiscoverOnInit: false,
     adapters: { claude: new QuietAdapter("claude"), hermes: new QuietAdapter("hermes") },
   });
   await orchestrator.init();
-  return new JarvisSupervisor(orchestrator);
+  return new AssistantSupervisor(orchestrator);
 }
 
 describe("the key action", () => {
@@ -100,10 +100,10 @@ describe("the key action", () => {
   });
 
   test("through the assistant, a key asked under another name is read, and a bad one is explained", async () => {
-    const jarvis = await start();
+    const assistant = await start();
     expect(computerRequestFromTool("computer_key", { key: "return" })?.combo).toBe("return");
 
-    const refused = await jarvis.executeTool("computer_key", { combo: "appuie sur entree" });
+    const refused = await assistant.executeTool("computer_key", { combo: "appuie sur entree" });
     expect(refused.ok).toBe(false);
     expect(refused.action.ok).toBe(false);
     expect(String(refused.action.summary)).toContain("return");
@@ -144,8 +144,8 @@ describe("the batch action", () => {
   });
 
   test("through the assistant, a batch sent in another shape is refused and teaches that shape", async () => {
-    const jarvis = await start();
-    const res = await jarvis.executeTool("computer_batch", {
+    const assistant = await start();
+    const res = await assistant.executeTool("computer_batch", {
       steps: [{ type: "key", combo: "return" }, { tool: "computer_key" }],
     });
     expect(res.ok).toBe(false);

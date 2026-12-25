@@ -4,7 +4,7 @@
 
 ## Scope and mode
 
-Scope: the web control panel served in the WKWebView, every view (channels, session transcript, Jarvis, project overview, new session, settings). Mode: **Operate**. The visitor completes a task: see every open session's state at a glance, read a transcript, approve or refuse a tool, give Jarvis an order, archive a session.
+Scope: the web control panel served in the WKWebView, every view (channels, session transcript, the assistant, project overview, new session, settings). Mode: **Operate**. The visitor completes a task: see every open session's state at a glance, read a transcript, approve or refuse a tool, give the assistant an order, archive a session.
 
 ## Audience and job
 
@@ -16,9 +16,9 @@ THESIS: every open session is a channel strip on a studio console, and its gradu
 
 OWN-WORLD: ground `#1b1d21`, surface `#1f2126`, strip `#2a2d33`, neutral borders `#3a3e45` and `#4a4f58`, text `#e9e7e2`, muted `#6f7887`, signal yellow `#f2b705` (running and primary action), green `#4cc38a` (done), red `#e5484d` (failed), grey `#6f7887` (idle/waiting). Dense, tabular figures, square 4px corners, narrow left rail of project initials, and the level meter with graduated segment lines as the one signature move.
 
-STORY: the visitor sees how many channels are live and how full each one is before reading a word, opens one channel, reads its transcript on the right, and speaks or types to Jarvis in the bottom band.
+STORY: the visitor sees how many channels are live and how full each one is before reading a word, opens one channel, reads its transcript on the right, and speaks or types to the assistant in the bottom band.
 
-FIRST VIEWPORT (1440 x 900): 64px rail on the left with the logo and one button per project; 280px session list grouped by project; the centre holds the channel strips 124px wide, gap 16px, each with channel number, title, project and agent, state, meter and figures; 360px inspector on the right with the selected session title, transcript and two actions; 96px Jarvis band across the bottom with the Slime, mic, text input and send.
+FIRST VIEWPORT (1440 x 900): 64px rail on the left with the logo and one button per project; 280px session list grouped by project; the centre holds the channel strips 124px wide, gap 16px, each with channel number, title, project and agent, state, meter and figures; 360px inspector on the right with the selected session title, transcript and two actions; 96px assistant band across the bottom with the Slime, mic, text input and send.
 
 FORM: chosen form is the mixing console, position 7 on the ordered list; the roll assigned it. seed:ed38a5e3d9387ccb. Chosen sketch: `.impeccable/mocks/decision/assigned.html`.
 

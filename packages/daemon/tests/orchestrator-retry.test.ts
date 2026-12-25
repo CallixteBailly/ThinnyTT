@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnCallbacks, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 
 class ScriptedAdapter implements AgentAdapter {
@@ -173,9 +173,9 @@ describe("Session error isolation, retrySession, and mission resume", () => {
 
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "deterministic",
-      jarvisAutonomousEnabled: true,
-      jarvisMaxRetries: 0,
+      assistantProvider: "deterministic",
+      assistantAutonomousEnabled: true,
+      assistantMaxRetries: 0,
       language: "en",
     });
     orchestrator = new ThinnyOrchestrator({
@@ -186,8 +186,8 @@ describe("Session error isolation, retrySession, and mission resume", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "Api", path: "/tmp/api-resume", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
-    const { mission, completionPromise } = jarvis.startAutonomousMission(
+    const assistant = new AssistantSupervisor(orchestrator);
+    const { mission, completionPromise } = assistant.startAutonomousMission(
       "run claude build on Api",
       "en",
     );
@@ -198,13 +198,13 @@ describe("Session error isolation, retrySession, and mission resume", () => {
 
     // Resume mission with custom prompt after fixing root cause
     failStep = false;
-    const resumed = jarvis.resumeMission(mission.id, {
+    const resumed = assistant.resumeMission(mission.id, {
       retryPrompt: "Use mock config and run build",
     });
     expect(resumed).not.toBeNull();
     expect(resumed!.status).toBe("running");
 
-    const finished = await jarvis.waitForMission(mission.id)!;
+    const finished = await assistant.waitForMission(mission.id)!;
     expect(finished.status).toBe("completed");
     expect(finished.steps[0]!.status).toBe("completed");
     expect(finished.steps[0]!.lastOutput).toContain("Use mock config and run build");
@@ -227,9 +227,9 @@ describe("Session error isolation, retrySession, and mission resume", () => {
 
     const db = new ThinnyDatabase(":memory:");
     db.updateSettings({
-      jarvisProvider: "deterministic",
-      jarvisAutonomousEnabled: true,
-      jarvisMaxRetries: 0,
+      assistantProvider: "deterministic",
+      assistantAutonomousEnabled: true,
+      assistantMaxRetries: 0,
       language: "en",
     });
     orchestrator = new ThinnyOrchestrator({
@@ -240,8 +240,8 @@ describe("Session error isolation, retrySession, and mission resume", () => {
     await orchestrator.init();
     await orchestrator.addProject({ name: "Core", path: "/tmp/core-skip", defaultAgent: "claude" });
 
-    const jarvis = new JarvisSupervisor(orchestrator);
-    const { mission, completionPromise } = jarvis.startAutonomousMission(
+    const assistant = new AssistantSupervisor(orchestrator);
+    const { mission, completionPromise } = assistant.startAutonomousMission(
       "run claude lint on Core then ask hermes to write changelog for Core",
       "en",
     );
@@ -253,11 +253,11 @@ describe("Session error isolation, retrySession, and mission resume", () => {
     const failedSessionId = paused.steps[0]!.sessionId!;
     expect(db.getSession(failedSessionId)?.status).toBe("error");
 
-    const resumed = jarvis.resumeMission(mission.id, { skipFailedStep: true });
+    const resumed = assistant.resumeMission(mission.id, { skipFailedStep: true });
     expect(resumed).not.toBeNull();
     expect(resumed!.status).toBe("running");
 
-    const finished = await jarvis.waitForMission(mission.id)!;
+    const finished = await assistant.waitForMission(mission.id)!;
     expect(finished.status).toBe("completed");
     expect(finished.steps[0]!.lastOutput).toContain("Skipped");
     expect(finished.steps[1]!.status).toBe("completed");

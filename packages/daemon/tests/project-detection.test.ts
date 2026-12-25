@@ -7,7 +7,7 @@ import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../
 import { MemoryByokKeyStore } from "../src/byok";
 import { ThinnyDatabase } from "../src/db";
 import { detectProjects, expandHomePath } from "../src/project-detection";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { MemorySecretStore } from "../src/secrets";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
@@ -227,13 +227,13 @@ async function startServer() {
   db.updateSettings({ language: "fr" });
   const orchestrator = new ThinnyOrchestrator({ db, autoDiscoverOnInit: false });
   const byokKeys = new MemoryByokKeyStore();
-  const jarvis = new JarvisSupervisor(orchestrator, { byokKeys });
+  const assistant = new AssistantSupervisor(orchestrator, { byokKeys });
   handle = await createDaemonServer({
     port: 0,
     writeDaemonJson: false,
     uiDir: "",
     orchestrator,
-    jarvis,
+    assistant,
     secrets: new MemorySecretStore(),
     byokKeys,
     computerUseSocket: false,

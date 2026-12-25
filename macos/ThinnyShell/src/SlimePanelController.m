@@ -25,7 +25,7 @@ static const CGFloat kQuickIdentityBand = 24.0;
 static const CGFloat kQuickStatusTop = 40.0;
 static const CGFloat kQuickStatusLine = 14.0;
 static const CGFloat kQuickHeaderGap = 12.0;
-static const CGFloat kQuickJarvisTop = 66.0;
+static const CGFloat kQuickAssistantTop = 66.0;
 static const CGFloat kQuickFootHeight = 88.0;
 static const CGFloat kQuickLine = 16.0;
 static const NSTimeInterval kQuickMotion = 0.15;
@@ -500,16 +500,16 @@ static void QVAnimate(void) {
 @property (nonatomic, strong) ThinnySlimeState *currentState;
 @property (nonatomic, strong) ThinnySettingsState *currentSettings;
 @property (nonatomic, copy) NSString *currentVoiceState;
-@property (nonatomic, copy) NSString *jarvisText;
-@property (nonatomic, assign) BOOL jarvisTextIsLive;
+@property (nonatomic, copy) NSString *assistantText;
+@property (nonatomic, assign) BOOL assistantTextIsLive;
 // YES until the first transcript or reply: the greeting is not shown in the quick view.
-@property (nonatomic, assign) BOOL jarvisTextIsGreeting;
+@property (nonatomic, assign) BOOL assistantTextIsGreeting;
 
 // The quick view, built on first open.
 @property (nonatomic, strong) ThinnyFlippedView *quickRoot;
 @property (nonatomic, strong) NSTextField *nameLabel;
 @property (nonatomic, strong) NSTextField *statusLine;
-@property (nonatomic, strong) NSTextField *jarvisLine;
+@property (nonatomic, strong) NSTextField *assistantLine;
 @property (nonatomic, strong) NSView *headerDivider;
 @property (nonatomic, strong) ThinnyQuickButton *langChip;
 @property (nonatomic, strong) ThinnyQuickButton *dashboardChip;
@@ -537,8 +537,8 @@ static void QVAnimate(void) {
         _currentState = [ThinnySlimeState defaultState];
         _currentSettings = [ThinnySettingsState defaultSettings];
         _currentVoiceState = @"idle";
-        _jarvisText = @"";
-        _jarvisTextIsGreeting = YES;
+        _assistantText = @"";
+        _assistantTextIsGreeting = YES;
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(onConsolePaletteChanged:)
                                                      name:ThinnyConsolePaletteDidChangeNotification
@@ -665,12 +665,12 @@ static void QVAnimate(void) {
     // 1. The identity: the name over one line that counts what is at work.
     self.nameLabel = QVLabel(QVFont(13.0, NSFontWeightSemibold), QVInk(), 1);
     self.statusLine = QVLabel(QVTabular(QVFont(11.0, NSFontWeightRegular)), QVFaint(), 1);
-    self.jarvisLine = QVLabel(QVBodyFont(), QVMuted(), 2);
+    self.assistantLine = QVLabel(QVBodyFont(), QVMuted(), 2);
     self.headerDivider = [self hairlineWithColor:QVColor(ThinnyConsoleTokenLine)];
     self.langChip = [self chipWithTitle:@"FR" action:@selector(onToggleLanguageClicked:)];
     self.dashboardChip = [self chipWithTitle:ThinnyT(ThinnyTextDashboard) action:@selector(onDashboardClicked:)];
     self.closeChip = [self chipWithTitle:ThinnyT(ThinnyTextClose) action:@selector(onCloseDrawerClicked:)];
-    for (NSView *view in @[self.nameLabel, self.statusLine, self.jarvisLine, self.headerDivider, self.langChip, self.dashboardChip, self.closeChip]) {
+    for (NSView *view in @[self.nameLabel, self.statusLine, self.assistantLine, self.headerDivider, self.langChip, self.dashboardChip, self.closeChip]) {
         [root addSubview:view];
     }
 
@@ -687,7 +687,7 @@ static void QVAnimate(void) {
     self.listDocument = document;
     [root addSubview:scroll];
 
-    // 3. The composer of Jarvis, docked at the foot on the ground tone.
+    // 3. The composer of the assistant, docked at the foot on the ground tone.
     self.footBand = [[ThinnyFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kQuickViewWidth, kQuickFootHeight)];
     self.footBand.wantsLayer = YES;
     self.footBand.layer.backgroundColor = QVColor(ThinnyConsoleTokenGround).CGColor;
@@ -747,23 +747,23 @@ static void QVAnimate(void) {
         [chip refreshAppearance];
     }
     NSFont *font = QVFont(13.0, NSFontWeightRegular);
-    self.promptField.placeholderAttributedString = [[NSAttributedString alloc] initWithString:ThinnyT(ThinnyTextAskJarvis)
+    self.promptField.placeholderAttributedString = [[NSAttributedString alloc] initWithString:ThinnyT(ThinnyTextAskAssistant)
                                                                                       attributes:@{
                                                                                           NSFontAttributeName: font,
                                                                                           NSForegroundColorAttributeName: QVFaint(),
                                                                                       }];
 }
 
-- (NSString *)quickJarvisLine {
-    if (self.jarvisTextIsGreeting || self.jarvisText.length == 0) {
+- (NSString *)quickAssistantLine {
+    if (self.assistantTextIsGreeting || self.assistantText.length == 0) {
         return nil;
     }
-    NSString *text = ThinnyQuickPlain(self.jarvisText);
+    NSString *text = ThinnyQuickPlain(self.assistantText);
     if (text.length == 0) {
         return nil;
     }
     // What the dictation hears is quoted, so it never reads as a reply.
-    return self.jarvisTextIsLive ? ThinnyTF(ThinnyTextQuickHeard, text) : text;
+    return self.assistantTextIsLive ? ThinnyTF(ThinnyTextQuickHeard, text) : text;
 }
 
 - (void)layoutQuickView {
@@ -773,19 +773,19 @@ static void QVAnimate(void) {
     CGFloat width = kQuickViewWidth;
     [self refreshStaticTitles];
 
-    // The header follows its content: the Jarvis line comes and goes.
-    self.nameLabel.stringValue = self.currentSettings.assistantName.length > 0 ? self.currentSettings.assistantName : @"Jarvis";
+    // The header follows its content: the assistant line comes and goes.
+    self.nameLabel.stringValue = self.currentSettings.assistantName.length > 0 ? self.currentSettings.assistantName : @"Thinny";
     self.statusLine.stringValue = ThinnyQuickStatusLine(self.currentState, self.currentVoiceState, [NSDate date]);
     CGFloat headerWidth = width - 2.0 * kQuickPad;
-    NSString *line = [self quickJarvisLine];
+    NSString *line = [self quickAssistantLine];
     if (line) {
         line = QVClipped(line, QVBodyFont(), headerWidth, 2);
     }
-    self.jarvisLine.stringValue = line ?: @"";
-    self.jarvisLine.hidden = (line == nil);
+    self.assistantLine.stringValue = line ?: @"";
+    self.assistantLine.hidden = (line == nil);
     NSInteger lineCount = line ? QVLineCount(line, QVBodyFont(), headerWidth, 2) : 0;
-    self.jarvisLine.frame = NSMakeRect(kQuickPad, kQuickJarvisTop, headerWidth, lineCount * kQuickLine);
-    CGFloat headerHeight = kQuickJarvisTop + (lineCount > 0 ? lineCount * kQuickLine + kQuickHeaderGap : 0.0);
+    self.assistantLine.frame = NSMakeRect(kQuickPad, kQuickAssistantTop, headerWidth, lineCount * kQuickLine);
+    CGFloat headerHeight = kQuickAssistantTop + (lineCount > 0 ? lineCount * kQuickLine + kQuickHeaderGap : 0.0);
 
     // The chips sit in the band of the name, on the scale; the name stays clear of them by 8.
     CGFloat right = width - kQuickPad;
@@ -1130,7 +1130,7 @@ static void QVAnimate(void) {
         (_composerFocused ? QVFaint() : QVColor(ThinnyConsoleTokenLineStrong)).CGColor;
     self.nameLabel.textColor = QVInk();
     self.statusLine.textColor = QVFaint();
-    self.jarvisLine.textColor = QVMuted();
+    self.assistantLine.textColor = QVMuted();
     self.promptField.textColor = QVInk();
     if (_composerFocused && self.promptField.currentEditor) {
         ((NSTextView *)self.promptField.currentEditor).insertionPointColor = QVColor(ThinnyConsoleTokenMarkYellow);
@@ -1234,10 +1234,10 @@ static void QVAnimate(void) {
     self.slimeView.audioLevel = level;
 }
 
-- (void)updateJarvisDisplayText:(NSString *)text isLiveTranscript:(BOOL)isLive {
-    self.jarvisText = text ?: @"";
-    self.jarvisTextIsLive = isLive;
-    self.jarvisTextIsGreeting = NO;
+- (void)updateAssistantDisplayText:(NSString *)text isLiveTranscript:(BOOL)isLive {
+    self.assistantText = text ?: @"";
+    self.assistantTextIsLive = isLive;
+    self.assistantTextIsGreeting = NO;
     [self requestLayout];
 }
 
@@ -1285,8 +1285,8 @@ static void QVAnimate(void) {
         return;
     }
     self.promptField.stringValue = @"";
-    if ([self.delegate respondsToSelector:@selector(slimePanel:didSubmitJarvisPrompt:)]) {
-        [self.delegate slimePanel:self didSubmitJarvisPrompt:text];
+    if ([self.delegate respondsToSelector:@selector(slimePanel:didSubmitAssistantPrompt:)]) {
+        [self.delegate slimePanel:self didSubmitAssistantPrompt:text];
     }
 }
 
@@ -1313,7 +1313,7 @@ static void QVAnimate(void) {
 
 #pragma mark - Context Menu Actions
 
-- (void)onContextTalkToJarvis:(id)sender {
+- (void)onContextTalkToAssistant:(id)sender {
     if ([self.delegate respondsToSelector:@selector(slimePanelDidRequestToggleVoice:)]) {
         [self.delegate slimePanelDidRequestToggleVoice:self];
     }
@@ -1407,8 +1407,8 @@ static void QVAnimate(void) {
 - (NSMenu *)slimeCanvasViewContextMenu:(SlimeCanvasView *)view {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"ThinnyTT"];
 
-    NSMenuItem *talkItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextTalkToJarvis)
-                                                      action:@selector(onContextTalkToJarvis:)
+    NSMenuItem *talkItem = [[NSMenuItem alloc] initWithTitle:ThinnyT(ThinnyTextTalkToAssistant)
+                                                      action:@selector(onContextTalkToAssistant:)
                                                keyEquivalent:@""];
     talkItem.target = self;
     [menu addItem:talkItem];

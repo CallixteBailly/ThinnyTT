@@ -44,7 +44,7 @@ turns the shortcuts off; its switch sits in Settings > Voix with the list of the
 
 Where: `Settings.voiceLocalCommands` in `packages/shared/src/index.ts` (type and defaults), the
 switch in `packages/ui/src/components/settings/VoicePane.tsx`, the hook at the top of
-`JarvisService.handleMessage` (right after the guard against the echo of its own replies).
+`AssistantService.handleMessage` (right after the guard against the echo of its own replies).
 
 ### D3. How a shortcut runs
 
@@ -72,7 +72,7 @@ seen in the Expert console.
 
 Where: `finalizeReply` called with `quiet: true` on success in `local-commands-runner.ts`; the
 label of the tool in `packages/ui/src/components/chat/toolPresentation.ts` and
-`packages/ui/src/components/JarvisThread.tsx`.
+`packages/ui/src/components/AssistantThread.tsx`.
 
 ### D5. The phrases
 

@@ -66,7 +66,7 @@ import { buildUsageReport, monthRange, usageReportToCsv } from "./usage-report";
 import { ConnectorsService, memoryConnectorStores, type ConnectorStores } from "./connectors";
 import type { HostLookup } from "./public-host";
 import { ThinnyDatabase } from "./db";
-import { JarvisSupervisor } from "./jarvis";
+import { AssistantSupervisor } from "./assistant";
 import { ComputerUseSocketServer, computerUseMcpCommand, computerUseSocketPath } from "./computer-use-ipc";
 import { buildModelsCatalog } from "./models-catalog";
 import { builtinModel } from "./thinny-agent/model-route";
@@ -103,7 +103,7 @@ export interface DaemonServerOptions {
   /** Serves Computer Use to the agents on a local socket (on by default). */
   computerUseSocket?: boolean;
   orchestrator?: ThinnyOrchestrator;
-  jarvis?: JarvisSupervisor;
+  assistant?: AssistantSupervisor;
   /** When the daemon builds the assistant itself: true to give it its memory (the default). */
   assistantMemory?: boolean;
   /** Keeps the key of the assistant. The daemon entry gives the Keychain of the machine. */
@@ -136,7 +136,7 @@ export interface DaemonServerHandle {
   token: string;
   hookSecret: string;
   orchestrator: ThinnyOrchestrator;
-  jarvis: JarvisSupervisor;
+  assistant: AssistantSupervisor;
   /** What a turn of the conversation launched and still waits to be told. Null when the assistant was handed over. */
   followUps: AssistantFollowUps | null;
   /** The engine of the voice. */
@@ -374,8 +374,8 @@ export async function createDaemonServer(
   // store keeps them in memory and never reads the Keychain of the machine.
   const byokKeys: ByokKeyStore = options.byokKeys ?? new MemoryByokKeyStore();
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
-  const jarvis =
-    options.jarvis ?? new JarvisSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
+  const assistant =
+    options.assistant ?? new AssistantSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
   const clients = new Set<ServerWebSocket<WsClientData>>();
 
   const isAuthorized = (req: Request, url: URL): boolean => {
@@ -411,7 +411,7 @@ export async function createDaemonServer(
           type: "snapshot",
           payload: {
             ...orchestrator.getSnapshot(),
-            pendingProposal: jarvis.getPendingProposal(),
+            pendingProposal: assistant.getPendingProposal(),
           },
         };
         ws.send(JSON.stringify(snapshotEvent));
@@ -438,7 +438,7 @@ export async function createDaemonServer(
             const seq = typeof parsed.seq === "number" ? parsed.seq : 0;
             const at = typeof parsed.at === "number" && Number.isFinite(parsed.at) ? parsed.at : Date.now();
             if (VOICE_REQUEST_ID_PATTERN.test(requestId) && text.trim() !== "") {
-              void jarvis.considerVoicePartial({ requestId, text, seq, at });
+              void assistant.considerVoicePartial({ requestId, text, seq, at });
             }
           } else if (parsed.type === "voice.clock") {
             // The shell alone sees the Slime: its feedback clock arrives here (D4).
@@ -521,7 +521,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, jarvis, secrets, byokKeys, connectors, remote, tts, projectServers);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -549,37 +549,37 @@ export async function createDaemonServer(
   }
 
   // The model of the assistant chooses the skills of an order among those its words preselected.
-  if (!options.jarvis) {
-    orchestrator.skillChooser = (order, candidates) => jarvis.chooseSkills(order, candidates);
+  if (!options.assistant) {
+    orchestrator.skillChooser = (order, candidates) => assistant.chooseSkills(order, candidates);
     // The same model writes the profile of a specialist the first time an order needs one.
-    orchestrator.specialistDesigner = (order, candidates) => jarvis.designSpecialist(order, candidates);
+    orchestrator.specialistDesigner = (order, candidates) => assistant.designSpecialist(order, candidates);
     // The built-in agent runs on the route of the chat of the same assistant.
-    orchestrator.assistantRoute = () => jarvis.chatModelRoute();
+    orchestrator.assistantRoute = () => assistant.chatModelRoute();
     // D15: the decider asks its questions on the lane of the assistant too, without tools.
-    orchestrator.deciderAsker = (kind, facts) => jarvis.askDecider(kind, facts);
+    orchestrator.deciderAsker = (kind, facts) => assistant.askDecider(kind, facts);
   }
   // The model of the assistant also reads the turns that end in a project, for the memory of that project.
-  if (!options.jarvis) {
-    orchestrator.projectMemory.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
+  if (!options.assistant) {
+    orchestrator.projectMemory.ask = (system, user, maxTokens) => assistant.askModelText(system, user, maxTokens);
   }
   // The same model names the sessions an agent left with the start of their first message as a title.
-  if (!options.jarvis) {
-    orchestrator.sessionTitles.ask = (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens);
-    orchestrator.sessionTitles.available = () => jarvis.hasAssistantModel();
+  if (!options.assistant) {
+    orchestrator.sessionTitles.ask = (system, user, maxTokens) => assistant.askModelText(system, user, maxTokens);
+    orchestrator.sessionTitles.available = () => assistant.hasAssistantModel();
   }
   // What a turn of the conversation launches outlives its reply: a session at work, a command
   // still running. It is told when it ends, aloud, and what still waits survives a restart.
-  const followUps = options.jarvis
+  const followUps = options.assistant
     ? null
     : new AssistantFollowUps({
         db: orchestrator.db,
         computerUse: orchestrator.computerUse,
-        answer: (question, outcome, language) => jarvis.followUpAnswer(question, outcome, language),
+        answer: (question, outcome, language) => assistant.followUpAnswer(question, outcome, language),
         // What the assistant starts by itself stays silent; this, the owner asked to be told.
-        announce: (text, language) => jarvis.announce(text, { language, quiet: false }),
+        announce: (text, language) => assistant.announce(text, { language, quiet: false }),
       });
   if (followUps) {
-    jarvis.followUps = followUps;
+    assistant.followUps = followUps;
     followUps.start();
   }
   // The model requests read their keys in the environment of the daemon: the key saved in the
@@ -597,7 +597,7 @@ export async function createDaemonServer(
   }
 
   // The port is bound: the agents can now be given the Computer Use tools through the daemon.
-  // Without the socket, they simply get none; Jarvis keeps its own access.
+  // Without the socket, they simply get none; the assistant keeps its own access.
   let computerUseSocket: ComputerUseSocketServer | null = null;
   // The screen belongs to macOS: elsewhere (a Linux server, a container) there is none to act on,
   // and the agents get no Computer Use tools rather than tools that would fail.
@@ -605,7 +605,7 @@ export async function createDaemonServer(
     const socketServer = new ComputerUseSocketServer({
       path: computerUseSocketPath(orchestrator.db.dbPath),
       service: orchestrator.computerUse,
-      thinny: (name, args) => jarvis.handleThinnyTool(name, args),
+      thinny: (name, args) => assistant.handleThinnyTool(name, args),
       computerUseEnabled: () => orchestrator.db.getSettings().computerUseEnabled,
     });
     try {
@@ -681,14 +681,14 @@ export async function createDaemonServer(
 
   const connectors = new ConnectorsService({
     orchestrator,
-    jarvis,
+    assistant,
     stores: options.connectorStores ?? memoryConnectorStores(),
     fetch: options.connectorsFetch,
     dnsLookup: options.connectorsDnsLookup,
     idleMs: options.connectorsIdleMs,
   });
   orchestrator.hooks.notify = async text => {
-    jarvis.announce(text, { quiet: false });
+    assistant.announce(text, { quiet: false });
     return connectors.notifyText(text);
   };
   connectors.start();
@@ -727,7 +727,7 @@ export async function createDaemonServer(
     token,
     hookSecret,
     orchestrator,
-    jarvis,
+    assistant,
     followUps,
     tts,
     stop: async () => {
@@ -748,7 +748,7 @@ export async function createDaemonServer(
       }
       clients.clear();
       // The extractions of facts still waiting are given up: nothing may call a model after this.
-      jarvis.stopMemory();
+      assistant.stopMemory();
       // What ThinnyTT launched for the projects ends with it.
       await projectServers.stopAll();
       await connectors.stop();
@@ -968,7 +968,7 @@ async function handleApiRequest(
   method: string,
   pathname: string,
   orchestrator: ThinnyOrchestrator,
-  jarvis: JarvisSupervisor,
+  assistant: AssistantSupervisor,
   secrets: SecretStore,
   byokKeys: ByokKeyStore,
   connectors: ConnectorsService,
@@ -1014,7 +1014,7 @@ async function handleApiRequest(
   if (method === "GET" && pathname === "/api/state") {
     return jsonResponse(req, {
       ...orchestrator.getSnapshot(),
-      pendingProposal: jarvis.getPendingProposal(),
+      pendingProposal: assistant.getPendingProposal(),
     });
   }
 
@@ -1037,7 +1037,7 @@ async function handleApiRequest(
       projects: orchestrator.db.listProjects(),
       schedules: orchestrator.schedules.list(),
       sessions: orchestrator.db.listSessions(),
-      jarvisMessages: orchestrator.db.listJarvisMessages(40),
+      assistantMessages: orchestrator.db.listAssistantMessages(40),
       avgTurnCostUsd: orchestrator.db.averageTurnCost(),
     });
     return jsonResponse(req, { ideas });
@@ -1059,9 +1059,9 @@ async function handleApiRequest(
       ...t,
       isScheduled: t.sessionId !== null && scheduledSessionIds.has(t.sessionId),
     }));
-    const jarvisInputs = orchestrator.db
-      .listJarvisMessagesInRange(range.startIso, range.endIso)
-      .filter((m) => m.role === "jarvis")
+    const assistantInputs = orchestrator.db
+      .listAssistantMessagesInRange(range.startIso, range.endIso)
+      .filter((m) => m.role === "assistant")
       .map((m) => ({
         id: m.id,
         text: m.text,
@@ -1071,7 +1071,7 @@ async function handleApiRequest(
     const report = buildUsageReport({
       month: range.month,
       turns,
-      jarvisMessages: jarvisInputs,
+      assistantMessages: assistantInputs,
       monthlyBudgetUsd: settings.monthlyBudgetUsd,
       taskCheckInUsd: settings.taskCheckInUsd,
       now: nowDate,
@@ -1491,8 +1491,8 @@ async function handleApiRequest(
       decodeURIComponent(knowledgeDraftMatch[1]!),
       part,
       typeof body.lang === "string" ? body.lang : "fr",
-      () => jarvis.hasAssistantModel(),
-      (system, user, maxTokens) => jarvis.askModelText(system, user, maxTokens),
+      () => assistant.hasAssistantModel(),
+      (system, user, maxTokens) => assistant.askModelText(system, user, maxTokens),
     );
     if (!draft) {
       return jsonResponse(req, { error: "Project not found" }, 404);
@@ -1919,8 +1919,8 @@ async function handleApiRequest(
     return jsonResponse(req, { report: orchestrator.voiceClocks.latency(days) });
   }
 
-  // Jarvis
-  if (method === "POST" && pathname === "/api/jarvis/message") {
+  // The assistant
+  if (method === "POST" && pathname === "/api/assistant/message") {
     const body = await parseJsonBody(req);
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!text) {
@@ -1930,8 +1930,8 @@ async function handleApiRequest(
     const language = body.language as LanguageCode | undefined;
     const autonomous = body.autonomous === true;
     const voice = voiceMetaFromBody(body);
-    const reply = await jarvis.handleMessage({ text, language, source, autonomous, ...(voice ? { voice } : {}) });
-    // Contract: speakId matches the single jarvis.speak WebSocket event so clients dedupe TTS across HTTP and WS.
+    const reply = await assistant.handleMessage({ text, language, source, autonomous, ...(voice ? { voice } : {}) });
+    // Contract: speakId matches the single assistant.speak WebSocket event so clients dedupe TTS across HTTP and WS.
     return jsonResponse(req, {
       speakId: reply.speakId,
       messageId: reply.message.id,
@@ -1944,45 +1944,45 @@ async function handleApiRequest(
     });
   }
 
-  if (method === "GET" && pathname === "/api/jarvis/proposal") {
-    return jsonResponse(req, { proposal: jarvis.getPendingProposal() });
+  if (method === "GET" && pathname === "/api/assistant/proposal") {
+    return jsonResponse(req, { proposal: assistant.getPendingProposal() });
   }
 
-  const proposalMatch = pathname.match(/^\/api\/jarvis\/proposal\/([^/]+)$/);
+  const proposalMatch = pathname.match(/^\/api\/assistant\/proposal\/([^/]+)$/);
   if (method === "POST" && proposalMatch) {
     const id = decodeURIComponent(proposalMatch[1]!);
     const body = await parseJsonBody(req);
     const accepted = body.accepted === true;
     const language = body.language as LanguageCode | undefined;
-    const reply = await jarvis.settlePendingProposal(id, accepted, language);
+    const reply = await assistant.settlePendingProposal(id, accepted, language);
     if (!reply) {
       return jsonResponse(req, { error: "Proposal expired or not found" }, 404);
     }
     return jsonResponse(req, {
       reply,
-      proposal: jarvis.getPendingProposal(),
+      proposal: assistant.getPendingProposal(),
     });
   }
 
-  if (method === "GET" && pathname === "/api/jarvis/missions") {
-    return jsonResponse(req, { missions: jarvis.listMissions() });
+  if (method === "GET" && pathname === "/api/assistant/missions") {
+    return jsonResponse(req, { missions: assistant.listMissions() });
   }
 
-  const missionStopMatch = pathname.match(/^\/api\/jarvis\/missions\/([^/]+)\/stop$/);
+  const missionStopMatch = pathname.match(/^\/api\/assistant\/missions\/([^/]+)\/stop$/);
   if (method === "POST" && missionStopMatch) {
     const id = decodeURIComponent(missionStopMatch[1]!);
-    const updated = await jarvis.stopMission(id);
+    const updated = await assistant.stopMission(id);
     if (!updated) {
       return jsonResponse(req, { error: "Mission not found" }, 404);
     }
     return jsonResponse(req, { mission: updated });
   }
 
-  const missionResumeMatch = pathname.match(/^\/api\/jarvis\/missions\/([^/]+)\/resume$/);
+  const missionResumeMatch = pathname.match(/^\/api\/assistant\/missions\/([^/]+)\/resume$/);
   if (method === "POST" && missionResumeMatch) {
     const id = decodeURIComponent(missionResumeMatch[1]!);
     const body = await parseJsonBody(req);
-    const updated = jarvis.resumeMission(id, {
+    const updated = assistant.resumeMission(id, {
       skipFailedStep: body.skipFailedStep === true,
       retryPrompt: typeof body.retryPrompt === "string" ? body.retryPrompt : undefined,
     });
@@ -2350,7 +2350,7 @@ async function handleApiRequest(
       const memory: AssistantMemoryPayload & { importPrompt: string } = {
         enabled: settings.assistantMemory,
         facts: orchestrator.db.listAssistantFacts(200, { includeArchived }),
-        conversationMessages: orchestrator.db.countJarvisMessages(),
+        conversationMessages: orchestrator.db.countAssistantMessages(),
         rules: orchestrator.db.listRules(),
         learnedSkills: orchestrator.db.listLearnedSkills(),
         standingInstruction: settings.standingInstruction,
@@ -2489,8 +2489,8 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true, skills });
   }
 
-  if (method === "DELETE" && pathname === "/api/jarvis/messages") {
-    return jsonResponse(req, { cleared: orchestrator.db.clearJarvisMessages() });
+  if (method === "DELETE" && pathname === "/api/assistant/messages") {
+    return jsonResponse(req, { cleared: orchestrator.db.clearAssistantMessages() });
   }
 
   // Models catalog (presets + locally detected model names, never secrets)
@@ -2498,7 +2498,7 @@ async function handleApiRequest(
     // The models of the built-in agent: the one its route runs on, and that alone. None when no
     // route is configured. The key stays behind: the route is read for the model name only.
     const settings = orchestrator.db.getSettings();
-    const route = await jarvis.chatModelRoute();
+    const route = await assistant.chatModelRoute();
     const builtin = route ? [builtinModel(route, settings.thinnyModel)].filter(Boolean) : [];
     // The models each tool keeps in its own settings come from the adapters, through the
     // orchestrator. The server itself reads no file of a tool.
@@ -2614,9 +2614,9 @@ async function handleApiRequest(
     if ("subagentContextMode" in body && body.subagentContextMode !== "all" && body.subagentContextMode !== "delegated") {
       return jsonResponse(req, { error: "Invalid subagent context mode" }, 400);
     }
-    if (typeof body.jarvisBaseUrl === "string" && body.jarvisBaseUrl.trim().length > 0) {
+    if (typeof body.assistantBaseUrl === "string" && body.assistantBaseUrl.trim().length > 0) {
       try {
-        validateOutboundLlmUrl(body.jarvisBaseUrl);
+        validateOutboundLlmUrl(body.assistantBaseUrl);
       } catch (err) {
         return jsonResponse(
           req,
@@ -2643,9 +2643,9 @@ async function handleApiRequest(
       (body.acpCommand !== undefined && body.acpCommand !== prev.acpCommand) ||
       body.agentBinaries !== undefined ||
       // A change of the route of the assistant turns the built-in agent on or off: read it again.
-      body.jarvisProvider !== undefined ||
-      body.jarvisModel !== undefined ||
-      body.jarvisBaseUrl !== undefined ||
+      body.assistantProvider !== undefined ||
+      body.assistantModel !== undefined ||
+      body.assistantBaseUrl !== undefined ||
       body.byokEnabled !== undefined
     ) {
       agents = await orchestrator.listAgents(true);

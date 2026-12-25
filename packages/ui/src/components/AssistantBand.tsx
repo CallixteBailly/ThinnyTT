@@ -15,7 +15,7 @@ import { chibiMoodKey } from "../chibiMood";
 import { Chibi } from "./Chibi";
 import { IconMic } from "./Icons";
 
-export interface JarvisBandProps {
+export interface AssistantBandProps {
   slimeState: SlimeStatePayload;
   language: LanguageCode;
   sending: boolean;
@@ -54,7 +54,7 @@ function lineFromStatus(
   }
 }
 
-export const JarvisBand: React.FC<JarvisBandProps> = ({
+export const AssistantBand: React.FC<AssistantBandProps> = ({
   slimeState,
   language,
   sending,
@@ -129,15 +129,15 @@ export const JarvisBand: React.FC<JarvisBandProps> = ({
       : lineFromStatus(slimeState.status, liveSubtitle, replyText, slimeState.mood, t));
 
   return (
-    <footer className="jarvis-band" aria-label={assistantName}>
+    <footer className="assistant-band" aria-label={assistantName}>
       <Chibi mood={slimeState.mood} listening={listening} live />
 
-      <div className="jarvis-id">
+      <div className="assistant-id">
         <b>{assistantName}</b>
         <span title={statusLine}>{statusLine}</span>
       </div>
 
-      <form className="jarvis-band-form" onSubmit={handleSubmit}>
+      <form className="assistant-band-form" onSubmit={handleSubmit}>
         <button
           type="button"
           className={listening ? "mic-btn is-live" : "mic-btn"}
@@ -152,8 +152,8 @@ export const JarvisBand: React.FC<JarvisBandProps> = ({
 
         <input
           type="text"
-          className="jarvis-input"
-          placeholder={t("jarvisPlaceholder", { name: assistantName })}
+          className="assistant-input"
+          placeholder={t("assistantPlaceholder", { name: assistantName })}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={sending}

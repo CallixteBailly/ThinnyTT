@@ -39,7 +39,7 @@ Read on the tree `05b8c26` (2026-12-20) and on his machine the same evening. The
 - `toolPresentation.ts` already names the tool that spawns a helper: `subagent: "agent"` (`:105`) and reads `subagent_type` to label the card (`AGENT_NAME_KEYS`, `:163`).
 - `SessionTitler` names every discovered session that still holds a placeholder, one ask of the model each, 4 s apart on the last day and 10 s beyond (`session-titles.ts`). Its prompt already knows the brief of a helper agent.
 - `SkillBase` reads vendored sources alone: a folder counts only with its `SOURCE.json` (`skill-base.ts:230-251`). `skills.ts` reads five roots: `.claude/skills`, `.agents/skills` of the project, `~/.claude/skills`, `~/.agents/skills`, `~/.zcode/skills` (`skills.ts:24-36`), for display alone.
-- Jarvis owns its tools as schemas in `getToolSchemas()` (`jarvis.ts:3625-3914`) and a `switch` in `executeTool` (`jarvis.ts:1336`). An order tool runs once a message (`ORDER_TOOLS`, `tool-loop-guard.ts:34-46`). A creation or a deletion of a scheduled task by voice goes through a proposal of two minutes (`assistant-confirmation.ts`).
+- The assistant owns its tools as schemas in `getToolSchemas()` (`assistant.ts:3625-3914`) and a `switch` in `executeTool` (`assistant.ts:1336`). An order tool runs once a message (`ORDER_TOOLS`, `tool-loop-guard.ts:34-46`). A creation or a deletion of a scheduled task by voice goes through a proposal of two minutes (`assistant-confirmation.ts`).
 - A session goal is `session_goals` (`objective, phase, rounds_started, max_rounds`): the goal is proposed again at each round that ended well until the agent writes `OBJECTIF_ATTEINT` (`settleSessionGoal`, `orchestrator.ts:3349`). There is no cap of cost nor of time, and no verifier.
 - Claude Code accepts definitions of subagents on its command line (`--agents <json>`: "JSON object defining custom agents") and a plugin for one session (`--plugin-dir <path>`), read in `claude --help` on his machine. Its command `plugin` manages marketplaces: `marketplace add <source> | list | remove <name> | update`, `install <plugin>[@<marketplace>]`, `uninstall`, `update`, `list`.
 - The settings are a column of fifteen pages in four groups (`settingsNav.ts:10-52`). The page `plugins` is the one of the outside services. Guards of the interface: no em dash, no emoji, no Lucide, "tu", the straight apostrophe, three sizes of icons, the spacing tokens (`packages/ui/tests/design-system.test.ts`, `settings-pages.test.tsx`, `settings-panel.test.tsx`).
@@ -253,7 +253,7 @@ Table `subagents`: `id, slug UNIQUE, name, description, instructions, tools_json
 - A plugin of ThinnyTT may be switched « Charger dans les sessions Claude Code »: then each session Claude Code that ThinnyTT launches receives it with `--plugin-dir`. The line says that its hooks then run.
 - Table `installed_extensions` (`kind, name, marketplace, source, path_in_repo, commit, installed_path, targets_json, files_json, installed_at, updated_at, removed_at`) and `marketplaces` (`name, source, description, owner, commit, manifest_json, added_at, updated_at`). « Mettre à jour » reads the commit again and replaces the files of ThinnyTT alone; « Retirer » removes what ThinnyTT wrote, in two clicks.
 - The page Marketplace (group Agents): « Rechercher une compétence », « Marketplaces de plugins », « Plugins de <marketplace> », « Installés ».
-- Jarvis: `search_skills`, `read_skill`, `install_skill` (a proposal: it writes on the machine), so that « trouve une compétence pour X et installe-la » works by voice.
+- The assistant: `search_skills`, `read_skill`, `install_skill` (a proposal: it writes on the machine), so that « trouve une compétence pour X et installe-la » works by voice.
 
 ### 5. Hooks (plan 5)
 
@@ -383,7 +383,7 @@ Each says where it changes.
 9. The inventory is read from the files when a page asks, kept 60 seconds, and never reads an `env` block: `HARNESS_TTL_MS`, the reader of settings in `harness-inventory.ts`.
 10. A definition lives in ThinnyTT; its file in an agent tool is marked and never replaces another: `exportSubagentFile` in `subagents.ts`.
 11. A definition available goes to every session Claude Code that ThinnyTT launches: `acceptsInlineSubagents` in `claude.ts`.
-12. The assistant delegates by creating a session of its own: the tool `delegate` in `jarvis.ts`.
+12. The assistant delegates by creating a session of its own: the tool `delegate` in `assistant.ts`.
 13. A skill is written once in `~/.thinnytt/skills` and linked into the agents; a plugin in `~/.thinnytt/plugins`: `installed_extensions`.
 14. Nothing third-party runs to install: `marketplace.ts` downloads at a commit.
 15. The scan states facts and opens the install once shown: `marketplace-scan.ts`.

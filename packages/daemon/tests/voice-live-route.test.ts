@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ServerEvent } from "@thinnytt/shared";
 import { ComputerUseService } from "../src/computer-use";
 import { ThinnyDatabase } from "../src/db";
-import { JarvisSupervisor } from "../src/jarvis";
+import { AssistantSupervisor } from "../src/assistant";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { createDaemonServer, type DaemonServerHandle } from "../src/server";
 import { makeTtsEngine, type TtsEngineFixture } from "./support/ttsEngine";
@@ -52,9 +52,9 @@ async function startHarness(): Promise<Harness> {
     computerUse: service,
     voiceRunsDir: runsDir,
   });
-  const jarvis = new JarvisSupervisor(orchestrator);
+  const assistant = new AssistantSupervisor(orchestrator);
   const ttsMade = makeTtsEngine();
-  const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator, jarvis, tts: ttsMade.engine });
+  const handle = await createDaemonServer({ port: 0, writeDaemonJson: false, orchestrator, assistant, tts: ttsMade.engine });
   const headers = { Authorization: `Bearer ${handle.token}`, "Content-Type": "application/json" };
 
   const events: ServerEvent[] = [];
@@ -136,7 +136,7 @@ describe("voice partials, clocks and latency route", () => {
   test("a voice order with its meta writes a summary of kind turn", async () => {
     harness = await startHarness();
     const before = Date.now();
-    const res = await fetch(`${harness!.handle.baseUrl}/api/jarvis/message`, {
+    const res = await fetch(`${harness!.handle.baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: harness!.headers,
       body: JSON.stringify({
@@ -165,7 +165,7 @@ describe("voice partials, clocks and latency route", () => {
 
   test("a voice order without a requestId is served and opens no file", async () => {
     harness = await startHarness();
-    const res = await fetch(`${harness!.handle.baseUrl}/api/jarvis/message`, {
+    const res = await fetch(`${harness!.handle.baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: harness!.headers,
       body: JSON.stringify({ text: "bonjour", source: "voice" }),
@@ -193,7 +193,7 @@ describe("voice partials, clocks and latency route", () => {
   test("a voice.clock message stamps the clock of the request", async () => {
     harness = await startHarness();
     const before = Date.now();
-    const res = await fetch(`${harness!.handle.baseUrl}/api/jarvis/message`, {
+    const res = await fetch(`${harness!.handle.baseUrl}/api/assistant/message`, {
       method: "POST",
       headers: harness!.headers,
       body: JSON.stringify({

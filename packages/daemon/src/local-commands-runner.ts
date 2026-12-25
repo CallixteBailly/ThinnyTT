@@ -12,7 +12,7 @@ import type {
   ComputerUseActionResult,
   ComputerUseInkEvent,
   ComputerUseMode,
-  JarvisActionResult,
+  AssistantActionResult,
 } from "@thinnytt/shared";
 import type { LocalCommandKind, LocalCommandMatch, LocalScrollAmount } from "@thinnytt/shared";
 import type { ComputerUseService } from "./computer-use";
@@ -37,7 +37,7 @@ export interface LocalCommandOutcome {
   replyText: string;
   /** Said aloud only when the shortcut failed or was blocked. */
   speechText: string;
-  action: JarvisActionResult;
+  action: AssistantActionResult;
 }
 
 /** The shortcut a Computer Use tool stands for, with the fields the owner rules may read. */

@@ -22,7 +22,7 @@
 - No em dash (U+2014) in any source or test. The French of the interface says "tu", with the straight apostrophe (U+2019 is refused). No emoji, no Lucide; a word of a kind in a row, no chip nor badge above or beside a title; neutral borders; a transition of 200 ms at most.
 - The Expert console is closed by a flag: the Simple workspace is the interface to serve.
 - Tests run by path with `./`: `bun test --timeout 20000 ./packages/daemon/tests/<file>.test.ts`; in the interface `bun test --cwd packages/ui --timeout 20000 ./tests/<file>`. A test builds a temporary home with synthetic files (`mkdtempSync`): never a test on the real home.
-- An Edit keeps its hunks away from the model requests of `jarvis.ts` and away from any `Bun.spawn` line.
+- An Edit keeps its hunks away from the model requests of `assistant.ts` and away from any `Bun.spawn` line.
 - Never write a date in a test that leaves a window of hours: build it from the clock.
 
 ## File structure
