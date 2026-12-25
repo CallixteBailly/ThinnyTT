@@ -25,7 +25,7 @@ function start() {
     adapters: { thinny: new QuietAdapter("thinny"), claude, zcode: new QuietAdapter("zcode"),
       hermes: new QuietAdapter("hermes"), acp: new QuietAdapter("acp") } });
   owner = orch;
-  db.updateSettings({ specialistAgents: false });
+  db.updateSettings({ specialistAgents: false, defaultAgent: "claude" });
   return { db, store: db.automations, orch, claude, hooks: orch.hooks };
 }
 

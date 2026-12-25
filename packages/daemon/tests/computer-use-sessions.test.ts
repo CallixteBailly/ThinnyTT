@@ -548,10 +548,10 @@ class RecordingAdapter implements AgentAdapter {
   constructor(
     agentType: AgentType,
     mcpServers = false,
-    /** Claude, the only agent that can, keeps tools away and starts MCP servers alike. */
-    deniedTools = mcpServers,
-    /** Claude alone says it takes the tools of authoring; the built-in agent says nothing (R22-h). */
-    private readonly authoringTools = false,
+  /** Claude, the only agent that can, keeps tools away and starts MCP servers alike. */
+  deniedTools = mcpServers,
+  /** Claude alone says it takes the tools of authoring; the built-in agent says nothing (R22-h). */
+  private readonly authoringTools = false,
   ) {
     this.agentType = agentType;
     // Asked for its sessions and runnable unattended, as the walks and the tasks expect.
@@ -560,6 +560,11 @@ class RecordingAdapter implements AgentAdapter {
 
   public acceptsAuthoringTools(): boolean {
     return this.authoringTools;
+  }
+
+  /** The built-in agent alone carries the channel of the daemon on every turn. */
+  public acceptsAdminChannel(): boolean {
+    return this.agentType === "thinny";
   }
 
   public async detect() {
@@ -598,6 +603,9 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
   const build = async () => {
     dir = mkdtempSync(join(tmpdir(), "thinny-cu-orch-"));
     const db = new ThinnyDatabase(join(dir, "daemon.sqlite"));
+    // The sessions of this page name their agent, and the orders without one stood on claude
+    // before the built-in agent became the default: the page keeps that assumption.
+    db.saveSettingsPatch({ defaultAgent: "claude" });
     const claude = new RecordingAdapter("claude", true, true, true);
     const zcode = new RecordingAdapter("zcode");
     // The built-in agent as the real one declares itself: it takes the servers of a turn, and
@@ -661,23 +669,22 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     expect(db.listMessages(other.session.id).some((message) => message.content === COMPUTER_USE_NOTE)).toBe(false);
   });
 
-  test("the built-in agent takes the server only through Computer Use, never the authoring tools alone", async () => {
+  test("the built-in agent carries the channel on every turn, with the screen only through Computer Use", async () => {
     const { thinny, orch } = await build();
     orch.attachComputerUseMcp(MCP_SERVER);
     const project = join(dir, "project");
     mkdirSync(project);
 
-    // Computer Use on: the session receives the server whole.
+    // Computer Use on: the channel rides with the tools of the screen (admin-cu).
     const enabled = await orch.createSession({ cwd: project, prompt: "with the screen", agentType: "thinny" });
     await enabled.turnPromise;
-    expect(thinny.opts[0]?.mcpServers).toEqual([MCP_SERVER]);
+    expect(thinny.opts[0]?.mcpServers).toEqual([{ ...MCP_SERVER, args: [...MCP_SERVER.args, "--admin-cu"] }]);
 
-    // Computer Use off: the adapter takes MCP servers but says nothing about the tools of
-    // authoring, so it receives no server at all.
+    // Computer Use off: the channel still rides, without the tools of the screen (admin).
     orch.updateSettings({ computerUseEnabled: false });
     const disabled = await orch.createSession({ cwd: project, prompt: "without the screen", agentType: "thinny" });
     await disabled.turnPromise;
-    expect(thinny.opts[1]?.mcpServers).toBeUndefined();
+    expect(thinny.opts[1]?.mcpServers).toEqual([{ ...MCP_SERVER, args: [...MCP_SERVER.args, "--admin"] }]);
     expect(thinny.opts[1]?.prompt).toBe("without the screen");
   });
 

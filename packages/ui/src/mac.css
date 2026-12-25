@@ -1051,3 +1051,15 @@ select.field {
   font-size: var(--fs-small);
   color: var(--console-text-faint);
 }
+
+/* The servers of MCP of the built-in agent, one row each, in the page Agents. */
+.thinny-mcp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+}
+
+.thinny-mcp-row .mini-btn {
+  margin-left: auto;
+}

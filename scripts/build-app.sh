@@ -38,6 +38,7 @@ clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
   -framework Speech \
   -framework Carbon \
   -framework Security \
+  -framework ImageIO \
   -o "$MACOS_DIR/ThinnyShell"
 chmod +x "$MACOS_DIR/ThinnyShell"
 

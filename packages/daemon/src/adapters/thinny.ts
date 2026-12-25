@@ -24,6 +24,7 @@ import { openTranscript } from "../thinny-agent/transcript";
 import { createFileTools } from "../thinny-agent/tools/files";
 import { createSearchTools } from "../thinny-agent/tools/search";
 import { createShellTool } from "../thinny-agent/tools/shell";
+import { createWebTools } from "../thinny-agent/tools/web";
 import type { AgentModelClient, AgentModelRoute } from "../thinny-agent/types";
 import type {
   AgentAdapter,
@@ -74,6 +75,11 @@ const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 export class ThinnyAdapter implements AgentAdapter {
   public readonly agentType = "thinny" as const;
+
+  /** The built-in agent alone carries the channel of the daemon on every turn. */
+  public acceptsAdminChannel(): boolean {
+    return true;
+  }
   /** Every flag the built-in agent truly holds: it runs alone, it streams, it asks, it takes the servers of a turn. */
   public readonly capabilities: AgentCapabilities = {
     ...DEFAULT_CAPABILITIES,
@@ -187,6 +193,7 @@ export class ThinnyAdapter implements AgentAdapter {
         ...createFileTools({ credentialFiles }),
         ...createSearchTools({ credentialFiles }),
         createShellTool({ approvals: () => settings.thinnyApprovals, credentialFiles }),
+        ...createWebTools(),
       ];
       const clients: StdioMcpClient[] = [];
       try {

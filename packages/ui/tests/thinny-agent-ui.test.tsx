@@ -186,6 +186,45 @@ describe("the built-in agent in the console", () => {
     ).replaceAll("&#x27;", "'");
     expect(never).toContain("Ne jamais demander (les refus restent)");
   });
+
+  test("the group says what the channel carries and lists the servers of MCP", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        LangProvider,
+        { lang: "fr" },
+        createElement(SettingsProvider, { value: settingsBag }, createElement(AgentsPane)),
+      ),
+    ).replaceAll("&#x27;", "'");
+    // The channel of the daemon on every turn, said in words, and the empty line of the servers.
+    expect(html).toContain("porte le canal de ThinnyTT");
+    expect(html).toContain("mémoire, knowledge, projets, tâches planifiées");
+    expect(html).toContain("Aucun serveur ajouté.");
+  });
+
+  test("a server of MCP of the settings shows with its command and its removal", () => {
+    const withServer = renderToStaticMarkup(
+      createElement(
+        LangProvider,
+        { lang: "fr" },
+        createElement(
+          SettingsProvider,
+          {
+            value: {
+              ...settingsBag,
+              settings: {
+                ...DEFAULT_SETTINGS,
+                thinnyMcpServers: [{ name: "cloudflare-docs", command: "npx", args: ["-y", "mcp-remote"] }],
+              },
+            },
+          },
+          createElement(AgentsPane),
+        ),
+      ),
+    ).replaceAll("&#x27;", "'");
+    expect(withServer).toContain("cloudflare-docs");
+    expect(withServer).toContain("npx -y mcp-remote");
+    expect(withServer).toContain("Retirer");
+  });
 });
 
 describe("the new session form on a mounted panel", () => {

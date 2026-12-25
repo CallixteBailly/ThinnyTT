@@ -51,6 +51,9 @@ describe("What the daemon keeps on a session", () => {
   const build = async (options: Pick<OrchestratorOptions, "verifyRunner" | "now"> = {}) => {
     dir ||= mkdtempSync(join(tmpdir(), "thinny-figures-"));
     const db = new ThinnyDatabase(join(dir, "daemon.sqlite"));
+    // The orders of this page without an agent stood on claude before the built-in agent became
+    // the default, and no thinny adapter is wired here.
+    db.saveSettingsPatch({ defaultAgent: "claude" });
     const claude = new ScriptedAdapter("claude");
     orchestrator = new ThinnyOrchestrator({
       ...options,
