@@ -501,7 +501,7 @@ export const SETTINGS_STRINGS = {
     // Général : the phone that commands this Mac
     groupPhone: "Depuis le téléphone",
     phoneHint:
-      "Relie ton téléphone une fois : ouvre sur lui l'adresse ci-dessous, sur le même réseau, puis entre le code affiché ici. Il donne des ordres, suit les sessions et répond aux validations, comme toi sur ce Mac. Les réglages et les clés restent ici.",
+      "Relie ton téléphone une fois : ouvre sur lui l'une des adresses ci-dessous, sur le même réseau, puis entre le code affiché ici. Il donne des ordres, suit les sessions et répond aux validations, comme toi sur ce Mac. Les réglages et les clés restent ici.",
     phoneEnabledLabel: "Accepter les téléphones reliés",
     phoneEnabledDesc: "Une seconde porte du démon, ouverte sur le réseau. Éteinte, rien n'écoute hors de ce Mac.",
     phoneNotListening: "Le démon n'écoute pas : le port est sans doute pris par un autre programme.",
@@ -515,7 +515,7 @@ export const SETTINGS_STRINGS = {
     phoneTlsRejected: "Le certificat a été refusé : la clé ne correspond pas, ou le fichier n'est pas un certificat.",
     phoneAddressLabel: "Adresse à ouvrir sur le téléphone",
     phoneAddressDesc:
-      "Sur le réseau de ce Mac. Hors de chez toi, passe par un réseau privé comme Tailscale : les mots circulent en clair sinon.",
+      "Sur le réseau de ce Mac. Sans certificat, hors de chez toi, passe par un réseau privé comme Tailscale : les mots circulent en clair sinon.",
     phoneNoAddress: "Aucune adresse trouvée pour ce Mac sur le réseau.",
     phonePairLabel: "Code de liaison",
     phonePairDesc: "Six chiffres, valables deux minutes, à entrer une seule fois sur le téléphone.",
@@ -1037,7 +1037,7 @@ export const SETTINGS_STRINGS = {
     // Général: the phone that commands this Mac
     groupPhone: "From your phone",
     phoneHint:
-      "Link your phone once: open the address below on it, on the same network, then enter the code shown here. It gives orders, follows the sessions and answers the approvals, as you do on this Mac. The settings and the keys stay here.",
+      "Link your phone once: open one of the addresses below on it, on the same network, then enter the code shown here. It gives orders, follows the sessions and answers the approvals, as you do on this Mac. The settings and the keys stay here.",
     phoneEnabledLabel: "Accept linked phones",
     phoneEnabledDesc: "A second door of the daemon, open on the network. Off, nothing listens outside this Mac.",
     phoneNotListening: "The daemon does not listen: the port is most likely taken by another program.",
@@ -1051,7 +1051,7 @@ export const SETTINGS_STRINGS = {
     phoneTlsRejected: "The certificate was refused: the key does not match, or the file is not a certificate.",
     phoneAddressLabel: "Address to open on the phone",
     phoneAddressDesc:
-      "On the network of this Mac. Away from home, go through a private network such as Tailscale: the words travel in clear otherwise.",
+      "On the network of this Mac. Without a certificate, away from home, go through a private network such as Tailscale: the words travel in clear otherwise.",
     phoneNoAddress: "No address found for this Mac on the network.",
     phonePairLabel: "Linking code",
     phonePairDesc: "Six digits, valid for two minutes, to enter once on the phone.",

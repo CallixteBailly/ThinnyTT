@@ -74,10 +74,14 @@ function renderGroup(
 }
 
 describe("The group From your phone", () => {
-  test("closed, shows the switch alone: no address, no code, no phone", () => {
+  test("closed, shows the switch and the two fields, nothing else: no address, no code, no phone", () => {
     const html = renderGroup(state(), "fr", {});
     expect(html).toContain('id="set-phone-access"');
     expect(html).not.toMatch(/id="set-phone-access"[^>]*checked/);
+    // The two paths are named before the ear opens: the fields are settings, they show off too.
+    expect(html).toContain('id="set-phone-tls-cert"');
+    expect(html).toContain('id="set-phone-tls-key"');
+    expect(html).toContain("Les deux chemins ensemble, et la seconde porte parle HTTPS.");
     expect(html).not.toContain("192.168.1.12");
     expect(html).not.toContain("Afficher un code");
     expect(html).not.toContain('role="list"');
@@ -142,7 +146,10 @@ describe("The group From your phone", () => {
   test("says so when the daemon could not open its second ear, and leaves no button to press", () => {
     const html = renderGroup(state({ enabled: false, addresses: [] }));
     expect(html).toContain("Le démon n'écoute pas : le port est sans doute pris par un autre programme.");
-    expect(html).toContain("Aucune adresse trouvée pour ce Mac sur le réseau.");
+    // The reason stands alone: no row of addresses, and no second sentence that reads like a
+    // second cause.
+    expect(html).not.toContain("Adresse à ouvrir sur le téléphone");
+    expect(html).not.toContain("Aucune adresse trouvée pour ce Mac sur le réseau.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Afficher un code<\/button>/);
   });
 
@@ -201,7 +208,8 @@ describe("The group From your phone", () => {
     expect(html).not.toContain(EM_DASH);
     expect(html).not.toContain(CURLY_APOSTROPHE);
     expect(html).toContain("Relie ton téléphone une fois");
-    expect(html).toContain("Hors de chez toi, passe par un réseau privé");
+    expect(html).toContain("l'une des adresses ci-dessous");
+    expect(html).toContain("Sans certificat, hors de chez toi, passe par un réseau privé");
   });
 });
 

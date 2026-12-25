@@ -21,9 +21,10 @@ import {
  * daemon, the two files of a certificate that turn it to HTTPS, the address to open on a phone,
  * the code that links one, and the phones linked.
  *
- * The group reads its state from the daemon itself, and again while a code waits, so that the
- * list shows a phone as it links. A state given in place of that reading shows as it is: the
- * first paint of a test.
+ * The two fields of the certificate are settings: they show whatever the position of the switch,
+ * since the paths are named before the ear opens, not after. The group reads its state from the
+ * daemon itself, and again while a code waits, so that the list shows a phone as it links. A
+ * state given in place of that reading shows as it is: the first paint of a test.
  */
 
 /** How often the state is read again while a code waits. */
@@ -107,42 +108,47 @@ export const PhoneGroup: React.FC<{ state?: RemoteAccessPayload | null }> = ({ s
         onChange={(checked) => void change({ remoteAccessEnabled: checked })}
       />
       {enabled && unread && <SettingNote live>{s("phoneUnread")}</SettingNote>}
+      {enabled && !unread && state &&
+        (state.enabled ? (
+          <SettingNote>{state.secure ? s("phoneLineSecure") : s("phoneLinePlain")}</SettingNote>
+        ) : (
+          // Nothing listens: the reason stands alone. No row of addresses here, since none is
+          // served and a second sentence would read like a second cause.
+          <SettingNote live>{closedReason}</SettingNote>
+        ))}
+      <TextField
+        id="set-phone-tls-cert"
+        label={s("phoneTlsCertLabel")}
+        description={s("phoneTlsDesc")}
+        value={settings.remoteAccessTlsCert ?? ""}
+        placeholder="/etc/thinny/cert.pem"
+        mono
+        spellCheck={false}
+        onCommit={(next) => change({ remoteAccessTlsCert: next.trim() })}
+      />
+      <TextField
+        id="set-phone-tls-key"
+        label={s("phoneTlsKeyLabel")}
+        value={settings.remoteAccessTlsKey ?? ""}
+        placeholder="/etc/thinny/key.pem"
+        mono
+        spellCheck={false}
+        onCommit={(next) => change({ remoteAccessTlsKey: next.trim() })}
+      />
       {enabled && !unread && state && (
         <>
-          {state.enabled ? (
-            <SettingNote>{state.secure ? s("phoneLineSecure") : s("phoneLinePlain")}</SettingNote>
-          ) : (
-            <SettingNote live>{closedReason}</SettingNote>
+          {state.enabled && (
+            <SettingRow
+              label={s("phoneAddressLabel")}
+              description={state.addresses.length > 0 ? s("phoneAddressDesc") : s("phoneNoAddress")}
+            >
+              {state.addresses.map((address) => (
+                <code key={address} className="phone-address">
+                  {address}
+                </code>
+              ))}
+            </SettingRow>
           )}
-          <SettingRow
-            label={s("phoneAddressLabel")}
-            description={state.addresses.length > 0 ? s("phoneAddressDesc") : s("phoneNoAddress")}
-          >
-            {state.addresses.map((address) => (
-              <code key={address} className="phone-address">
-                {address}
-              </code>
-            ))}
-          </SettingRow>
-          <TextField
-            id="set-phone-tls-cert"
-            label={s("phoneTlsCertLabel")}
-            description={s("phoneTlsDesc")}
-            value={settings.remoteAccessTlsCert ?? ""}
-            placeholder="/etc/thinny/cert.pem"
-            mono
-            spellCheck={false}
-            onCommit={(next) => change({ remoteAccessTlsCert: next.trim() })}
-          />
-          <TextField
-            id="set-phone-tls-key"
-            label={s("phoneTlsKeyLabel")}
-            value={settings.remoteAccessTlsKey ?? ""}
-            placeholder="/etc/thinny/key.pem"
-            mono
-            spellCheck={false}
-            onCommit={(next) => change({ remoteAccessTlsKey: next.trim() })}
-          />
           <SettingRow label={s("phonePairLabel")} description={s("phonePairDesc")}>
             <button type="button" className="btn btn-sm" onClick={() => void askCode()} disabled={!state.enabled}>
               {s("phonePairButton")}
