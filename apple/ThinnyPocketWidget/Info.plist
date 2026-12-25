@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ThinnyPocketWidget: the Info.plist of the widget extension, for its two destinations
+     (the home screen of the iPhone and the watch). -->
+<!-- Never compiled on this machine: Xcode and the SDKs of iOS and watchOS are not
+     installed (2026-12-25). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Thinny Pocket Widget</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The point that makes this extension a WidgetKit extension. -->
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+	<!-- The group of access of the Keychain, resolved with the team at build time and read
+	     by PocketConfiguration.keychainAccessGroup(). The same word is in the entitlements. -->
+	<key>ThinnyKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)com.thinnytt.pocket.shared</string>
+</dict>
+</plist>

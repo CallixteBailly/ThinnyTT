@@ -20,3 +20,7 @@ macos/ThinnyShell/.build/
 # Coverage and TypeScript build caches
 coverage/
 *.tsbuildinfo
+
+# The Xcode project of the pocket, written by scripts/apple-generate.sh from
+# apple/project.yml, never committed: generate it again with the script
+apple/ThinnyTT.xcodeproj/

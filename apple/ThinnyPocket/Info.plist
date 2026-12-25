@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ThinnyPocket: the Info.plist of the iPhone application. -->
+<!-- Never compiled on this machine: Xcode and the iOS SDK are not installed (2026-12-25). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Thinny Pocket</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The scheme the widget taps open: thinnytt://session/&lt;id&gt; or thinnytt://glance. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.thinnytt.pocket.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>thinnytt</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The group of access of the Keychain, resolved with the team at build time and read
+	     by PocketConfiguration.keychainAccessGroup(). The same word is in the entitlements. -->
+	<key>ThinnyKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)com.thinnytt.pocket.shared</string>
+	<key>UILaunchScreen</key>
+	<dict/>
+</dict>
+</plist>
