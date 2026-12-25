@@ -27,6 +27,8 @@
   <string name="pairing_error_too_many">Trop d\'essais sur ce code. Demandez-en un autre.</string>
   <string name="pairing_error_rejected">Le démon a répondu %1$d</string>
   <string name="glance_error_refused">Le démon n\'accepte plus cette montre. Appairez de nouveau.</string>
+  <string name="error_store_unavailable">Le stockage sécurisé de cette montre est indisponible. Redémarrez la montre, puis refaites l\'appairage.</string>
+  <string name="error_store_write">Le stockage sécurisé de cette montre a refusé l\'écriture. Refaites l\'appairage.</string>
 
   <string name="tile_label">Coup d\'œil ThinnyTT</string>
   <string name="tile_description">L\'état du démon d\'un coup d\'œil</string>

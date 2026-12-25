@@ -51,6 +51,9 @@ class GlanceTileService : Material3TileService() {
     return TileBuilders.Tile.Builder()
       .setResourcesVersion(RESOURCES_VERSION)
       .setTileTimeline(androidx.wear.protolayout.TimelineBuilders.Timeline.fromLayoutElement(layout))
+      // The system draws the tile again once it is stale: its glance is older than a
+      // quarter of an hour. The application asks sooner after each of its own reads.
+      .setFreshnessIntervalMillis(FRESHNESS_INTERVAL_MILLIS)
       .build()
   }
 
@@ -77,5 +80,6 @@ class GlanceTileService : Material3TileService() {
 
   companion object {
     private const val RESOURCES_VERSION = "1"
+    private const val FRESHNESS_INTERVAL_MILLIS = 15 * 60 * 1000L
   }
 }

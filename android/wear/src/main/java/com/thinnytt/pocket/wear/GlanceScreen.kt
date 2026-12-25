@@ -12,6 +12,9 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextButton
+import com.thinnytt.pocket.core.Moments
+import java.time.ZoneId
+import java.util.Locale
 
 /**
  * The glance of the watch, as a list in Compose for Wear OS: the counts, the sessions at
@@ -70,14 +73,14 @@ fun GlanceScreen(state: WearState) {
           text = if (nextRun == null) {
             stringResource(R.string.glance_no_next)
           } else {
-            nextRun.title
+            "${nextRun.title} - ${moment(nextRun.at)}"
           },
           style = MaterialTheme.typography.bodyMedium,
         )
       }
     }
     item {
-      TextButton(onClick = { state.refresh() }) {
+      TextButton(onClick = { state.refresh() }, enabled = !state.busy) {
         Text(
           text = if (state.busy) {
             stringResource(R.string.glance_reading)
@@ -88,4 +91,9 @@ fun GlanceScreen(state: WearState) {
       }
     }
   }
+}
+
+/** The moment of a date in the zone and the language of the watch. Null reads a dash. */
+private fun moment(at: java.time.Instant?): String {
+  return Moments.text(at, ZoneId.systemDefault(), Locale.getDefault()) ?: "-"
 }

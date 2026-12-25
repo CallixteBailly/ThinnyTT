@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,21 +40,21 @@ fun PairingScreen(state: WearState) {
     BasicTextField(
       value = address,
       onValueChange = { value -> address = value },
-      textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+      textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
       modifier = Modifier.fillMaxWidth(),
     )
     Text(text = stringResource(R.string.pairing_code_label), style = MaterialTheme.typography.labelMedium)
     BasicTextField(
       value = code,
       onValueChange = { value -> code = value },
-      textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+      textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
       modifier = Modifier.fillMaxWidth(),
     )
     Text(text = stringResource(R.string.pairing_name_label), style = MaterialTheme.typography.labelMedium)
     BasicTextField(
       value = name,
       onValueChange = { value -> name = value },
-      textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+      textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
       modifier = Modifier.fillMaxWidth(),
     )
     state.pairingError?.let { message ->
@@ -63,6 +62,7 @@ fun PairingScreen(state: WearState) {
     }
     TextButton(
       onClick = { state.pair(address, code, name) },
+      enabled = !state.busy,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Text(

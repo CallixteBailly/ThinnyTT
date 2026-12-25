@@ -27,6 +27,8 @@
   <string name="pairing_error_too_many">Too many attempts on this code. Ask for a new one.</string>
   <string name="pairing_error_rejected">The daemon answered %1$d</string>
   <string name="glance_error_refused">The daemon no longer accepts this watch. Pair again.</string>
+  <string name="error_store_unavailable">The secure store of this watch is unavailable. Restart the watch, then pair again.</string>
+  <string name="error_store_write">The secure store of this watch refused the write. Pair again.</string>
 
   <string name="tile_label">ThinnyTT glance</string>
   <string name="tile_description">The state of the daemon at a glance</string>

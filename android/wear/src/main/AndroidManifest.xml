@@ -33,8 +33,8 @@
       android:name="com.google.android.wearable.standalone"
       android:value="true" />
 
-    <!-- The tile of the glance, on the Material 3 renderer of the tiles. The preview
-         metadata is optional; the system builds one. -->
+    <!-- The tile of the glance, on the Material 3 renderer of the tiles. The preview is
+         the image the picker of the tiles shows. -->
     <service
       android:name=".tile.GlanceTileService"
       android:exported="true"
@@ -45,6 +45,9 @@
       <intent-filter>
         <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
       </intent-filter>
+      <meta-data
+        android:name="androidx.wear.tiles.PREVIEW"
+        android:resource="@drawable/tile_preview" />
     </service>
 
     <!-- The complication of short text with the counts. -->
