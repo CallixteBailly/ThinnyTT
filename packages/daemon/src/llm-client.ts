@@ -44,6 +44,11 @@ export interface LlmChatRequest {
   /** True for a reply the voice reads as it arrives. */
   stream?: boolean;
   onDelta?: ReplyDeltaSink;
+  /**
+   * True asks a provider that reasons before it answers to leave the reasoning out of the budget
+   * of tokens. Only the dialect of OpenAI carries such a field; the others ignore it.
+   */
+  disableThinking?: boolean;
   /** Ends the request when it is told to, as the test of a key does after its timeout. */
   signal?: AbortSignal;
 }
@@ -51,6 +56,8 @@ export interface LlmChatRequest {
 export interface LlmChatResult {
   content: string;
   toolCalls: OpenAiToolCall[];
+  /** Why the provider stopped: "length" when the budget of tokens cut the answer or its tool calls. */
+  finishReason?: string | null;
   /** What the request took, in milliseconds. */
   latencyMs: number;
 }
@@ -422,6 +429,31 @@ export function createLlmClient(spec: LlmClientSpec): LlmProviderClient {
   };
 }
 
+/** What one ask of a provider came back as, told apart by why it says nothing. */
+export type LlmAskOutcome =
+  | { kind: "answered"; text: string }
+  | { kind: "empty" }
+  | { kind: "refused"; status: number; message: string }
+  | { kind: "unreachable"; message: string };
+
+/**
+ * One ask of a provider, without the tools: its answer, or its failure told apart by kind. A
+ * refusal carries the status the provider answered with; a provider that cannot be reached
+ * carries the reason of the network. Nothing here swallows a failure into a null.
+ */
+export async function askProviderOnce(client: LlmProviderClient, request: LlmChatRequest): Promise<LlmAskOutcome> {
+  let reply: LlmChatResult;
+  try {
+    reply = await client.chat(request);
+  } catch (error) {
+    if (error instanceof LlmApiError && error.status !== null) {
+      return { kind: "refused", status: error.status, message: error.message };
+    }
+    return { kind: "unreachable", message: error instanceof Error ? error.message : "unknown error" };
+  }
+  return reply.content.trim() === "" ? { kind: "empty" } : { kind: "answered", text: reply.content };
+}
+
 type Sender = (
   url: string,
   headers: Record<string, string>,
@@ -435,7 +467,7 @@ async function chatOpenAi(
   stream: boolean,
   send: Sender,
   apiKey: string,
-): Promise<{ content: string; toolCalls: OpenAiToolCall[] }> {
+): Promise<Omit<LlmChatResult, "latencyMs">> {
   const url = resolveEndpoint(spec, request.model, stream);
   const body: Record<string, unknown> = {
     model: request.model,
@@ -444,9 +476,16 @@ async function chatOpenAi(
     stream,
   };
   if (request.tools?.length) body.tools = toOpenAiTools(request.tools);
+  if (request.tools?.length) body.tools = toOpenAiTools(request.tools);
+  // The field of Z.ai that switches the reasoning off; no other dialect carries one.
+  if (request.disableThinking) body.thinking = { type: "disabled" };
   const res = await send(url, { authorization: `Bearer ${apiKey}` }, body, request.signal);
   const message = await readOpenAiAssistantMessage(res, stream ? request.onDelta : undefined);
-  return { content: message.content, toolCalls: message.tool_calls ?? [] };
+  return {
+    content: message.content,
+    toolCalls: message.tool_calls ?? [],
+    finishReason: message.finish_reason ?? null,
+  };
 }
 
 async function chatAnthropic(
@@ -454,7 +493,7 @@ async function chatAnthropic(
   stream: boolean,
   send: Sender,
   apiKey: string,
-): Promise<{ content: string; toolCalls: OpenAiToolCall[] }> {
+): Promise<Omit<LlmChatResult, "latencyMs">> {
   const url = resolveProviderEndpoint("anthropic", { stream });
   const body: Record<string, unknown> = {
     model: request.model,
@@ -480,7 +519,7 @@ async function chatGemini(
   stream: boolean,
   send: Sender,
   apiKey: string,
-): Promise<{ content: string; toolCalls: OpenAiToolCall[] }> {
+): Promise<Omit<LlmChatResult, "latencyMs">> {
   const url = resolveEndpoint(spec, request.model, stream);
   const { system, contents } = toGeminiContents(request.messages);
   const body: Record<string, unknown> = {
