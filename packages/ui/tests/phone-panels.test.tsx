@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   DEFAULT_SETTINGS,
   buildSlimeState,
@@ -14,7 +15,8 @@ import {
   type SessionRecord,
   type SessionStatus,
 } from "@thinnytt/shared";
-import { LangProvider, tr } from "../src/i18n";
+import { LangProvider, tr, type UiLang } from "../src/i18n";
+import type { PushState } from "../src/push-client";
 import type { UiSession } from "../src/api";
 import { describeNextRun } from "../src/scheduleLabels";
 import type { PhoneAssistantProps } from "../src/components/phone/PhoneAssistant";
@@ -174,6 +176,25 @@ function click(container: HTMLElement, selector: string): void {
 async function tap(container: HTMLElement, selector: string): Promise<void> {
   click(container, selector);
   await new Promise((resolve) => setTimeout(resolve, 30));
+}
+
+/** Waits until the selector is in the panel, for the state that travels through the fetch stub. */
+async function waitForIn(container: HTMLElement, selector: string, timeoutMs = 1500): Promise<Element | null> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = container.querySelector(selector);
+    if (found) return found;
+    if (Date.now() > deadline) return null;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** Waits until the panel shows the text, for the sentence an async read or call decides. */
+async function waitForText(container: HTMLElement, text: string, timeoutMs = 1500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!container.textContent?.includes(text) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 /**
@@ -590,6 +611,139 @@ describe("the settings page of the phone", () => {
         expect(container.querySelector(".phone-more-entry")).toBeNull();
       },
     );
+  });
+});
+
+describe("the row Notifications of the phone settings", () => {
+  const column = createElement("p", { className: "probe-settings" }, "THE-COLUMN");
+
+  /** The row drawn for one state, in one language, from the outside of a browser. */
+  const drawn = (state: PushState, lang: UiLang): string =>
+    renderToStaticMarkup(createElement(LangProvider, { lang }, createElement(PhoneSettings, { push: state }, column)))
+      .replaceAll("&#x27;", "'");
+
+  test("each state has its sentence, in French and in English", () => {
+    const sentences: Array<[PushState, string, string]> = [
+      ["unsupported", "ne peut pas recevoir de notifications push", "cannot receive push notifications"],
+      ["insecure", "L'adresse doit commencer par https:", "The address must start with https:"],
+      ["denied", "réautorise-les", "allow them again"],
+      ["off", "sont éteintes sur ce Mac", "are off on this Mac"],
+      ["off_for_the_phone", "pas encore abonné", "not subscribed"],
+      ["on", "reçoit les notifications", "receives the notifications"],
+    ];
+    for (const [state, fr, en] of sentences) {
+      expect(drawn(state, "fr")).toContain(fr);
+      expect(drawn(state, "en")).toContain(en);
+    }
+  });
+
+  test("a page that is not secure offers nothing, and names https alone", async () => {
+    await withPanel(createElement(PhoneSettings, { push: "insecure" }, column), (container) => {
+      expect(container.querySelector(".phone-push-row")).not.toBeNull();
+      expect(container.querySelector(".phone-push-row button")).toBeNull();
+    });
+  });
+
+  test("a phone that is not subscribed is offered the one action, and it calls the handler it was given", async () => {
+    let turnedOn = 0;
+    let turnedOff = 0;
+    await withPanel(
+      createElement(PhoneSettings, { push: "off_for_the_phone", onPushTurnOn: () => (turnedOn += 1) }, column),
+      async (container) => {
+        const button = container.querySelector(".phone-push-row button");
+        expect(button!.textContent).toBe(tr("fr", "pushTurnOn"));
+        await tap(container, ".phone-push-row button");
+        expect(turnedOn).toBe(1);
+        expect(turnedOff).toBe(0);
+      },
+    );
+    await withPanel(
+      createElement(PhoneSettings, { push: "on", onPushTurnOff: () => (turnedOff += 1) }, column),
+      async (container) => {
+        expect(container.querySelector(".phone-push-row button")!.textContent).toBe(tr("fr", "pushTurnOff"));
+        await tap(container, ".phone-push-row button");
+        expect(turnedOff).toBe(1);
+        expect(turnedOn).toBe(1);
+      },
+    );
+  });
+
+  test("a phone that cannot be served (the daemon did not answer) says so and keeps no button", async () => {
+    await withPanel(
+      createElement(PhoneSettings, { push: "on", pushUnread: true }, column),
+      (container) => {
+        expect(container.textContent).toContain(tr("fr", "pushUnread"));
+        expect(container.querySelector(".phone-push-row button")).toBeNull();
+      },
+    );
+  });
+
+  test("a browser that could not subscribe is named, in French and in English, and offers nothing", () => {
+    const drawnRefused = (lang: UiLang): string =>
+      renderToStaticMarkup(
+        createElement(LangProvider, { lang }, createElement(PhoneSettings, { push: "off_for_the_phone", pushBrowserRefused: true }, column)),
+      ).replaceAll("&#x27;", "'");
+    const fr = drawnRefused("fr");
+    expect(fr).toContain("Ce navigateur n'a pas pu s'abonner. Essaie hors navigation privée.");
+    expect(fr).not.toContain(tr("fr", "pushTurnOn"));
+    const en = drawnRefused("en");
+    expect(en).toContain("This browser could not subscribe. Try outside private browsing.");
+    expect(en).not.toContain(tr("en", "pushTurnOn"));
+  });
+
+  test("a refusal of the browser after the tap names the browser, not a silence of the daemon", async () => {
+    // The page of a private window: a secure context, an API of push that exists, and a browser
+    // that refuses the subscription once the permission was granted. The row reads the phone
+    // itself (a paired token), the tap runs the real client, and the sentence names the browser.
+    const winAny = win as unknown as Record<string, unknown>;
+    const savedFetch = globalAny.fetch;
+    const savedNotification = globalAny.Notification;
+    Object.defineProperty(win, "isSecureContext", { value: true, configurable: true });
+    winAny.PushManager = class {};
+    winAny.Notification = {
+      permission: "default",
+      requestPermission: async () => {
+        throw new Error("the Push API is not available in a private window");
+      },
+    };
+    globalAny.Notification = winAny.Notification;
+    Object.defineProperty(win.navigator, "serviceWorker", {
+      value: { ready: Promise.resolve(null), getRegistration: async () => null },
+      configurable: true,
+    });
+    const askedUrls: string[] = [];
+    globalAny.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      askedUrls.push(url);
+      const body = url.endsWith("/api/push/public-key")
+        ? JSON.stringify({ publicKey: "B-public-key-of-the-test" })
+        : JSON.stringify({});
+      return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    win.localStorage.setItem("thinnytt_device_token", "tdv_browser-refused");
+    try {
+      await withPanel(createElement(PhoneSettings, null, column), async (container) => {
+        // The row read the phone itself: not subscribed, and the one action is offered.
+        const button = await waitForIn(container, ".phone-push-row button");
+        expect(button!.textContent).toBe(tr("fr", "pushTurnOn"));
+        await tap(container, ".phone-push-row button");
+        await waitForText(container, "Ce navigateur n'a pas pu s'abonner");
+        expect(container.querySelector(".phone-push-row button")).toBeNull();
+        expect(container.textContent).not.toContain(tr("fr", "pushUnread"));
+        // The browser failed before anything reached the route: the daemon was asked for the key
+        // alone, never for the subscription.
+        expect(askedUrls.some((url) => url.endsWith("/api/push/subscribe"))).toBe(false);
+      });
+    } finally {
+      globalAny.fetch = savedFetch as typeof fetch;
+      if (savedNotification === undefined) delete globalAny.Notification;
+      else globalAny.Notification = savedNotification;
+      win.localStorage.removeItem("thinnytt_device_token");
+      delete winAny.PushManager;
+      delete winAny.Notification;
+      delete (win.navigator as unknown as Record<string, unknown>).serviceWorker;
+      delete winAny.isSecureContext;
+    }
   });
 });
 

@@ -29,6 +29,7 @@ import {
   type MemoryStage,
   type ProjectBranches,
   type ProjectRecord,
+  type PushSubscriptionView,
   type ResolvedLanguage,
   type ServerEvent,
   type SpecialistsOverview,
@@ -80,8 +81,18 @@ import { listSkills, resolveSkillsFolder } from "./skills";
 import { resolveSkillBaseDir } from "./skill-base";
 import { isSubagentExportTool } from "./subagents";
 import { toolModels } from "./specialist-design";
-import { RemoteAccess } from "./remote-access";
+import { RemoteAccess, DEVICE_HEADER } from "./remote-access";
+import {
+  PushNotifier,
+  createVapidKeyStore,
+  memoryVapidKeyStore,
+  pushPayloadBytes,
+  type PushFetcher,
+  type PushTestPayload,
+  type VapidKeyStore,
+} from "./push-notifier";
 import { ProjectServers, ProjectServerError } from "./project-servers";
+import type { VapidKeys } from "./web-push";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
 import type { Fetcher } from "./telegram";
 import { synthesizeSpeech, transcribeAudio } from "./voice";
@@ -112,6 +123,12 @@ export interface DaemonServerOptions {
   secrets?: SecretStore;
   /** Keeps one key per BYOK provider. The daemon entry gives the Keychain of the machine. */
   byokKeys?: ByokKeyStore;
+  /** Keeps the pair of VAPID keys of the push messages. Memory only when omitted. */
+  pushKeys?: VapidKeyStore;
+  /** Stand-in for `fetch` used by the push sends in tests. */
+  pushFetch?: PushFetcher;
+  /** Stand-in for the DNS the push guard resolves a host with. The real one when omitted. */
+  pushDnsLookup?: HostLookup;
   /** Keeps the secrets of the connectors (Telegram, Outlook). Memory only when omitted. */
   connectorStores?: ConnectorStores;
   /** Stand-in for `fetch` used by the connectors in tests. */
@@ -205,6 +222,62 @@ async function parseJsonBody(req: Request): Promise<Record<string, unknown>> {
   if (!raw.trim()) return {};
   const parsed = JSON.parse(raw);
   return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+}
+
+/** The longest body a subscription may come in: one endpoint and two keys, nothing more. */
+const PUSH_SUBSCRIBE_BODY_MAX = 4096;
+/** The longest endpoint a subscription may carry: a push service URL stays far below this. */
+const PUSH_ENDPOINT_MAX = 2048;
+
+/**
+ * The two keys of a subscription as the browser gave them: base64url alone, and once decoded the
+ * lengths the message format fixes (RFC 8291: p256dh is an uncompressed P-256 point, 65 bytes;
+ * auth is 16 bytes). Answers the decoded check with a reason when a key does not fit.
+ */
+function readSubscriptionKeys(raw: unknown): { p256dh?: string; auth?: string; error?: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: "The keys of the subscription are missing" };
+  }
+  const keys = raw as Record<string, unknown>;
+  const decode = (value: unknown, bytes: number, label: string, startsWith?: number): string | null => {
+    if (typeof value !== "string" || value.length === 0 || value.length > 200 || !/^[A-Za-z0-9_-]+={0,2}$/.test(value)) {
+      return null;
+    }
+    const decoded = new Uint8Array(Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
+    if (decoded.length !== bytes) return null;
+    if (startsWith !== undefined && decoded[0] !== startsWith) return null;
+    return value;
+  };
+  const p256dh = decode(keys.p256dh, 65, "p256dh", 0x04);
+  if (!p256dh) return { error: "The p256dh key of the subscription must be base64url and decode to 65 bytes starting with 0x04" };
+  const auth = decode(keys.auth, 16, "auth");
+  if (!auth) return { error: "The auth secret of the subscription must be base64url and decode to 16 bytes" };
+  return { p256dh, auth };
+}
+
+/**
+ * A subscription as the Mac reads it: the keys of the browser stay in the daemon, the endpoint is
+ * cut at its host, and the name of the phone comes with it.
+ */
+function pushSubscriptionViews(db: ThinnyDatabase): PushSubscriptionView[] {
+  const names = new Map(db.listRemoteDevices().map((device) => [device.id, device.name]));
+  return db.listPushSubscriptions().map((row) => {
+    let endpointHost = "";
+    try {
+      endpointHost = new URL(row.endpoint).host.toLowerCase();
+    } catch {
+      // A subscription is written only after its endpoint parsed; an old line that did not shows without a host.
+    }
+    return {
+      id: row.id,
+      deviceId: row.device_id,
+      device: names.get(row.device_id) ?? "",
+      endpointHost,
+      createdAt: row.created_at,
+      lastSuccessAt: row.last_success_at,
+      lastFailureAt: row.last_failure_at,
+    };
+  });
 }
 
 /** The answer of a write on the branches: the branches when it went, its code and reason when it did not. */
@@ -379,6 +452,38 @@ export async function createDaemonServer(
   // The keys BYOK follow the same rule as the key of the assistant: a server created without a
   // store keeps them in memory and never reads the Keychain of the machine.
   const byokKeys: ByokKeyStore = options.byokKeys ?? new MemoryByokKeyStore();
+  // The keys of the push messages follow the same rule: a server of test keeps its pair with the
+  // process, and the daemon of the owner is handed the Keychain from its entry.
+  const push = new PushNotifier({
+    keys: options.pushKeys ?? memoryVapidKeyStore(),
+    fetchFn: options.pushFetch,
+    dnsLookup: options.pushDnsLookup,
+    subscriptions: {
+      forget: (id) => {
+        orchestrator.db.forgetPushSubscription(id);
+      },
+      mark: (id, success, at) => {
+        orchestrator.db.markPushSubscription(id, success, at);
+      },
+    },
+  });
+  // The three events the daemon raises itself (a turn that ended, an approval that waits, a task
+  // whose run failed) reach the notifier here. The orchestrator has already held back the events
+  // that must not leave (setting off, no subscription, one a minute at the most): what is left is
+  // sealed once and delivered to every subscription alive. The sends are never awaited by the
+  // event that raised them, and `deliver` answers every failure of its own.
+  orchestrator.pushSender = (payload) => {
+    const rows = orchestrator.db.listPushSubscriptions();
+    if (rows.length === 0) return;
+    const sealed = pushPayloadBytes(payload);
+    for (const row of rows) {
+      void push
+        .deliver({ id: row.id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth }, sealed)
+        .catch((err) => {
+          console.error(`[push] the send failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+    }
+  };
   // The daemon gives its assistant its memory. An assistant handed over is taken as it is.
   const assistant =
     options.assistant ?? new AssistantSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
@@ -527,7 +632,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers, push);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -550,6 +655,9 @@ export async function createDaemonServer(
   try {
     server = listen();
   } catch (error) {
+    // The port could not be taken: an orchestrator handed in from outside must not keep a sender
+    // pointed at a server that never came up.
+    orchestrator.pushSender = null;
     if (ownedOrchestrator) await orchestrator.shutdown();
     throw error;
   }
@@ -981,6 +1089,7 @@ async function handleApiRequest(
   remote: RemoteAccess,
   tts: TtsEngine,
   projectServers: ProjectServers,
+  push: PushNotifier,
 ): Promise<Response> {
   // Keys BYOK: one per provider, in the Keychain of the machine. The daemon says which are there,
   // never what they are, and answers a test with the verdict of the provider alone.
@@ -2615,6 +2724,115 @@ async function handleApiRequest(
     return jsonResponse(req, { remote: remote.overview() });
   }
 
+  // The push messages. The key of VAPID goes to a paired phone or to the Mac. A phone keeps,
+  // drops and reads its own subscriptions; the list, the removal and the test stay on the Mac:
+  // the second ear refuses them to a phone before they reach here.
+  if (pathname === "/api/push/public-key" && method === "GET") {
+    const on = orchestrator.db.getSettings().pushNotificationsEnabled === true;
+    let keys: VapidKeys | null = null;
+    if (on) {
+      try {
+        keys = await push.ensureKeys(true);
+      } catch {
+        // The send answers the same word when the store refuses it: the console must not read a
+        // dead store as "push is off".
+        return jsonResponse(req, { error: "keys_unreadable" }, 503);
+      }
+    }
+    return jsonResponse(req, { publicKey: keys?.publicKey ?? null });
+  }
+
+  if (pathname === "/api/push/subscribe" && (method === "POST" || method === "DELETE" || method === "GET")) {
+    // Only the second ear writes the header of a device, with the id of the phone it
+    // authenticated. A call from the Mac carries none: subscribing is a phone's business.
+    const deviceId = req.headers.get(DEVICE_HEADER) ?? "";
+    if (!deviceId) return jsonResponse(req, { error: "A subscription belongs to a paired phone" }, 403);
+    const device = orchestrator.db.findRemoteDeviceById(deviceId);
+    if (!device || device.revokedAt) return jsonResponse(req, { error: "Unknown device" }, 403);
+    // A phone asks whether the daemon still holds a subscription for it: after the setting went
+    // off and on on the Mac (or a removal from it), the browser of the phone may hold one the
+    // daemon forgot, and the phone must be able to see that before it says "on".
+    if (method === "GET") {
+      const subscribed = orchestrator.db.listPushSubscriptionsOfDevice(deviceId).length > 0;
+      return jsonResponse(req, { subscribed });
+    }
+    if (method === "POST") {
+      if (orchestrator.db.getSettings().pushNotificationsEnabled !== true) {
+        return jsonResponse(req, { error: "Push notifications are off" }, 409);
+      }
+      // The size is refused before the body is read, when the caller says it: a body of ten
+      // megabytes is refused without being held.
+      const declared = Number(req.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declared) && declared > PUSH_SUBSCRIBE_BODY_MAX) {
+        return jsonResponse(req, { error: "Body too long" }, 400);
+      }
+      const raw = await req.text();
+      if (raw.length > PUSH_SUBSCRIBE_BODY_MAX) return jsonResponse(req, { error: "Body too long" }, 400);
+      let parsed: Record<string, unknown> = {};
+      try {
+        const body: unknown = JSON.parse(raw);
+        if (body && typeof body === "object" && !Array.isArray(body)) parsed = body as Record<string, unknown>;
+      } catch {
+        return jsonResponse(req, { error: "Invalid body" }, 400);
+      }
+      const endpoint = typeof parsed.endpoint === "string" ? parsed.endpoint.trim() : "";
+      if (endpoint.length === 0) return jsonResponse(req, { error: "The subscription carries no endpoint" }, 400);
+      if (endpoint.length > PUSH_ENDPOINT_MAX) return jsonResponse(req, { error: "The endpoint is too long" }, 400);
+      try {
+        const url = new URL(endpoint);
+        if (url.protocol !== "https:") {
+          return jsonResponse(req, { error: "The endpoint of a subscription must use https:" }, 400);
+        }
+      } catch {
+        return jsonResponse(req, { error: "The endpoint is not a valid URL" }, 400);
+      }
+      const keys = readSubscriptionKeys(parsed.keys);
+      if (keys.error) return jsonResponse(req, { error: keys.error }, 400);
+      const row = orchestrator.db.keepPushSubscription({
+        deviceId,
+        endpoint,
+        p256dh: keys.p256dh!,
+        auth: keys.auth!,
+        createdAt: new Date().toISOString(),
+      });
+      return jsonResponse(req, { ok: true, id: row.id });
+    }
+    const removed = orchestrator.db.forgetPushSubscriptionsOfDevice(deviceId);
+    return jsonResponse(req, { ok: true, removed });
+  }
+
+  if (pathname === "/api/push/subscriptions" && method === "GET") {
+    return jsonResponse(req, { subscriptions: pushSubscriptionViews(orchestrator.db) });
+  }
+  const pushSubscriptionMatch = pathname.match(/^\/api\/push\/subscriptions\/([^/]+)$/);
+  if (pushSubscriptionMatch && method === "DELETE") {
+    const forgotten = orchestrator.db.forgetPushSubscription(decodeURIComponent(pushSubscriptionMatch[1]!));
+    if (!forgotten) return jsonResponse(req, { error: "Unknown subscription" }, 404);
+    return jsonResponse(req, { ok: true });
+  }
+
+  if (pathname === "/api/push/test" && method === "POST") {
+    const body = await parseJsonBody(req);
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (id.length === 0) return jsonResponse(req, { error: "The test needs the id of a subscription" }, 400);
+    const row = orchestrator.db.listPushSubscriptions().find((sub) => sub.id === id);
+    if (!row) return jsonResponse(req, { error: "Unknown subscription" }, 404);
+    const payload: PushTestPayload = {
+      type: "test",
+      title: "ThinnyTT",
+      state: "completed",
+      at: new Date().toISOString(),
+    };
+    const sealed = pushPayloadBytes(payload);
+    // The outcome carries the word and, when the send did not go, the reason (and the status the
+    // service answered): the console can show what happened without reading the log.
+    const outcome = await push.deliver(
+      { id: row.id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
+      sealed,
+    );
+    return jsonResponse(req, outcome);
+  }
+
   // Settings
   if (method === "GET" && pathname === "/api/settings") {
     return jsonResponse(req, { settings: orchestrator.db.getSettings() });
@@ -2654,6 +2872,11 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "Both files of the certificate are needed, or neither" }, 400);
     }
     const updated = orchestrator.updateSettings(body);
+    // Push off forgets every subscription at once: nothing is sent and nothing is kept while it
+    // is off, and the phones learn it when they ask again.
+    if (body.pushNotificationsEnabled === false) {
+      orchestrator.db.forgetAllPushSubscriptions();
+    }
     if (body.voiceMode !== undefined || body.ttsVoice !== undefined) {
       void tts.prewarm();
     }

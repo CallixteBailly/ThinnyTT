@@ -131,6 +131,11 @@ export interface ScheduleRunnerHost {
   unattendedAgents(): readonly string[];
   /** Starts the run: a new session, or an order sent to the reused session. */
   deliver(schedule: ScheduleRecord): Promise<ScheduleDelivery>;
+  /**
+   * A run that ended in error has just been recorded. The host may tell it (a push): called
+   * after the run is in the base, never awaited, and the host holds its own failures.
+   */
+  onScheduleFailed?(schedule: ScheduleRecord, run: ScheduleRun): void;
   /** A periodic check that failed. It is reported, never thrown: it runs on a timer. */
   onError?(error: unknown): void;
   /**
@@ -484,6 +489,10 @@ export class ScheduleRunner {
     this.host.db.upsertSchedule(updated);
     this.host.emit({ type: "schedule.updated", payload: this.presented(updated) });
     this.host.onRun?.(schedule, run);
+    // The run is recorded: only now may the failure be told outside (and it never holds the tick).
+    if (run.status === "failed") {
+      this.host.onScheduleFailed?.(schedule, run);
+    }
     return run;
   }
 }

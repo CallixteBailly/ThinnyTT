@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { networkInterfaces } from "node:os";
 import { ConnectorError } from "../src/connector-error";
 import { isPrivateOrReservedAddress } from "../src/net-guard";
 import { assertPublicHostName, clearPublicHostCache } from "../src/public-host";
@@ -59,18 +60,18 @@ describe("the host of an address the daemon is about to call", () => {
         { address, family: address.includes(":") ? 6 : 4 },
       ]);
       expect(await refusal(() => assertPublicHostName("connect.example.org", "OpenConnector", dns.lookup))).toBe(
-        "The host of OpenConnector resolved to a private or reserved address",
+        "The host of OpenConnector resolved to a private, reserved or local address",
       );
     }
   });
 
   test("is refused when the name does not resolve, or resolves to nothing", async () => {
     const failed = resolver(new Error("ENOTFOUND"));
-    expect(await refusal(() => assertPublicHostName("nothing.example", "n8n", failed.lookup))).toBe(
+    expect(await refusal(() => assertPublicHostName("nothing.example.net", "n8n", failed.lookup))).toBe(
       "The host of n8n did not resolve",
     );
     const empty = resolver([]);
-    expect(await refusal(() => assertPublicHostName("void.example", "n8n", empty.lookup))).toBe(
+    expect(await refusal(() => assertPublicHostName("void.example.net", "n8n", empty.lookup))).toBe(
       "The host of n8n resolved to no address",
     );
   });
@@ -78,17 +79,77 @@ describe("the host of an address the daemon is about to call", () => {
   test("is resolved once a minute per name, by any service that asks", async () => {
     let clock = 1_000_000;
     const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
-    await assertPublicHostName("a.example", "n8n", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "n8n", dns.lookup, () => clock);
     clock += 59_000;
-    await assertPublicHostName("a.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(1);
     // The minute over, the name is resolved again.
     clock += 2_000;
-    await assertPublicHostName("a.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("a.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(2);
     // Another name is another question.
-    await assertPublicHostName("b.example", "OpenConnector", dns.lookup, () => clock);
+    await assertPublicHostName("b.example.net", "OpenConnector", dns.lookup, () => clock);
     expect(dns.asked()).toBe(3);
+  });
+
+  test("is refused when the name is one of the local network, before any name server", async () => {
+    for (const name of [
+      "localhost",
+      "localhost.",
+      "printer.local",
+      "nas.internal",
+      "router.home",
+      "box.lan",
+      "what.localhost",
+      "demo.test",
+      "nope.invalid",
+      "book.example",
+      "hidden.onion",
+    ]) {
+      const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
+      expect(await refusal(() => assertPublicHostName(name, "the push service", dns.lookup))).toBe(
+        "The host of the push service is a name of the local machine or of its network",
+      );
+      expect(dns.asked()).toBe(0);
+    }
+  });
+
+  test("is refused when the name carries no dot: a single word resolves inside the network", async () => {
+    const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
+    expect(await refusal(() => assertPublicHostName("nas", "the push service", dns.lookup))).toBe(
+      "The host of the push service is a name of the local machine or of its network",
+    );
+    expect(dns.asked()).toBe(0);
+  });
+
+  test("is refused when the name resolves to one of the addresses of this machine", async () => {
+    // The address of this machine itself is taken as it is: a test cannot write it in advance.
+    const own = [...new Set(Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((nic) => nic.address)))]
+      .map((address) => address.toLowerCase().split("%")[0] ?? address)
+      .filter((address) => address.includes("."));
+    expect(own.length).toBeGreaterThan(0);
+    for (const address of own) {
+      const dns = resolver([{ address, family: 4 }]);
+      expect(await refusal(() => assertPublicHostName("self.example.org", "the push service", dns.lookup))).toBe(
+        "The host of the push service resolved to a private, reserved or local address",
+      );
+    }
+  });
+
+  test("is refused as a literal private or reserved address, before any name server", async () => {
+    for (const host of ["127.0.0.1", "10.0.0.5", "192.168.1.2", "169.254.169.254", "203.0.113.5"]) {
+      const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
+      expect(await refusal(() => assertPublicHostName(host, "the push service", dns.lookup))).toBe(
+        "The host of the push service is a private, reserved or local address",
+      );
+      expect(dns.asked()).toBe(0);
+    }
+  });
+
+  test("passes a literal public address, without asking a name server", async () => {
+    const dns = resolver([{ address: "93.184.216.34", family: 4 }]);
+    await assertPublicHostName("8.8.8.8", "the push service", dns.lookup);
+    expect(dns.asked()).toBe(0);
   });
 });
 
@@ -171,6 +232,9 @@ describe("the addresses refused as private or reserved", () => {
       "ffff::1",
       "2001:db8::1",
       "2001:db8:ffff::1",
+      // Teredo (2001::/32) tunnels an IPv4 address inside, like 6to4 does: refused whole.
+      "2001:0000::1",
+      "2001:0:9d38:6ab4:3088:ad76:3f57:fefe",
       "100::1",
       "not-an-address",
     ]) {

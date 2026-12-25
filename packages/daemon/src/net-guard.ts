@@ -104,9 +104,11 @@ function isPrivateOrReservedIpv6(ip: string): boolean {
   if ((g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0 || (g0 & 0xff00) === 0xff00) {
     return true;
   }
-  // Discard only (100::/64) and documentation (2001:db8::/32).
+  // Discard only (100::/64), documentation (2001:db8::/32), and Teredo (2001::/32), which tunnels
+  // an IPv4 address inside like 6to4 does.
   if (g0 === 0x0100 && zeros(1, 7)) return true;
   if (g0 === 0x2001 && g1 === 0x0db8) return true;
+  if (g0 === 0x2001 && g1 === 0x0000) return true;
   return false;
 }
 

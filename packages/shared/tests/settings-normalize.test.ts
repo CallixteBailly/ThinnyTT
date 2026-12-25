@@ -77,9 +77,18 @@ describe("normalizeSettings", () => {
       monthlyBudgetUsd: "abc",
       taskCheckInUsd: "abc",
       subagentContextMode: 6,
+      pushNotificationsEnabled: "z",
     };
     const settings = normalizeSettings(wrong);
     expect(settings).toEqual(DEFAULT_SETTINGS);
+  });
+
+  test("push notifications answer off unless the owner switched them on", () => {
+    // Off by default: no key is made and no subscription is kept while the setting is off.
+    expect(normalizeSettings({}).pushNotificationsEnabled).toBe(false);
+    expect(normalizeSettings({ pushNotificationsEnabled: true }).pushNotificationsEnabled).toBe(true);
+    expect(normalizeSettings({ pushNotificationsEnabled: false }).pushNotificationsEnabled).toBe(false);
+    expect(normalizeSettings({ pushNotificationsEnabled: 1 }).pushNotificationsEnabled).toBe(false);
   });
 
   test("the two specialists switches answer on unless the owner set them to true", () => {

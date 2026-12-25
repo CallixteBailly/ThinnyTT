@@ -95,6 +95,8 @@ export function normalizeSettings(raw: unknown): ThinnySettings {
     remoteAccessPort: normalizePortSetting(input.remoteAccessPort, fallback.remoteAccessPort),
     remoteAccessTlsCert: normalizeFilePathSetting(input.remoteAccessTlsCert),
     remoteAccessTlsKey: normalizeFilePathSetting(input.remoteAccessTlsKey),
+    // Push is off until the owner turns it on: no key made, no subscription kept, nothing sent.
+    pushNotificationsEnabled: input.pushNotificationsEnabled === true,
     voiceHotkey: keep(input.voiceHotkey, fallback.voiceHotkey),
     slimeVisible: keep(input.slimeVisible, fallback.slimeVisible),
     avatar: normalizeAvatarId(input.avatar),
@@ -248,6 +250,7 @@ const SETTING_KINDS: Readonly<Record<string, "boolean" | "number" | "string" | "
   remoteAccessPort: "number",
   remoteAccessTlsCert: "string",
   remoteAccessTlsKey: "string",
+  pushNotificationsEnabled: "boolean",
   voiceHotkey: "string",
   slimeVisible: "boolean",
   avatar: "string",

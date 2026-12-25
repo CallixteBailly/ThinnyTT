@@ -1418,6 +1418,17 @@ export class ThinnyDatabase {
         revoked_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL REFERENCES remote_devices(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_success_at TEXT,
+        last_failure_at TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS tts_voices (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -4269,6 +4280,14 @@ export class ThinnyDatabase {
     return row ? mapRemoteDevice(row) : null;
   }
 
+  /** One phone by its id, or null: the first ear reads a phone again before it trusts the header of a device. */
+  public findRemoteDeviceById(id: string): RemoteDevice | null {
+    const row = this.db
+      .query<RemoteDeviceRow, [string]>("SELECT id, name, created_at, last_seen_at, revoked_at FROM remote_devices WHERE id = ?")
+      .get(id);
+    return row ? mapRemoteDevice(row) : null;
+  }
+
   /** The linked phones: those still accepted first, the latest linked first. */
   public listRemoteDevices(): RemoteDevice[] {
     return this.db
@@ -4285,8 +4304,82 @@ export class ThinnyDatabase {
 
   /** Revokes a phone. Answers true when it was still accepted: a phone revoked twice changes nothing. */
   public revokeRemoteDevice(id: string, at: string): boolean {
-    const result = this.db.query("UPDATE remote_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(at, id);
+    const result = this.db.transaction(() => {
+      const changed = this.db.query("UPDATE remote_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(at, id);
+      // A phone cut out cannot receive a push any more: its subscriptions leave with it.
+      this.db.query("DELETE FROM push_subscriptions WHERE device_id = ?").run(id);
+      return changed.changes > 0;
+    })();
+    return result;
+  }
+
+  /**
+   * Keeps the push subscription of a phone, under its endpoint: the same endpoint written again
+   * from the same phone replaces the old line, with its dates of success and failure. Answers the
+   * row as the base holds it.
+   */
+  public keepPushSubscription(input: { deviceId: string; endpoint: string; p256dh: string; auth: string; createdAt: string }): PushSubscriptionRow {
+    const id = crypto.randomUUID();
+    this.db
+      .query(
+        `INSERT INTO push_subscriptions (id, device_id, endpoint, p256dh, auth, created_at, last_success_at, last_failure_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
+         ON CONFLICT(endpoint) DO UPDATE SET
+           device_id = excluded.device_id,
+           p256dh = excluded.p256dh,
+           auth = excluded.auth,
+           created_at = excluded.created_at,
+           last_success_at = NULL,
+           last_failure_at = NULL`,
+      )
+      .run(id, input.deviceId, input.endpoint, input.p256dh, input.auth, input.createdAt);
+    const row = this.db.query<PushSubscriptionRow, [string]>("SELECT * FROM push_subscriptions WHERE id = ?").get(id);
+    if (!row) {
+      // The write hit an endpoint that another write replaced in the same instant: read the
+      // winner back, it is the subscription of the phone from now on.
+      const winner = this.db
+        .query<PushSubscriptionRow, [string, string]>("SELECT * FROM push_subscriptions WHERE device_id = ? AND endpoint = ?")
+        .get(input.deviceId, input.endpoint);
+      if (!winner) throw new Error("the push subscription could not be kept");
+      return winner;
+    }
+    return row;
+  }
+
+  /** Every push subscription, the oldest first. The keys stay in the daemon. */
+  public listPushSubscriptions(): PushSubscriptionRow[] {
+    return this.db
+      .query<PushSubscriptionRow, []>("SELECT * FROM push_subscriptions ORDER BY created_at ASC")
+      .all();
+  }
+
+  /** The subscriptions of one phone. */
+  public listPushSubscriptionsOfDevice(deviceId: string): PushSubscriptionRow[] {
+    return this.db
+      .query<PushSubscriptionRow, [string]>("SELECT * FROM push_subscriptions WHERE device_id = ? ORDER BY created_at ASC")
+      .all(deviceId);
+  }
+
+  /** Notes when a subscription last answered: a success or a failure, with the date of the send. */
+  public markPushSubscription(id: string, success: boolean, at: string): boolean {
+    const column = success ? "last_success_at" : "last_failure_at";
+    const result = this.db.query(`UPDATE push_subscriptions SET ${column} = ? WHERE id = ?`).run(at, id);
     return result.changes > 0;
+  }
+
+  /** Forgets one subscription. Answers false when there was none. */
+  public forgetPushSubscription(id: string): boolean {
+    return this.db.query("DELETE FROM push_subscriptions WHERE id = ?").run(id).changes > 0;
+  }
+
+  /** Forgets every subscription of a phone: it asked for it, or it lost its browser key. */
+  public forgetPushSubscriptionsOfDevice(deviceId: string): number {
+    return this.db.query("DELETE FROM push_subscriptions WHERE device_id = ?").run(deviceId).changes;
+  }
+
+  /** Forgets every subscription, whoever holds it: the owner turned push off. */
+  public forgetAllPushSubscriptions(): number {
+    return this.db.query("DELETE FROM push_subscriptions").run().changes;
   }
 
   /** The voices created from a description, the newest first. */
@@ -4324,6 +4417,18 @@ interface RemoteDeviceRow {
   created_at: string;
   last_seen_at: string | null;
   revoked_at: string | null;
+}
+
+/** A push subscription as the base holds it: the keys of the browser stay inside the daemon. */
+export interface PushSubscriptionRow {
+  id: string;
+  device_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+  last_success_at: string | null;
+  last_failure_at: string | null;
 }
 
 function mapRemoteDevice(row: RemoteDeviceRow): RemoteDevice {

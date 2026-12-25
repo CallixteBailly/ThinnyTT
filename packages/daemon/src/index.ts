@@ -5,6 +5,7 @@ import type { RemoteAccessPayload } from "@thinnytt/shared";
 import { createDaemonServer } from "./server";
 import { runComputerUseMcpServer } from "./computer-use-mcp";
 import { createByokKeyStore } from "./byok";
+import { createVapidKeyStore } from "./push-notifier";
 import { createSecretStore, KEYCHAIN_SERVICE } from "./secrets";
 
 export { ThinnyDatabase } from "./db";
@@ -54,6 +55,8 @@ if (import.meta.main) {
     const handle = await createDaemonServer({
       secrets: createSecretStore(),
       byokKeys: createByokKeyStore((account) => createSecretStore(process.env, KEYCHAIN_SERVICE, account)),
+      // The pair of VAPID keys of the push messages lives in the Keychain like the other secrets.
+      pushKeys: createVapidKeyStore(),
       connectorStores: {
         telegram: createSecretStore(process.env, "thinnytt.telegram", "bot"),
         outlookClient: createSecretStore(process.env, "thinnytt.outlook", "client"),

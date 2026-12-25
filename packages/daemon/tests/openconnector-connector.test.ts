@@ -315,10 +315,10 @@ describe("the OpenConnector connector", () => {
       connected: false,
       origin: "https://tunnel.example.org",
       serviceCount: bundledServiceCount(),
-      lastError: "The host of OpenConnector resolved to a private or reserved address",
+      lastError: "The host of OpenConnector resolved to a private, reserved or local address",
     });
     const result = await failure(() => connector(api, { origin: ORIGIN, dns: privateDns }).listServices());
-    expect(result.message).toBe("The host of OpenConnector resolved to a private or reserved address");
+    expect(result.message).toBe("The host of OpenConnector resolved to a private, reserved or local address");
     expect(result.code).toBeNull();
     expect(api.calls).toHaveLength(0);
   });

@@ -30,6 +30,11 @@ export { withoutEmoji, withoutEmojiMarkdown } from "./emoji";
 // A line of a journal, a title, the excerpt of the quick view: the words without the marks.
 export { plainExcerpt, stripMarkdown } from "./plainText";
 
+// The contract of the push events the daemon sends to the paired phones: the wire shape both
+// sides read, so the phone never restates it.
+export { clipPushTitle, PUSH_TITLE_MAX } from "./push";
+export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventPayload, PushTestPayload } from "./push";
+
 export * from "./changelog";
 
 export * from "./branches";
@@ -2477,6 +2482,7 @@ export interface ThinnySettings {
   /** Port of the listener paired devices reach. */
   remoteAccessPort: number;
   /**
+  /**
    * Path of the certificate file that turns the second door of the daemon to HTTPS, empty for
    * plain HTTP. A path that starts with ~ is expanded against the home of the owner where it is
    * read, nowhere else: the setting keeps it as typed.
@@ -2484,6 +2490,12 @@ export interface ThinnySettings {
   remoteAccessTlsCert: string;
   /** Path of the private key of that certificate. The two files go together, or neither. */
   remoteAccessTlsKey: string;
+  /**
+   * When true, a session that ends or waits, and a schedule that fails, send a Web Push message
+   * to the subscriptions of the paired phones. Nothing is sent, no key is made and no
+   * subscription is kept while it is off.
+   */
+  pushNotificationsEnabled: boolean;
   voiceHotkey: string;
   slimeVisible: boolean;
   /** The chibi that floats on the desktop and stands in the window (AVATAR_IDS). The Slime by default. */
@@ -3568,6 +3580,26 @@ export interface RemoteAccessPayload {
   devices: RemoteDevice[];
 }
 
+/**
+ * A push subscription as the Mac shows it: without the keys of the browser. The endpoint is cut
+ * at its host, so the list says which service holds the subscription and never the path of the
+ * device inside that service.
+ */
+export interface PushSubscriptionView {
+  id: string;
+  deviceId: string;
+  /** The name of the paired phone the subscription came from; empty when the phone is gone. */
+  device: string;
+  /** The host of the endpoint of the push service, with its port when it is not 443. */
+  endpointHost: string;
+  createdAt: string;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+}
+
+/** What one send to one subscription answered: sent, forgotten, held back, refused or failed. */
+export type PushDeliveryResult = "sent" | "gone" | "limited" | "refused" | "failed";
+
 /** The assistant's name when the setting is empty or invalid. */
 export const DEFAULT_ASSISTANT_NAME = "Thinny";
 /** Longest assistant name kept by `normalizeAssistantName`. */
@@ -4011,6 +4043,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   remoteAccessPort: 47322,
   remoteAccessTlsCert: "",
   remoteAccessTlsKey: "",
+  pushNotificationsEnabled: false,
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   avatar: "slime",

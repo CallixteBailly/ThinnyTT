@@ -46,6 +46,8 @@ import type {
   ProjectServersView,
   ProjectSkillScope,
   ProjectSkillUsage,
+  PushDeliveryResult,
+  PushSubscriptionView,
   ReadinessCheckId,
   ReadinessReport,
   RemoteAccessPayload,
@@ -659,6 +661,13 @@ export interface TtsDesignResult {
   seed: number;
   durationMs: number;
   elapsedMs: number;
+}
+
+/** What one test send answered, as the daemon said it: the word, and the reason when it did not go. */
+export interface PushTestOutcome {
+  result: PushDeliveryResult;
+  reason?: string;
+  status?: number;
 }
 
 export const api = {
@@ -1447,6 +1456,25 @@ export const api = {
       { method: "DELETE" },
     );
     return "remote" in res ? res.remote : res;
+  },
+
+  /** The push subscriptions the daemon keeps, without the keys of the browsers. */
+  async listPushSubscriptions(): Promise<PushSubscriptionView[]> {
+    const res = await requestJson<{ subscriptions?: PushSubscriptionView[] }>("/api/push/subscriptions");
+    return res.subscriptions ?? [];
+  },
+
+  /** Removes one subscription from the daemon. The phone is not told: it learns it at its next send. */
+  async forgetPushSubscription(id: string): Promise<void> {
+    await requestJson(`/api/push/subscriptions/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Sends a test message to one subscription, and answers what the push service said. */
+  async testPushSubscription(id: string): Promise<PushTestOutcome> {
+    return requestJson<PushTestOutcome>("/api/push/test", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
   },
 
   async getModelsCatalog(): Promise<ModelsCatalogPayload> {

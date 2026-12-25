@@ -47,6 +47,8 @@ class QuietAdapter implements AgentAdapter {
 interface Built {
   db: ThinnyDatabase;
   handle: DaemonServerHandle;
+  /** The fetch and the DNS the push sends of this daemon use: fakes, and they count their calls. */
+  push: { fetchCalls: () => number; dnsCalls: () => number };
 }
 
 let orchestrator: ThinnyOrchestrator | null = null;
@@ -83,7 +85,11 @@ async function build(): Promise<Built> {
   await orchestrator.init();
   uiDir = mkdtempSync(join(tmpdir(), "thinny-remote-ui-"));
   writeFileSync(join(uiDir, "index.html"), "<!doctype html><title>console marker</title>");
-  // The second ear is kept to this machine: nothing of these tests listens on the network.
+  // The second ear is kept to this machine: nothing of these tests listens on the network. The
+  // fetch and the DNS of the push sends are fakes that count, so a send that went out by mistake
+  // would be seen, and no name server is ever asked.
+  let pushFetchCalls = 0;
+  let pushDnsCalls = 0;
   handle = await createDaemonServer({
     port: 0,
     writeDaemonJson: false,
@@ -91,8 +97,16 @@ async function build(): Promise<Built> {
     remoteHostname: "127.0.0.1",
     uiDir,
     orchestrator,
+    pushFetch: async () => {
+      pushFetchCalls += 1;
+      return new Response(null, { status: 201 });
+    },
+    pushDnsLookup: async () => {
+      pushDnsCalls += 1;
+      return [{ address: "93.184.216.34", family: 4 }];
+    },
   });
-  return { db, handle };
+  return { db, handle, push: { fetchCalls: () => pushFetchCalls, dnsCalls: () => pushDnsCalls } };
 }
 
 const loopback = (server: Built) => `http://127.0.0.1:${server.handle.port}`;
@@ -612,9 +626,390 @@ describe("The second ear of the daemon", () => {
       remoteAccess: false,
       orchestrator,
     });
-    const server: Built = { db, handle };
+    const server: Built = { db, handle, push: { fetchCalls: () => 0, dnsCalls: () => 0 } };
     expect(handle.remote.listening).toBe(false);
     const shown = await json<{ remote: RemoteAccessPayload }>(await fetch(`${loopback(server)}/api/remote`, { headers: owner(server) }));
     expect(shown.remote.enabled).toBe(false);
+  });
+});
+
+describe("The routes of the push messages", () => {
+  /** The keys of a subscription, made at run time as the browser of a phone would give them. */
+  async function subscriptionKeys(): Promise<{ p256dh: string; auth: string }> {
+    const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const p256dh = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("base64url");
+    const auth = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+    return { p256dh, auth };
+  }
+
+  async function subscriptionBody(endpoint = "https://push.example.com/send/abc123"): Promise<string> {
+    return JSON.stringify({ endpoint, keys: await subscriptionKeys() });
+  }
+
+  /** Turns push on from the settings of the Mac, as the switch of the console does. */
+  async function turnPushOn(server: Built, on = true): Promise<Response> {
+    return fetch(`${loopback(server)}/api/settings`, {
+      method: "PATCH",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ pushNotificationsEnabled: on }),
+    });
+  }
+
+  const phoneHeaders = (phone: { token: string }): Record<string, string> => ({
+    Authorization: `Bearer ${phone.token}`,
+    "Content-Type": "application/json",
+  });
+
+  test("keep the Mac its push routes, and leave a phone its subscriptions", () => {
+    expect(isRemotePathAllowed("GET", "/api/push/public-key")).toBe(true);
+    expect(isRemotePathAllowed("POST", "/api/push/subscribe")).toBe(true);
+    expect(isRemotePathAllowed("DELETE", "/api/push/subscribe")).toBe(true);
+    // The phone asks whether the daemon still holds its subscription; the second ear lets it through.
+    expect(isRemotePathAllowed("GET", "/api/push/subscribe")).toBe(true);
+    for (const [method, path] of [
+      ["GET", "/api/push/subscriptions"],
+      ["DELETE", "/api/push/subscriptions/abc"],
+      ["POST", "/api/push/test"],
+    ] as const) {
+      expect(isRemotePathAllowed(method, path)).toBe(false);
+    }
+  });
+
+  test("answer no key while push is off, refuse a subscription with 409, and make the key once it is on", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+
+    const off = await json<{ publicKey: string | null }>(
+      await fetch(`${loopback(server)}/api/push/public-key`, { headers: owner(server) }),
+    );
+    expect(off.publicKey).toBeNull();
+
+    const refused = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody(),
+    });
+    expect(refused.status).toBe(409);
+    expect(server.db.listPushSubscriptions()).toEqual([]);
+
+    expect((await turnPushOn(server)).status).toBe(200);
+    const on = await json<{ publicKey: string | null }>(
+      await fetch(`${loopback(server)}/api/push/public-key`, { headers: owner(server) }),
+    );
+    expect(on.publicKey).toMatch(/^[A-Za-z0-9_-]{80,100}$/);
+    // The same pair is answered again, and only one pair was made.
+    const again = await json<{ publicKey: string | null }>(
+      await fetch(`${base}/api/push/public-key`, { headers: { Authorization: `Bearer ${phone.token}` } }),
+    );
+    expect(again.publicKey).toBe(on.publicKey);
+  });
+
+  test("a paired phone keeps, replaces and drops its subscriptions", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+
+    const kept = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody("https://push.example.com/a"),
+    });
+    expect(kept.status).toBe(200);
+    expect((await json<{ ok: boolean }>(kept)).ok).toBe(true);
+
+    // The same endpoint written again replaces the line: two writes, one row.
+    const again = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody("https://push.example.com/a"),
+    });
+    expect(again.status).toBe(200);
+    expect(server.db.listPushSubscriptions().length).toBe(1);
+
+    // Another endpoint of the same phone adds a line.
+    await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody("https://push.example.com/b"),
+    });
+    expect(server.db.listPushSubscriptions().length).toBe(2);
+
+    // The list of the Mac names the phone and the host of the service, and no key.
+    const list = await json<{ subscriptions: Array<{ device: string; endpointHost: string }> }>(
+      await fetch(`${loopback(server)}/api/push/subscriptions`, { headers: owner(server) }),
+    );
+    expect(list.subscriptions.length).toBe(2);
+    for (const row of list.subscriptions) {
+      expect(row.device).toBe("Téléphone de test");
+      expect(row.endpointHost).toBe("push.example.com");
+    }
+    expect(JSON.stringify(list.subscriptions)).not.toContain("p256dh");
+    expect(JSON.stringify(list.subscriptions)).not.toContain("auth");
+
+    // The phone drops its own subscriptions, and only its own exist here.
+    const dropped = await fetch(`${base}/api/push/subscribe`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${phone.token}` },
+    });
+    expect(dropped.status).toBeLessThan(300);
+    expect(server.db.listPushSubscriptions()).toEqual([]);
+  });
+
+  test("refuse a phone without token, a Mac that subscribes, and a phone on the routes of the Mac", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+    const body = await subscriptionBody();
+
+    // No token, no subscription.
+    expect((await fetch(`${base}/api/push/subscribe`, { method: "POST", body })).status).toBe(401);
+    expect((await fetch(`${base}/api/push/public-key`)).status).toBe(401);
+
+    // The Mac carries no device: subscribing is a phone's business.
+    const macSubscribe = await fetch(`${loopback(server)}/api/push/subscribe`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body,
+    });
+    expect(macSubscribe.status).toBe(403);
+
+    // The three routes of the Mac are refused to a phone by the second ear alone.
+    for (const [method, path, body] of [
+      ["GET", "/api/push/subscriptions", undefined],
+      ["DELETE", "/api/push/subscriptions/abc", undefined],
+      ["POST", "/api/push/test", JSON.stringify({ id: "abc" })],
+    ] as const) {
+      const refused = await fetch(`${base}${path}`, { method, headers: phoneHeaders(phone), body });
+      expect(refused.status).toBe(403);
+    }
+    // The Mac reads them.
+    const list = await fetch(`${loopback(server)}/api/push/subscriptions`, { headers: owner(server) });
+    expect(list.status).toBe(200);
+    expect((await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "abc" }),
+    })).status).toBe(404);
+  });
+
+  test("refuse a body that is not a subscription, and say why", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+    const keys = await subscriptionKeys();
+
+    const cases: Array<[string, string]> = [
+      ["not json", "endpoint"],
+      ["no endpoint", JSON.stringify({ keys })],
+      ["endpoint not https", JSON.stringify({ endpoint: "http://push.example.com/a", keys })],
+      ["endpoint not a URL", JSON.stringify({ endpoint: "not a url", keys })],
+      ["endpoint too long", JSON.stringify({ endpoint: `https://push.example.com/${"a".repeat(2100)}`, keys })],
+      ["no keys", JSON.stringify({ endpoint: "https://push.example.com/a" })],
+      ["p256dh of the wrong length", JSON.stringify({ endpoint: "https://push.example.com/a", keys: { ...keys, p256dh: Buffer.from(new Uint8Array(32)).toString("base64url") } })],
+      ["auth of the wrong length", JSON.stringify({ endpoint: "https://push.example.com/a", keys: { ...keys, auth: Buffer.from(new Uint8Array(8)).toString("base64url") } })],
+      ["keys not base64url", JSON.stringify({ endpoint: "https://push.example.com/a", keys: { ...keys, auth: "not base64url!!" } })],
+      ["a body of ten thousand characters", `{"endpoint":"https://push.example.com/a","pad":"${"x".repeat(10000)}"}`],
+    ];
+    for (const [name, body] of cases) {
+      const answer = await fetch(`${base}/api/push/subscribe`, {
+        method: "POST",
+        headers: phoneHeaders(phone),
+        body,
+      });
+      expect([name, answer.status]).toEqual([name, 400]);
+      const read = (await answer.json()) as { error?: string };
+      expect(read.error?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(server.db.listPushSubscriptions()).toEqual([]);
+  });
+
+  test("forget the subscriptions of a phone the owner revokes", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    await fetch(`http://127.0.0.1:${phone.port}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody(),
+    });
+    expect(server.db.listPushSubscriptions().length).toBe(1);
+
+    const revoked = await fetch(`${loopback(server)}/api/remote/devices/${phone.deviceId}`, {
+      method: "DELETE",
+      headers: owner(server),
+    });
+    expect(revoked.status).toBe(200);
+    expect(server.db.listPushSubscriptions()).toEqual([]);
+  });
+
+  test("empty the table when the setting is turned off, and answer no key", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+    await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody(),
+    });
+    expect(server.db.listPushSubscriptions().length).toBe(1);
+
+    await turnPushOn(server, false);
+    expect(server.db.listPushSubscriptions()).toEqual([]);
+    const off = await json<{ publicKey: string | null }>(
+      await fetch(`${base}/api/push/public-key`, { headers: { Authorization: `Bearer ${phone.token}` } }),
+    );
+    expect(off.publicKey).toBeNull();
+  });
+
+  test("a phone reads whether the daemon holds its subscription, for its device alone", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    const base = `http://127.0.0.1:${phone.port}`;
+
+    // No row yet: the daemon holds no subscription for this phone.
+    const before = await json<{ subscribed: boolean }>(
+      await fetch(`${base}/api/push/subscribe`, { headers: phoneHeaders(phone) }),
+    );
+    expect(before).toEqual({ subscribed: false });
+
+    // A row of another device is not counted for this phone: a second phone is paired, and the
+    // row is kept under its id.
+    const other = await linkedPhone(server, "L'autre téléphone");
+    server.db.keepPushSubscription({
+      deviceId: other.deviceId,
+      endpoint: "https://push.example.com/other",
+      ...(await subscriptionKeys()),
+      createdAt: new Date().toISOString(),
+    });
+    const still = await json<{ subscribed: boolean }>(
+      await fetch(`${base}/api/push/subscribe`, { headers: phoneHeaders(phone) }),
+    );
+    expect(still).toEqual({ subscribed: false });
+
+    // The phone subscribes: the daemon holds its row, and says so to the same question.
+    const kept = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: phoneHeaders(phone),
+      body: await subscriptionBody(),
+    });
+    expect(kept.status).toBe(200);
+    const after = await json<{ subscribed: boolean }>(
+      await fetch(`${base}/api/push/subscribe`, { headers: phoneHeaders(phone) }),
+    );
+    expect(after).toEqual({ subscribed: true });
+
+    // The question belongs to a paired phone, as the subscription does: the Mac carries no device
+    // header, and a device the base does not know is refused the same way.
+    expect((await fetch(`${loopback(server)}/api/push/subscribe`, { headers: owner(server) })).status).toBe(403);
+    expect((await fetch(`${loopback(server)}/api/push/subscribe`, {
+      headers: { ...owner(server), "x-thinnytt-device": "no-such-device" },
+    })).status).toBe(403);
+  });
+
+  test("a store of keys that refuses answers keys_unreadable, not a bare 500", async () => {
+    // A daemon of test whose key store always refuses, built apart as the others are.
+    const db = new ThinnyDatabase(":memory:");
+    orchestrator = new ThinnyOrchestrator({
+      db,
+      autoDiscoverOnInit: false,
+      adapters: {
+        claude: new QuietAdapter("claude"),
+        zcode: new QuietAdapter("zcode"),
+        hermes: new QuietAdapter("hermes"),
+      },
+    });
+    await orchestrator.init();
+    uiDir = mkdtempSync(join(tmpdir(), "thinny-remote-ui-"));
+    writeFileSync(join(uiDir, "index.html"), "<!doctype html><title>console marker</title>");
+    handle = await createDaemonServer({
+      port: 0,
+      writeDaemonJson: false,
+      computerUseSocket: false,
+      remoteHostname: "127.0.0.1",
+      uiDir,
+      orchestrator,
+      pushKeys: {
+        load: async () => {
+          throw new Error("the keychain refused");
+        },
+        save: async () => undefined,
+      },
+    });
+    const server: Built = { db, handle, push: { fetchCalls: () => 0, dnsCalls: () => 0 } };
+    expect((await turnPushOn(server)).status).toBe(200);
+
+    const answer = await fetch(`${loopback(server)}/api/push/public-key`, { headers: owner(server) });
+    expect(answer.status).toBe(503);
+    expect(await json<{ error: string }>(answer)).toEqual({ error: "keys_unreadable" });
+  });
+
+  test("send a test from the Mac alone, and answer the outcome with its reason", async () => {
+    const server = await build();
+    await turnPushOn(server);
+    const phone = await linkedPhone(server);
+    // The pair of VAPID keys exists before the first send, as the subscription flow makes it.
+    const key = await json<{ publicKey: string | null }>(
+      await fetch(`${loopback(server)}/api/push/public-key`, { headers: owner(server) }),
+    );
+    expect(key.publicKey).not.toBeNull();
+    const keys = await subscriptionKeys();
+
+    // A host that is not one of the push services: refused before any name server is asked, with
+    // the reason of its own, and nothing leaves the machine.
+    const stranger = server.db.keepPushSubscription({
+      deviceId: phone.deviceId,
+      endpoint: "https://203.0.113.5/send/abc",
+      ...keys,
+      createdAt: new Date().toISOString(),
+    });
+    const refused = await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ id: stranger.id }),
+    });
+    expect(refused.status).toBe(200);
+    expect(await json<{ result: string; reason: string }>(refused)).toEqual({
+      result: "refused",
+      reason: "not_a_push_service",
+    });
+    expect(server.push.fetchCalls()).toBe(0);
+    expect(server.push.dnsCalls()).toBe(0);
+
+    // A host of the push services: the guard resolves it (the fake DNS answers a public address),
+    // the fake fetch takes the message, and the line is stamped as sent.
+    const listed = server.db.keepPushSubscription({
+      deviceId: phone.deviceId,
+      endpoint: "https://updates.push.services.mozilla.com/send/abc",
+      ...keys,
+      createdAt: new Date().toISOString(),
+    });
+    const sent = await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ id: listed.id }),
+    });
+    expect(sent.status).toBe(200);
+    expect(await json<{ result: string }>(sent)).toEqual({ result: "sent" });
+    expect(server.push.fetchCalls()).toBe(1);
+    expect(server.push.dnsCalls()).toBe(1);
+    expect(server.db.listPushSubscriptions().find((row) => row.id === listed.id)?.last_success_at).not.toBeNull();
+
+    // A subscription the Mac does not know is said, and the test needs an id.
+    expect((await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "unknown" }),
+    })).status).toBe(404);
+    expect((await fetch(`${loopback(server)}/api/push/test`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })).status).toBe(400);
   });
 });
