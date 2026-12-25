@@ -50,10 +50,6 @@ struct GlanceView: View {
       } else if let failure = state.failure {
         Section {
           Text(failure)
-          Button("Read again") {
-            Task { await state.refresh() }
-          }
-          .disabled(state.busy)
         }
       } else {
         Section {
@@ -62,6 +58,12 @@ struct GlanceView: View {
         }
       }
       Section {
+        // The glance is read on the opening and on the signal of the widget alone: the
+        // owner reads it again by hand when the app stays open.
+        Button("Read again") {
+          Task { await state.refresh() }
+        }
+        .disabled(state.busy)
         Button("Unpair", role: .destructive) {
           Task { await state.unpair() }
         }

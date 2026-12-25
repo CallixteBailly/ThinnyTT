@@ -141,7 +141,7 @@ enum PendingSession {
   /// Installs the listener of the signal, once per process. The handler runs on the
   /// main actor each time the intent posts. The suspension behaviour is ignored by the
   /// Darwin center, and the header of the center asks for a zero on every argument it
-  /// ignores, hence `.drop`.
+  /// ignores: the enum has no case of zero, so the raw value is written.
   static func listen(_ handle: @escaping () -> Void) {
     handler = handle
     guard !installed else {
@@ -156,7 +156,7 @@ enum PendingSession {
       },
       PocketConfiguration.pendingSessionSignal as CFString,
       nil,
-      .drop
+      CFNotificationSuspensionBehavior(rawValue: 0) ?? .drop
     )
   }
 
