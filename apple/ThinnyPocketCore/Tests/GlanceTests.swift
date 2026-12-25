@@ -13,6 +13,16 @@ func loadGlanceFixture() -> Data? {
   return try? Data(contentsOf: fixture)
 }
 
+/// The fixture instants, as absolute seconds since 1970 in UTC. The checks compare the
+/// parser against these known values, never against itself.
+let fixtureSeconds = (
+  generatedAt: Date(timeIntervalSince1970: 1_798_194_600), // 2026-12-25T10:30:00Z
+  firstSince: Date(timeIntervalSince1970: 1_798_193_520), // 2026-12-25T10:12:00Z
+  secondSince: Date(timeIntervalSince1970: 1_798_194_030), // 2026-12-25T10:20:30Z
+  lastAt: Date(timeIntervalSince1970: 1_798_192_680), // 2026-12-25T09:58:00Z
+  nextRunAt: Date(timeIntervalSince1970: 1_798_272_000) // 2026-12-26T08:00:00Z
+)
+
 func runGlanceTests() async {
   // MARK: The fixture, a realistic glance
 
@@ -27,12 +37,9 @@ func runGlanceTests() async {
         expect(first.title == "Refactor the voice pipeline", "the first session keeps its title")
         expect(first.agent == "claude", "the first session keeps its agent")
         expect(first.projectName == "ThinnyTT", "the first session keeps its project")
+        expect(first.since == fixtureSeconds.firstSince, "the first session keeps its moment")
         expect(
-          first.since == Glance.parseISO8601("2026-12-25T10:12:00.000Z"),
-          "the first session keeps its moment"
-        )
-        expect(
-          glance.running[1].since == Glance.parseISO8601("2026-12-25T10:20:30.000Z"),
+          glance.running[1].since == fixtureSeconds.secondSince,
           "the second session keeps its moment"
         )
       }
@@ -43,15 +50,15 @@ func runGlanceTests() async {
         expect(last.id == "sess_c3", "the last result keeps its id")
         expect(last.agent == "thinny", "the last result keeps its agent")
         expect(last.state == "completed", "the last result keeps its state")
-        expect(last.at == Glance.parseISO8601("2026-12-25T09:58:00.000Z"), "the last result keeps its moment")
+        expect(last.at == fixtureSeconds.lastAt, "the last result keeps its moment")
       }
       expect(glance.nextRun != nil, "the fixture holds a next run")
       if let nextRun = glance.nextRun {
         expect(nextRun.id == "sched_d4", "the next run keeps its id")
         expect(nextRun.title == "Morning digest", "the next run keeps its title")
-        expect(nextRun.at == Glance.parseISO8601("2026-12-26T08:00:00.000Z"), "the next run keeps its moment")
+        expect(nextRun.at == fixtureSeconds.nextRunAt, "the next run keeps its moment")
       }
-      expect(glance.generatedAt == Glance.parseISO8601("2026-12-25T10:30:00.000Z"), "the fixture keeps its moment")
+      expect(glance.generatedAt == fixtureSeconds.generatedAt, "the fixture keeps its moment")
     }
   } else {
     expect(false, "the fixture glance.json is missing")
@@ -80,12 +87,17 @@ func runGlanceTests() async {
       expect(session.since == nil, "a missing date in an entry reads nil")
     }
     expect(
-      glance.generatedAt == Glance.parseISO8601("2026-12-25T10:30:00Z"),
-      "a date without fractional seconds reads"
+      glance.generatedAt == fixtureSeconds.generatedAt,
+      "a date without fractional seconds reads the same instant"
     )
   } else {
     expect(false, "an answer with a short entry decodes")
   }
+
+  // The parser itself, against known values and known junk.
+  expect(Glance.parseISO8601("2026-12-25T10:30:00Z") == fixtureSeconds.generatedAt, "the parser reads a plain moment")
+  expect(Glance.parseISO8601("2026-12-25T10:30:00.000Z") == fixtureSeconds.generatedAt, "the parser reads a fractional moment")
+  expect(Glance.parseISO8601("not a date") == nil, "the parser refuses junk")
 
   if let glance = Glance.decode(jsonData(
     #"{"waiting": "3", "failed": "not a number", "last": null, "nextRun": null}"#

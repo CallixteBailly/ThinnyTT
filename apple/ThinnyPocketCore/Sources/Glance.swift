@@ -149,22 +149,18 @@ public struct Glance: Equatable, Sendable {
 
   // MARK: Dates
 
-  private static let isoWithFraction: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter
-  }()
-
-  private static let isoPlain: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime]
-    return formatter
-  }()
+  // The two styles are immutable value types of Foundation, so the statics are safe under
+  // the Swift 6 rules for shared state.
+  private static let isoWithFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+  private static let isoPlain = Date.ISO8601FormatStyle()
 
   /// Reads an ISO 8601 moment in UTC, with or without fractional seconds. Nil when the word
   /// is not a date.
   public static func parseISO8601(_ text: String) -> Date? {
-    isoWithFraction.date(from: text) ?? isoPlain.date(from: text)
+    if let date = try? Date(text, strategy: isoWithFraction) {
+      return date
+    }
+    return try? Date(text, strategy: isoPlain)
   }
 }
 

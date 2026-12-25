@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// The four ways a read can fail, told apart for the widget to show the right words.
+/// The ways a read can fail, told apart for the widget to show the right words.
 public enum GlanceError: Error, Equatable, Sendable {
   /// The machine has no network at all.
   case noNetwork
@@ -12,16 +12,26 @@ public enum GlanceError: Error, Equatable, Sendable {
   case refused
   /// The daemon could not be reached: unknown host, refused connection, timeout.
   case unreachable
-  /// The answer came but cannot be read: a status that is neither 200 nor a refusal, or a
-  /// body that is not a glance.
+  /// The read was cancelled before the answer came: the view left, or a newer refresh
+  /// replaced it. Not a failure of the daemon.
+  case cancelled
+  /// The address of the daemon is not allowed: not `https:`, or `http:` outside the
+  /// loopback. Thrown before any request is built.
+  case badAddress
+  /// The exchange went wrong: a base that builds no URL, a response that is not HTTP, a
+  /// status that is neither 200 nor a refusal, a body that is not a glance, or an error
+  /// that is none of the cases above.
   case unreadable
 
-  /// Maps a transport failure of URLSession to the errors above. A machine without a network
-  /// is `noNetwork`; every other transport failure is `unreachable`.
+  /// Maps a transport failure of URLSession to the errors above. A machine without a
+  /// network is `noNetwork`, a cancelled request is `cancelled`, and every other transport
+  /// failure is `unreachable`.
   static func from(urlError: URLError) -> GlanceError {
     switch urlError.code {
     case .notConnectedToInternet:
       return .noNetwork
+    case .cancelled:
+      return .cancelled
     default:
       return .unreachable
     }
@@ -40,21 +50,27 @@ public enum DaemonEndpoint {
   }
 }
 
-/// Reads the glance of a daemon with the token of the device kept in a store.
-public final class GlanceClient {
+/// Reads the glance of a daemon with the token of the device kept in a store. A value type
+/// of three constants: it can be held and shared freely.
+public struct GlanceClient: Sendable {
   /// The address of the daemon, with or without a trailing slash.
   public let base: String
-  private let tokenStore: TokenStore
+  private let tokenStore: any TokenStore
   private let session: URLSession
 
-  public init(base: String, tokenStore: TokenStore, session: URLSession = .shared) {
+  public init(base: String, tokenStore: any TokenStore, session: URLSession = .shared) {
     self.base = base
     self.tokenStore = tokenStore
     self.session = session
   }
 
-  /// Reads the glance. Throws one of the four `GlanceError` cases.
+  /// Reads the glance. Throws one of the `GlanceError` cases.
   public func glance() async throws -> Glance {
+    // The rule of the address is written once in Pairing.isAllowedBase and read here too:
+    // the token never rides to an address the pairing itself would refuse.
+    guard Pairing.isAllowedBase(base) else {
+      throw GlanceError.badAddress
+    }
     guard let token = tokenStore.read(base: base), !token.isEmpty else {
       throw GlanceError.refused
     }
@@ -71,6 +87,8 @@ public final class GlanceClient {
     let response: URLResponse
     do {
       (data, response) = try await session.data(for: request)
+    } catch is CancellationError {
+      throw GlanceError.cancelled
     } catch let error as URLError {
       throw GlanceError.from(urlError: error)
     } catch {

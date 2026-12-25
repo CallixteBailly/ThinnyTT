@@ -26,17 +26,30 @@ public enum PairingError: Error, Equatable, Sendable {
   case badAddress
   /// The daemon refused the code: 401 or 403.
   case refused
+  /// The daemon counted too many tries of the code (429): ask the owner for a new code,
+  /// which clears the count.
+  case tooManyAttempts
+  /// Another refusal of the daemon (404, 413, and the other 4xx): the status is kept for
+  /// the words of the view.
+  case rejected(status: Int)
   /// The machine has no network at all.
   case noNetwork
   /// The daemon could not be reached: unknown host, refused connection, timeout.
   case unreachable
-  /// The answer cannot be read: a status that is neither 200 nor a refusal, or no token in
-  /// the body.
+  /// The pairing was cancelled before the answer came. Not a failure of the daemon.
+  case cancelled
+  /// The exchange went wrong: a response that is not HTTP, a status that is neither 200 nor
+  /// a refusal, a body without a token, or an error that is none of the cases above.
   case unreadable
 }
 
 /// Asks a daemon to pair this device.
 public enum Pairing {
+  /// The daemon keeps at most this many characters of the name of a device
+  /// (`DEVICE_NAME_MAX` of the daemon). A longer name is cut to its first 60 characters
+  /// before the body is built, so the daemon never refuses the pairing for a body too long.
+  public static let deviceNameLimit = 60
+
   /// A code is exactly six digits.
   public static func isValidCode(_ code: String) -> Bool {
     guard code.count == 6 else {
@@ -46,7 +59,8 @@ public enum Pairing {
   }
 
   /// An address is allowed when it is `https:` anywhere, or `http:` on the loopback alone
-  /// (127.0.0.1, localhost, ::1): plain http across a network is refused.
+  /// (127.0.0.1, localhost, ::1): plain http across a network is refused. This one rule is
+  /// the one the reader of the glance applies too.
   public static func isAllowedBase(_ base: String) -> Bool {
     guard let url = URL(string: base),
       let scheme = url.scheme?.lowercased(),
@@ -62,6 +76,30 @@ public enum Pairing {
     default:
       return false
     }
+  }
+
+  /// The name as the body carries it: whitespace runs folded to one space, trimmed, and cut
+  /// to `deviceNameLimit` characters, as the daemon keeps it.
+  public static func boundedName(_ name: String) -> String {
+    var folded = ""
+    var previousWasSpace = false
+    for character in name {
+      let isSpace = character == " " || character == "\t" || character == "\n" || character == "\r"
+      if isSpace {
+        if !previousWasSpace {
+          folded.append(" ")
+        }
+        previousWasSpace = true
+      } else {
+        folded.append(character)
+        previousWasSpace = false
+      }
+    }
+    let trimmed = folded.trimmingCharacters(in: .whitespaces)
+    if trimmed.count <= deviceNameLimit {
+      return trimmed
+    }
+    return String(trimmed.prefix(deviceNameLimit))
   }
 
   /// Pairs the device. Throws before any request when the code or the address is wrong.
@@ -86,18 +124,23 @@ public enum Pairing {
     request.timeoutInterval = 8
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONSerialization.data(
-      withJSONObject: ["code": code, "name": name]
+      withJSONObject: ["code": code, "name": boundedName(name)]
     )
 
     let data: Data
     let response: URLResponse
     do {
       (data, response) = try await session.data(for: request)
+    } catch is CancellationError {
+      throw PairingError.cancelled
     } catch let error as URLError {
+      // One mapping, exhaustive, so a new case of GlanceError cannot fall through unseen.
       switch GlanceError.from(urlError: error) {
       case .noNetwork:
         throw PairingError.noNetwork
-      default:
+      case .cancelled:
+        throw PairingError.cancelled
+      case .refused, .badAddress, .unreachable, .unreadable:
         throw PairingError.unreachable
       }
     } catch {
@@ -112,6 +155,10 @@ public enum Pairing {
       break
     case 401, 403:
       throw PairingError.refused
+    case 429:
+      throw PairingError.tooManyAttempts
+    case 400...499:
+      throw PairingError.rejected(status: http.statusCode)
     default:
       throw PairingError.unreadable
     }
@@ -119,7 +166,7 @@ public enum Pairing {
     guard let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
       let object = any as? [String: Any],
       let token = object["deviceToken"] as? String,
-      !token.isEmpty
+      token.hasPrefix("tdv_")
     else {
       throw PairingError.unreadable
     }

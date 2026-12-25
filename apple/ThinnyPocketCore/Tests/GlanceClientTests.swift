@@ -25,6 +25,7 @@ func runGlanceClientTests() async {
       expect(request.url?.path == "/api/glance", "the path is /api/glance, got \(request.url?.path ?? "nil")")
       expect(request.url?.query == nil, "no query on the path")
       expect(request.url?.host == "home.example.net", "the host is the base")
+      expect(request.timeoutInterval == 8, "the read waits eight seconds, got \(request.timeoutInterval ?? -1)")
       expect(
         request.headers["Authorization"] == "Bearer tdv_test_token_123",
         "the token rides in Authorization, got \(request.headers["Authorization"] ?? "nil")"
@@ -137,6 +138,45 @@ func runGlanceClientTests() async {
     expect(error == .unreachable, "a timeout is unreachable, got \(error)")
   } catch {
     expect(false, "a timeout threw \(error)")
+  }
+
+  // MARK: The rule of the address, applied by the reader too
+
+  let privateBase = "http://192.168.1.20:47321"
+  store.write(token: "tdv_test_token_123", base: privateBase)
+  StubURLProtocol.reset(reply: StubURLProtocol.Reply(status: 200, body: minimalGlance), failure: nil)
+  do {
+    _ = try await GlanceClient(base: privateBase, tokenStore: store, session: session).glance()
+    expect(false, "an http address outside the loopback should throw")
+  } catch let error as GlanceError {
+    expect(error == .badAddress, "http outside the loopback is badAddress, got \(error)")
+  } catch {
+    expect(false, "an http address outside the loopback threw \(error)")
+  }
+  expect(StubURLProtocol.capturedRequests().isEmpty, "a refused address sends no request")
+
+  let loopbackBase = "http://127.0.0.1:47321"
+  store.write(token: "tdv_test_token_123", base: loopbackBase)
+  StubURLProtocol.reset(reply: StubURLProtocol.Reply(status: 200, body: minimalGlance), failure: nil)
+  do {
+    let glance = try await GlanceClient(base: loopbackBase, tokenStore: store, session: session).glance()
+    expect(glance.running.isEmpty, "http on the loopback goes through")
+    let path = StubURLProtocol.capturedRequests().last?.url?.path
+    expect(path == "/api/glance", "the loopback read keeps its path, got \(path ?? "nil")")
+  } catch {
+    expect(false, "the loopback read threw \(error)")
+  }
+
+  // MARK: A read that is cancelled is not a failure of the daemon
+
+  StubURLProtocol.reset(reply: nil, failure: transportError(NSURLErrorCancelled))
+  do {
+    _ = try await client.glance()
+    expect(false, "a cancelled read should throw")
+  } catch let error as GlanceError {
+    expect(error == .cancelled, "a cancelled read is cancelled, got \(error)")
+  } catch {
+    expect(false, "a cancelled read threw \(error)")
   }
 
   // MARK: A device without a token is refused before any request

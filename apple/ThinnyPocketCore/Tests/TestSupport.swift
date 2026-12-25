@@ -50,6 +50,8 @@ struct CapturedRequest {
   let method: String?
   let headers: [String: String]
   let body: Data?
+  /// The timeout the request was built with, as the protocol received it.
+  let timeoutInterval: TimeInterval?
 }
 
 /// A URLProtocol that answers from the stub of the test. No request leaves the machine.
@@ -96,7 +98,8 @@ final class StubURLProtocol: URLProtocol {
       url: request.url,
       method: request.httpMethod,
       headers: request.allHTTPHeaderFields ?? [:],
-      body: body
+      body: body,
+      timeoutInterval: request.timeoutInterval
     )
     Self.lock.lock()
     Self.captured.append(captured)
