@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The activity holds nothing but the Compose surface: the framework theme only gives
+       it a plain window without an action bar. -->
+  <style name="Theme.Pocket" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@android:color/white</item>
+  </style>
+</resources>

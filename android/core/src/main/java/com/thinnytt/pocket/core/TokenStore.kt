@@ -146,6 +146,25 @@ class DeviceTokenStore(
 
   private fun sealedKey(base: String) = stringPreferencesKey("sealed.$base")
   private fun nameKey(base: String) = stringPreferencesKey("name.$base")
+  private val activeBaseKey = stringPreferencesKey("activeBase")
+
+  /** The address of the daemon this device is paired to, kept beside the sealed token. */
+  suspend fun readActiveBase(): String? {
+    val preferences = context.tokenDataStore.data.first()
+    return preferences[activeBaseKey]
+  }
+
+  suspend fun writeActiveBase(base: String) {
+    context.tokenDataStore.edit { preferences ->
+      preferences[activeBaseKey] = base
+    }
+  }
+
+  suspend fun eraseActiveBase() {
+    context.tokenDataStore.edit { preferences ->
+      preferences.remove(activeBaseKey)
+    }
+  }
 
   override suspend fun read(base: String): String? {
     val preferences = context.tokenDataStore.data.first()

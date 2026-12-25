@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">ThinnyTT Pocket</string>
+  <string name="widget_label">ThinnyTT glance</string>
+  <string name="widget_not_paired">Open the app to pair this device</string>
+
+  <string name="pairing_title">Pair this device</string>
+  <string name="pairing_address_label">Address of the daemon</string>
+  <string name="pairing_address_placeholder">https://home.example.net:47321</string>
+  <string name="pairing_code_label">Six digit code</string>
+  <string name="pairing_name_label">Name of this device</string>
+  <string name="pairing_connect">Pair</string>
+  <string name="pairing_working">Pairing</string>
+
+  <string name="glance_title">Glance</string>
+  <string name="glance_refresh">Read again</string>
+  <string name="glance_reading">Reading</string>
+  <string name="glance_running_header">Sessions at work</string>
+  <string name="glance_waiting_header">Approvals waiting</string>
+  <string name="glance_failed_header">Sessions in error</string>
+  <string name="glance_last_header">Last result</string>
+  <string name="glance_next_header">Next task</string>
+  <string name="glance_no_last">No result yet</string>
+  <string name="glance_no_next">Nothing planned</string>
+
+  <string name="error_no_network">No network on this device</string>
+  <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
+  <string name="error_unreadable">The answer of the daemon could not be read</string>
+  <string name="error_bad_address">The address must be https, or http on this machine only</string>
+  <string name="pairing_error_bad_code">The code is six digits</string>
+  <string name="pairing_error_refused">The daemon refused this code. Ask for a new one.</string>
+  <string name="pairing_error_too_many">Too many attempts on this code. Ask for a new one.</string>
+  <string name="pairing_error_rejected">The daemon answered %1$d</string>
+  <string name="glance_error_refused">The daemon no longer accepts this device. Pair again.</string>
+</resources>

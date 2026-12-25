@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The rule of the network, as the platform reads it. Cleartext is refused everywhere; the
+  loopback alone may speak plain http, for a daemon run by hand on the same machine. The
+  authorities installed by the user count beside those of the system: this is how the
+  certificate of the daemon is trusted when it is neither public nor system. The
+  debug-overrides section only applies while android:debuggable is true, so it is a debug
+  build affair; the release builds read the base config alone.
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">localhost</domain>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </domain-config>
+
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>

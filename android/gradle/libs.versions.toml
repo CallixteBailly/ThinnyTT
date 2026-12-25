@@ -6,7 +6,11 @@ agp = "9.5.3"
 # The Compose compiler plugin carries the Kotlin version. AGP 9.5 embeds Kotlin 2.2.10 as
 # its default built-in Kotlin, so the plugin version and the built-in one stay aligned.
 kotlin = "2.2.10"
-composeBom = "2026.12.00"
+# The newest BOM is 2026.12.00, but its ui 1.13.1 declares minCompileMinorSdk 1 in its
+# published AAR metadata: it asks for platforms/android-37.1, which this machine does not
+# have and installs nothing. 2026.09.00 is the newest BOM whose ui 1.12.1 compiles against
+# android-37.0 (metadata read on Google Maven, 2026-12-25).
+composeBom = "2026.09.00"
 activityCompose = "1.13.0"
 glanceAppwidget = "1.2.0"
 wearCompose = "1.7.2"
