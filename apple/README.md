@@ -57,11 +57,12 @@ Xcode asks for an Apple ID, so only the owner can do this part.
 
 The daemon serves HTTPS from a certificate named in two settings of its remote access:
 `remoteAccessTlsCert`, the path of the certificate file, and `remoteAccessTlsKey`, the
-path of the private key beside it. These two settings land with the HTTPS ear of remote
-access (pull request #40); on a main that does not have them, the daemon serves plain
-`http:` alone, which the core refuses off the loopback, so no phone can pair. For the
-certificate itself (for example the one `tailscale cert` writes for the name of the
-Mac), two cases:
+path of the private key beside it. These two settings are on main since pull request
+#40 merged (2026-12-25), with the HTTPS ear of remote access they belong to; when
+either file is left empty in the settings, that ear serves plain `http:` as before,
+which the core refuses off the loopback, so no phone can pair. For the certificate
+itself (for example the one `tailscale cert` writes for the name of the Mac), two
+cases:
 
 - A certificate signed by an authority the phone already knows (a Tailscale certificate,
   a certificate from a public authority you control): it just works, nothing to install.

@@ -8,17 +8,16 @@ gigabytes of memory. On 2026-12-25 the swap of this machine sat at 8.5 of 10 GB,
 first build was not tried here. Everything below is written to be run later, when the
 machine has room or on another machine.
 
-What the client needs of the daemon splits in two on 2026-12-25. The pairing by six
+What the client needs of the daemon is all there on 2026-12-25. The pairing by six
 digits, the token of a device and the rules of what a paired device may read are on
 this branch, in the second ear of the daemon (`packages/daemon/src/remote-access.ts`).
-Two pieces are not here yet: `GET /api/glance` and the TLS of that ear sit on the
-branch `feat/pocket-https-glance` (pull request #40, still open when this was written,
-read the same day), proven there by `packages/daemon/tests/glance.test.ts` for the
-route and its payload, and by `packages/daemon/tests/remote-access-tls.test.ts` for the
-certificate and for the ear left plain HTTP without both files of the certificate. The
-daemon work of this client waits for that pull request to merge; the machine setup
-below can start before. The Android client is another consumer of the same contract the
-Swift core reads (`apple/ThinnyPocketCore/Sources/`), and the same fixture
+The two pieces beside them are on main too since pull request #40 merged the same day:
+`GET /api/glance`, proven by `packages/daemon/tests/glance.test.ts` for the route and
+its payload, and the TLS of that ear, proven by
+`packages/daemon/tests/remote-access-tls.test.ts` for the certificate and for the ear
+left plain HTTP without both files of the certificate. The Android client is another
+consumer of the same contract the Swift core reads
+(`apple/ThinnyPocketCore/Sources/`), and the same fixture
 `apple/ThinnyPocketCore/Tests/Fixtures/glance.json` can serve its tests.
 
 ## What was read, and when
@@ -113,21 +112,33 @@ The steps assume macOS with Homebrew, as this machine has.
    ```sh
    export ANDROID_HOME=~/Library/Android/sdk
    export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-   sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
+   sdkmanager "platform-tools" "platforms;android-37.2" "platforms;android-37.0" "build-tools;36.0.0"
    ```
 
    or, with the Android CLI (developer.android.com/tools/agents/android-cli/commands/
-   sdk_install, Last updated 2026-12-14): `android sdk install platform-tools
-   platforms/android-37.2 build-tools/37.0.0`. `sdkmanager --list` and
-   `android sdk list --all` list what exists; an install without a version takes the
-   latest of the stable channel. The platform of level 37 is named with its minor
-   level (`platforms;android-37.0`, `37.1`, `37.2` on the day of the reading):
-   `android-37` alone is not a package, and semicolon paths are also accepted by the
-   Android CLI for backward compatibility (commands/sdk, Last updated 2026-12-14).
-   Platform 37 is the floor of this project, not a taste: its compileSdk is 37,
-   because the newest stable libraries the build takes (Compose BOM 2026.12.00, Wear
-   Compose 1.7.2) declare minCompileSdk 37 in their published AARs (2026-12-25). Wear
-   OS needs no extra platform: the wear module compiles against the same platform.
+   sdk_install, Last updated 2026-12-14; the `--sdk` option read on it 2026-12-25):
+   `android sdk install --sdk "$ANDROID_HOME" platform-tools platforms/android-37.2
+   platforms/android-37.0 build-tools/36.0.0`. The `--sdk` flag is what pins the
+   packages to the folder Gradle is pointed at: the pages of the command state no
+   default directory for it, so without it the install may land elsewhere than
+   `ANDROID_HOME`. `sdkmanager --list` and `android sdk list --all` list what exists;
+   an install without a version takes the latest of the stable channel. The platform
+   of level 37 is named with its minor level (`platforms;android-37.0`, `37.1`,
+   `37.2` on the day of the reading): `android-37` alone is not a package, and
+   semicolon paths are also accepted by the Android CLI for backward compatibility
+   (commands/sdk, Last updated 2026-12-14). Two of the level are installed, 37.2 and
+   37.0, because which of 37.0, 37.1 and 37.2 AGP takes for a compileSdk of 37 was
+   not read in a page: if a build still refuses for want of a platform of the level,
+   install the one it asks for with the same command, named with its minor level
+   (`platforms;android-37.1` would be the name of the middle one). Platform 37 is the
+   floor of this project, not a taste: its compileSdk is 37, because the newest
+   stable libraries the build takes (Compose BOM 2026.12.00, Wear Compose 1.7.2)
+   declare minCompileSdk 37 in their published AARs (2026-12-25). Wear OS needs no
+   extra platform: the wear module compiles against the same platform. The build
+   tools line installs 36.0.0, the version the build uses: the compatibility table of
+   the AGP page (developer.android.com/build/releases/gradle-plugin, read
+   2026-12-25) gives 36.0.0 as the minimum and as the default the plugin takes when
+   the project sets none, and this project sets no `buildToolsVersion`.
 4. The licences, before any build. Gradle starts without them and the first build by
    AGP fails while they are not accepted:
 
@@ -315,14 +326,14 @@ is paired to it).
 ## The order of the work
 
 1. Set the machine up (JDK 17, command line tools, licences) and build an empty project
-   once, just to pay the first-build cost when it is cheap to pay. This can start while
-   pull request #40 is open.
+   once, just to pay the first-build cost when it is cheap to pay.
 2. The contract module: the glance JSON reader (lenient, tested against the fixture),
    the pairing request, the address rule (`https:` anywhere, `http:` loopback only, the
    same words as `Pairing.isAllowedBase` of the Swift core).
 3. The phone application: pairing screen, encrypted store (Keystore key plus DataStore),
    glance screen. Verify against a real daemon over Tailscale or the LAN with the
-   certificate installed, on a daemon that carries pull request #40.
+   certificate installed, on any daemon built from main since pull request #40 merged
+   (2026-12-25).
 4. The Glance widget of the home screen, reading the same store, with a tap that opens
    the application.
 5. The watch module: the glance as a list in Compose for Wear OS, pairing on its own.
