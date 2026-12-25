@@ -30,11 +30,15 @@ changes for the owner.
 ## Context the implementer needs
 
 - The walk of 2026-12-25 measured: `orchestrator.ts` 4,689 lines with `sendMessageToSession`
-  from line 2629 to 3308; `previewOrder` at 1534 to 1606; `prepareOrder` at 2499; `jarvis.ts`
-  5,442 lines with `runAnthropicToolLoop` at 4896, `staticEndpointForProvider` at 5021 to 5041,
-  `askModel` at 5330, `runByokToolLoop` at 4090, `runOpenAiToolLoop` at 5141; provider
-  endpoints in `llm-providers.ts:26-112`; `db.ts` `getSettings` 3783 to 3838 and
+  from line 2629 to 3308; `previewOrder` at 1534 to 1606; `prepareOrder` at 2499; the module of
+  the assistant, 5,442 lines, with `runAnthropicToolLoop` at 4896, `staticEndpointForProvider`
+  at 5021 to 5041, `askModel` at 5330, `runByokToolLoop` at 4090, `runOpenAiToolLoop` at 5141;
+  provider endpoints in `llm-providers.ts:26-112`; `db.ts` `getSettings` 3783 to 3838 and
   `updateSettings` 3840 to 3933; the route checks a setting at `server.ts:2609-2654`.
+- "The module of the assistant" below is the file of `packages/daemon/src/` that exports
+  `askModel` (find it with `git grep -l "askModel" packages/daemon/src`). Its file name is a
+  legacy name that the project keeps out of its documents: never write it in a document, a test
+  asserts it (a test of `packages/shared` refuses the old name of the assistant in every file).
 - Line numbers move once a task before yours lands: search by name, not by line.
 - Tests use `tests/support/quietServer.ts` (`startQuietServer`, a `QuietAdapter` that records
   what it receives) and `tests/support/brief.ts`.
@@ -67,15 +71,15 @@ answers 1 (one call site in the orchestrator), the three suites are green.
 
 ## Task 2: one way to the model (D2)
 
-**Files:** `packages/daemon/src/jarvis.ts`, `packages/daemon/src/llm-client.ts`,
+**Files:** the module of the assistant, `packages/daemon/src/llm-client.ts`,
 `packages/daemon/src/llm-providers.ts` (read, change only if a table must move there);
-tests beside the loops of `jarvis.ts` (find them with `git grep -l "askModel\|runAnthropicToolLoop"
-packages/daemon/tests`).
+tests beside the loops of the assistant (find them with
+`git grep -l "askModel\|runAnthropicToolLoop" packages/daemon/tests`).
 
 **Must:**
-- `jarvis.ts` makes no request of its own to a provider: `git grep -c "api.anthropic.com"
-  packages/daemon/src/jarvis.ts` answers 0, and `staticEndpointForProvider` is gone. The
-  endpoints of the providers live in `llm-providers.ts` alone.
+- The module of the assistant makes no request of its own to a provider: `git grep -c
+  "api.anthropic.com" packages/daemon/src` answers 0 there, and `staticEndpointForProvider` is
+  gone. The endpoints of the providers live in `llm-providers.ts` alone.
 - `askModel` goes through `llm-client.ts` and returns a result that tells a refusal, an empty
   answer and a provider that cannot be reached apart (a discriminated union or a typed error;
   the callers that only need the text keep a one-line way to get it or `null`). No `catch`
@@ -91,7 +95,7 @@ packages/daemon/tests`).
   network failure. Three tests, one per kind.
 - One test of the tool loop through the client: two rounds with a fake `fetch` (a tool call,
   then the final text), the same as the loop asserted before.
-- A test that reads the sources: `jarvis.ts` holds no URL of a provider and no
+- A test that reads the sources: the module of the assistant holds no URL of a provider and no
   `staticEndpointForProvider`.
 
 **Done when:** the counts answer 0, the tests pass, the three suites are green.
