@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThinnyTT : l'agent intégré par défaut et son canal (25 décembre 2025)</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; background: #f5f5f4; color: #1c1917; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 650; margin: 40px 0 12px; }
+  p.meta { color: #78716c; font-size: 13px; margin: 0 0 24px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  figure { margin: 0; background: #fff; border: 1px solid #d6d3d1; border-radius: 8px; padding: 12px; }
+  figcaption { font-size: 12px; color: #78716c; margin-bottom: 8px; }
+  img { width: 100%; height: auto; display: block; border-radius: 4px; }
+  ul { font-size: 14px; line-height: 1.55; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: #efeeec; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>L'agent intégré par défaut et son canal</h1>
+  <p class="meta">Round du 25 décembre 2025, en service depuis 06:08 (bundle reconstruit et app relancée), fusionné dans main par la PR #29.</p>
+
+  <h2>1. L'agent par défaut, avant et après</h2>
+  <div class="row">
+    <figure>
+      <figcaption>Avant : l'agent par défaut restait Claude, l'agent intégré ne tournait que choisi à la main.</figcaption>
+      <img src="before-agents-pane.png" alt="Le groupe L'agent intégré avant le round">
+    </figure>
+    <figure>
+      <figcaption>Après : ThinnyTT est l'agent par défaut des nouvelles sessions et des nouveaux projets ; le groupe dit ce que le canal porte et liste les serveurs MCP embarqués.</figcaption>
+      <img src="after-agents-pane.png" alt="Le groupe L'agent intégré après le round">
+    </figure>
+  </div>
+
+  <figure style="margin-top:16px">
+    <figcaption>Le sélecteur de l'agent par défaut, lu en service après la relance : ThinnyTT.</figcaption>
+    <img src="after-default-agent.png" alt="Le sélecteur Agent par défaut sur ThinnyTT" style="max-width:640px">
+  </figure>
+
+  <h2>2. Ce que l'agent intégré gère maintenant, à chaque tour</h2>
+  <ul>
+    <li><strong>Mémoire</strong> : garder, relire et oublier une phrase durable ; une note dans la mémoire d'un projet.</li>
+    <li><strong>Knowledge</strong> : lire et écrire ce que fait un projet (logique métier) et son schéma de données.</li>
+    <li><strong>Projets</strong> : lister les projets, lire un projet en détail (branche, consignes, knowledge, actions).</li>
+    <li><strong>Tâches récurrentes</strong> : lister, proposer, mettre en pause, reprendre, supprimer ; rien ne se crée sans la carte de proposition que tu vois dans la console.</li>
+    <li><strong>Réglages de ThinnyTT</strong> : lire et changer une liste fixe de réglages (approbations, modèle intégré, serveurs MCP, agent par défaut, budgets, compaction...), lire sa propre santé (readiness, agents, sessions en erreur).</li>
+    <li><strong>Outils tiers</strong> : lister ce que les services connectés prêtent, et n'exécuter qu'un outil réellement prêté.</li>
+    <li><strong>MCP</strong> : des serveurs embarqués partent avec chaque tour ; l'agent les ajoute et les retire lui-même, par exemple un MCP de recherche ou de lecture de documentation comme celui de Cloudflare.</li>
+    <li><strong>Lecture du web</strong> : <code>web_fetch</code> (une page publique en texte) et <code>web_search</code> (recherche sans clé, best effort).</li>
+    <li><strong>Écran</strong> : les outils Computer Use arrivent sur le canal quand Computer Use est actif, dans la même session, sans autre serveur.</li>
+    <li><strong>Outils récurrents</strong> : compétences, sous-agents et commandes réutilisables, écrits par le canal comme avant.</li>
+  </ul>
+
+  <h2>3. Preuve en service</h2>
+  <ul>
+    <li>Session de contrôle <code>b10d3e4d</code> sur l'agent intégré : le transcript montre le brief Computer Use (mode <code>--admin-cu</code>), puis <code>mcp__thinnytt__thinny_save_memory</code>, puis <code>mcp__thinnytt__thinny_recall_memory</code>, et la réponse « La mémoire a fonctionné ».</li>
+    <li>Suites : daemon 2299 tests (dont 15 nouveaux), UI 13, e2e 85/85 ; typecheck des trois workspaces.</li>
+    <li>Commit <code>85027b7</code>, PR #29 fusionnée dans main (<code>8763117</code>) ; défaut live basculé par l'API avant le déploiement.</li>
+  </ul>
+</main>
+</body>
+</html>
