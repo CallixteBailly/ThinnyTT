@@ -55,6 +55,32 @@ describe("the settings of the voice", () => {
     expect(server.db.getSettings().hooksEnabled).toBe(false);
   });
 
+  test("the two files of the certificate go together, or neither", async () => {
+    server = await startQuietServer();
+    // One path alone is refused before anything is written.
+    const onlyCert = await server.call("PATCH", "/api/settings", { remoteAccessTlsCert: "/tmp/cert.pem" });
+    expect(onlyCert.status).toBe(400);
+    expect(((await onlyCert.json()) as { error: string }).error).toBe("Both files of the certificate are needed, or neither");
+    expect(server.db.getSettings().remoteAccessTlsCert).toBe("");
+    // Clearing one while the other stays is refused too.
+    const first = await server.call("PATCH", "/api/settings", { remoteAccessTlsCert: " /tmp/c.pem ", remoteAccessTlsKey: "/tmp/k.pem" });
+    expect(first.status).toBe(200);
+    expect(server.db.getSettings().remoteAccessTlsCert).toBe("/tmp/c.pem");
+    const half = await server.call("PATCH", "/api/settings", { remoteAccessTlsKey: "" });
+    expect(half.status).toBe(400);
+    expect(((await half.json()) as { error: string }).error).toBe("Both files of the certificate are needed, or neither");
+    expect(server.db.getSettings().remoteAccessTlsKey).toBe("/tmp/k.pem");
+    // Both together are kept, and both emptied at once are too.
+    const both = await server.call("PATCH", "/api/settings", { remoteAccessTlsCert: " /tmp/c.pem ", remoteAccessTlsKey: " /tmp/k.pem " });
+    expect(both.status).toBe(200);
+    expect(server.db.getSettings().remoteAccessTlsCert).toBe("/tmp/c.pem");
+    expect(server.db.getSettings().remoteAccessTlsKey).toBe("/tmp/k.pem");
+    const neither = await server.call("PATCH", "/api/settings", { remoteAccessTlsCert: "", remoteAccessTlsKey: "" });
+    expect(neither.status).toBe(200);
+    expect(server.db.getSettings().remoteAccessTlsCert).toBe("");
+    expect(server.db.getSettings().remoteAccessTlsKey).toBe("");
+  });
+
   test("a phone is refused everything under /api/tts", async () => {
     server = await startQuietServer();
     expect(isRemotePathAllowed("GET", "/api/tts")).toBe(false);

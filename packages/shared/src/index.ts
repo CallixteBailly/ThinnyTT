@@ -2476,6 +2476,14 @@ export interface ThinnySettings {
   remoteAccessEnabled: boolean;
   /** Port of the listener paired devices reach. */
   remoteAccessPort: number;
+  /**
+   * Path of the certificate file that turns the second door of the daemon to HTTPS, empty for
+   * plain HTTP. A path that starts with ~ is expanded against the home of the owner where it is
+   * read, nowhere else: the setting keeps it as typed.
+   */
+  remoteAccessTlsCert: string;
+  /** Path of the private key of that certificate. The two files go together, or neither. */
+  remoteAccessTlsKey: string;
   voiceHotkey: string;
   slimeVisible: boolean;
   /** The chibi that floats on the desktop and stands in the window (AVATAR_IDS). The Slime by default. */
@@ -3280,6 +3288,110 @@ export function buildSlimeState(params: {
   };
 }
 
+/** At most eight running sessions on the glance: a phone reads a summary, never a wall. */
+export const GLANCE_RUNNING_MAX = 8;
+
+/**
+ * What a glance answers: the state of the Mac in one small read. It holds records alone, never a
+ * message, a transcript, a summary or a setting, so a phone may ask it through the second ear.
+ */
+export interface GlancePayload {
+  generatedAt: string;
+  /** The main sessions at work, the most recent activity first, at most eight. */
+  running: Array<{
+    id: string;
+    title: string;
+    agent: AgentType;
+    projectName: string;
+    /** When the session entered `running`, as the Slime reads it. Null when unknown. */
+    since: string | null;
+  }>;
+  /** How many approvals wait for the owner. */
+  waiting: number;
+  /** How many open main sessions are in error. */
+  failed: number;
+  /** The main session that ended `completed` or `error` the most recently, or null when none did. */
+  last: {
+    id: string;
+    title: string;
+    agent: AgentType;
+    state: "completed" | "error";
+    /** When the session entered its final state. Null when unknown. */
+    at: string | null;
+  } | null;
+  /** The enabled scheduled task that runs next, or null when none is planned. */
+  nextRun: {
+    id: string;
+    title: string;
+    at: string;
+  } | null;
+}
+
+/**
+ * Builds the glance from records alone. `openSessions` holds the main sessions still open, as the
+ * Slime reads them; `finished` holds the sessions that ended `completed` or `error`, in any order;
+ * `nextSchedule` holds the scheduled task planned next. A subagent is refused wherever it turns
+ * up: it lives inside its mother and is never named. Pure: the clock comes in with `now`.
+ */
+export function buildGlance(
+  params: {
+    openSessions: SessionRecord[];
+    pendingApprovalCount: number;
+    finished: SessionRecord[];
+    nextSchedule: ScheduleRecord | null;
+  },
+  now: Date,
+): GlancePayload {
+  const main = (session: Pick<SessionRecord, "parentNativeId">): boolean => !isSubagent(session);
+  // The moment a session was last at work: the lists read the sessions the same way.
+  const activityOf = (session: Pick<SessionRecord, "lastActivityAt" | "updatedAt">): string =>
+    session.lastActivityAt ?? session.updatedAt;
+  const running = params.openSessions
+    .filter((session) => session.status === "running" && main(session))
+    .sort((a, b) => Date.parse(activityOf(b)) - Date.parse(activityOf(a)))
+    .slice(0, GLANCE_RUNNING_MAX)
+    .map((session) => ({
+      id: session.id,
+      title: session.title,
+      agent: session.agentType,
+      projectName: session.projectName,
+      since: session.statusSince ?? null,
+    }));
+  const failed = params.openSessions.filter((session) => session.status === "error" && main(session)).length;
+
+  // The session that left its work the most recently: the one that entered its final state last.
+  const endedOf = (session: Pick<SessionRecord, "statusSince" | "updatedAt">): string =>
+    session.statusSince ?? session.updatedAt;
+  const last = params.finished
+    .filter(
+      (session): session is SessionRecord & { status: "completed" | "error" } =>
+        (session.status === "completed" || session.status === "error") && main(session),
+    )
+    .sort((a, b) => Date.parse(endedOf(b)) - Date.parse(endedOf(a)))[0] ?? null;
+
+  const planned = params.nextSchedule;
+  const nextRun = planned && planned.enabled && planned.nextRunAt
+    ? { id: planned.id, title: planned.title, at: planned.nextRunAt }
+    : null;
+
+  return {
+    generatedAt: now.toISOString(),
+    running,
+    waiting: params.pendingApprovalCount,
+    failed,
+    last: last
+      ? {
+          id: last.id,
+          title: last.title,
+          agent: last.agentType,
+          state: last.status,
+          at: last.statusSince ?? null,
+        }
+      : null,
+    nextRun,
+  };
+}
+
 export const DEFAULT_DAEMON_PORT = 47321;
 
 export const PROVIDER_MODEL_PRESETS: Record<AssistantProvider, string[]> = {
@@ -3435,10 +3547,20 @@ export interface PairingCode {
   expiresAt: string;
 }
 
+/** Why the second ear could not start and stays closed. It keeps the last reason it met. */
+export type RemoteAccessProblem = "tls_unreadable" | "tls_rejected" | "port_taken";
+
 /** What the daemon answers about its second ear, the one the phone talks to. */
 export interface RemoteAccessPayload {
   enabled: boolean;
+  /** True only while the ear listens with its certificate: the phone talks to it over HTTPS. */
+  secure: boolean;
   port: number;
+  /**
+   * The last reason the ear could not start; null while it listens or while it is off on
+   * purpose. It is cleared the moment the ear starts.
+   */
+  problem: RemoteAccessProblem | null;
   /** The addresses a phone can open on the network of this machine, one per network interface. */
   addresses: string[];
   /** The code waiting to be entered on a phone; null when none was asked for, or once it was used. */
@@ -3887,6 +4009,8 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   specialistModelChoice: true,
   remoteAccessEnabled: false,
   remoteAccessPort: 47322,
+  remoteAccessTlsCert: "",
+  remoteAccessTlsKey: "",
   voiceHotkey: "Option+Space",
   slimeVisible: true,
   avatar: "slime",

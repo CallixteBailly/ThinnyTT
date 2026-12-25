@@ -1939,6 +1939,20 @@ export class ThinnyDatabase {
   }
 
   /**
+   * The main session that ended `completed` or `error` the most recently, or null. A narrow read:
+   * the glance keeps one row and never loads the hundreds of closed sessions. The moment of the
+   * end is the one the session entered its final state, as the Slime reads it.
+   */
+  public lastFinishedMainSession(): SessionRecord | null {
+    const row = this.db
+      .query<SessionRow, []>(
+        "SELECT * FROM sessions WHERE status IN ('completed', 'error') AND parent_native_id IS NULL ORDER BY COALESCE(status_since, updated_at) DESC, rowid DESC LIMIT 1",
+      )
+      .get();
+    return row ? mapSessionRow(row) : null;
+  }
+
+  /**
    * The sessions read from an agent that still carry a placeholder for a title, not archived and
    * changed since the given date, the newest first: the ones a title is written for. A subagent
    * is never asked for: its title is the brief its mother gave it.
@@ -3092,6 +3106,11 @@ export class ThinnyDatabase {
     return row ? mapApprovalRow(row) : null;
   }
 
+  /** How many approvals wait for the owner. A narrow read: a COUNT, never the list. */
+  public countPendingApprovals(): number {
+    return this.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'").get()?.n ?? 0;
+  }
+
   public createApproval(input: {
     id?: string;
     sessionId: string;
@@ -3881,6 +3900,16 @@ export class ThinnyDatabase {
 
   public getSchedule(id: string): ScheduleRecord | null {
     const row = this.db.query<ScheduleRow, [string]>("SELECT * FROM schedules WHERE id = ?").get(id);
+    return row ? mapScheduleRow(row) : null;
+  }
+
+  /** The enabled scheduled task that runs next, or null. A narrow read: one row, never the list. */
+  public nextEnabledSchedule(): ScheduleRecord | null {
+    const row = this.db
+      .query<ScheduleRow, []>(
+        "SELECT * FROM schedules WHERE enabled = 1 AND next_run_at IS NOT NULL ORDER BY next_run_at ASC LIMIT 1",
+      )
+      .get();
     return row ? mapScheduleRow(row) : null;
   }
 

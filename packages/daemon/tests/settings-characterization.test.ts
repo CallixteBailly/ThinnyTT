@@ -244,6 +244,13 @@ const CASES: Array<TestCase> = [
   { key: "remoteAccessPort", input: 70000, expect: {} },
   { key: "remoteAccessPort", input: "8080", expect: {"remoteAccessPort":8080} },
   { key: "remoteAccessPort", input: ABSENT, expect: {} },
+  { key: "remoteAccessTlsCert", input: " /p/cert.pem ", expect: {"remoteAccessTlsCert":"/p/cert.pem"} },
+  { key: "remoteAccessTlsCert", input: "~/cert.pem", expect: {"remoteAccessTlsCert":"~/cert.pem"} },
+  { key: "remoteAccessTlsCert", input: 42, expect: {} },
+  { key: "remoteAccessTlsCert", input: ABSENT, expect: {} },
+  { key: "remoteAccessTlsKey", input: " /p/key.pem ", expect: {"remoteAccessTlsKey":"/p/key.pem"} },
+  { key: "remoteAccessTlsKey", input: 7, expect: {} },
+  { key: "remoteAccessTlsKey", input: ABSENT, expect: {} },
   { key: "autoCompactPercent", input: 30, expect: {"autoCompactPercent":30} },
   { key: "autoCompactPercent", input: "abc", expect: {} },
   { key: "autoCompactPercent", input: 0, expect: {"autoCompactPercent":0} },
@@ -404,7 +411,7 @@ describe("the settings read and write as they answer today", () => {
 
   test("the table covers every key of ThinnySettings", () => {
     expect(byKey.size).toBe(Object.keys(DEFAULT_SETTINGS).length);
-    expect(CASES.length).toBe(338);
+    expect(CASES.length).toBe(345);
   });
 
   test("a base without a row reads the defaults", () => {

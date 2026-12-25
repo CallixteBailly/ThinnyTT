@@ -25,6 +25,7 @@ import {
   isValidBranchName,
   normalizeStageModels,
   branchBusySessions,
+  buildGlance,
   buildSlimeState,
   parseStageTag,
   pickTurnModel,
@@ -41,6 +42,7 @@ import {
   type ComputerUseStepEvent,
   type ContextFileName,
   type DaemonSnapshot,
+  type GlancePayload,
   type HarnessFile,
   type HarnessInventory,
   type KnowledgePart,
@@ -1003,6 +1005,25 @@ export class ThinnyOrchestrator {
       actions: () => countActions(this.alignedActions(project.id)),
       now: new Date(this.now()),
     });
+  }
+
+  /**
+   * The glance a phone reads: the state of the Mac in one small read. It opens the same main
+   * sessions the Slime opens, and never a message, a transcript, a summary or a setting: the
+   * narrow reads of the base keep the session that ended, the pending approvals and the next
+   * scheduled task to one row each.
+   */
+  public getGlance(): GlancePayload {
+    const lastFinished = this.db.lastFinishedMainSession();
+    return buildGlance(
+      {
+        openSessions: this.db.listSessions({ activeOnly: true, subagents: "hide" }),
+        pendingApprovalCount: this.db.countPendingApprovals(),
+        finished: lastFinished ? [lastFinished] : [],
+        nextSchedule: this.db.nextEnabledSchedule(),
+      },
+      new Date(this.now()),
+    );
   }
 
   public emitSlimeState(): SlimeStatePayload {
