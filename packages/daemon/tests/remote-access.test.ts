@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type RemoteAccessPayload } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type GlancePayload, type RemoteAccessPayload } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -307,7 +307,12 @@ describe("The second ear of the daemon", () => {
     console.error = (message: string) => said.push(message);
     let changed = true;
     try {
-      changed = await server.handle.remote.sync({ remoteAccessEnabled: true, remoteAccessPort: port });
+      changed = await server.handle.remote.sync({
+        remoteAccessEnabled: true,
+        remoteAccessPort: port,
+        remoteAccessTlsCert: "",
+        remoteAccessTlsKey: "",
+      });
     } finally {
       console.error = original;
       taken.stop(true);
@@ -496,6 +501,26 @@ describe("The second ear of the daemon", () => {
     // The phone is written down as seen.
     const list = await json<{ remote: RemoteAccessPayload }>(await fetch(`${loopback(server)}/api/remote`, { headers: owner(server) }));
     expect(list.remote.devices[0]?.lastSeenAt).not.toBeNull();
+  });
+
+  test("let a paired phone read the glance, and no one without a token", async () => {
+    const server = await build();
+    const { port, token } = await linkedPhone(server);
+    const base = `http://127.0.0.1:${port}`;
+
+    // The rules of the ear already let a GET through: the glance is read, never written.
+    expect(isRemotePathAllowed("GET", "/api/glance")).toBe(true);
+    expect((await fetch(`${base}/api/glance`)).status).toBe(401);
+
+    const response = await fetch(`${base}/api/glance`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(response.status).toBe(200);
+    const body = await json<GlancePayload>(response);
+    expect(Object.keys(body)).toEqual(["generatedAt", "running", "waiting", "failed", "last", "nextRun"]);
+    // What the phone reads is what the first ear would answer.
+    const direct = await json<GlancePayload>(
+      await fetch(`${loopback(server)}/api/glance`, { headers: owner(server) }),
+    );
+    expect(body).toEqual({ ...direct, generatedAt: body.generatedAt });
   });
 
   test("cut a phone the owner revoked, and only that one", async () => {

@@ -74,10 +74,11 @@ covers `PATCH /api/settings`), a render test of `PhoneGroup` in `packages/ui/tes
 
 **Tests to write.**
 
-- With a certificate made by the test: `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1
-  -nodes -keyout key.pem -out cert.pem -days 2 -subj "/CN=thinny-test" -addext
-  "subjectAltName=DNS:mac.example.test,IP:127.0.0.1"` into a temporary folder (skip the file with
-  its reason when `openssl` is not on the machine).
+- With a certificate made by the test: `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out
+  cert.pem -days 2 -subj "/CN=thinny-test" -addext "subjectAltName=DNS:mac.example.test,IP:127.0.0.1"`
+  into a temporary folder (skip the file with its reason when `openssl` is not on the machine). An
+  RSA key, not an EC one: the server of the daemon (BoringSSL, through Bun) refuses an EC key written
+  by LibreSSL, the openssl of macOS, and the test runs with whichever openssl the machine holds.
 - The ear serves TLS: `GET https://127.0.0.1:<port>/healthz` answers `{ ok: true }` (Bun's fetch
   takes `tls: { rejectUnauthorized: false }`); `overview()` says `secure: true`, its first address
   is `https://mac.example.test:<port>/pair`, the others start with `https://`.

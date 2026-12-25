@@ -189,7 +189,7 @@ The built-in agent is the default. It reads, writes and edits files, lists, sear
 - **Readiness.** Settings > Readiness, `bun run doctor` and `GET /api/readiness` say what is missing (a permission, a key, the helper, the link to the Mac app) and which page of System Settings fixes it.
 - **Decider.** Four short judgments (is it for me, is it done, is it risky, is the plan stale) come from the model of the assistant, with an offline heuristic as the fallback. A batch stops when the screen no longer matches its plan.
 - **Connectors.** Chat through a Telegram bot, read an Outlook inbox, send WhatsApp messages, reach Linear, Notion, n8n and Composio, and the gateway OpenConnector with 1,788 services and 23,306 actions. Keys live in the Keychain or in a local vault.
-- **From the phone.** Phone access is opt in: pair a device with a temporary six-digit code and revoke it when you want. The built-in listener speaks plain HTTP, so keep it on a network you trust.
+- **From the phone.** Phone access is opt in: pair a device with a temporary six-digit code and revoke it when you want. Name a certificate and its key in the same settings and the built-in listener speaks HTTPS (the phone must trust that certificate); without them it speaks plain HTTP, so keep it on a network you trust. The [Linux notes](scripts/linux/README.md) give a command that writes such a pair.
 
 ### Nine themes
 
@@ -317,7 +317,7 @@ Generated builds and local review captures are excluded from Git.
 
 ## Known limits
 
-- The app is built for macOS. The daemon and the console also run on Linux or in a browser (see the [Linux notes](scripts/linux/README.md)), without the floating chibi and Computer Use; that archive has not been verified on a real Linux machine.
+- The app is built for macOS. The daemon and the console also run on Linux or in a browser (see the [Linux notes](scripts/linux/README.md)), without the floating chibi and Computer Use; that archive has not been verified on a real Linux machine. The container image (`scripts/linux/Dockerfile`) carries `zsh`, `git` and the certificates, and `THINNY_SHELL` names the shell of a machine that has none of the usual ones.
 - Codex is read only: ThinnyTT shows its conversations and does not start a session in it.
 - The running state of a session started elsewhere is read for ZCode only. The adapters of Claude Code and Hermes read no running state, and Hermes has no transcript reader.
 - The fluency of the voice depends on the voices installed on the Mac. Without a Premium or Enhanced voice, the default voice is the one of the system.

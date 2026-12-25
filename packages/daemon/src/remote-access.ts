@@ -1,7 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual, X509Certificate } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { networkInterfaces } from "node:os";
-import type { PairingCode, RemoteAccessPayload, RemoteDevice } from "@thinnytt/shared";
+import { homedir, networkInterfaces } from "node:os";
+import { join } from "node:path";
+import type { PairingCode, RemoteAccessPayload, RemoteAccessProblem, RemoteDevice } from "@thinnytt/shared";
 import type { ThinnyDatabase } from "./db";
 
 /**
@@ -17,8 +18,10 @@ import type { ThinnyDatabase } from "./db";
  * Everything a paired phone asks is handed to the first ear, in the same process: the request
  * keeps its own address, only its headers change, and no request leaves the machine. A phone is
  * refused what is kept for the Mac: the key of the assistant, the connectors, the settings it
- * could loosen, the pairing itself. The words travel in clear on the network: away from home,
- * the owner passes by Tailscale.
+ * could loosen, the pairing itself. Plain HTTP, the words travel in clear on the network: away
+ * from home, the owner passes by Tailscale. With the two files of a certificate named, the ear
+ * speaks HTTPS: a certificate that cannot be read, or that the server refuses, closes the ear
+ * rather than falling back to plain HTTP.
  */
 
 /** How long a code stays valid once it is shown on the Mac. */
@@ -101,6 +104,68 @@ export function localAddresses(): string[] {
     }
   }
   return found;
+}
+
+/**
+ * A path of a setting that starts with ~ is a word of the shell of the owner, not a path: it is
+ * expanded here, at the only place the value is read for use. The stored setting keeps `~` as
+ * typed, so it still says the right home if the daemon moves, and the console shows what the
+ * owner wrote.
+ */
+function expandHome(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return path;
+}
+
+/**
+ * A name a phone could type as it is: letters, digits, dots and hyphens, 253 characters at most,
+ * no dot out of place. A name with a space, a wildcard, a port, a path or letters outside the
+ * ASCII of a host name carries a character this shape refuses; a name of digits and dots alone
+ * is an address written as a literal (an IPv4 that sits in a DNS entry), not a name to type.
+ */
+function isHostName(name: string): boolean {
+  if (!name || name.length > 253) return false;
+  if (!/^[A-Za-z0-9.-]+$/.test(name)) return false;
+  if (name.startsWith(".") || name.endsWith(".") || name.includes("..")) return false;
+  return !name.split(".").every((label) => /^\d+$/.test(label));
+}
+
+/**
+ * The host names in the subject alternative names of a certificate, at most four, read with
+ * X509Certificate of node:crypto (no X.509 is parsed by hand). Each gives the ear an address of
+ * its own; anything that is not a plain host name (an IP, an email, an odd string) is skipped.
+ */
+export function certificateHosts(certificate: string): string[] {
+  try {
+    const altNames = new X509Certificate(certificate).subjectAltName ?? "";
+    const hosts: string[] = [];
+    for (const entry of altNames.split(",")) {
+      const name = entry.trim();
+      if (!name.startsWith("DNS:")) continue;
+      const host = name.slice(4).trim();
+      if (isHostName(host) && !hosts.includes(host)) hosts.push(host);
+      if (hosts.length === 4) break;
+    }
+    return hosts;
+  } catch {
+    return [];
+  }
+}
+
+/** The paths of the certificate disappear from what is logged: they say where key material lives. */
+function withoutPaths(message: string, paths: string[]): string {
+  let clean = message;
+  for (const path of paths) clean = clean.split(path).join("<path>");
+  return clean;
+}
+
+/** The four settings of the ear, as `RemoteAccess.sync` reads them. */
+export interface RemoteEarSettings {
+  remoteAccessEnabled: boolean;
+  remoteAccessPort: number;
+  remoteAccessTlsCert: string;
+  remoteAccessTlsKey: string;
 }
 
 /** A phone as the list shows it: never more than its name and when it last came. */
@@ -303,6 +368,15 @@ export class RemoteAccess {
   private pairing: { code: string; expiresAt: number } | null = null;
   /** When each address last tried a code. */
   private attempts = new Map<string, number[]>();
+  /** True only while the ear listens with its certificate: the addresses then start with https. */
+  private secure = false;
+  /** The last reason the ear could not start, kept until it starts or is turned off. */
+  private problem: RemoteAccessProblem | null = null;
+  /** The four settings the ear runs under now, to see when one of them changes. */
+  private lastCert = "";
+  private lastKey = "";
+  /** The host names of the certificate in use, for the addresses of the overview. */
+  private certHosts: string[] = [];
   private readonly now: () => number;
 
   constructor(private readonly options: RemoteAccessOptions) {
@@ -315,33 +389,68 @@ export class RemoteAccess {
   }
 
   /**
-   * Follows the settings: starts the second ear, stops it, or moves it to another port. Answers
-   * true when something changed. A port already taken is said on the error output, not thrown:
-   * the first ear must keep serving.
+   * Follows the settings: starts the second ear, stops it, moves it to another port, or turns it
+   * from plain HTTP to HTTPS and back. Answers true when something changed. A port already taken
+   * or a refused certificate is said on the error output, not thrown: the first ear must keep
+   * serving, and the reason stays in the overview until the ear starts.
+   *
+   * The two files of the certificate are read here, the only place the ear needs them: a value
+   * that starts with ~ is expanded against the home of the owner just before, and the contents
+   * are handed to the server, so no path of key material travels anywhere else.
    */
-  async sync(settings: { remoteAccessEnabled: boolean; remoteAccessPort: number }): Promise<boolean> {
+  async sync(settings: RemoteEarSettings): Promise<boolean> {
     if (settings.remoteAccessEnabled !== true) {
+      // Off on purpose: no reason is kept, the owner closed the ear himself.
+      this.problem = null;
       if (!this.listening) return false;
       await this.stop();
       return true;
     }
-    if (this.listening && this.port === settings.remoteAccessPort) return false;
+    const port = settings.remoteAccessPort;
+    const cert = typeof settings.remoteAccessTlsCert === "string" ? settings.remoteAccessTlsCert : "";
+    const key = typeof settings.remoteAccessTlsKey === "string" ? settings.remoteAccessTlsKey : "";
+    if (this.listening && this.port === port && this.lastCert === cert && this.lastKey === key) return false;
     if (this.listening) await this.stop();
+    const certPath = expandHome(cert);
+    const keyPath = expandHome(key);
+    let tls: { cert: string; key: string } | null = null;
+    let hosts: string[] = [];
+    if (cert.length > 0 && key.length > 0) {
+      try {
+        const [certificate, privateKey] = await Promise.all([Bun.file(certPath).text(), Bun.file(keyPath).text()]);
+        tls = { cert: certificate, key: privateKey };
+        hosts = certificateHosts(certificate);
+      } catch (err) {
+        this.problem = "tls_unreadable";
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[remote] the phones will not reach this daemon: ${withoutPaths(message, [certPath, keyPath])}`);
+        return false;
+      }
+    }
     try {
-      await this.start(settings.remoteAccessPort);
+      await this.start(port, tls);
     } catch (err) {
-      console.error(`[remote] the phones will not reach this daemon: ${err instanceof Error ? err.message : String(err)}`);
+      const message = err instanceof Error ? err.message : String(err);
+      // A TLS failure is the server refusing the certificate; a plain one is, in practice, a
+      // port another program holds.
+      this.problem = tls ? "tls_rejected" : "port_taken";
+      console.error(`[remote] the phones will not reach this daemon: ${message}`);
       return false;
     }
+    this.problem = null;
+    this.lastCert = cert;
+    this.lastKey = key;
+    this.certHosts = hosts;
     return true;
   }
 
-  async start(port: number = this.port): Promise<number> {
+  async start(port: number = this.port, tls: { cert: string; key: string } | null = null): Promise<number> {
     if (this.server) return this.server.port ?? this.port;
     this.port = port;
     const server = Bun.serve<RemoteSocketData>({
       hostname: this.options.hostname ?? "0.0.0.0",
       port,
+      ...(tls ? { tls } : {}),
       websocket: {
         open: (ws) => {
           const { upstream } = ws.data;
@@ -378,12 +487,15 @@ export class RemoteAccess {
       fetch: (req, srv) => this.handle(req, srv),
     });
     this.server = server;
+    this.secure = tls !== null;
     return server.port ?? port;
   }
 
   async stop(): Promise<void> {
     const server = this.server;
     this.server = null;
+    this.secure = false;
+    this.certHosts = [];
     this.pairing = null;
     this.attempts.clear();
     if (!server) return;
@@ -402,12 +514,23 @@ export class RemoteAccess {
 
   /** What the settings of the Mac show about the second ear. */
   overview(): RemoteAccessPayload {
+    const addresses: string[] = [];
+    if (this.listening) {
+      // With a certificate, the names it carries come first: they are the addresses the owner
+      // meant when he made it. The IPv4 of each interface follow.
+      if (this.secure) {
+        for (const host of this.certHosts) addresses.push(`https://${host}:${this.port}/pair`);
+      }
+      for (const address of localAddresses()) {
+        addresses.push(`${this.secure ? "https" : "http"}://${address}:${this.port}/pair`);
+      }
+    }
     return {
       enabled: this.listening,
+      secure: this.secure,
       port: this.port,
-      addresses: this.listening
-        ? localAddresses().map((address) => `http://${address}:${this.port}/pair`)
-        : [],
+      problem: this.problem,
+      addresses,
       pairing: this.pendingPairing(),
       devices: this.options.db.listRemoteDevices().map(publicDevice),
     };
