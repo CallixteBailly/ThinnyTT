@@ -467,7 +467,7 @@ export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cl
       <SettingRow
         label={itr(lang, "craftRootsLabel")}
         htmlFor="set-artcraft-root"
-        description={status ? itr(lang, "craftRootsHint", { path: tildePath(status.defaultRoot) }) : undefined}
+        description={status ? craftPathInWords(itr(lang, "craftRootsHint", { path: status.defaultRoot }), status.defaultRoot) : undefined}
         note={rootNote}
         live
         wide

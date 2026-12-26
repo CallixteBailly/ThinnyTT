@@ -319,6 +319,8 @@ describe("the group ArtCraft on the page Plugins", () => {
     const none = renderGroup(makeStatus([makeApp()]));
     expect(none).not.toContain("Retirer le dossier");
     expect(textOf(none)).toContain("~/.thinnytt/artcraft/files");
+    // The folder of the hint reads as the path of a row does, in the mono type.
+    expect(none).toContain('<span class="is-code" title="/Users/owner/.thinnytt/artcraft/files">');
   });
 
   test("carries the two switches: the tools that modify, and the apps lent to the sessions", () => {
