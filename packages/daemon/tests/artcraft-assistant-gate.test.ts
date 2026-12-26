@@ -119,6 +119,26 @@ describe("a call of ArtCraft in the chat of the assistant", () => {
     expect(assistant.getPendingProposal()?.artcraftCall).toMatchObject({ root: null });
   });
 
+  test("is refused at once, without a card, when the folder it names cannot be taken", async () => {
+    const fake = standIn({ "photocraft.doc_save": "write" }, IMAGES);
+    // The service tells why it refuses a folder, as it would when the call runs.
+    const why = 'The folder "/Library" is outside the folders ArtCraft may touch here.';
+    fake.tools.artcraftRootOrRefusal = async (named) => (named === "/Library" ? { error: why } : { root: IMAGES });
+    const { assistant } = await start(fake.tools);
+    expect(await assistant.executeTool("artcraft_call_tool", { ...SAVE, root: "/Library" })).toEqual({
+      ok: false,
+      result: { error: why },
+      action: { tool: "artcraft_call_tool", ok: false, summary: why },
+    });
+    expect(assistant.getPendingProposal()).toBeNull();
+    // Nothing was asked of the helper, and nothing ran.
+    expect(fake.asked).toEqual([]);
+    expect(fake.runs).toEqual([]);
+    // A folder the service takes changes nothing: the card keeps the folder as it was named.
+    await assistant.executeTool("artcraft_call_tool", { ...SAVE, root: "~/Images" });
+    expect(assistant.getPendingProposal()?.artcraftCall).toMatchObject({ root: "~/Images" });
+  });
+
   test("runs a tool that reads at once, with the folder it will run in", async () => {
     const fake = standIn({ "photocraft.doc_inspect": "read" }, IMAGES);
     const { assistant } = await start(fake.tools);

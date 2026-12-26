@@ -407,6 +407,13 @@ describe("the helpers the daemon keeps for the chat", () => {
     expect(rig.service.rootFor("/etc")).toBeNull();
     expect(rig.service.rootFor(join(home, "Images", "gone"))).toBeNull();
     expect(rig.service.rootFor("relative")).toBeNull();
+    // The same answer with its cause, for the assistant that refuses a call before its card.
+    expect(rig.service.rootOrRefusal("~/Images/2026")).toEqual({ root: join(home, "Images", "2026") });
+    expect(rig.service.rootOrRefusal("/etc")).toEqual({
+      error: 'The folder "/etc" is outside the folders ArtCraft may touch here: name a folder of the settings, a folder of a project, or a folder inside one.',
+    });
+    expect(rig.service.rootOrRefusal(join(home, "Images", "gone"))).toEqual({ error: `The folder "${join(home, "Images", "gone")}" does not stand on this disk.` });
+    expect(rig.service.rootOrRefusal("relative")).toEqual({ error: "The folder must be absolute or start with ~." });
   });
 
   test("keeps the images a tool answered under results, four at most, and says how many were dropped", async () => {

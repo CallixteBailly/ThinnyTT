@@ -2035,6 +2035,12 @@ export class AssistantSupervisor {
       const resolved = await this.integrations.artcraftRootFor(undefined);
       if (resolved) args = { ...args, root: resolved };
     }
+    // A folder the service will refuse is refused now, before anything is asked of the helper:
+    // the owner is never asked to confirm a call that cannot run.
+    if (toolName === ARTCRAFT_CALL_TOOL && typeof args.root === "string" && args.root.trim() && this.integrations?.artcraftRootOrRefusal) {
+      const taken = await this.integrations.artcraftRootOrRefusal(args.root);
+      if (taken && "error" in taken) return refused(toolName, taken.error);
+    }
     // What the catalog of OpenConnector says the action does, when one is named: read or write is
     // its word before the words of the id. A runtime out of reach says nothing, and null is passed on.
     // A confirmed replay is not asked again: it keeps the word its card was shown with.

@@ -51,6 +51,11 @@ export interface IntegrationTools {
   artcraftOperation?(appId: string, tool: string, args?: unknown): Promise<CraftOperation | null>;
   /** The folder a call of ArtCraft will run in, for the card that asks for a yes. */
   artcraftRootFor?(named: unknown): Promise<string | null>;
+  /**
+   * The folder a call of ArtCraft names once the service takes it, or the reason it refuses
+   * it. The supervisor refuses the call at once then: no card asks for a call that cannot run.
+   */
+  artcraftRootOrRefusal?(named: unknown): Promise<{ root: string } | { error: string } | null>;
 }
 
 /** The toolkits of Composio this module lends, by the names Composio knows them. */
@@ -64,7 +69,7 @@ export interface IntegrationServices {
   openconnector: Pick<OpenConnectorConnector, "status" | "listServices" | "searchActions" | "action" | "operation" | "run" | "listConnections"> | null;
   vault: Pick<VaultService, "secretFor" | "state"> | null;
   /** The Craft apps of ArtCraft on this Mac; absent when the daemon was given none. */
-  artcraft?: Pick<CraftService, "status" | "listing" | "call" | "operation" | "rootFor"> | null;
+  artcraft?: Pick<CraftService, "status" | "listing" | "call" | "operation" | "rootFor" | "rootOrRefusal"> | null;
   /** The isolated browser for a runner, or null when nothing can run it. */
   browser(runner: "chrome" | "docker"): IsolatedBrowserService | null;
   settings(): Pick<ThinnySettings, "isolatedBrowserEnabled" | "isolatedBrowserRunner" | "openConnectorAdded">;
@@ -694,6 +699,12 @@ export class DaemonIntegrationTools implements IntegrationTools {
   async artcraftRootFor(named: unknown): Promise<string | null> {
     if (!this.services.artcraft) return null;
     return this.services.artcraft.rootFor(named);
+  }
+
+  /** The folder a call of ArtCraft names, or why the service refuses it. Nothing when the daemon was given no service of ArtCraft. */
+  async artcraftRootOrRefusal(named: unknown): Promise<{ root: string } | { error: string } | null> {
+    if (!this.services.artcraft) return null;
+    return this.services.artcraft.rootOrRefusal(named);
   }
 
   /** ArtCraft once a helper stands; the refusal says where one is installed. */

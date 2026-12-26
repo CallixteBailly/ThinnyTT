@@ -835,15 +835,23 @@ export class CraftService {
   }
 
   /**
-   * The folder a call will run in, as the service takes it before anything is sent. Null when
-   * the folder named can be taken for none: outside those allowed, or nowhere on the disk.
+   * The folder a call will run in, as the service takes it before anything is sent, or the
+   * reason it refuses the one named: outside those allowed, or nowhere on the disk. The
+   * assistant asks before it shows a card, so the owner is never asked to confirm a call that
+   * cannot run.
    */
-  rootFor(named: unknown): string | null {
+  rootOrRefusal(named: unknown): { root: string } | { error: string } {
     try {
-      return this.folderOf(typeof named === "string" ? named : undefined);
-    } catch {
-      return null;
+      return { root: this.folderOf(typeof named === "string" ? named : undefined) };
+    } catch (err) {
+      return { error: reason(err) };
     }
+  }
+
+  /** The folder a call will run in, or null when none can be taken: what a card shows. */
+  rootFor(named: unknown): string | null {
+    const taken = this.rootOrRefusal(named);
+    return "root" in taken ? taken.root : null;
   }
 
   /** Writes the images a tool answered under the folder of results, four at most. */

@@ -423,6 +423,18 @@ describe("the routes of ArtCraft through the daemon", () => {
       ok: true,
       result: { app: "photocraft", tool: "doc_inspect", root: craftDefaultRoot(home), text: "doc_inspect ok" },
     });
+    // A folder the service refuses is refused at once: no card asks the owner to confirm a call that cannot run.
+    const outside = await handle!.assistant.executeTool(ARTCRAFT_CALL_TOOL, { app: "photocraft", tool: "doc_save", arguments: { path: "out.psd" }, root: "/Library" });
+    expect(outside).toMatchObject({ ok: false });
+    expect(JSON.stringify(outside.result)).toContain("outside the folders ArtCraft may touch here");
+    expect(handle!.assistant.getPendingProposal()).toBeNull();
+    const nowhere = join(home, "Images");
+    await call("/api/settings", { method: "PATCH", body: JSON.stringify({ artcraftRoots: [nowhere] }) });
+    expect(await handle!.assistant.executeTool(ARTCRAFT_CALL_TOOL, { app: "photocraft", tool: "doc_inspect", root: nowhere })).toMatchObject({
+      ok: false,
+      result: { error: `The folder "${nowhere}" does not stand on this disk.` },
+    });
+    expect(handle!.assistant.getPendingProposal()).toBeNull();
 
     // The removal takes what ThinnyTT installed, and the assistant is lent nothing more of ArtCraft.
     expect(await call(appRoute("photocraft", "install"), { method: "DELETE" })).toMatchObject({
