@@ -242,7 +242,9 @@ describe("the routes of ArtCraft through the daemon", () => {
     const body = await status();
     expect(body.apps).toHaveLength(18);
     expect(body.apps.map((app) => app.id)).toEqual(CRAFT_APPS.map((app) => app.id));
-    expect(body.supported).toBe(true);
+    // The installer, the bundle of an app and its opening are for macOS alone: on another system
+    // the status says so, and everything else here stands all the same.
+    expect(body.supported).toBe(process.platform === "darwin");
     expect(body.readyCount).toBe(0);
     expect(body.roots).toEqual([]);
     expect(body.forAgents).toEqual([]);
