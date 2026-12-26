@@ -402,6 +402,11 @@ select.field {
 
 .nod-chat-scroll {
   padding: 0 var(--sp-4) var(--sp-6);
+  /* The room of the scrollbar is kept whether the thread scrolls or not, on both edges: the thread
+     and the composer under it share one axis, and the composer does not scroll. With the scrollbars
+     of the system set to stay, a thread that overflowed stood half a scrollbar left of the composer
+     and of the title of the band (until 2026-12-26). */
+  scrollbar-gutter: stable both-edges;
 }
 
 /* The other views name themselves in the first heading of their header. The header keeps no box:
@@ -409,6 +414,10 @@ select.field {
  * content. The heading stands on the inner edge of the column of the view, where its content starts. */
 .nod-section-scroll {
   padding: 0 var(--sp-4) var(--sp-6);
+  /* Here the room is kept on the side of the scrollbar alone, so that a view that scrolls and a view
+     that does not lay their column at the same place: the heading is the band of this very container
+     and follows its column, while what is anchored at the left edge keeps its place. */
+  scrollbar-gutter: stable;
 }
 
 .nod-section-header {
@@ -437,6 +446,13 @@ select.field {
   position: sticky;
   top: 0;
   max-width: 880px;
+}
+
+/* The page of the projects is the column itself, already inset by its own padding: its heading
+   takes no inset of its own, or it stands 16px to the right of its sentence and of its cards */
+.nod-project > .nod-section-header h1 {
+  max-width: none;
+  padding: 0;
 }
 
 .nod-section-scroll > .nod-section-header p {
@@ -486,8 +502,9 @@ select.field {
   text-overflow: ellipsis;
 }
 
+/* The path of the project stands under the band like the sentence of every view, 16px below it */
 .nod-project > .nod-section-header p {
-  margin: 0 0 var(--sp-4);
+  margin: var(--sp-4) 0;
 }
 
 /* The bar of a view, under the band: what the view is for at the left, over what its last command
@@ -551,6 +568,19 @@ select.field {
 
 .ptabs::after {
   display: none;
+}
+
+/* The bar keeps 16px of air under it. A tab that spaces its parts by 24px adds its distance to that
+   air, and a page of sections nested in the tab its own inset on top: 64px of nothing under the
+   tabs of the Rapport, 40 under the others (until 2026-12-26). The bar gives back what the tab
+   adds, and the nested page brings no inset of its own. The four pages of a tab of a project are
+   named here, the Contexte one too: its bar kept 40px. */
+:is(.report-tab, .kban, .skse, .report-sections, .ctx) > .ptabs {
+  margin-bottom: calc(var(--sp-4) - var(--sp-6));
+}
+
+:is(.report-tab, .kban, .skse) > :is(.report-sections, .skse) {
+  padding-top: 0;
 }
 
 .ptab {
@@ -815,8 +845,22 @@ select.field {
   background: var(--mac-bezel-hover);
 }
 
+/* The pane opens 8px under the sentence of the view, on the line where the search of the column of
+   the pages opens: the two columns start together.
+   Its text leads at 1.5, as the titles and the descriptions of its groups already did. Until
+   2026-12-26 the parts drawn by their own components (the Marketplace, the skills of a project, the
+   inventory, the custom selects) fell back on the leading of the browser, a third tighter. */
 .settings-pane {
-  padding: var(--sp-4) var(--sp-4) var(--sp-12);
+  padding: var(--sp-2) var(--sp-4) var(--sp-12);
+  line-height: 1.5;
+}
+
+/* A check of the preparation: its round mark, then 8px, then its name, as a dot stands from its
+   word everywhere in the console */
+.readiness-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 .set-group {

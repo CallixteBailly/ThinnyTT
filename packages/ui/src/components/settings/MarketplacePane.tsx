@@ -102,8 +102,8 @@ export function MarketplaceView(props: MarketplaceViewProps) {
       <section>
         <h2>{t("mkSearchTitle")}</h2>
         <form className="mk-actions" onSubmit={(event) => { event.preventDefault(); props.onSearch(query.trim()); }}>
-          <input type="search" aria-label={t("mkSearchTitle")} placeholder={t("mkSearchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
-          <button type="submit" className="mini-btn" disabled={busy || !query.trim()}>{t("mkSearchGo")}</button>
+          <input type="search" className="field" aria-label={t("mkSearchTitle")} placeholder={t("mkSearchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button type="submit" className="btn" disabled={busy || !query.trim()}>{t("mkSearchGo")}</button>
         </form>
         {results?.length === 0 && <p className="mk-note">{t("mkResultsEmpty")}</p>}
         <ul className="mk-list">{results?.map((result) => {
@@ -121,8 +121,8 @@ export function MarketplaceView(props: MarketplaceViewProps) {
         <h2>{t("mkMarketsTitle")}</h2>
         <p className="mk-note">{t("mkMarketsHint")}</p>
         <form className="mk-actions" onSubmit={(event) => { event.preventDefault(); props.onAdd(source.trim()); }}>
-          <input aria-label={t("mkMarketsTitle")} placeholder="anthropics/claude-plugins-official" value={source} onChange={(event) => setSource(event.target.value)} />
-          <button type="submit" className="mini-btn" disabled={busy || !source.trim()}>{t("mkMarketAdd")}</button>
+          <input className="field" aria-label={t("mkMarketsTitle")} placeholder="anthropics/claude-plugins-official" value={source} onChange={(event) => setSource(event.target.value)} />
+          <button type="submit" className="btn" disabled={busy || !source.trim()}>{t("mkMarketAdd")}</button>
         </form>
         <div className="mk-actions">
           {SHORTCUTS.map((shortcut) => (

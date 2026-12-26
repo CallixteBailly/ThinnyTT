@@ -319,7 +319,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
         <div className="nod-month-nav">
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             aria-label={ntr(lang, "usagePrevMonth")}
             title={ntr(lang, "usagePrevMonth")}
             onClick={() => onChangeMonth(shiftMonth(month, -1))}
@@ -329,7 +329,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
           <span className="nod-month-label">{formatMonthLabel(month, lang)}</span>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             aria-label={ntr(lang, "usageNextMonth")}
             title={ntr(lang, "usageNextMonth")}
             onClick={() => onChangeMonth(shiftMonth(month, 1))}
@@ -339,7 +339,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
         </div>
 
         <div className="nod-page-actions">
-          <button type="button" className="btn btn-sm" onClick={openLimitEditor}>
+          <button type="button" className="btn" onClick={openLimitEditor}>
             <IconEdit size={14} />
             <span>
               {report?.monthlyBudgetUsd != null
@@ -349,7 +349,7 @@ export const UsagePanel: React.FC<UsagePanelProps> = ({
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             disabled={!report || report.entries.length === 0}
             onClick={() => void onExportCsv(month)}
           >

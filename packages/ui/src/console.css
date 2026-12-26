@@ -583,7 +583,7 @@ textarea {
 .console-centre-head p {
   font-size: var(--fs-small);
   color: var(--console-text-faint);
-  line-height: 1.33;
+  line-height: 1.45;
   margin: 0;
   white-space: nowrap;
 }
@@ -644,7 +644,7 @@ textarea {
 /* ============ Buttons ============ */
 
 .btn {
-  height: 32px;
+  height: var(--h-control);
   padding: 0 var(--sp-4);
   font-size: var(--fs-body);
   border-radius: var(--radius);
@@ -681,13 +681,13 @@ textarea {
 }
 
 .btn-sm {
-  height: 28px;
+  height: var(--h-control-sm);
   padding: 0 var(--sp-2);
   font-size: var(--fs-small);
 }
 
 .mini-btn {
-  height: 24px;
+  height: var(--h-control-sm);
   padding: 0 var(--sp-2);
   font-size: var(--fs-small);
   border-radius: var(--radius-sm);
@@ -2311,12 +2311,20 @@ details[open] > summary .disclosure-chevron {
   min-width: 0;
 }
 
+/* The end of a row of a tool call, its duration and its state, stands against the chevron at the
+   right of the row. The chevron of a disclosure carries its own auto margin, for the rows that
+   have nothing else to push right: here two auto margins would share the room and leave the state
+   floating in the middle of the row, so the chevron simply follows the end. */
 .tool-row-end {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   margin-left: auto;
+}
+
+.tool-row-summary > .disclosure-chevron {
+  margin-left: 0;
 }
 
 .tool-duration {
@@ -2447,12 +2455,14 @@ details[open] > summary .disclosure-chevron {
 }
 
 /* Headings step down from 20px; a heading keeps more air above than below.
-   The renderer names a heading `chat-h chat-h-h2`: the tag is part of the class. */
+   The renderer names a heading `chat-h chat-h-h2`: the tag is part of the class.
+   Every heading of the console, in a page or in an answer, shares the leading of the Title
+   step (1.2); the prose under it breathes at 1.6. */
 .chat-h {
   margin: var(--sp-6) 0 var(--sp-2);
   color: var(--console-text);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .chat-h-h1 {
@@ -2609,7 +2619,7 @@ details[open] > summary .disclosure-chevron {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--fs-small);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .chat-thead {
@@ -3760,14 +3770,16 @@ details[open] > summary .disclosure-chevron {
 /* Section wrapper & Session wrapper in Simple mode */
 
 /* The headings inside a page of the Simple, where no rule of their own names them: the steps of
-   the type scale (16 and 14, 600), more air above than below. Until 2026-12-19 they kept the
-   steps of the browser (21px and 16.38px) and its margins (17.43px). :where keeps the rule
-   under every class that draws a heading of its own. */
+   the type scale (15 and 13, 600), more air above than below, and the leading of the Title step
+   (1.2) that the band already gives to its own titles. Until 2026-12-19 they kept the steps of the
+   browser (21px and 16.38px) and its margins (17.43px); until 2026-12-26 they led at 1.35 and 1.4,
+   so a title of a page stood taller than the same title in the band. :where keeps the rule under
+   every class that draws a heading of its own. */
 :where(.nod-page, .nod-section-scroll, .nod-project) :where(h2) {
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-title);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.2;
   color: var(--console-text);
 }
 
@@ -3775,7 +3787,7 @@ details[open] > summary .disclosure-chevron {
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-body);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.2;
   color: var(--console-text);
 }
 
@@ -3805,7 +3817,7 @@ details[open] > summary .disclosure-chevron {
   margin: 0;
   font-size: var(--fs-page);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.2;
   color: var(--console-text);
 }
 
@@ -3903,6 +3915,13 @@ details[open] > summary .disclosure-chevron {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+}
+
+/* The arrows of the months carry one sign and no word: as wide as they are tall, like the icon
+   button, and not padded like a button that names its action */
+.nod-month-nav > .btn {
+  width: var(--h-control);
+  padding: 0;
 }
 
 .nod-month-label {
@@ -4357,15 +4376,17 @@ details[open] > summary .disclosure-chevron {
   min-width: 220px;
 }
 
-/* A button on the line of a field shares its height (36px) and its type (14px): one line, one
-   height. Until 2026-12-19 a 28px button stood beside a 36px field on the add rows, on the
-   settings rows and in the composer. */
+/* A button on the line of a field shares its height and its type: one line, one height. The
+   height is the control of the system (--h-control, 24px), the height of a field: until
+   2026-12-19 a 28px button stood beside a 36px field, and from the Mac round of 2026-12-21 the
+   field fell to 24px while these buttons stayed at 36px. */
 .nod-add-row > .btn,
 .nod-edit-inline-row > .btn,
 .nod-limit-actions > .btn,
 .set-control > .btn,
-.kban-add > .btn {
-  height: 36px;
+.kban-add > .btn,
+.mk-actions > .btn {
+  height: var(--h-control);
   padding: 0 var(--sp-4);
   font-size: var(--fs-body);
 }
@@ -4545,10 +4566,11 @@ details[open] > summary .disclosure-chevron {
   font-size: var(--fs-small);
 }
 
-/* In the Simple, a filter chip sits on the row under the page tabs: the height of a tab, so the
-   two rows read as one family of choices */
+/* In the Simple, a filter chip sits on the row under the page tabs: the height of a control, so
+   the two rows read as one family of choices (the chip is a control everywhere, in the workspace
+   and in the settings) */
 .nod-page .filter {
-  height: 24px;
+  height: var(--h-control);
   font-weight: 600;
 }
 
@@ -5211,7 +5233,7 @@ details[open] > summary .disclosure-chevron {
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -5239,8 +5261,10 @@ details[open] > summary .disclosure-chevron {
   gap: var(--sp-2);
 }
 
+/* The action of a routine is the action chip everywhere else (20px, --h-control-sm): until
+   2026-12-26 this rule held it at 24px, taller than the chips of the session rows above it */
 .sched-actions .mini-btn {
-  height: 24px;
+  height: var(--h-control-sm);
   padding: 0 var(--sp-2);
   font-size: var(--fs-small);
 }
@@ -5357,7 +5381,7 @@ details[open] > summary .disclosure-chevron {
 .skill-desc {
   margin: 0;
   font-size: var(--fs-small);
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--console-text-muted);
   overflow-wrap: anywhere;
 }
@@ -5412,7 +5436,7 @@ details[open] > summary .disclosure-chevron {
 .skill-source-desc {
   margin: 0;
   font-size: var(--fs-small);
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--console-text-muted);
 }
 
@@ -6140,7 +6164,7 @@ details[open] > summary .disclosure-chevron {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  height: 28px;
+  height: var(--h-control);
   padding: 0 var(--sp-2);
   background: transparent;
   border: 0;
@@ -6539,7 +6563,7 @@ details[open] > summary .disclosure-chevron {
 
 .set-row-label {
   font-size: var(--fs-body);
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--console-text);
 }
 
@@ -7568,9 +7592,18 @@ code.is-code {
   min-width: 0;
 }
 .mk-pane { gap: var(--sp-6); }
-.mk-pane section { min-width: 0; }
-.mk-pane h2, .mk-pane h3 { margin: 0 0 var(--sp-2); }
-.mk-pane h2 { font-size: var(--fs-body); }
+/* The parts of a section stand 8px apart, its title, its hint, its line of commands, its chips and
+   its list alike. Until 2026-12-26 only the title kept air under it (8px) and the rest touched:
+   8, then 0, 0 and 0 */
+.mk-pane section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.mk-pane h2, .mk-pane h3 { margin: 0; }
+/* The title of a section of the Marketplace is the title of a group of the settings: 13px, 600 */
+.mk-pane h2 { font-size: var(--fs-body); font-weight: 600; }
 .mk-pane h3 { font-size: inherit; }
 .mk-actions, .mk-targets {
   display: flex;
@@ -7578,16 +7611,13 @@ code.is-code {
   align-items: center;
   gap: var(--sp-2);
 }
-.mk-pane form input {
+/* The field of a form of the Marketplace is the field of the console (.field): hollow, 24px,
+   bounded by the strong hairline. This rule keeps its share of the line alone. */
+.mk-pane form input.field {
   flex: 1;
   min-width: 0;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-sm);
-  padding: var(--sp-2);
 }
-.mk-list { padding: 0; margin: var(--sp-2) 0 0; list-style: none; }
+.mk-list { padding: 0; margin: 0; list-style: none; }
 .mk-row { justify-items: start; padding: var(--sp-4) 0; overflow-wrap: anywhere; }
 .mk-list > * + * { border-top: 1px solid var(--console-line); }
 .mk-scan { width: 100%; padding: var(--sp-4); border: 1px solid var(--console-line); box-sizing: border-box; }
@@ -7601,7 +7631,9 @@ code.is-code {
 
 .automation-list > .automation-item + .automation-item { border-top: 1px solid var(--console-line); }
 .automation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.automation-footer { padding: var(--sp-4); }
+/* The foot of the automations stands in the inset group already: it keeps its room above and below
+   its commands and no inset of its own, so a command starts where the rows start */
+.automation-footer { padding: var(--sp-4) 0; }
 .automation-import-scope { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-4); }
 .automation-editor {
   display: grid;

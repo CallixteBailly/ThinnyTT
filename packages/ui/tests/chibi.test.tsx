@@ -910,6 +910,33 @@ describe("The life of a chibi drawn from images", () => {
     }
   });
 
+  test("beside the figure, every phrase holds in the width the column of the sources leaves: three lines of 86 px at the most, and the bubble inside its row", () => {
+    // The column is 248 px wide; the bubble starts 134 px from its left edge and keeps 8 px from
+    // the other: 106 px of bubble, 86 of words. Cut at 150 like over the head, it left the column.
+    for (const pool of Object.values(AVATAR_PHRASES)) {
+      for (const lang of ["fr", "en"] as const) {
+        for (const text of pool[lang]) {
+          const lines = speechLines(text, 86);
+          expect(lines.join(" "), text).toBe(text);
+          expect(lines.length, `${lang} ${text}`).toBeLessThanOrEqual(3);
+          for (const size of [44, 48]) {
+            const unit = CHIBI_VIEW.width / size;
+            const html = drawn("slime", "idle", { say: text, saySide: "beside", size }).replaceAll("&#x27;", "'");
+            const start = html.lastIndexOf("<g ", html.indexOf('class="chibi-speech"'));
+            const drawing = html.slice(start, html.indexOf("<text", start));
+            for (const [, x, y] of drawing.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)) {
+              // Inside the column: the bubble ends where its 8 px of air begin.
+              expect(Number(x), `${text} ${size}`).toBeLessThanOrEqual(CHIBI_VIEW.x + CHIBI_VIEW.width + (2 + 6.5 + 106) * unit + 0.01);
+              // Inside its row: from 12 px above the figure to 54 px under it.
+              expect(Number(y), `${text} ${size}`).toBeGreaterThanOrEqual(CHIBI_VIEW.y - 12 * unit);
+              expect(Number(y), `${text} ${size}`).toBeLessThanOrEqual(CHIBI_VIEW.y + 54 * unit);
+            }
+          }
+        }
+      }
+    }
+  });
+
   test("the bubble comes and goes in 150 ms by opacity alone, and a Mac asked for less movement shows it at once", () => {
     const sheet = readFileSync(join(uiRoot, "src", "console.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     // It takes no click of its own, and the figure that speaks stands over what follows it.

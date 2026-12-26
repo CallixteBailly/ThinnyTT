@@ -348,7 +348,8 @@ const NOD_DICT = {
     simpleTasksScheduledSection: "Routines planifiées",
     tasksSubtitle: "Les sessions en cours, celles qui attendent et les routines planifiées.",
     tasksSectionCount: "{n} sessions dans cette liste",
-    tasksMoreSessions: "et {n} sessions plus anciennes",
+    tasksMoreSessionsOne: "et 1 session plus ancienne",
+    tasksMoreSessionsMany: "et {n} sessions plus anciennes",
     simpleTasksEmpty: "Aucune tâche active pour le moment. Lance une demande dans Discuter ou choisis une idée ci-dessous.",
     // Projets et leur journal
     navProjects: "Projets",
@@ -607,7 +608,8 @@ const NOD_DICT = {
     simpleTasksScheduledSection: "Scheduled routines",
     tasksSubtitle: "Running sessions, what waits and the scheduled routines.",
     tasksSectionCount: "{n} sessions in this list",
-    tasksMoreSessions: "and {n} older sessions",
+    tasksMoreSessionsOne: "and 1 older session",
+    tasksMoreSessionsMany: "and {n} older sessions",
     simpleTasksEmpty: "No active tasks right now. Ask something in Chat or pick a routine idea below.",
     // Projects and their journal
     navProjects: "Projects",
