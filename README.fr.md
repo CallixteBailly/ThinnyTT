@@ -206,6 +206,23 @@ compilé pour iOS ni pour watchOS. Le projet Xcode est écrit par `xcodegen` dep
 propriétaire peut ajouter. Les étapes et l'état de ce qui est vérifié sont dans
 [`apple/README.md`](apple/README.md) (en anglais).
 
+Le dossier `android/` tient le même client pour Android : une petite application de
+téléphone qui s'appaire avec les mêmes six chiffres, un widget de l'écran d'accueil qui
+dessine le relevé, et une application autonome pour Wear OS avec une tuile et une
+complication. Le jeton est scellé sous une clé du magasin de clés d'Android. Trois modules
+Gradle, construits avec le seul JDK et les Command Line Tools : 48 tests unitaires, lint
+et deux APK de débogage, aussi construits par l'intégration continue. L'application de
+téléphone a été vérifiée sur un émulateur contre un démon de répétition ; aucune montre n'a
+tourné. L'état de ce qui est vérifié, la recette de l'émulateur et les limites du widget
+sont dans [`android/README.md`](android/README.md) (en anglais).
+
+<p>
+  <img src="docs/screenshots/android/fr/pairing-light.png" alt="L'appairage dans l'application Android, en mode clair" width="24%">
+  <img src="docs/screenshots/android/fr/glance-light.png" alt="Le relevé dans l'application Android, en mode clair" width="24%">
+  <img src="docs/screenshots/android/fr/glance-night.png" alt="Le relevé dans l'application Android, en mode nuit" width="24%">
+  <img src="docs/screenshots/android/fr/widget-light.png" alt="Le widget du relevé sur un écran d'accueil d'Android, en mode clair" width="24%">
+</p>
+
 ### Neuf thèmes
 
 Cinq thèmes sombres (sombre, nuit, ardoise, forêt, prune) et quatre clairs (clair, sépia, glacier, menthe). Auto suit l'apparence du Mac.
@@ -253,7 +270,7 @@ Sans dates : le projet avance par rounds, chacun livré, vérifié et fusionné.
 - Une couche de découverte des outils à mesure que les serveurs MCP s'accumulent ; les outils de ThinnyTT pour les sessions ZCode.
 - Une leçon écrite depuis un échec vers les compétences apprises.
 - Le retrait du code de la console Expert.
-- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil, puis suivre [la piste Android et Wear OS](docs/superpowers/leads/2026-12-25-android-wear-os.md).
+- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil ; lancer les applications Android sur un vrai téléphone et sur une montre sous Wear OS (la tuile et la complication n'ont jamais tourné), comme il est dit dans [`android/README.md`](android/README.md).
 
 **Plus tard**
 
@@ -334,6 +351,7 @@ Les [recommandations du dépôt](AGENTS.md) tiennent les conventions de code, de
 | `macos/ThinnyShell/` | La coque native en Objective-C, le compagnon de bureau, la voix et la `WKWebView` créée à la demande. |
 | `macos/ThinnyCUA/` | L'aide native du contrôle du Mac. |
 | `apple/` | Le client de la poche pour iOS et watchOS : le noyau testé avec `swiftc`, le projet Xcode décrit par `project.yml`, le widget et l'application de montre. |
+| `android/` | Le client de la poche pour Android et Wear OS : le noyau testé sur la JVM, l'application de téléphone et son widget, l'application de montre et sa tuile. |
 | `skills/` | Les sources de compétences embarquées, avec leurs licences et leur provenance épinglée. |
 | `scripts/` | Les scripts de construction et les outils d'assets. |
 | `tests/` | Les tests d'intégration natifs et de bundle. |

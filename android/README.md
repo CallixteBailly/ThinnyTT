@@ -38,6 +38,9 @@ compiled into both applications.
     last result, the next task with its date ("Jan 1, 2099, 9:00 AM"), in the light scheme
     and in the night one, each following the mode of the system;
   - the glance is still there after the application is closed and opened again;
+  - the same in French, after setting the application to French on the emulator: the
+    screens and the words of the counts ("1 échec", "Échec"), and the date of the next
+    task ("1 janv. 2099, 09:00");
   - the widget is listed by the launcher, placed on the home screen, and draws in the light
     and in the night: the counts, and from 80 dp high the first session at work and the
     last result. A failed count is drawn in the colour of failures;
@@ -96,7 +99,10 @@ key that the build generates, and the APKs are installed with `adb`.
 
 The captures of `docs/screenshots/android/` were taken this way, on a daemon of rehearsal
 whose data are specimens: `pairing-light.png`, `pairing-after-revoke-light.png`,
-`glance-light.png`, `glance-night.png`, `widget-light.png` and `widget-night.png`.
+`glance-light.png`, `glance-night.png`, `widget-light.png` and `widget-night.png`. The
+same four screens in French are in `docs/screenshots/android/fr/`, taken after setting
+the application to French (`adb -e shell cmd locale set-app-locales
+com.thinnytt.pocket.app --locales fr`).
 
 ```sh
 # Once: a device on the image of Android 14 (the name is free, thinny_pocket here).
