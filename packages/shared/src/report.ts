@@ -33,8 +33,11 @@ export const REPORT_VOCABULARY = {
   states: ["is-done", "is-todo", "is-failed", "is-skipped", "is-good", "is-warn", "is-bad"],
 } as const;
 
-/** The fence that opens a block of the answer: three backticks or more, at the start of their own line. */
-const OPENING_FENCE = /^[ \t]{0,3}`{3,}[ \t]*(report|rapport|recap)[ \t]*$/i;
+/**
+ * The fence that opens a block of the answer: three backticks or more, at the start of their own
+ * line. A report is also written as `rapport` by a French answer.
+ */
+const OPENING_FENCE = /^[ \t]{0,3}`{3,}[ \t]*(report|rapport|recap|proposals|propositions|pending)[ \t]*$/i;
 /** The fence that closes a block: backticks alone on their line, as in the answer drawn. */
 const CLOSING_FENCE = /^[ \t]{0,3}`{3,}[ \t]*$/;
 
@@ -46,45 +49,71 @@ export interface TaskOutput {
   recap: string | null;
   /** The first line of the recap without its bullet, cut short, or null. */
   headline: string | null;
-  /** The text without its two blocks. */
+  /** The text without its blocks. */
   details: string;
 }
 
+/** The kinds of block an agent closes its answer with. */
+export type ClosingBlockKind = "report" | "recap" | "proposals" | "pending";
+
+/** Every closing block of an answer, each read once at the most. */
+export type ClosingBlocks = Record<ClosingBlockKind, string | null>;
+
+/** What a finished answer holds once every closing block is taken out. */
+export interface ClosingOutput extends TaskOutput {
+  /** The improvements the agent proposes for its routine, or null when it wrote none. */
+  proposals: string | null;
+  /** The work the agent left running when it ended, or null when it left none. */
+  pending: string | null;
+}
+
 interface OpenBlock {
-  kind: "report" | "recap";
+  kind: ClosingBlockKind;
   /** The line of the fence that opened it, put back in the text when it never closes. */
   fence: string;
   body: string[];
 }
 
+/** The language of a fence as a kind of block: `rapport` and `propositions` are the French names. */
+function blockKind(language: string): ClosingBlockKind {
+  const lower = language.toLowerCase();
+  if (lower === "recap") return "recap";
+  if (lower === "proposals" || lower === "propositions") return "proposals";
+  if (lower === "pending") return "pending";
+  return "report";
+}
+
 /** Keeps the body of a block that closed, when it is the first of its kind and says something. */
-function firstBlock(
-  open: OpenBlock,
-  report: string | null,
-  recap: string | null
-): { report: string | null; recap: string | null } {
+function keepBlock(open: OpenBlock, kept: ClosingBlocks): void {
   const body = open.body.join("\n").trim();
-  if (body === "") return { report, recap };
-  return open.kind === "recap" ? { report, recap: recap ?? body } : { report: report ?? body, recap };
+  if (body !== "" && kept[open.kind] === null) kept[open.kind] = body;
+}
+
+/** The recap of a closed answer, read from its blocks: its lines and its point. */
+function recapOf(recap: string | null): { headline: string | null } {
+  if (recap === null) return { headline: null };
+  const firstLine = recap.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? "";
+  const words = firstLine.replace(RECAP_BULLET, "").trim();
+  return { headline: words ? Array.from(words).slice(0, RECAP_HEADLINE_MAX_CHARS).join("") : null };
 }
 
 /**
- * Reads the report page and the recap an agent wrote for someone who was away: fenced blocks whose
- * languages are `report` (or `rapport`) and `recap`. The first block of each kind is kept, in the
- * order of the text; a block that never closes is not read. A fence that opens a block ends the one
- * being read, so a report left open does not swallow the recap that follows it.
+ * Reads every closing block an agent wrote for someone who was away: fenced blocks whose languages
+ * are `report` (or `rapport`), `recap`, `proposals` (or `propositions`) and `pending`. The first
+ * block of each kind is kept, in the order of the text; a block that never closes is not read. A
+ * fence that opens a block ends the one being read, so a report left open does not swallow the
+ * recap that follows it.
  */
-export function splitTaskOutput(text: string): TaskOutput {
+export function splitClosingBlocks(text: string): ClosingOutput {
   const details: string[] = [];
-  let report: string | null = null;
-  let recap: string | null = null;
+  const kept: ClosingBlocks = { report: null, recap: null, proposals: null, pending: null };
   let block: OpenBlock | null = null;
 
   // A block that ends leaves a blank line in its place, so what precedes and what follows stay apart.
   for (const raw of text.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     if (block && CLOSING_FENCE.test(line)) {
-      ({ report, recap } = firstBlock(block, report, recap));
+      keepBlock(block, kept);
       details.push("");
       block = null;
       continue;
@@ -92,10 +121,10 @@ export function splitTaskOutput(text: string): TaskOutput {
     const opening = line.match(OPENING_FENCE);
     if (opening) {
       if (block) {
-        ({ report, recap } = firstBlock(block, report, recap));
+        keepBlock(block, kept);
         details.push("");
       }
-      block = { kind: opening[1]!.toLowerCase() === "recap" ? "recap" : "report", fence: line, body: [] };
+      block = { kind: blockKind(opening[1]!), fence: line, body: [] };
       continue;
     }
     if (block) block.body.push(line);
@@ -103,13 +132,21 @@ export function splitTaskOutput(text: string): TaskOutput {
   }
   if (block) details.push(block.fence, ...block.body);
 
-  let headline: string | null = null;
-  if (recap !== null) {
-    const firstLine = recap.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? "";
-    const words = firstLine.replace(RECAP_BULLET, "").trim();
-    headline = words ? Array.from(words).slice(0, RECAP_HEADLINE_MAX_CHARS).join("") : null;
-  }
-  return { report, recap, headline, details: details.join("\n").replace(/\n{3,}/g, "\n\n").trim() };
+  const { headline } = recapOf(kept.recap);
+  return {
+    report: kept.report,
+    recap: kept.recap,
+    headline,
+    proposals: kept.proposals,
+    pending: kept.pending,
+    details: details.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+  };
+}
+
+/** The report page and the recap of a closed answer, without the blocks a routine alone reads. */
+export function splitTaskOutput(text: string): TaskOutput {
+  const { report, recap, headline, details } = splitClosingBlocks(text);
+  return { report, recap, headline, details };
 }
 
 const ALLOWED_TAGS = new Set<string>([

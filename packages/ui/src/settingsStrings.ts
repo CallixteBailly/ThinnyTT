@@ -430,6 +430,8 @@ export const SETTINGS_STRINGS = {
       "Durée pendant laquelle un agent peut ne rien écrire avant que son tour soit annulé : un outil bloqué, un réseau arrêté, une question inattendue. Un tour qui continue s'exécute aussi longtemps que son ordre le demande, et un agent qui attend ton accord n'est pas silencieux.",
     autoRetryDesc:
       "Quand un tour s'arrête avant la fin de son ordre parce que le Mac s'est mis en veille, que le réseau est tombé ou que la limite du plan est atteinte, ThinnyTT relance l'ordre lui-même, une seule fois, quand la cause est passée. Jamais pour une tâche planifiée ni pour une mission.",
+    routineWakesDesc:
+      "Quand l'agent d'une tâche planifiée laisse un travail tourner en arrière-plan, ou termine sans écrire sa page, ThinnyTT réveille la tâche pour lui demander la page de son exécution, six fois au plus. La page d'une exécution peut toujours être demandée à la main, depuis la page de la tâche.",
     // Contrôle du Mac
     computerUseDesc: "Prête ses outils d'écran aux tâches : clics, clavier, applications, captures.",
     // Le bouton d'arrêt du flux Computer Use, et ce qu'il dit quand l'arrêt ne passe pas
@@ -982,6 +984,8 @@ export const SETTINGS_STRINGS = {
       "How long an agent may write nothing before its turn is cancelled: a hung tool, a stalled network, an unexpected prompt. A turn that keeps writing runs as long as its order needs, and an agent waiting for your approval is not silent.",
     autoRetryDesc:
       "When a turn stops before its order is done because the Mac went to sleep, the network failed or the limit of the plan was reached, ThinnyTT runs the order again by itself, once, when the cause has passed. Never for a scheduled task or a mission.",
+    routineWakesDesc:
+      "When the agent of a scheduled task leaves work running in the background, or ends without writing its page, ThinnyTT wakes the task to ask for the page of its run, six times at the most. The page of a run can always be asked for by hand, from the page of the task.",
     computerUseDesc: "Lends its screen tools to the tasks: clicks, keyboard, apps, captures.",
     // The stop button of the Computer Use feed, and what it says when the stop does not go through
     computerUseStop: "Stop",

@@ -9,6 +9,7 @@ import {
   BYOK_CUSTOM_PROVIDERS_MAX,
   DEFAULT_DAEMON_PORT,
   PROJECTS_BATCH_MAX,
+  ROUTINE_WORDS,
   isByokCustomProviderId,
   isReadOnlyAgent,
   normalizeByokCustomBaseUrl,
@@ -2013,6 +2014,67 @@ async function handleApiRequest(
       }
       return jsonResponse(req, { runs: orchestrator.schedules.runs(id) });
     }
+  }
+
+  // The page of a scheduled task: the model its file is written from, the page of one of its
+  // runs, the decision on a proposal made for it, and the page asked for a run by hand.
+  const routinePageMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/page$/);
+  if (routinePageMatch && method === "GET") {
+    const page = orchestrator.routinePage(decodeURIComponent(routinePageMatch[1]!));
+    if (!page) return jsonResponse(req, { error: "Schedule not found" }, 404);
+    return jsonResponse(req, { page });
+  }
+  const routineFileMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/page\/(reveal|open)$/);
+  if (routineFileMatch && method === "POST") {
+    const id = decodeURIComponent(routineFileMatch[1]!);
+    const shown =
+      routineFileMatch[2] === "open" ? await orchestrator.openRoutinePage(id) : await orchestrator.revealRoutinePage(id);
+    if (!shown) {
+      return jsonResponse(req, { error: ROUTINE_WORDS.en.refusal.page_missing, code: "page_missing" }, 404);
+    }
+    return jsonResponse(req, { ok: true });
+  }
+  const routineRunMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/runs\/([^/]+)$/);
+  if (routineRunMatch && method === "GET") {
+    const run = orchestrator.routineRun(
+      decodeURIComponent(routineRunMatch[1]!),
+      decodeURIComponent(routineRunMatch[2]!),
+    );
+    if (!run) return jsonResponse(req, { error: ROUTINE_WORDS.en.refusal.run_unknown, code: "run_unknown" }, 404);
+    return jsonResponse(req, { run });
+  }
+  const routineWakeMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/runs\/([^/]+)\/wake$/);
+  if (routineWakeMatch && method === "POST") {
+    const asked = orchestrator.askRoutinePage(
+      decodeURIComponent(routineWakeMatch[1]!),
+      decodeURIComponent(routineWakeMatch[2]!),
+    );
+    // The code of a refusal lets the console say it in its own language.
+    return jsonResponse(
+      req,
+      asked.ok ? asked : { error: asked.error, code: asked.code },
+      asked.ok ? 200 : 409,
+    );
+  }
+  const routineProposalMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/proposals\/([^/]+)$/);
+  if (routineProposalMatch && method === "POST") {
+    const body = await parseJsonBody(req);
+    if (body.decision !== "accept" && body.decision !== "refuse") {
+      return jsonResponse(req, { error: "decision must be 'accept' or 'refuse'" }, 400);
+    }
+    const scheduleId = decodeURIComponent(routineProposalMatch[1]!);
+    const proposalId = decodeURIComponent(routineProposalMatch[2]!);
+    // A proposal is decided from the page of its own task.
+    const proposal = orchestrator.db.getScheduleProposal(proposalId);
+    if (!proposal || proposal.scheduleId !== scheduleId) {
+      return jsonResponse(req, { error: ROUTINE_WORDS.en.refusal.proposal_unknown, code: "proposal_unknown" }, 404);
+    }
+    const decided = await orchestrator.decideRoutineProposal(proposalId, body.decision);
+    return jsonResponse(
+      req,
+      decided.ok ? { proposal: decided.proposal } : { error: decided.error, ...(decided.code ? { code: decided.code } : {}) },
+      decided.ok ? 200 : 409,
+    );
   }
 
   // Approvals

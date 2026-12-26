@@ -24,7 +24,7 @@ import {
 import { getDefaultDbPath, ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator, workspacePathOf } from "../src/orchestrator";
 import { createDaemonServer } from "../src/server";
-import { CLOSING_NOTE, withClosingNote } from "../src/task-recap";
+import { CLOSING_NOTE, ROUTINE_NOTE, withClosingNote } from "../src/task-recap";
 import { withoutSpecialist, withoutSpecialistNotes } from "./support/brief";
 import { makeTtsEngine } from "./support/ttsEngine";
 
@@ -895,8 +895,8 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     const run = await orch.schedules.runNow(task.id);
     expect(claude.opts.at(-1)?.deniedTools).toEqual(DENIED_BROWSER_TOOLS);
     expect(claude.opts.at(-1)?.mcpServers).toEqual([MCP_SERVER]);
-    // The order launched without the user is closed by the recap note.
-    expect(claude.opts.at(-1)?.prompt?.endsWith(`\n\nRésume mes mails dans Outlook${CLOSING_NOTE}`)).toBe(true);
+    // The order launched without the user is closed by the recap note, then by the note of a routine.
+    expect(claude.opts.at(-1)?.prompt?.endsWith(`\n\nRésume mes mails dans Outlook${CLOSING_NOTE}${ROUTINE_NOTE}`)).toBe(true);
     expect(claude.opts.at(-1)?.prompt).toContain("scheduled task");
 
     // The session belongs to the task: an order sent there afterwards keeps the rule.
@@ -922,8 +922,8 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     const run = await orch.schedules.runNow(task.id);
     expect(claude.opts.at(-1)?.mcpServers).toEqual([{ ...MCP_SERVER, args: [...MCP_SERVER.args, "--thinny-only"] }]);
     expect(claude.opts.at(-1)?.deniedTools).toEqual(DENIED_BROWSER_TOOLS);
-    // Nothing briefs the agent about tools it does not have; the closing note alone rides along.
-    expect(claude.opts.at(-1)?.prompt).toBe(withClosingNote("Résume mes mails dans Outlook"));
+    // Nothing briefs the agent about tools it does not have; the closing note of a routine alone rides along.
+    expect(claude.opts.at(-1)?.prompt).toBe(withClosingNote("Résume mes mails dans Outlook", { routine: true }));
     const notes = db
       .listMessages(run?.sessionId ?? "")
       .filter((message) => message.role === "system")
@@ -944,8 +944,8 @@ describe("The orchestrator gives the agents the Computer Use tools", () => {
     });
 
     const run = await orch.schedules.runNow(task.id);
-    // No Computer Use brief, no MCP servers, no refused tools: the order keeps its closing note only.
-    expect(zcode.opts.at(-1)?.prompt).toBe(withClosingNote("Résume mes mails dans Outlook"));
+    // No Computer Use brief, no MCP servers, no refused tools: the order keeps its closing note of a routine only.
+    expect(zcode.opts.at(-1)?.prompt).toBe(withClosingNote("Résume mes mails dans Outlook", { routine: true }));
     expect(zcode.opts.at(-1)?.mcpServers).toBeUndefined();
     expect(zcode.opts.at(-1)?.deniedTools).toBeUndefined();
     // Nothing was refused that it could have had, so nothing is said about a refusal.

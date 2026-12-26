@@ -28,6 +28,15 @@ import {
   branchBusySessions,
   buildGlance,
   buildSlimeState,
+  foldRoutineTitle,
+  pageLineChanges,
+  parsePendingBlock,
+  parseRoutineProposals,
+  routineProposalOrder,
+  routineRefusal,
+  ROUTINE_LIMITS,
+  sanitizeReportHtml,
+  splitClosingBlocks,
   parseStageTag,
   pickTurnModel,
   placeAction,
@@ -60,7 +69,16 @@ import {
   type ProjectReportView,
   type ProjectSkillScope,
   type ProjectSkillUsage,
+  type RoutineLang,
+  type RoutinePageModel,
+  type RoutinePending,
+  type RoutineProposal,
+  type RoutineProposalPatch,
+  type RoutineProposalState,
+  type RoutineRefusal,
+  type RoutineRunEnd,
   type ScheduleRecord,
+  type ScheduleRun,
   type ServerEvent,
   type SessionGoal,
   type SessionMessage,
@@ -179,7 +197,9 @@ import {
 } from "./project-report";
 import { listSkills, type AgentSkillRoot } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
-import { closesWithReport } from "./task-recap";
+import { buildWakeOrder, closesWithReport } from "./task-recap";
+import { buildStoppedFromOutside, isOutsideFailure, routineRuleProposals } from "./routine-rules";
+import { RoutinePages, routinesPathOf, type RoutineRunDetail } from "./routine-pages";
 import { buildOrder, type BuiltOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
 import {
@@ -273,6 +293,45 @@ export type VoiceState = "idle" | "listening" | "thinking" | "speaking" | "stand
 
 type GoalInput = { objective: unknown; maxRounds?: unknown; maxCostUsd?: unknown; maxMinutes?: unknown; verifyCommand?: unknown };
 
+/** The scheduled turn that just ended, when its session ran one: its task, whether its result repeated the run before, and which run is its own. */
+interface ScheduledTurn {
+  scheduleId: string | null;
+  unchanged: boolean;
+  /** The newest run of the session when the order was sent: the run of the turn is the row that came after it. */
+  knownRunId: string | null;
+  /** The run a wake completes, known before its order is sent. */
+  runId: string | null;
+}
+
+/** How a turn ended, for the page of the scheduled task it belongs to. */
+interface RoutineTurnEnd {
+  ok: boolean;
+  /** The owner cut the turn. */
+  cancelled: boolean;
+  output: string | null;
+  error: string | null;
+  /** An objective is at work on the session: it has the next turn, nothing is woken. */
+  goalBound: boolean;
+}
+
+/** How long a wake waits when the session of its run is at work on another order. */
+const WAKE_RETRY_MS = 5 * 60_000;
+
+/** The words of an answer without its closing blocks, cut to what the page of a task keeps. Line breaks stay. */
+function routineAnswer(text: string): string | null {
+  const cleaned = text.replace(/\u0000/g, "").trim();
+  return cleaned ? Array.from(cleaned).slice(0, ROUTINE_LIMITS.answerChars).join("") : null;
+}
+
+/** The change a validated proposal asks for the task itself, in the shape the scheduler reads. */
+function patchOfRoutine(patch: RoutineProposalPatch): Record<string, unknown> {
+  return {
+    ...(patch.timing ? { timing: patch.timing } : {}),
+    ...(patch.onlyWhenChanged !== undefined ? { onlyWhenChanged: patch.onlyWhenChanged } : {}),
+    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+  };
+}
+
 export interface OrchestratorOptions {
   verifyRunner?: GoalVerifyRunner;
   fetchImpl?: FetchImpl;
@@ -300,6 +359,11 @@ export interface OrchestratorOptions {
   thinnySessionsDir?: string;
   /** For a test: the silence that ends a turn, in milliseconds, in place of the setting in minutes. */
   turnIdleTimeoutMs?: number;
+  /**
+   * Where the pages of the scheduled tasks are written. Default: a folder `routines` beside the
+   * database. A daemon of a test gives a folder of its own.
+   */
+  routinesDir?: string;
   /**
    * The folder of the files of the voice clocks (D4). Defaults to the runs of the home the
    * process holds: a daemon of a test gives a folder of its own and never writes the home.
@@ -509,6 +573,14 @@ export class ThinnyOrchestrator {
   private readonly scheduledRunScheduleId = new Map<string, string>();
   /** Sessions whose most recent scheduled turn matched the previous output hash (quiet suppression). */
   private readonly unchangedScheduledSessions = new Set<string>();
+  /** The page of each scheduled task, written again at each of its runs. */
+  public readonly routinePages: RoutinePages;
+  /** How the turn of a scheduled run ended before the row of its run was written, by session: read when the row comes. */
+  private readonly routineEndsWaiting = new Map<string, { scheduled: ScheduledTurn; end: RoutineTurnEnd }>();
+  /** The tasks whose improvement is being launched, until its session is created: nothing else is launched meanwhile. */
+  private readonly buildLaunching = new Set<string>();
+  /** The run a scheduled order completes, by session: the one a wake was planned for, else the row that comes after the newest one the session has. */
+  private readonly scheduledTurnLastRun = new Map<string, { knownRunId: string | null; runId: string | null }>();
   /** When the running turn of a session started, to measure its duration when it ends. */
   private readonly turnStartedAt = new Map<string, number>();
   /** When the running turn of a session opened, on the clock of the heartbeat: whether the Mac slept across it. */
@@ -684,10 +756,23 @@ export class ThinnyOrchestrator {
       order: (action, context, title, active) => this.deliverHookOrder(action, context, title, active),
     });
     this.onEvent(event => this.hooks.onDaemonEvent(event));
+    this.routinePages = new RoutinePages({
+      db: this.db,
+      dir: options.routinesDir ?? routinesPathOf(this.db.dbPath),
+      now: () => this.now(),
+      language: () => this.routineLanguage(),
+      emit: (event) => this.emit(event),
+      onError: (error) => console.error("[routines] the page of a task could not be written:", error),
+    });
     this.schedules = new ScheduleRunner({
-      onRun: (schedule, run) => this.hooks.scheduleEvent(schedule, run),
+      onRun: (schedule, run) => {
+        this.hooks.scheduleEvent(schedule, run);
+        this.routineLaunched(schedule, run);
+      },
       // A run recorded as failed is told to the phone, when push is on and someone listens.
       onScheduleFailed: (schedule) => this.sendScheduleFailedPush(schedule),
+      onChanged: (scheduleId) => void this.routinePages.write(scheduleId),
+      onRemoved: (scheduleId) => this.routinePages.remove(scheduleId),
       db: this.db,
       now: () => new Date(this.now()),
       emit: (event) => this.emit(event),
@@ -762,6 +847,11 @@ export class ThinnyOrchestrator {
         if (error instanceof RangeError && error.message.includes("closed database")) return;
         console.error("[recoveries] check failed:", error);
       });
+      // It also keeps the wakes of the scheduled tasks that left work running.
+      void this.settleRoutineWakes().catch((error) => {
+        if (error instanceof RangeError && error.message.includes("closed database")) return;
+        console.error("[routines] a wake could not be checked:", error);
+      });
     }, AWAKE_BEAT_MS);
     this.awakeTimer.unref?.();
   }
@@ -778,6 +868,7 @@ export class ThinnyOrchestrator {
     }
     this.closeStrandedSessions();
     this.pickUpFailures();
+    this.backfillRoutineEnds();
     if (this.schedulerEnabled) {
       this.schedules.start();
     }
@@ -1605,6 +1696,8 @@ export class ThinnyOrchestrator {
       skipSkills?: readonly string[];
       /** Overrides the rule of the recap: on for a turn launched away from the screen, off for a typed one. */
       taskRecap?: boolean;
+      /** The order belongs to a scheduled task whose page follows its runs: the note asks for its waits and its proposals too. */
+      routine?: boolean;
       /** Set when the daemon itself runs a cut order again, with its cause. */
       recovery?: FailureKind;
     } = {},
@@ -1669,7 +1762,9 @@ export class ThinnyOrchestrator {
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
     // assistant keeps its own access either way.
     const computerUseMcp = this.computerUseFor(session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent);
-    // An order launched without the user ends with a recap for someone who was away.
+    // An order launched without the user ends with a recap for someone who was away. The rest of
+    // the note, for a scheduled task whose page follows its runs, goes with it.
+    const taskRecap = options.taskRecap ?? scheduled;
     const built = buildOrder({
       order: options.recovery ? buildRecoveryOrder(bare, options.recovery) : bare,
       subagent,
@@ -1683,7 +1778,8 @@ export class ThinnyOrchestrator {
       dataSchema: project?.dataSchema ?? "",
       computerUse: computerUseMcp !== null,
       scheduled,
-      taskRecap: options.taskRecap ?? scheduled,
+      taskRecap,
+      routine: options.routine ?? (taskRecap && scheduled),
     });
     return {
       built,
@@ -2785,6 +2881,7 @@ export class ThinnyOrchestrator {
       skipSkills?: readonly string[];
       skills?: readonly BaseSkill[];
       taskRecap?: boolean;
+      routine?: boolean;
       goalTurn?: boolean;
       /** The specialist the order is handed to. Left out: the one the session keeps. Null: none. */
       specialist?: SpecialistAgent | null;
@@ -2832,6 +2929,7 @@ export class ThinnyOrchestrator {
       autoSkills: options.autoSkills,
       skipSkills: options.skipSkills,
       taskRecap: options.taskRecap ?? false,
+      routine: options.routine,
       recovery: options.recovery,
     });
     const { subagent, specialist, attached, projectNotes, computerUseMcp, scheduled } = dressed;
@@ -3308,6 +3406,13 @@ export class ThinnyOrchestrator {
         // When the safety timeout already failed this turn, keep that clear, retryable error:
         // the cancelled turn resolves afterwards and must not overwrite it with "idle".
         if (timedOut) {
+          this.settleRoutineTurn(sessionId, this.recordScheduledTurnOutcome(sessionId, null), {
+            ok: false,
+            cancelled: false,
+            output: finalOutput,
+            error: result.error ?? "The turn timed out.",
+            goalBound,
+          });
           if (goalBound) this.stopFailedGoalTurn(sessionId, "turn-timeout", "The objective turn timed out.");
           else this.offerRecovery(sessionId, result, true, session);
           this.emitSlimeState();
@@ -3315,8 +3420,12 @@ export class ThinnyOrchestrator {
         }
 
         const current = this.db.getSession(sessionId);
+        let scheduledTurn: ScheduledTurn = { scheduleId: null, unchanged: false, knownRunId: null, runId: null };
         if (current && current.status !== "archived") {
-          this.recordScheduledTurnOutcome(sessionId, result.ok && !result.cancelled ? finalOutput : null);
+          scheduledTurn = this.recordScheduledTurnOutcome(
+            sessionId,
+            result.ok && !result.cancelled ? finalOutput : null,
+          );
           const nextStatus = result.cancelled ? "idle" : result.ok ? "completed" : "error";
           const updated = this.db.updateSession(sessionId, {
             nativeSessionId: result.nativeSessionId ?? current.nativeSessionId,
@@ -3341,6 +3450,16 @@ export class ThinnyOrchestrator {
             this.offerRecovery(sessionId, result, false, session);
           }
         }
+        // How the run of a scheduled task ended is kept on it, and its page written again: after
+        // the session is at rest, so the page reads it so.
+        const routineEnd: RoutineTurnEnd = {
+          ok: result.ok && !result.cancelled,
+          cancelled: Boolean(result.cancelled),
+          output: finalOutput,
+          error: result.ok ? null : (result.error ?? "Turn failed"),
+          goalBound,
+        };
+        this.settleRoutineTurn(sessionId, scheduledTurn, routineEnd);
         if (invokedSpecialistId && !timedOut) {
           const costAfterTurn = this.db.getSession(sessionId)?.costUsd ?? costBeforeTurn;
           this.db.recordSpecialistOutcome(
@@ -3354,6 +3473,9 @@ export class ThinnyOrchestrator {
         if (result.ok && !result.cancelled) {
           this.settleSessionGoal(sessionId, finalOutput, meteredCost);
         }
+        // An improvement validated on the page of a task is built by a session of its own: the
+        // turn that ends says whether it was built, unless an objective still has to verify it.
+        this.settleProposalTurn(sessionId, routineEnd);
         this.emitSlimeState();
         return result;
       })
@@ -3363,6 +3485,13 @@ export class ThinnyOrchestrator {
         this.clearProgressThrottle(sessionId);
         const message = err instanceof Error ? err.message : String(err);
         finalizeTranscript("Interrupted by an unexpected error");
+        this.settleRoutineTurn(sessionId, this.recordScheduledTurnOutcome(sessionId, null), {
+          ok: false,
+          cancelled: false,
+          output: null,
+          error: message,
+          goalBound,
+        });
         const sysMsg = this.db.addMessage({
           sessionId,
           role: "system",
@@ -4280,6 +4409,11 @@ export class ThinnyOrchestrator {
     this.db.upsertSessionGoal(goal);
     const stored = this.db.getSessionGoal(goal.sessionId) ?? goal;
     this.emit({ type: "session.goal.updated", payload: { sessionId: goal.sessionId, goal: stored } });
+    // An objective set for an improvement validated on the page of a task has the last word on
+    // whether it was built, when it stops before its next round.
+    if (stored.phase === "complete" || stored.phase === "blocked") {
+      this.settleProposalsOfGoal(stored);
+    }
     return stored;
   }
 
@@ -4551,7 +4685,7 @@ export class ThinnyOrchestrator {
           }
           this.startScheduledOrder(existing, schedule);
           if (schedule.goal) this.setSessionGoal(existing.id, schedule.goal, { fresh: true, deferStart: true, scheduled: true });
-          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, goalTurn: Boolean(schedule.goal), ...ready });
+          this.sendMessageToSession(existing.id, schedule.prompt, { taskRecap: true, routine: true, goalTurn: Boolean(schedule.goal), ...ready });
           return { sessionId: existing.id };
         } catch (error) {
           return { failed: error instanceof Error ? error.message : String(error) };
@@ -4569,7 +4703,7 @@ export class ThinnyOrchestrator {
       if (this.goalWorkStopping) return { skipped: "ThinnyTT is stopping." };
       this.startScheduledOrder(session, schedule);
       if (schedule.goal) this.setSessionGoal(session.id, schedule.goal, { fresh: true, deferStart: true, scheduled: true });
-      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, goalTurn: Boolean(schedule.goal), ...ready });
+      this.sendMessageToSession(session.id, schedule.prompt, { taskRecap: true, routine: true, goalTurn: Boolean(schedule.goal), ...ready });
       return { sessionId: session.id };
     } catch (error) {
       return { failed: error instanceof Error ? error.message : String(error) };
@@ -4579,13 +4713,27 @@ export class ThinnyOrchestrator {
   /**
    * Marks the session of a scheduled task, so each of its turns keeps away from the browser MCP servers,
    * and notes the run. When the agent got no Computer Use tools to reach the web instead, the transcript says so.
+   * A wake, given with the run it was planned for, is the daemon asking the session for the page of that run.
    */
-  private startScheduledOrder(session: SessionRecord, schedule: ScheduleRecord): void {
+  private startScheduledOrder(session: SessionRecord, schedule: ScheduleRecord, waking: ScheduleRun | null = null): void {
     this.scheduledSessions.add(session.id);
     this.scheduledRunScheduleId.set(session.id, schedule.id);
+    // The run of this order is the row that comes after the newest one the session already has;
+    // a wake, on the contrary, completes the run that waits for its page.
+    this.scheduledTurnLastRun.set(
+      session.id,
+      waking
+        ? { knownRunId: null, runId: waking.id }
+        : { knownRunId: this.db.latestScheduleRunOfSession(schedule.id, session.id)?.id ?? null, runId: null },
+    );
     this.unchangedScheduledSessions.delete(session.id);
     this.onScheduledTurn?.(session, schedule);
-    this.addSessionNote(session.id, `Scheduled task started: ${truncateSummary(schedule.title, SCHEDULE_TITLE_MAX_CHARS)}`);
+    this.addSessionNote(
+      session.id,
+      waking
+        ? "Routine woken by ThinnyTT: it asks for the page of the work the last turn left running."
+        : `Scheduled task started: ${truncateSummary(schedule.title, SCHEDULE_TITLE_MAX_CHARS)}`,
+    );
     if (this.adapters[session.agentType].capabilities.deniedTools && !this.computerUseFor(session.agentType)) {
       this.addSessionNote(session.id, SCHEDULED_BROWSER_NOTE);
     }
@@ -4595,33 +4743,570 @@ export class ThinnyOrchestrator {
    * Compares a completed scheduled run's output against the schedule's stored fingerprint.
    * When `onlyWhenChanged` is enabled and the normalized hash matches, marks the turn as
    * unchanged so external recaps stay quiet; otherwise persists the new fingerprint.
+   * Answers the task of the turn, for the page that follows its runs, and whether its result
+   * repeated the run before.
    */
-  private recordScheduledTurnOutcome(sessionId: string, finalOutput: string | null): void {
+  private recordScheduledTurnOutcome(sessionId: string, finalOutput: string | null): ScheduledTurn {
     const scheduleId = this.scheduledRunScheduleId.get(sessionId);
-    if (!scheduleId) return;
+    if (!scheduleId) return { scheduleId: null, unchanged: false, knownRunId: null, runId: null };
     this.scheduledRunScheduleId.delete(sessionId);
-    if (!finalOutput || !finalOutput.trim()) return;
+    const unchanged = this.noteScheduledOutput(scheduleId, sessionId, finalOutput);
+    const known = this.scheduledTurnLastRun.get(sessionId) ?? { knownRunId: null, runId: null };
+    this.scheduledTurnLastRun.delete(sessionId);
+    return { scheduleId, unchanged, knownRunId: known.knownRunId, runId: known.runId };
+  }
+
+  /** Keeps the fingerprint of the output of a scheduled turn. True when it repeated the one before. */
+  private noteScheduledOutput(scheduleId: string, sessionId: string, finalOutput: string | null): boolean {
+    if (!finalOutput || !finalOutput.trim()) return false;
     const schedule = this.db.getSchedule(scheduleId);
-    if (!schedule) return;
+    if (!schedule) return false;
     const hash = computeOutputFingerprint(finalOutput);
-    if (schedule.onlyWhenChanged && schedule.lastOutputHash && schedule.lastOutputHash === hash) {
+    const repeat = schedule.lastOutputHash === hash;
+    if (schedule.onlyWhenChanged && repeat) {
       this.unchangedScheduledSessions.add(sessionId);
       this.addSessionNote(
         sessionId,
         "Scheduled task output unchanged since last run; notification suppressed.",
       );
-      return;
+      return true;
     }
-    if (schedule.lastOutputHash !== hash) {
+    if (!repeat) {
       const updated: ScheduleRecord = { ...schedule, lastOutputHash: hash };
       this.db.upsertSchedule(updated);
       this.emit({ type: "schedule.updated", payload: this.schedules.presented(updated) });
     }
+    return repeat;
   }
 
   /** Returns true if the session's last completed scheduled turn matched its prior fingerprint. */
   public isScheduledOutputUnchanged(sessionId: string): boolean {
     return this.unchangedScheduledSessions.has(sessionId);
+  }
+
+  // The page of a scheduled task: how each of its runs ended, its wakes, and its proposals
+
+  /** The language of the settings, as the page of a task and the orders sent for it read it. */
+  private routineLanguage(): RoutineLang {
+    return this.db.getSettings().language === "en" ? "en" : "fr";
+  }
+
+  /** The page of a scheduled task as the console reads it: the same model its file is written from. */
+  public routinePage(scheduleId: string): RoutinePageModel | null {
+    return this.routinePages.model(scheduleId);
+  }
+
+  /** One run of a scheduled task with its page, its recap and the words of its answer. */
+  public routineRun(scheduleId: string, runId: string): RoutineRunDetail | null {
+    return this.routinePages.detail(scheduleId, runId);
+  }
+
+  /** Shows the page of a scheduled task in the Finder. False when the task is gone or its page was never written. */
+  public async revealRoutinePage(scheduleId: string): Promise<boolean> {
+    const path = this.routinePages.indexPathOf(scheduleId);
+    if (!this.db.getSchedule(scheduleId) || !existsSync(path)) return false;
+    const revealed = Bun.spawn(["open", "-R", path], { stdout: "ignore", stderr: "ignore" });
+    await revealed.exited;
+    return true;
+  }
+
+  /** Opens the page of a scheduled task in the browser by default. False when the task is gone or its page was never written. */
+  public async openRoutinePage(scheduleId: string): Promise<boolean> {
+    const path = this.routinePages.indexPathOf(scheduleId);
+    if (!this.db.getSchedule(scheduleId) || !existsSync(path)) return false;
+    const opened = Bun.spawn(["open", path], { stdout: "ignore", stderr: "ignore" });
+    await opened.exited;
+    return true;
+  }
+
+  /**
+   * A run of a task was recorded: its page says so from now on. A run that starts in a session
+   * takes over from the one before it that still waited for its page: nothing would end that one.
+   */
+  private routineLaunched(schedule: ScheduleRecord, run: ScheduleRun): void {
+    if (run.status === "completed" && run.sessionId) {
+      // A turn that ended before the row of its run came is read now.
+      const waiting = this.routineEndsWaiting.get(run.sessionId);
+      if (waiting && waiting.scheduled.scheduleId === schedule.id) {
+        this.endRoutineRun(run.sessionId, waiting.scheduled, waiting.end);
+      }
+      for (const other of this.db.listScheduleRuns(schedule.id)) {
+        if (other.id === run.id || other.sessionId !== run.sessionId) continue;
+        if (other.end !== "pending" && other.end !== "silent" && other.end !== "unfinished") continue;
+        this.db.setScheduleRunEndState(other.id, "unfinished", "A newer run of the task took over before its page came.");
+        this.db.clearRoutineWake(schedule.id, other.id);
+      }
+    }
+    this.routinePages.write(schedule.id);
+  }
+
+  /**
+   * Keeps how the turn that just ended reads for the page of a scheduled task: the run the
+   * session was sent, or an order typed in the session of a task. A failure here is written and
+   * never fails the turn.
+   */
+  private settleRoutineTurn(sessionId: string, scheduled: ScheduledTurn, end: RoutineTurnEnd): void {
+    try {
+      if (scheduled.scheduleId) this.endRoutineRun(sessionId, scheduled, end);
+      else this.noteRoutineOrder(sessionId, end);
+    } catch (error) {
+      console.error("[routines] the end of a turn could not be kept:", error);
+    }
+  }
+
+  /**
+   * Ends the run a scheduled turn belongs to. Its page, its recap and the words of its answer are
+   * kept on it, with how it ended: done, without a page, waiting for work left running, cut, or
+   * failed. A run that waits is woken later, as is a first turn that wrote nothing, once; an
+   * objective at work on the session has the next turn, so nothing is woken then.
+   */
+  private endRoutineRun(sessionId: string, scheduled: ScheduledTurn, end: RoutineTurnEnd): void {
+    const scheduleId = scheduled.scheduleId;
+    if (scheduleId === null) return;
+    // A wake completes the run it was planned for; the order of a run completes the row that came
+    // after the ones the session already had.
+    const run = scheduled.runId ? this.db.getScheduleRun(scheduled.runId) : this.db.latestOpenScheduleRun(scheduleId, sessionId);
+    const schedule = this.db.getSchedule(scheduleId);
+    if (!schedule) return;
+    // The row of a run is written after its order is sent: a turn that ends before it comes is
+    // kept, and read when the row is there.
+    if (!run || run.id === scheduled.knownRunId) {
+      this.routineEndsWaiting.set(sessionId, { scheduled, end });
+      return;
+    }
+    this.routineEndsWaiting.delete(sessionId);
+    const reading = end.ok && end.output ? splitClosingBlocks(end.output) : null;
+    const reportHtml = reading?.report ? sanitizeReportHtml(reading.report) : null;
+    const recap = reading?.recap ?? null;
+    // The turn that ends the order of the run is its first; a wake that follows completes it.
+    const first = run.end == null;
+    if (reading) this.keepRoutineProposals(schedule, run.id, reading.proposals);
+    let runEnd: RoutineRunEnd;
+    let pending: RoutinePending | null = null;
+    if (!end.ok) runEnd = end.cancelled ? "cancelled" : "failed";
+    else if ((pending = parsePendingBlock(reading?.pending ?? "")) !== null) runEnd = "pending";
+    else if (reportHtml !== null || recap !== null) runEnd = "done";
+    else runEnd = "silent";
+    // The result repeats the page before when the two read the same, line for line.
+    const previous = this.db.listScheduleRuns(scheduleId).find((other) => other.id !== run.id && other.reportHtml);
+    const samePage =
+      reportHtml !== null && previous !== undefined
+        ? (() => {
+            const changes = pageLineChanges(previous.reportHtml ?? "", reportHtml);
+            return changes.added.length === 0 && changes.removed.length === 0;
+          })()
+        : false;
+    const unchanged = scheduled.unchanged || samePage;
+    const wakes = run.wakes ?? 0;
+    let wait: number | null = null;
+    if (!end.goalBound && this.db.getSettings().routineWakes !== false) {
+      if (runEnd === "pending") wait = pending?.minutes ?? ROUTINE_LIMITS.blindWakeMinutes;
+      else if (runEnd === "silent" && first && !unchanged) wait = ROUTINE_LIMITS.blindWakeMinutes;
+    }
+    let error = end.ok ? null : end.error;
+    if (wait !== null && wakes >= ROUTINE_LIMITS.wakeMaxRounds) {
+      runEnd = "unfinished";
+      wait = null;
+      error = "ThinnyTT asked several times for the page of this run and got none.";
+    }
+    const now = this.now();
+    this.db.setScheduleRunEnd(run.id, {
+      endedAt: new Date(now).toISOString(),
+      end: runEnd,
+      reportHtml,
+      recap,
+      answer: reading ? routineAnswer(reading.details) : null,
+      pending,
+      unchanged,
+      error,
+    });
+    if (wait !== null) {
+      this.db.setRoutineWake({
+        run_id: run.id,
+        schedule_id: scheduleId,
+        session_id: sessionId,
+        at: new Date(now + wait * 60_000).toISOString(),
+      });
+      this.addSessionNote(
+        sessionId,
+        runEnd === "pending"
+          ? `Work left running: ThinnyTT will wake this task in ${wait} minutes and ask for its page.`
+          : `No page written: ThinnyTT will ask again for the page of this run in ${wait} minutes.`,
+      );
+    } else {
+      this.db.clearRoutineWake(scheduleId, run.id);
+    }
+    this.proposeFromRoutineRules(schedule);
+    this.routinePages.write(scheduleId);
+  }
+
+  /**
+   * An order typed in the session of a scheduled task ended, or a round of its objective: when it
+   * wrote a page, the page of the task follows it. The run that still waited for its page is the
+   * one it ends; otherwise it stands in the history as an entry asked by hand.
+   */
+  private noteRoutineOrder(sessionId: string, end: RoutineTurnEnd): void {
+    if (!end.ok || !end.output) return;
+    const reading = splitClosingBlocks(end.output);
+    const schedule = this.scheduleOfSession(sessionId);
+    if (!schedule) return;
+    this.keepRoutineProposals(schedule, null, reading.proposals);
+    const reportHtml = reading.report ? sanitizeReportHtml(reading.report) : null;
+    const recap = reading.recap;
+    if (reportHtml === null && !recap) return;
+    const nowIso = new Date(this.now()).toISOString();
+    const kept = {
+      endedAt: nowIso,
+      end: "done" as const,
+      reportHtml,
+      recap,
+      answer: routineAnswer(reading.details),
+      pending: null,
+      unchanged: false,
+    };
+    const last = this.db.latestScheduleRunOfSession(schedule.id, sessionId);
+    const waited = last !== null && last.end != null && last.end !== "done" && !last.reportHtml;
+    const round = this.db.getSessionGoal(sessionId)?.phase === "active";
+    if (last && (waited || round)) {
+      this.db.setScheduleRunEnd(last.id, kept);
+      if (waited) this.db.clearRoutineWake(schedule.id, last.id);
+    } else {
+      // The entry comes after every run of the task, so the history reads it first.
+      const latest = this.db.listScheduleRuns(schedule.id)[0];
+      const at = Math.max(this.now(), latest ? Date.parse(latest.createdAt) + 1 : 0);
+      const atIso = new Date(at).toISOString();
+      this.db.addScheduleRun({
+        id: crypto.randomUUID(),
+        scheduleId: schedule.id,
+        scheduledFor: atIso,
+        sessionId,
+        status: "completed",
+        reason: "manual",
+        error: null,
+        createdAt: atIso,
+      });
+      const added = this.db.latestOpenScheduleRun(schedule.id, sessionId);
+      if (added) this.db.setScheduleRunEnd(added.id, { ...kept, endedAt: atIso });
+    }
+    this.routinePages.write(schedule.id);
+  }
+
+  /** The task a session belongs to: the one that reuses it, else the one of one of its runs. Null for any other session. */
+  private scheduleOfSession(sessionId: string): ScheduleRecord | null {
+    const schedules = this.db.listSchedules();
+    const reused = schedules.find((schedule) => schedule.target === "reuse" && schedule.sessionId === sessionId);
+    if (reused) return reused;
+    return (
+      schedules.find((schedule) => this.db.listScheduleRuns(schedule.id).some((run) => run.sessionId === sessionId)) ?? null
+    );
+  }
+
+  /** Keeps the proposals an agent wrote for its task, each once: one it already proposed is not asked again. */
+  private keepRoutineProposals(schedule: ScheduleRecord, runId: string | null, block: string | null): void {
+    const drafts = parseRoutineProposals(block ?? "");
+    if (drafts.length === 0) return;
+    const known = new Set(this.db.listScheduleProposals(schedule.id).map((proposal) => foldRoutineTitle(proposal.title)));
+    const nowIso = new Date(this.now()).toISOString();
+    for (const draft of drafts) {
+      const key = foldRoutineTitle(draft.title);
+      if (!key || known.has(key)) continue;
+      known.add(key);
+      this.db.addScheduleProposal({ ...draft, scheduleId: schedule.id, runId, source: "agent", createdAt: nowIso });
+    }
+  }
+
+  /** Adds what the daemon itself read from the runs of a task: each of its rules speaks once. */
+  private proposeFromRoutineRules(schedule: ScheduleRecord): void {
+    const drafts = routineRuleProposals(
+      schedule,
+      this.db.listScheduleRuns(schedule.id),
+      this.db.listScheduleProposals(schedule.id),
+      this.routineLanguage(),
+      (run) => {
+        // A failure that came from outside the task is nothing to fix in its folder.
+        const kind = run.sessionId ? this.db.getSession(run.sessionId)?.diagnosis?.kind : undefined;
+        return kind !== undefined && isOutsideFailure(kind);
+      },
+    );
+    if (drafts.length === 0) return;
+    const nowIso = new Date(this.now()).toISOString();
+    for (const draft of drafts) {
+      this.db.addScheduleProposal({ ...draft, scheduleId: schedule.id, runId: null, source: "daemon", createdAt: nowIso });
+    }
+  }
+
+  /**
+   * Wakes the tasks whose wait is over: the session of the run is asked for its page. Called by
+   * the heartbeat. A wake whose session is at work is asked again later; one whose run, task or
+   * session is gone is forgotten. Returns how many wakes were sent.
+   */
+  public async settleRoutineWakes(): Promise<number> {
+    const now = this.now();
+    let started = 0;
+    for (const wake of this.db.listRoutineWakes()) {
+      if (now < Date.parse(wake.at)) continue;
+      const schedule = this.db.getSchedule(wake.schedule_id);
+      const run = this.db.getScheduleRun(wake.run_id);
+      const session = this.db.getSession(wake.session_id);
+      const waiting =
+        run !== null &&
+        (run.end == null || run.end === "pending" || run.end === "silent" || run.end === "unfinished");
+      if (!schedule || !session || !waiting || run === null) {
+        this.db.clearRoutineWake(wake.schedule_id, wake.run_id);
+        continue;
+      }
+      if (session.status === "archived" || session.archivedAt !== null) {
+        this.giveUpRoutineRun(schedule, run, "The session of the run was archived.");
+        continue;
+      }
+      const folder = this.schedules.folderOf(schedule);
+      if (folder !== null && !existsSync(folder)) {
+        this.giveUpRoutineRun(schedule, run, "The folder of the task no longer exists.");
+        continue;
+      }
+      if (this.goalWorkStopping) return started;
+      const later = () => this.db.setRoutineWake({ ...wake, at: new Date(this.now() + WAKE_RETRY_MS).toISOString() });
+      if (this.activeTurns.has(session.id) || this.goalContinuations.has(session.id)) {
+        later();
+        continue;
+      }
+      const settings = this.db.getSettings();
+      if (isMonthlyBudgetReached(this.currentMonthSpendUsd(), settings.monthlyBudgetUsd)) {
+        this.giveUpRoutineRun(schedule, run, "Monthly spending limit reached.");
+        continue;
+      }
+      if (isInQuietHours(new Date(now), settings)) {
+        this.db.setRoutineWake({
+          ...wake,
+          at: new Date(now + ROUTINE_LIMITS.blindWakeMinutes * 60_000).toISOString(),
+        });
+        continue;
+      }
+      if (!(await this.awake.mayStart(now)).ok) return started;
+      const minutes = Math.max(1, Math.round((now - Date.parse(run.endedAt ?? run.createdAt)) / 60_000));
+      const order = buildWakeOrder({ minutes, note: run.pending?.note ?? null }, this.routineLanguage());
+      try {
+        // A wake is the housekeeping of the daemon, not a line of work: no specialist is written or
+        // invoked for it, and no skill is chosen again. The session keeps the specialist it has and
+        // the skills pinned on it; the briefing of the order of the task sits in its transcript already.
+        const skills = await this.skillsForOrder(session.pinnedSkills ?? [], order, false, [], this.scopeOf(session));
+        if (this.goalWorkStopping) return started;
+        if (this.activeTurns.has(session.id) || this.goalContinuations.has(session.id)) {
+          later();
+          continue;
+        }
+        this.db.clearRoutineWake(wake.schedule_id, wake.run_id);
+        this.db.addScheduleRunWake(run.id);
+        this.startScheduledOrder(session, schedule, run);
+        this.sendMessageToSession(session.id, order, { taskRecap: true, routine: true, skills });
+        started += 1;
+      } catch (error) {
+        this.giveUpRoutineRun(schedule, run, error instanceof Error ? error.message : String(error));
+      }
+    }
+    return started;
+  }
+
+  /** Ends a run that waited for its page and will not be asked for it again on its own. The person may still ask. */
+  private giveUpRoutineRun(schedule: ScheduleRecord, run: ScheduleRun, error: string): void {
+    this.db.setScheduleRunEndState(run.id, "unfinished", error);
+    this.db.clearRoutineWake(schedule.id, run.id);
+    this.routinePages.write(schedule.id);
+  }
+
+  /**
+   * Asks the page of a run that ended without one: the session of the run is woken now. A run
+   * that wrote its page, or whose session is at work, refuses.
+   */
+  public askRoutinePage(scheduleId: string, runId: string): { ok: true } | { ok: false; error: string; code: RoutineRefusal } {
+    const schedule = this.db.getSchedule(scheduleId);
+    const run = this.db.getScheduleRun(runId);
+    if (!schedule || !run || run.scheduleId !== scheduleId) return routineRefusal("run_unknown");
+    if (run.status !== "completed" || !run.sessionId) return routineRefusal("run_not_delivered");
+    if (run.reportHtml || run.end === "done") return routineRefusal("page_written");
+    const session = this.db.getSession(run.sessionId);
+    if (!session || session.status === "archived" || session.archivedAt !== null) {
+      return routineRefusal("session_archived");
+    }
+    if (this.activeTurns.has(session.id) || this.goalContinuations.has(session.id)) {
+      return routineRefusal("session_busy");
+    }
+    const folder = this.schedules.folderOf(schedule);
+    if (folder !== null && !existsSync(folder)) return routineRefusal("folder_gone");
+    this.db.setRoutineWake({
+      run_id: run.id,
+      schedule_id: scheduleId,
+      session_id: session.id,
+      at: new Date(this.now()).toISOString(),
+    });
+    this.routinePages.write(scheduleId);
+    // The wake is due now: it is not left for the next heartbeat.
+    void this.settleRoutineWakes().catch((error) => {
+      console.error("[routines] the page asked for a run could not be requested:", error);
+    });
+    return { ok: true };
+  }
+
+  /**
+   * Decides a proposal made for a scheduled task, from its page. Refused, it is kept as refused.
+   * Validated, the change it asks for the task is applied, and when it asks for an improvement to
+   * be built, a session of its own builds it in the folder of the task, with the tests it needs;
+   * a command of verification becomes its objective. Nothing is sent before the person decides.
+   * One whose build failed is decided again the same way: launched again, or given up.
+   */
+  public async decideRoutineProposal(
+    id: string,
+    decision: "accept" | "refuse",
+  ): Promise<{ ok: true; proposal: RoutineProposal } | { ok: false; error: string; code?: RoutineRefusal }> {
+    const proposal = this.db.getScheduleProposal(id);
+    if (!proposal) return routineRefusal("proposal_unknown");
+    if (proposal.state !== "proposed" && proposal.state !== "failed") return routineRefusal("proposal_decided");
+    const schedule = this.db.getSchedule(proposal.scheduleId);
+    if (!schedule) return routineRefusal("task_gone");
+    const nowIso = new Date(this.now()).toISOString();
+    const read = () => this.db.getScheduleProposal(id) ?? proposal;
+    if (decision === "refuse") {
+      this.db.updateScheduleProposal(id, { state: "refused", decidedAt: nowIso });
+      this.routinePages.write(schedule.id);
+      return { ok: true, proposal: read() };
+    }
+    const build = proposal.order.trim().length > 0;
+    // Two agents in the folder of one task would work against each other: its improvements are
+    // built one at a time. One being launched counts, and so does one whose session is at work.
+    if (build && (this.buildLaunching.has(schedule.id) || this.buildAtWork(schedule.id))) {
+      return routineRefusal("build_busy");
+    }
+    // Said at once, so a second click does not build the same improvement twice.
+    this.db.updateScheduleProposal(id, { state: "accepted", decidedAt: nowIso });
+    if (!build) {
+      // A change to the task alone: it is applied, nothing is built.
+      try {
+        if (proposal.patch) this.schedules.update(schedule.id, patchOfRoutine(proposal.patch));
+      } catch (error) {
+        this.db.reopenScheduleProposal(id);
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+      this.db.updateScheduleProposal(id, { state: "done" });
+      this.routinePages.write(schedule.id);
+      return { ok: true, proposal: read() };
+    }
+    const folder = this.schedules.folderOf(schedule) ?? workspacePathOf(this.db.dbPath);
+    if (this.schedules.folderOf(schedule) !== null && !existsSync(folder)) {
+      this.db.reopenScheduleProposal(id);
+      return routineRefusal("folder_gone");
+    }
+    this.buildLaunching.add(schedule.id);
+    try {
+      mkdirSync(folder, { recursive: true });
+      const { session } = await this.createSession({
+        projectId: schedule.projectId ?? undefined,
+        cwd: folder,
+        agentType: schedule.agentType,
+        title: truncateSummary(`${schedule.title} : ${proposal.title}`, 120),
+      });
+      const order = routineProposalOrder(proposal, this.routineLanguage());
+      // Chosen before the order is sent: the choice may await a model.
+      const ready = await this.prepareOrder(session, order);
+      if (proposal.verifyCommand) {
+        this.setSessionGoal(
+          session.id,
+          { objective: proposal.title, verifyCommand: proposal.verifyCommand },
+          { fresh: true, deferStart: true },
+        );
+      }
+      if (proposal.patch) this.schedules.update(schedule.id, patchOfRoutine(proposal.patch));
+      this.db.updateScheduleProposal(id, { state: "accepted", sessionId: session.id });
+      this.sendMessageToSession(session.id, order, {
+        taskRecap: true,
+        goalTurn: Boolean(proposal.verifyCommand),
+        ...ready,
+      });
+    } catch (error) {
+      this.db.reopenScheduleProposal(id);
+      this.routinePages.write(schedule.id);
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      this.buildLaunching.delete(schedule.id);
+    }
+    this.routinePages.write(schedule.id);
+    return { ok: true, proposal: read() };
+  }
+
+  /** Whether a session is building an improvement of the task right now. */
+  private buildAtWork(scheduleId: string): boolean {
+    return this.db.listScheduleProposals(scheduleId).some((proposal) => {
+      if (proposal.state !== "accepted" || proposal.sessionId === null) return false;
+      const session = this.db.getSession(proposal.sessionId);
+      if (session === null) return false;
+      return session.status === "running" || session.status === "waiting_approval" || this.activeTurns.has(session.id);
+    });
+  }
+
+  /**
+   * The turn that ends says whether an improvement validated on the page of a task was built.
+   * One that stopped from outside the work, or that the owner cut, sends its proposal back to waiting.
+   */
+  private settleProposalTurn(sessionId: string, end: RoutineTurnEnd): void {
+    const goal = this.db.getSessionGoal(sessionId);
+    // An objective at work on the session says later whether the improvement was built.
+    if (goal && goal.phase !== "complete") return;
+    this.markProposalsBuilt(sessionId, end.ok, end.cancelled || buildStoppedFromOutside(end.error));
+  }
+
+  /** The objective of a session stops, reached or blocked: it says whether the improvement was built. */
+  private settleProposalsOfGoal(goal: SessionGoal): void {
+    // Only the error of its turn says that a build stopped from outside: a cap or a verifier says it failed.
+    const reason = goal.blockedReason;
+    const stopped = reason !== null && reason.code === "turn-error" && buildStoppedFromOutside(reason.message);
+    this.markProposalsBuilt(goal.sessionId, goal.phase === "complete", stopped);
+  }
+
+  private markProposalsBuilt(sessionId: string, built: boolean, stoppedFromOutside: boolean): void {
+    for (const proposal of this.db.scheduleProposalsOfSession(sessionId)) {
+      if (proposal.state !== "accepted" || proposal.sessionId !== sessionId) continue;
+      // A build stopped from outside was not tried: the proposal waits again for a decision, and keeps
+      // the session that stopped, so the page says why it came back.
+      if (built) this.db.updateScheduleProposal(proposal.id, { state: "done" });
+      else if (stoppedFromOutside) this.db.rewaitScheduleProposal(proposal.id);
+      else this.db.updateScheduleProposal(proposal.id, { state: "failed" });
+      this.routinePages.write(proposal.scheduleId);
+    }
+  }
+
+  /**
+   * The runs delivered before ThinnyTT kept how they ended are read once, in the transcript of
+   * their session: the last answer of their order, before another order came. One whose session
+   * is still at work waits. A run then read as ended without its page is not woken on its own:
+   * what it asked is long over. The page of every task is written from what was read.
+   */
+  private backfillRoutineEnds(): void {
+    for (const run of this.db.scheduleRunsWithoutEnd()) {
+      if (!run.sessionId) continue;
+      const session = this.db.getSession(run.sessionId);
+      if (!session || session.status === "running" || session.status === "waiting_approval") continue;
+      const window = this.db.legacyRunWindow(run.sessionId, run.createdAt);
+      const answer = this.db.answerSince(run.sessionId, window.from, window.before);
+      const reading = answer ? splitClosingBlocks(answer.content) : null;
+      const reportHtml = reading?.report ? sanitizeReportHtml(reading.report) : null;
+      const recap = reading?.recap ?? null;
+      const schedule = this.db.getSchedule(run.scheduleId);
+      if (schedule && reading) this.keepRoutineProposals(schedule, run.id, reading.proposals);
+      this.db.setScheduleRunEnd(run.id, {
+        endedAt: answer?.createdAt ?? run.createdAt,
+        end: reportHtml !== null || recap !== null ? "done" : "silent",
+        reportHtml,
+        recap,
+        answer: reading ? routineAnswer(reading.details) : null,
+        pending: null,
+        unchanged: false,
+        // Its wakes are spent: the person may still ask for its page.
+        wakes: ROUTINE_LIMITS.wakeMaxRounds,
+      });
+    }
+    for (const schedule of this.db.listSchedules()) {
+      this.proposeFromRoutineRules(schedule);
+      this.routinePages.write(schedule.id);
+    }
   }
 
   /** Runs a slash command typed in the composer. Null when the text is not one of them. */

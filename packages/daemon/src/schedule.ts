@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import {
+  routineHeadline,
   routineRunOutcome,
   splitTaskOutput,
   type AgentType,
@@ -124,6 +125,10 @@ export type ScheduleDelivery =
 
 export interface ScheduleRunnerHost {
   onRun?(schedule: ScheduleRecord, run: ScheduleRun): void;
+  /** A task was created or changed: the page that follows it is written again. */
+  onChanged?(scheduleId: string): void;
+  /** A task was deleted, with the page that followed it. */
+  onRemoved?(scheduleId: string): void;
   db: ThinnyDatabase;
   now(): Date;
   emit(event: ServerEvent): void;
@@ -262,6 +267,7 @@ export class ScheduleRunner {
     };
     this.host.db.upsertSchedule(schedule);
     this.host.emit({ type: "schedule.updated", payload: this.presented(schedule) });
+    this.host.onChanged?.(schedule.id);
     return this.presented(schedule);
   }
 
@@ -314,12 +320,16 @@ export class ScheduleRunner {
     };
     this.host.db.upsertSchedule(updated);
     this.host.emit({ type: "schedule.updated", payload: this.presented(updated) });
+    this.host.onChanged?.(id);
     return this.presented(updated);
   }
 
   delete(id: string): boolean {
     const removed = this.host.db.deleteSchedule(id);
-    if (removed) this.host.emit({ type: "schedule.deleted", payload: { id } });
+    if (removed) {
+      this.host.emit({ type: "schedule.deleted", payload: { id } });
+      this.host.onRemoved?.(id);
+    }
     return removed;
   }
 
@@ -329,7 +339,8 @@ export class ScheduleRunner {
 
   /**
    * The tasks as the Slime reads them: each with how its last run ended and, when the agent wrote
-   * one, the recap of that run. The recap lives in the last answer of the session of the run.
+   * one, the recap of that run. The page of a run is kept with it; a run from before that is kept
+   * is read in the last answer of the session of the run.
    */
   slimeRoutines(): SlimeRoutineItem[] {
     return this.host.db.listSchedules().map((schedule) => {
@@ -338,11 +349,17 @@ export class ScheduleRunner {
       if (run) {
         const session = run.sessionId ? this.host.db.getSession(run.sessionId) : null;
         const outcome = routineRunOutcome(run, session);
-        // The session says whether its last answer closed with a report; that answer holds the recap.
-        const hasReport = outcome === "done" && Boolean(session?.recapAt);
+        // The end of the run is kept with it: a run that ended with its page or its recap carries
+        // its report, and the Slime and the page of the task read the same lines.
+        const kept = run.end != null;
+        const hasReport = kept ? run.end === "done" : outcome === "done" && Boolean(session?.recapAt);
         let recap: string | null = null;
         let headline: string | null = null;
-        if (hasReport && run.sessionId) {
+        if (kept && hasReport) {
+          recap = run.recap ?? null;
+          headline = routineHeadline(run.reportHtml ?? null, run.recap ?? null, run.answer ?? null);
+        } else if (hasReport && run.sessionId) {
+          // The session says whether its last answer closed with a report; that answer holds the recap.
           const answer = this.host.db.lastAssistantAnswer(run.sessionId);
           if (answer) ({ recap, headline } = splitTaskOutput(answer));
         }
