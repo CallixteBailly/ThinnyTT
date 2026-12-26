@@ -7,17 +7,23 @@
  * Nothing here reads an agent or starts a turn: the orchestrator keeps the runs up to date and
  * asks for a write. A write that fails is said and never thrown: the console still reads the model.
  */
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lookup } from "node:dns/promises";
 import { tmpdir } from "node:os";
+import { isIP } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import {
   buildRoutineEntryPageHtml,
   buildRoutinePageHtml,
+  markRoutineLinks,
   pageLineChanges,
   routineEntryOutcome,
   routineHeadline,
+  routineLinksOf,
   type RoutineEntry,
   type RoutineLang,
+  type RoutineLinkCheck,
+  type RoutineLinkState,
   type RoutinePageModel,
   type RoutineRunDetail,
   type ScheduleRun,
@@ -34,6 +40,90 @@ const AGENT_NAMES: Record<string, string> = {
   acp: "ACP",
   codex: "Codex",
 };
+
+/** How long the reading of a link stands: a page written again asks later than that. */
+export const ROUTINE_LINK_TTL_MS = 6 * 60 * 60_000;
+/** The most links the pages of a task make the daemon read, those of its newest page first. */
+export const ROUTINE_LINK_LIMIT = 60;
+/** How many links are read at once. */
+const LINK_READERS = 4;
+/** How long one reading may take. */
+const LINK_READ_MS = 8000;
+/** How long a reading is kept when no page carries its link any more. */
+const LINK_KEEP_MS = 30 * 24 * 60 * 60_000;
+/** A site that refuses guests answers nothing worth reading: its links are never asked. */
+const GUESTLESS_HOST = /(^|\.)linkedin\.com$/i;
+const LINK_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+/** Asks a page whether it stands. Answers its status, null when the request failed or was not made. */
+export type LinkReader = (url: string) => Promise<number | null>;
+
+/**
+ * True of an address no page is ever asked at: this machine, the networks behind the same box,
+ * and what has no name on the public Internet. A report is written by an agent that read the web:
+ * it never sends the daemon to call the box, or the daemon itself.
+ */
+export function localAddress(address: string): boolean {
+  if (isIP(address) === 4) {
+    const [a = 0, b = 0] = address.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+  // An IPv4 address written as IPv6 is read as what it is.
+  const mapped = address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (mapped) return localAddress(mapped[1]!);
+  const low = address.toLowerCase();
+  return low === "::" || low === "::1" || /^f[cd]/.test(low) || /^fe[89ab]/.test(low);
+}
+
+/** The host of an address the daemon never asks, read from its name alone. */
+function localHost(hostname: string): boolean {
+  return (
+    isIP(hostname) === 0 &&
+    (hostname === "localhost" ||
+      !hostname.includes(".") ||
+      /\.(local|internal|localhost|home\.arpa)$/.test(hostname))
+  );
+}
+
+/**
+ * The reader of the daemon: the page is asked as a browser asks it, and its body is left unread.
+ * A name is asked only once it is resolved, and only when none of its addresses is local: the
+ * request is then made on the strength of that reading, as every link checker does.
+ */
+export const readLink: LinkReader = async (url) => {
+  try {
+    const { hostname } = new URL(url);
+    if (localHost(hostname)) return null;
+    const addresses =
+      isIP(hostname) !== 0 ? [hostname] : (await lookup(hostname, { all: true })).map((entry) => entry.address);
+    if (addresses.length === 0 || addresses.some(localAddress)) return null;
+    const response = await fetch(url, {
+      redirect: "follow",
+      headers: { "User-Agent": LINK_USER_AGENT, Accept: "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(LINK_READ_MS),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.status;
+  } catch {
+    return null;
+  }
+};
+
+/** What the daemon read of one link, and when: dead when its page is gone, unknown when nothing was learnt. */
+interface LinkReading {
+  state: RoutineLinkState;
+  at: string;
+}
 
 /**
  * Where the pages of the scheduled tasks live: next to the database, so that a daemon of a test
@@ -60,6 +150,8 @@ export interface RoutinePagesOptions {
   emit: (event: ServerEvent) => void;
   /** A periodic write that failed. It is reported, never thrown. */
   onError?(error: unknown): void;
+  /** Reads the links of the pages. Null: the links are never asked, as in the tests. */
+  fetchLink?: LinkReader | null;
 }
 
 /** Writes a file whole: in a file beside it first, then moved over the page, so no reader sees a half of it. */
@@ -73,7 +165,27 @@ function writeAtomic(path: string, content: string): void {
 export type { RoutineRunDetail } from "@thinnytt/shared";
 
 export class RoutinePages {
-  constructor(private readonly options: RoutinePagesOptions) {}
+  /** What was read of each link, by its address as it reads in a page, kept from one start to the next. */
+  private readonly linkReadings = new Map<string, LinkReading>();
+  /** The tasks whose links are being read: one reading at a time for each. */
+  private readonly reading = new Set<string>();
+
+  constructor(private readonly options: RoutinePagesOptions) {
+    try {
+      const kept = JSON.parse(readFileSync(this.linksFile(), "utf8")) as Record<string, LinkReading>;
+      for (const [href, reading] of Object.entries(kept)) {
+        if (reading && typeof reading.at === "string" && ["ok", "dead", "unknown"].includes(reading.state)) {
+          this.linkReadings.set(href, reading);
+        }
+      }
+    } catch {
+      // Nothing was read yet, or the file cannot be read: the links are read again.
+    }
+  }
+
+  private linksFile(): string {
+    return join(this.options.dir, "links.json");
+  }
 
   dirOf(scheduleId: string): string {
     return join(this.options.dir, safeName(scheduleId));
@@ -125,11 +237,13 @@ export class RoutinePages {
     const withPages = pairs.filter((pair) => Boolean(pair.run.reportHtml));
     const currentPair = withPages[0];
     const previousPair = withPages[1];
+    const currentHtml = currentPair?.run.reportHtml ?? "";
     const current: RoutinePageModel["current"] = currentPair
       ? {
           runId: currentPair.run.id,
           at: currentPair.entry.endedAt ?? currentPair.entry.launchedAt,
-          reportHtml: currentPair.run.reportHtml ?? "",
+          // The page carries the marks of the links that did not answer; the changes are read on the report itself.
+          reportHtml: this.marked(currentHtml),
           recap: currentPair.run.recap ?? "",
           headline: currentPair.entry.headline,
         }
@@ -159,6 +273,7 @@ export class RoutinePages {
         skipped: entries.filter((entry) => entry.outcome === "skipped").length,
       },
       current,
+      links: currentPair ? this.linksOf(currentHtml) : null,
       changes,
       // The words of the last answer stand in while no run wrote a page.
       latestAnswer: latest && !latest.hasPage ? (latestRun?.answer ?? latestRun?.recap ?? null) : null,
@@ -174,10 +289,31 @@ export class RoutinePages {
     if (!run || run.scheduleId !== scheduleId) return null;
     return {
       entry: this.entryOf(run, this.wakesOf(scheduleId)),
-      reportHtml: run.reportHtml ?? "",
+      reportHtml: this.marked(run.reportHtml ?? ""),
       recap: run.recap ?? "",
       answer: run.answer ?? null,
+      links: run.reportHtml ? this.linksOf(run.reportHtml) : null,
     };
+  }
+
+  /** The links of a page and which of them did not answer, from what the daemon read. A link never read is not said. */
+  private linksOf(html: string): RoutineLinkCheck {
+    const links = routineLinksOf(html);
+    const state = (href: string) => this.linkReadings.get(href)?.state ?? "unknown";
+    const read = links
+      .map((href) => this.linkReadings.get(href))
+      .filter((reading): reading is LinkReading => reading !== undefined);
+    return {
+      checkedAt: read.length === 0 ? null : (read.map((reading) => reading.at).sort().at(-1) ?? null),
+      dead: links.filter((href) => state(href) === "dead"),
+      unread: links.filter((href) => state(href) === "unknown").length,
+      total: links.length,
+    };
+  }
+
+  /** The page with its links that did not answer marked. */
+  private marked(html: string): string {
+    return markRoutineLinks(html, this.linksOf(html).dead, this.options.language());
   }
 
   /**
@@ -206,9 +342,10 @@ export class RoutinePages {
           buildRoutineEntryPageHtml({
             schedule: model.schedule,
             entry: this.entryOf(run, wakes),
-            reportHtml: run.reportHtml,
+            reportHtml: this.marked(run.reportHtml),
             recap: run.recap ?? "",
             answer: run.answer ?? null,
+            links: this.linksOf(run.reportHtml),
             lang,
             agentName,
             now,
@@ -224,7 +361,79 @@ export class RoutinePages {
       this.options.onError?.(error);
     }
     this.options.emit({ type: "schedule.page.updated", payload: { scheduleId } });
+    // The links are read after the page is written: the page never waits for them.
+    void this.readLinks(scheduleId);
     return model;
+  }
+
+  /**
+   * Reads the links of the pages of a task that were never read or read long ago, then writes its
+   * page again with what was read. A site that refuses guests is not asked: its links stay unread
+   * and unmarked. Nothing is asked when the daemon has no reader, and a task is read by one passage
+   * at a time.
+   */
+  private async readLinks(scheduleId: string): Promise<void> {
+    const reader = this.options.fetchLink;
+    if (!reader || this.reading.has(scheduleId)) return;
+    this.reading.add(scheduleId);
+    try {
+      const db = this.options.db;
+      const now = this.options.now();
+      const runs = db.listScheduleRuns(scheduleId);
+      const pages = runs.map((run) => run.reportHtml ?? "").filter((html) => html !== "");
+      const hrefs = routineLinksOf(pages.join("\n")).slice(0, ROUTINE_LINK_LIMIT);
+      const due = hrefs.filter((href) => {
+        const reading = this.linkReadings.get(href);
+        return reading === undefined || now - Date.parse(reading.at) >= ROUTINE_LINK_TTL_MS;
+      });
+      if (due.length === 0) return;
+      const queue = due.slice();
+      const worker = async () => {
+        for (let href = queue.shift(); href !== undefined; href = queue.shift()) {
+          this.linkReadings.set(href, await this.readOne(href, reader));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(LINK_READERS, queue.length) }, () => worker()));
+      this.saveLinks();
+      if (db.getSchedule(scheduleId)) this.write(scheduleId);
+    } catch (error) {
+      this.options.onError?.(error);
+    } finally {
+      this.reading.delete(scheduleId);
+    }
+  }
+
+  /** Reads one link: a page that is gone is dead, a page that answers stands, a failure says nothing. */
+  private async readOne(href: string, reader: LinkReader): Promise<LinkReading> {
+    const at = new Date(this.options.now()).toISOString();
+    const url = href.replace(/&amp;/g, "&");
+    try {
+      if (GUESTLESS_HOST.test(new URL(url).hostname)) return { state: "unknown", at };
+    } catch {
+      return { state: "unknown", at };
+    }
+    const status = await reader(url);
+    // Only a page that is served stands: an anti-robot challenge answers 202 with no page to read.
+    const served = status === 200 || (status !== null && status >= 203 && status < 400);
+    const state: RoutineLinkState = status === 404 || status === 410 ? "dead" : served ? "ok" : "unknown";
+    return { state, at };
+  }
+
+  /** Keeps what was read on the disk, and forgets the readings no page has carried for a month. */
+  private saveLinks(): void {
+    try {
+      const cutoff = this.options.now() - LINK_KEEP_MS;
+      const kept: Record<string, LinkReading> = {};
+      for (const [href, reading] of this.linkReadings) {
+        if (Date.parse(reading.at) >= cutoff) kept[href] = reading;
+      }
+      this.linkReadings.clear();
+      for (const [href, reading] of Object.entries(kept)) this.linkReadings.set(href, reading);
+      mkdirSync(this.options.dir, { recursive: true });
+      writeAtomic(this.linksFile(), JSON.stringify(kept));
+    } catch (error) {
+      this.options.onError?.(error);
+    }
   }
 
   /** Removes the page of a task and the pages of its runs, when the task is deleted. */

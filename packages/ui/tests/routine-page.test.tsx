@@ -164,6 +164,7 @@ function model(overrides: Partial<RoutinePageModel> = {}): RoutinePageModel {
       }),
       proposal({ id: "p3", state: "refused", title: "Refusée avant", decidedAt: at(-2880) }),
     ],
+    links: null,
     truncated: false,
     ...overrides,
   };
@@ -485,6 +486,7 @@ describe("The page of a scheduled task in the console", () => {
       reportHtml: "<h1>28 nouveautés du projet</h1>",
       recap: "",
       answer: null,
+      links: null,
     };
     const html = render("fr", createElement(RoutinePage, { host: host({ pickedId: "run-2", run }), model: model() }));
     expect(html).toContain(`<h2 class="report-opener">Exécution ${routineWhen(T.previousLaunch, "fr")}</h2>`);
@@ -503,6 +505,35 @@ describe("The page of a scheduled task in the console", () => {
   test("says why the page could not be read again, under what was read", () => {
     const html = render("fr", createElement(RoutinePage, { host: host(), model: model(), error: "HTTP 503" }));
     expect(html).toContain("La page de la tâche n'a pas pu être lue. HTTP 503");
+  });
+
+  test("says under the page what the daemon read of its links, and nothing before a reading or without a link", () => {
+    const dead = "https://example.org/notes/b?x=1&amp;y=2";
+    const links = { checkedAt: T.lastEnd, dead: [dead], unread: 1, total: 3 };
+    const html = render("fr", createElement(RoutinePage, { host: host(), model: model({ links }) }));
+    const line = `<p class="routine-note">Liens vérifiés ${routineWhen(T.lastEnd, "fr")} : 1 sur 3 ne répond pas, il est marqué ; 1 ne peut pas être vérifié.</p>`;
+    expect(html).toContain(line);
+    // The line comes after the frame of the page, and before what changed since the page before.
+    expect(html.indexOf(line)).toBeGreaterThan(html.indexOf('<iframe class="report-frame"'));
+    expect(html.indexOf(line)).toBeLessThan(html.indexOf("Par rapport à la page précédente"));
+    expect(render("en", createElement(RoutinePage, { host: host(), model: model({ links }) }))).toMatch(
+      /<p class="routine-note">Links checked [^<]+: 1 of 3 does not answer, it is marked; 1 cannot be checked\.<\/p>/
+    );
+    // A page whose links all answered, and one not one of whose links could be read.
+    const all = { checkedAt: T.lastEnd, dead: [], unread: 0, total: 3 };
+    expect(render("fr", createElement(RoutinePage, { host: host(), model: model({ links: all }) }))).toContain(
+      `<p class="routine-note">Liens vérifiés ${routineWhen(T.lastEnd, "fr")} : les 3 de cette page répondent.</p>`
+    );
+    const none = { checkedAt: T.lastEnd, dead: [], unread: 2, total: 2 };
+    expect(render("fr", createElement(RoutinePage, { host: host(), model: model({ links: none }) }))).toContain(
+      '<p class="routine-note">Liens de cette page non vérifiés : 2 ne peuvent pas être vérifiés.</p>'
+    );
+    // Before a reading, nothing is said.
+    const unread = render("fr", createElement(RoutinePage, { host: host(), model: model({ links: { checkedAt: null, dead: [], unread: 3, total: 3 } }) }));
+    expect(unread).not.toContain("Liens");
+    // A run picked in the history carries the line of its own links.
+    const run = { entry: entries[1]!, reportHtml: "<h1>28 nouveautés du projet</h1>", recap: "", answer: null, links };
+    expect(render("fr", createElement(RoutinePage, { host: host({ pickedId: "run-2", run }), model: model() }))).toContain(line);
   });
 
   test("opens the session of a run of another session, never the one the page is read from, and names a typed order", () => {

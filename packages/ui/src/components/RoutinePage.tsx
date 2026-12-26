@@ -4,11 +4,13 @@ import {
   routineEntryReason,
   routineFill,
   routineHead,
+  routineLinksLine,
   routinePatchWords,
   routineWhen,
   routineWords,
   sortedRoutineProposals,
   type RoutineEntry,
+  type RoutineLinkCheck,
   type RoutinePageModel,
   type RoutineProposalState,
   type RoutineStateKind,
@@ -87,6 +89,13 @@ const AnnexSummary: React.FC<{ label: string }> = ({ label }) => (
     {label}
   </summary>
 );
+
+/** What the daemon read of the links of a page, under it; nothing before the first reading or when the page has no link. */
+const LinksLine: React.FC<{ links: RoutineLinkCheck | null }> = ({ links }) => {
+  const lang = useLang();
+  const line = routineLinksLine(links, lang);
+  return line === null ? null : <p className="routine-note">{line}</p>;
+};
 
 /**
  * The page of a scheduled task, as its file on the disk reads: the state of the task and its
@@ -267,7 +276,10 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
           {pickedRun === null ? (
             <p className="inspector-empty-note">{t("loadingDiff")}</p>
           ) : pickedRun.reportHtml !== "" ? (
-            <ReportDocument html={pickedRun.reportHtml} title={t("routineFrame")} />
+            <>
+              <ReportDocument html={pickedRun.reportHtml} title={t("routineFrame")} />
+              <LinksLine links={pickedRun.links} />
+            </>
           ) : pickedRun.answer !== null && pickedRun.answer !== "" ? (
             <p className="routine-answer">{pickedRun.answer}</p>
           ) : (
@@ -299,6 +311,7 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
                 {routineFill(words.page, { when: routineWhen(model.current.at, lang) })}
               </h2>
               <ReportDocument html={model.current.reportHtml} title={t("routineFrame")} />
+              <LinksLine links={model.links} />
               {model.current.recap !== "" && (
                 <details className="report-annex">
                   <AnnexSummary label={words.recap} />

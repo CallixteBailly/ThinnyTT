@@ -10,6 +10,7 @@ import {
   buildRoutinePageHtml,
   cleanRoutineText,
   foldRoutineTitle,
+  markRoutineLinks,
   pageLineChanges,
   parsePendingBlock,
   parseRoutineProposals,
@@ -18,6 +19,8 @@ import {
   routineEntryReason,
   routineHead,
   routineHeadline,
+  routineLinksLine,
+  routineLinksOf,
   routinePatchOf,
   routinePatchWords,
   routineProposalOrder,
@@ -30,6 +33,7 @@ import {
   splitTaskOutput,
   type RoutineEntry,
   type RoutineLang,
+  type RoutineLinkCheck,
   type RoutineOutcome,
   type RoutinePageModel,
   type RoutineProposal,
@@ -133,6 +137,7 @@ function model(overrides: Partial<RoutinePageModel> = {}): RoutinePageModel {
       recap: "",
       headline: "30 nouveautés du projet",
     },
+    links: null,
     changes: null,
     latestAnswer: null,
     entries: [entry()],
@@ -738,5 +743,114 @@ describe("The run of a turn and the refusals of the daemon", () => {
       expect(ROUTINE_WORDS.en.refusal[code].endsWith(".")).toBe(true);
       expect(routineRefusal(code)).toEqual({ ok: false, code, error: ROUTINE_WORDS.en.refusal[code] });
     }
+  });
+});
+
+describe("The links of the page of a task", () => {
+  const DEAD = "https://example.org/notes/b?x=1&amp;y=2";
+  const GUEST = "https://www.linkedin.com/jobs/view/7000000001";
+  const LINKS =
+    `<p><a href="https://example.org/notes/a">Note A</a> <a href="${DEAD}">Note B</a> ` +
+    `<a href="https://example.org/notes/a">Encore A</a> <a href="${GUEST}">Annonce</a></p>`;
+  const CHECKED = "2026-12-25T07:10:00.000Z";
+  const read = (dead: string[], unread: number, total: number): RoutineLinkCheck => ({ checkedAt: CHECKED, dead, unread, total });
+  const WHEN = "aujourd'hui à 08:10";
+
+  test("are read once each, as their anchors read them", () => {
+    expect(routineLinksOf(LINKS)).toEqual(["https://example.org/notes/a", DEAD, GUEST]);
+    expect(routineLinksOf("<p>Sans lien.</p>")).toEqual([]);
+  });
+
+  test("one that did not answer keeps its address, and is said beside its text", () => {
+    const marked = markRoutineLinks(LINKS, [DEAD], "fr");
+    expect(marked).toContain(
+      `<a href="${DEAD}" data-link="dead">Note B</a><span class="rt-link-dead"> (lien qui ne répond pas)</span>`
+    );
+    expect(marked).toContain('<a href="https://example.org/notes/a">Note A</a>');
+    expect(marked.match(/data-link="dead"/g)).toHaveLength(1);
+    expect(markRoutineLinks(LINKS, [DEAD], "en")).toContain("(link that does not answer)");
+    // Nothing dead, an address that is not on the page, a page without a link: it comes back as it came.
+    expect(markRoutineLinks(LINKS, [], "fr")).toBe(LINKS);
+    expect(markRoutineLinks(LINKS, ["https://example.org/elsewhere"], "fr")).toBe(LINKS);
+    expect(markRoutineLinks("<p>Sans lien.</p>", [DEAD], "fr")).toBe("<p>Sans lien.</p>");
+  });
+
+  test("the page says what answered, and never counts a link that could not be read among those that did", () => {
+    // Nothing before a reading, on a page without a link, or without a page.
+    expect(routineLinksLine(null, "fr", NOW)).toBeNull();
+    expect(routineLinksLine({ checkedAt: null, dead: [], unread: 3, total: 3 }, "fr", NOW)).toBeNull();
+    expect(routineLinksLine(read([], 0, 0), "fr", NOW)).toBeNull();
+    expect(routineLinksLine(read([], 0, 4), "fr", NOW)).toBe(`Liens vérifiés ${WHEN} : les 4 de cette page répondent.`);
+    expect(routineLinksLine(read([], 0, 1), "fr", NOW)).toBe(`Lien vérifié ${WHEN} : celui de cette page répond.`);
+    expect(routineLinksLine(read([DEAD], 0, 3), "fr", NOW)).toBe(`Liens vérifiés ${WHEN} : 1 sur 3 ne répond pas, il est marqué.`);
+    expect(routineLinksLine(read([DEAD, GUEST], 0, 3), "fr", NOW)).toBe(
+      `Liens vérifiés ${WHEN} : 2 sur 3 ne répondent pas, ils sont marqués.`
+    );
+    // Two links answered and one could not be read: it is not said that all three answer.
+    expect(routineLinksLine(read([], 1, 3), "fr", NOW)).toBe(
+      `Liens vérifiés ${WHEN} : les autres répondent ; 1 ne peut pas être vérifié.`
+    );
+    expect(routineLinksLine(read([], 2, 3), "fr", NOW)).toBe(
+      `Liens vérifiés ${WHEN} : les autres répondent ; 2 ne peuvent pas être vérifiés.`
+    );
+    expect(routineLinksLine(read([DEAD], 1, 3), "fr", NOW)).toBe(
+      `Liens vérifiés ${WHEN} : 1 sur 3 ne répond pas, il est marqué ; 1 ne peut pas être vérifié.`
+    );
+    // Not one link could be read: the page says it, and never that the links answer.
+    expect(routineLinksLine(read([], 3, 3), "fr", NOW)).toBe("Liens de cette page non vérifiés : 3 ne peuvent pas être vérifiés.");
+    expect(routineLinksLine(read([], 1, 1), "fr", NOW)).toBe("Liens de cette page non vérifiés : 1 ne peut pas être vérifié.");
+    for (const lang of ["fr", "en"] as RoutineLang[]) {
+      expect(routineLinksLine(read([DEAD], 0, 3), lang, NOW)).not.toContain(String.fromCharCode(0x2014));
+    }
+    expect(routineLinksLine(read([DEAD], 0, 3), "en", NOW)).toMatch(/^Links checked today at 08:10: 1 of 3 does not answer, it is marked\.$/);
+    expect(routineLinksLine(read([DEAD, GUEST], 2, 4), "en", NOW)).toMatch(
+      /^Links checked today at 08:10: 2 of 4 do not answer, they are marked; 2 cannot be checked\.$/
+    );
+    expect(routineLinksLine(read([], 0, 4), "en", NOW)).toMatch(/^Links checked today at 08:10: all 4 on this page answer\.$/);
+    expect(routineLinksLine(read([], 1, 3), "en", NOW)).toMatch(/^Links checked today at 08:10: the others answer; 1 cannot be checked\.$/);
+    expect(routineLinksLine(read([], 2, 2), "en", NOW)).toBe("Links on this page were not checked: 2 cannot be checked.");
+  });
+
+  test("the line is drawn under the report of the task and under the report of a run, with the marks", () => {
+    const links = read([DEAD], 1, 3);
+    const html = buildRoutinePageHtml({
+      model: model({ current: { ...model().current!, reportHtml: markRoutineLinks(LINKS, [DEAD], "fr") }, links }),
+      lang: "fr",
+      agentName: "Claude Code",
+      now: NOW,
+    });
+    expect(html).toContain(`<a href="${DEAD}" data-link="dead">Note B</a><span class="rt-link-dead"> (lien qui ne répond pas)</span>`);
+    expect(html).toContain(`<p class="rt-meta">Liens vérifiés ${WHEN} : 1 sur 3 ne répond pas, il est marqué ; 1 ne peut pas être vérifié.</p>`);
+    // The style of the file carries the mark and its note.
+    expect(ROUTINE_PAGE_STYLE).toContain("a[data-link=dead]");
+    expect(ROUTINE_PAGE_STYLE).toContain(".rt-link-dead");
+    // Without a reading the page keeps its report and draws no line.
+    const unread = buildRoutinePageHtml({
+      model: model({ current: { ...model().current!, reportHtml: LINKS } }),
+      lang: "fr",
+      agentName: "Claude Code",
+      now: NOW,
+    });
+    expect(unread).toContain(LINKS);
+    expect(unread).not.toContain("Liens vérifiés");
+    // The rule of the mark is in the style of every page; no anchor of this one carries it.
+    expect(unread).not.toMatch(/<a [^>]*data-link/);
+    expect(unread).not.toContain("rt-link-dead\">");
+    const run = buildRoutineEntryPageHtml({
+      schedule: schedule(),
+      entry: entry(),
+      reportHtml: markRoutineLinks(LINKS, [DEAD], "en"),
+      recap: "",
+      answer: null,
+      lang: "en",
+      now: NOW,
+      links,
+    });
+    expect(run).toContain('data-link="dead"');
+    expect(run).toContain("(link that does not answer)");
+    expect(run).toMatch(/<p class="rt-meta">Links checked today at 08:10: 1 of 3 does not answer, it is marked; 1 cannot be checked\.<\/p>/);
+    expect(
+      buildRoutineEntryPageHtml({ schedule: schedule(), entry: entry(), reportHtml: LINKS, recap: "", answer: null, lang: "en", now: NOW })
+    ).not.toContain("Links checked");
   });
 });

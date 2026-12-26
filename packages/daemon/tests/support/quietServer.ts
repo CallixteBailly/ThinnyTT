@@ -12,6 +12,7 @@ import { ThinnyDatabase } from "../../src/db";
 import { AssistantSupervisor } from "../../src/assistant";
 import { ThinnyOrchestrator } from "../../src/orchestrator";
 import { ProjectServers } from "../../src/project-servers";
+import type { LinkReader } from "../../src/routine-pages";
 import type { GoalVerifyRunner } from "../../src/goal-verifier";
 import { TtsEngine, TtsError } from "../../src/tts";
 import { createDaemonServer, type DaemonServerHandle } from "../../src/server";
@@ -139,6 +140,8 @@ export async function startQuietServer(
     adapters?: Partial<Record<AgentType, AgentAdapter>>;
     /** Where the pages of the scheduled tasks are written: a folder of the test when omitted. */
     routinesDir?: string;
+    /** Reads the links of the pages. Null when omitted: a test asks no page unless it gives its reader. */
+    linkFetch?: LinkReader | null;
     /** Clock of the orchestrator, for the tasks and the wakes of a test. */
     now?: () => number;
     /** Verifier of the objectives of a test, in place of the one that runs a shell command. */
@@ -173,6 +176,7 @@ export async function startQuietServer(
     ...(options.now ? { now: options.now } : {}),
     ...(options.verifyRunner ? { verifyRunner: options.verifyRunner } : {}),
     routinesDir,
+    linkFetch: options.linkFetch ?? null,
   };
   let orchestrator: ThinnyOrchestrator;
   if (options.skillBaseDir) {

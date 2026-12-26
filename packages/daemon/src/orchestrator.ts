@@ -199,7 +199,7 @@ import { listSkills, type AgentSkillRoot } from "./skills";
 import { skillUsageOf as computeSkillUsage } from "./skill-usage";
 import { buildWakeOrder, closesWithReport } from "./task-recap";
 import { buildStoppedFromOutside, isOutsideFailure, routineRuleProposals } from "./routine-rules";
-import { RoutinePages, routinesPathOf, type RoutineRunDetail } from "./routine-pages";
+import { RoutinePages, readLink, routinesPathOf, type LinkReader, type RoutineRunDetail } from "./routine-pages";
 import { buildOrder, type BuiltOrder } from "./order-brief";
 import { givesAwayKey, knowledgeDraftRequest, readKnowledgeSources, trimDraft } from "./project-knowledge";
 import {
@@ -364,6 +364,11 @@ export interface OrchestratorOptions {
    * database. A daemon of a test gives a folder of its own.
    */
   routinesDir?: string;
+  /**
+   * Reads the links of the pages of the scheduled tasks. The daemon reads them for real when it is
+   * omitted; a daemon of a test gives null, so that no page is ever asked from a test.
+   */
+  linkFetch?: LinkReader | null;
   /**
    * The folder of the files of the voice clocks (D4). Defaults to the runs of the home the
    * process holds: a daemon of a test gives a folder of its own and never writes the home.
@@ -763,6 +768,7 @@ export class ThinnyOrchestrator {
       language: () => this.routineLanguage(),
       emit: (event) => this.emit(event),
       onError: (error) => console.error("[routines] the page of a task could not be written:", error),
+      fetchLink: options.linkFetch === undefined ? readLink : options.linkFetch,
     });
     this.schedules = new ScheduleRunner({
       onRun: (schedule, run) => {
