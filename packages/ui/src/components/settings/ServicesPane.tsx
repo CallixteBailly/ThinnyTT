@@ -20,6 +20,7 @@ import {
   type OpenConnectorWaiting,
 } from "./openConnectorSignIn";
 import { OpenConnectorAdded, OpenConnectorCatalog } from "./OpenConnectorCatalog";
+import { ArtCraftGroup } from "./ArtCraftGroup";
 import { SettingGroup, SettingRow, SwitchRow } from "./primitives";
 import { useServicesStatus } from "./useServicesStatus";
 
@@ -29,8 +30,9 @@ export { OpenConnectorServiceRow, openConnectorWays } from "./OpenConnectorServi
 /**
  * The tab Services: what the daemon lends to the assistant outside of Computer Use. Linear,
  * Notion, n8n and Composio open with a key; Composio signs the Google accounts in; OpenConnector
- * opens with a token and lends the catalog of its runtime, account by account. Each change here
- * goes to the daemon at once, and the row it came from says how it ended.
+ * opens with a token and lends the catalog of its runtime, account by account; ArtCraft lends
+ * the tools of its eighteen apps through the helper of each. Each change here goes to the daemon
+ * at once, and the row it came from says how it ended.
  */
 
 /** The Google services Composio connects, by the toolkit name Composio knows them. */
@@ -766,6 +768,9 @@ export const ServicesPaneBody: React.FC<{
           onChange={(checked) => void run("oc-mutating", () => setOcMutating(checked))}
         />
       </SettingGroup>
+
+      {/* ArtCraft reads its own status: the eighteen apps and their helpers, read again while an install runs */}
+      <ArtCraftGroup />
     </div>
   );
 };

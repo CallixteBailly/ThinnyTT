@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   CRAFT_APPS,
   CRAFT_FOR_AGENTS_MAX,
+  CRAFT_SESSION_TOOL_MAX,
   craftAbsoluteArgs,
   craftApp,
   craftAppBundle,
@@ -55,7 +56,7 @@ export const CRAFT_START_PAUSE_MS = 30_000;
 /** The listing of an app is not asked again before this. */
 export const CRAFT_LISTING_TTL_MS = 10 * 60_000;
 /** A helper that lists more tools than this does not ride with a session of the built-in agent. */
-export const CRAFT_SESSION_TOOL_MAX = 80;
+export { CRAFT_SESSION_TOOL_MAX };
 /** The images of one answer that are kept on the disk; the others are counted and left. */
 export const CRAFT_RESULT_IMAGES_MAX = 4;
 /** An image above this, once decoded, is not kept. */

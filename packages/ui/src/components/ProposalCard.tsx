@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import {
+  ARTCRAFT_DESTRUCTIVE_TEXT,
+  ARTCRAFT_GATE_TEXT,
   OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
   OPEN_CONNECTOR_DESTRUCTIVE_TEXT_BEFORE_PLUGINS,
   OPEN_CONNECTOR_GATE_TEXT,
@@ -9,6 +11,7 @@ import {
 } from "@thinnytt/shared";
 import { AGENT_LABELS, labelColon, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { artcraftCallLines } from "../artcraftCall";
 import { openConnectorCallLines } from "../openConnectorCall";
 import { describeTiming } from "../scheduleLabels";
 import { IconAlert, IconCheck } from "./Icons";
@@ -21,9 +24,9 @@ export interface ProposalCardProps {
 }
 
 /**
- * The rule a waiting tool cites, in the language of the console. The two rules ThinnyTT makes
- * by itself for OpenConnector are written in English in the daemon: they are said here in the
- * words of the page. A rule of the owner is shown as the owner wrote it.
+ * The rule a waiting tool cites, in the language of the console. The rules ThinnyTT makes by
+ * itself for OpenConnector and for ArtCraft are written in English in the daemon: they are said
+ * here in the words of the page. A rule of the owner is shown as the owner wrote it.
  */
 export function proposalRuleText(lang: UiLang, ruleText: string): string {
   // A card that waits since before the services outside took the page Plugins cites the former sentence.
@@ -33,6 +36,8 @@ export function proposalRuleText(lang: UiLang, ruleText: string): string {
   if (ruleText === OPEN_CONNECTOR_GATE_TEXT || ruleText === OPEN_CONNECTOR_GATE_TEXT_BEFORE_PLUGINS) {
     return ntr(lang, "proposalGateOpenConnector");
   }
+  if (ruleText === ARTCRAFT_DESTRUCTIVE_TEXT) return ntr(lang, "proposalGateArtCraftDestructive");
+  if (ruleText === ARTCRAFT_GATE_TEXT) return ntr(lang, "proposalGateArtCraft");
   return ruleText;
 }
 
@@ -56,6 +61,8 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
 
   // A call of OpenConnector waits with its account and its input: the card shows both.
   const call = proposal.openConnectorCall ? openConnectorCallLines(lang, proposal.openConnectorCall) : null;
+  // A call on a Craft app of ArtCraft waits with its app, its tool and its folder: the card shows the three.
+  const craft = proposal.artcraftCall ? artcraftCallLines(lang, proposal.artcraftCall) : null;
 
   const decide = async (accepted: boolean) => {
     if (state !== "waiting" || expired) return;
@@ -104,6 +111,27 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
             <p className="nod-action-card-meta">{ntr(lang, "proposalCallNoInput")}</p>
           )}
           {call.more && <p className="nod-action-card-meta">{call.more}</p>}
+        </div>
+      )}
+      {/* A call on a Craft app shows what the owner says yes to: the app, the tool, the folder it will run in, and the input as it leaves. */}
+      {craft && (
+        <div className="nod-action-card-call">
+          <p className="nod-action-card-meta">{craft.app}</p>
+          <p className="nod-action-card-meta">{craft.tool}</p>
+          {craft.root && (
+            <p className="nod-action-card-meta">
+              {ntr(lang, "proposalCraftRoot")} <code className="is-code">{craft.root}</code>
+            </p>
+          )}
+          {craft.input ? (
+            <>
+              <p className="nod-action-card-meta">{ntr(lang, "proposalCallInput")}</p>
+              <pre className="nod-action-card-args">{craft.input}</pre>
+            </>
+          ) : (
+            <p className="nod-action-card-meta">{ntr(lang, "proposalCallNoInput")}</p>
+          )}
+          {craft.more && <p className="nod-action-card-meta">{craft.more}</p>}
         </div>
       )}
       {proposal.timing && (

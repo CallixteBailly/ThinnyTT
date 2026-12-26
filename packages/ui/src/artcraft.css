@@ -1,0 +1,27 @@
+/* ============ ArtCraft: the rows of the page Plugins ============ */
+/*
+  The group of ArtCraft is built from the rows every group of the settings uses (console.css),
+  and its chip is the one of a service without a logo. Here stands what is its own alone: the
+  state of an app beside its name, and the switch that lends an app to the sessions.
+*/
+
+/* The state of an app at the right of its name: its dot of 8 px, then its word in the tone of
+   that state, small as the facts of the row */
+.craft-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* The switch that lends an app to the sessions, after the buttons of its row: its name follows */
+.craft-sessions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+  white-space: nowrap;
+}

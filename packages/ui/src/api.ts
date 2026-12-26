@@ -17,6 +17,8 @@ import type {
   ComputerUseActionRequest,
   ComputerUseActionResult,
   ComputerUseStatus,
+  CraftAppStatus,
+  CraftStatus,
   DaemonSnapshot,
   DetectProjectsResponse,
   AssistantActionResult,
@@ -1937,6 +1939,33 @@ export const api = {
     return requestJson<{ connection: OpenConnectorAccountPayload }>("/api/connectors/openconnector/connections", {
       method: "POST",
       body: JSON.stringify({ service, authType: "api_key", apiKey }),
+    });
+  },
+
+  /** What ArtCraft has on this Mac: the eighteen apps, where their helpers stand, the folders and the two switches. Nothing is started. */
+  async craftStatus(): Promise<CraftStatus> {
+    return requestJson<CraftStatus>("/api/connectors/artcraft");
+  },
+
+  /** Starts the install of the helper of a Craft app: the row answers at once and says how far the install is. */
+  async installCraftHelper(id: string): Promise<CraftAppStatus> {
+    return requestJson<CraftAppStatus>(`/api/connectors/artcraft/apps/${encodeURIComponent(id)}/install`, { method: "POST" });
+  },
+
+  /** Removes the helper ThinnyTT installed for a Craft app, and that one alone. */
+  async removeCraftHelper(id: string): Promise<CraftAppStatus> {
+    return requestJson<CraftAppStatus>(`/api/connectors/artcraft/apps/${encodeURIComponent(id)}/install`, { method: "DELETE" });
+  },
+
+  /** Asks the helper of a Craft app its handshake: the row then says ready, or why it refused. */
+  async verifyCraftApp(id: string): Promise<CraftAppStatus> {
+    return requestJson<CraftAppStatus>(`/api/connectors/artcraft/apps/${encodeURIComponent(id)}/verify`, { method: "POST" });
+  },
+
+  /** Opens the app itself, the one the owner installed. The page of an app that stands nowhere stays its own to open. */
+  async openCraftApp(id: string): Promise<{ opened: boolean; bundle: string | null }> {
+    return requestJson<{ opened: boolean; bundle: string | null }>(`/api/connectors/artcraft/apps/${encodeURIComponent(id)}/open`, {
+      method: "POST",
     });
   },
 

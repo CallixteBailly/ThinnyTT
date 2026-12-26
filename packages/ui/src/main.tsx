@@ -9,6 +9,8 @@ import "./project-tabs.css";
 import "./themes.css";
 // After console.css too: the column of the settings turns the rules of its former row of tabs.
 import "./settings-nav.css";
+// After console.css too: the rows of ArtCraft on the page Plugins, their state and their switch of the sessions.
+import "./artcraft.css";
 // The console of a phone: its rules live under .phone-shell and inside a media query of their own.
 import "./phone.css";
 // After every other sheet: the application of the Mac turns the whole console towards the grammar of a window of the system.

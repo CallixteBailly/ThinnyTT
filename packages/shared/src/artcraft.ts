@@ -537,6 +537,8 @@ export function craftCarriesPath(args: unknown): boolean {
 
 export const CRAFT_ROOTS_MAX = 12;
 export const CRAFT_FOR_AGENTS_MAX = 5;
+/** A helper that lists more tools than this does not ride with a session of the built-in agent: the chat alone reaches it. */
+export const CRAFT_SESSION_TOOL_MAX = 80;
 
 /** One absolute folder, `~` expanded, or null. */
 function craftAbsoluteFolder(value: unknown, home: string): string | null {
