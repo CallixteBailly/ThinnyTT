@@ -109,10 +109,12 @@ details[open] > summary .ptab-chevron,
 
 /* Facts side by side, a hairline between two and no box inside a box */
 /* Each field carries its inset inside it, so the text of the first one would stand 16 px right of
-   the axis of the page: the grid runs under that inset on both sides. Its edge draws nothing. */
+   the axis of the page: the grid runs under that inset on both sides. Its edge draws nothing.
+   Six tracks are named, not left to auto-fit: at 880 px auto-fit counted seven, and the seventh,
+   empty, left its interval drawn as a hairline at the right edge (until 2026-12-26). */
 .inspect-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   margin-right: calc(-1 * var(--sp-4));
@@ -124,8 +126,14 @@ details[open] > summary .ptab-chevron,
 /* The name of a branch is long: its field takes two tracks where six fit on the row */
 .inspect-field.is-wide { grid-column: span 2; }
 
+/* Narrow, every field takes one track: five while they hold their name, then as many as fit */
 @container tabs (max-width: 760px) {
+  .inspect-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .inspect-field.is-wide { grid-column: auto; }
+}
+
+@container tabs (max-width: 600px) {
+  .inspect-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 }
 
 /* In the tables of the tabs a path or a branch breaks rather than widening the page */
@@ -169,8 +177,10 @@ details[open] > summary .ptab-chevron,
 
 .report-when { font-size: var(--fs-small); color: var(--console-text); }
 
-/* One sentence: its two halves touch with a space, and it stands as tall as the buttons beside it */
-.report-line { display: inline-flex; align-items: center; min-height: 28px; }
+/* One sentence in two inks: its name, then 8 px, then its text (a space between two boxes of a flex
+   line is dropped, and until 2026-12-26 the colon of the name touched the first word), and it
+   stands as tall as the buttons beside it */
+.report-line { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 
 /* Its own name too: `.report-actions` is the actions of the report of a session (session-page.css),
    and they carry 16 px of air above them, which lifted these buttons off the line of the bar. */
@@ -241,15 +251,16 @@ details[open] > summary .ptab-chevron,
   gap: var(--sp-2);
 }
 
-/* A field of these tabs: the field of the console, at the width of a search */
+/* A field of these tabs: the field of the console, at the width of a search. Hollow, 24px, bounded
+   by the strong hairline, and focused it draws the ring of the system like every field */
 .report-search,
 .brs-input {
   width: 240px;
-  height: 36px;
+  height: var(--h-control);
   padding: 0 var(--sp-2);
-  background: var(--console-well);
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius);
+  background: var(--mac-field);
+  border: 1px solid var(--console-line-strong);
+  border-radius: var(--radius-sm);
   color: var(--console-text);
   font-size: var(--fs-body);
   transition: border-color var(--speed) var(--ease);
@@ -260,8 +271,9 @@ details[open] > summary .ptab-chevron,
 
 .report-search:focus,
 .brs-input:focus {
-  outline: none;
-  border-color: var(--console-text-faint);
+  outline: var(--focus-ring);
+  outline-offset: 0;
+  border-color: var(--console-line-strong);
 }
 
 /* Filters drawn as chips: a filter is not a switch, so it takes no frame around the row */
@@ -702,7 +714,7 @@ details[open] > summary .ptab-chevron,
 .kmenu-panel .mini-btn {
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--h-row);
   padding: 0 var(--sp-2);
   border-radius: var(--radius);
   background: transparent;

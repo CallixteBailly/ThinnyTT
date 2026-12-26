@@ -314,7 +314,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
         <div className="nod-page-actions">
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             onClick={() => setImportOpen((v) => !v)}
           >
             <IconUpload size={14} />
@@ -322,7 +322,7 @@ export const MemoryRulesPanel: React.FC<MemoryRulesPanelProps> = ({
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             onClick={() => void onExportMarkdown()}
           >
             <IconDownload size={14} />
