@@ -22,6 +22,7 @@ import { SCHEDULE_RUNS_KEPT, ThinnyDatabase } from "../src/db";
 import type { GoalVerifyRunner } from "../src/goal-verifier";
 import { ThinnyOrchestrator } from "../src/orchestrator";
 import { routineRuleProposals } from "../src/routine-rules";
+import { ROUTINE_LINK_LIMIT, ROUTINE_LINK_TTL_MS, RoutinePages, localAddress, readLink, type LinkReader } from "../src/routine-pages";
 import { weekdayIso } from "../src/schedule";
 import { buildWakeOrder } from "../src/task-recap";
 import { withoutSpecialist } from "./support/brief";
@@ -133,7 +134,7 @@ afterEach(async () => {
 /** A daemon whose one agent answers by the script, its clock two hours behind the real one. */
 async function start(
   script: (prompt: string) => string | null,
-  options: { verify?: GoalVerifyRunner; clock?: number } = {},
+  options: { verify?: GoalVerifyRunner; clock?: number; links?: LinkReader } = {},
 ) {
   adapter = new ScriptedAdapter("claude");
   adapter.script = script;
@@ -145,6 +146,7 @@ async function start(
     routinesDir,
     now: () => clock,
     ...(options.verify ? { verifyRunner: options.verify } : {}),
+    ...(options.links ? { linkFetch: options.links } : {}),
   });
   // The orders here go to no specialist, the reading of a turn adds nothing, and the page is French.
   server.db.updateSettings({ specialistAgents: false, language: "fr" });
@@ -1293,5 +1295,156 @@ describe("Several scheduled tasks of every kind", () => {
     );
     expect(waited.counts.pages).toBe(8);
     expect(f.db.listRoutineWakes()).toEqual([]);
+  });
+});
+
+describe("The links of the page of a scheduled task", () => {
+  const OK_URL = "https://example.org/notes/a";
+  const DEAD_URL = "https://example.org/notes/b?x=1&y=2";
+  /** The same address as its anchor reads it in a page. */
+  const DEAD_HREF = "https://example.org/notes/b?x=1&amp;y=2";
+  const GUEST_HREF = "https://www.linkedin.com/jobs/view/7000000001";
+  const LINKS = `<ul><li><a href="${OK_URL}">Note A</a></li><li><a href="${DEAD_HREF}">Note B</a></li><li><a href="${GUEST_HREF}">Annonce</a></li></ul>`;
+
+  /** A reader that answers as told and remembers every address it was asked. */
+  function reader(answer: (url: string) => number | null) {
+    const asked: string[] = [];
+    return {
+      asked,
+      read: async (url: string) => {
+        asked.push(url);
+        return answer(url);
+      },
+    };
+  }
+
+  const monitored = (f: Fixture, title: string) => task(f, { title, prompt: "Résume les nouveautés", cwd: folder("links") });
+
+  test("are read once the page is written: one that did not answer is marked, one that cannot be read is only counted", async () => {
+    const links = reader((url) => (url === DEAD_URL ? 404 : 200));
+    const f = await start(() => page("Trois notes du jour", LINKS), { links: links.read });
+    const schedule = monitored(f, "Veille du matin");
+    const run = await runOnce(f, schedule.id);
+    const path = f.orch.routinePages.indexPathOf(schedule.id);
+    await until(() => readFileSync(path, "utf8").includes('data-link="dead"'));
+
+    const written = readFileSync(path, "utf8");
+    expect(written).toContain(
+      `<a href="${DEAD_HREF}" data-link="dead">Note B</a><span class="rt-link-dead"> (lien qui ne répond pas)</span>`
+    );
+    expect(written).toContain(`<a href="${OK_URL}">Note A</a>`);
+    expect(written).toContain(`<a href="${GUEST_HREF}">Annonce</a>`);
+    expect(written).toMatch(/<p class="rt-meta">Liens vérifiés [^<]+ : 1 sur 3 ne répond pas, il est marqué ; 1 ne peut pas être vérifié\.<\/p>/);
+    const runPage = readFileSync(join(f.routinesDir, schedule.id, "runs", `${run.id}.html`), "utf8");
+    expect(runPage).toContain('data-link="dead"');
+    expect(runPage).toContain("1 sur 3 ne répond pas, il est marqué ; 1 ne peut pas être vérifié.");
+    // A site that refuses guests is never asked, and an address is asked as it reads in a browser.
+    expect(links.asked).toEqual([OK_URL, DEAD_URL]);
+    expect(f.orch.routinePage(schedule.id)!.links).toEqual({ checkedAt: expect.any(String), dead: [DEAD_HREF], unread: 1, total: 3 });
+    expect(f.orch.routinePage(schedule.id)!.current?.reportHtml).toContain('data-link="dead"');
+    expect(f.orch.routineRun(schedule.id, run.id)).toMatchObject({
+      reportHtml: expect.stringContaining('data-link="dead"'),
+      links: { dead: [DEAD_HREF], unread: 1, total: 3 },
+    });
+    // The run keeps the report as the agent wrote it: the marks are drawn on it, never stored over it.
+    expect(f.db.listScheduleRuns(schedule.id)[0]?.reportHtml).not.toContain("data-link");
+    // What was read is kept on the disk, under the address as it reads in the page.
+    const kept = JSON.parse(readFileSync(join(f.routinesDir, "links.json"), "utf8"));
+    const at = new Date(f.clock()).toISOString();
+    expect(kept).toEqual({
+      [OK_URL]: { state: "ok", at },
+      [DEAD_HREF]: { state: "dead", at },
+      [GUEST_HREF]: { state: "unknown", at },
+    });
+  });
+
+  test("a daemon that starts again keeps what was read, asks nothing before the reading is old, then reads again", async () => {
+    const links = reader((url) => (url === DEAD_URL ? 404 : 200));
+    const f = await start(() => page("Trois notes du jour", LINKS), { links: links.read });
+    const schedule = monitored(f, "Veille du matin");
+    await runOnce(f, schedule.id);
+    const path = f.orch.routinePages.indexPathOf(schedule.id);
+    await until(() => readFileSync(path, "utf8").includes('data-link="dead"'));
+    expect(links.asked).toHaveLength(2);
+
+    // Another daemon on the same folder reads what the first one kept.
+    const later = reader(() => 500);
+    const again = new RoutinePages({
+      db: f.db,
+      dir: f.routinesDir,
+      now: f.clock,
+      language: () => "fr",
+      emit: () => undefined,
+      fetchLink: later.read,
+    });
+    expect(again.model(schedule.id)?.links).toEqual({ checkedAt: expect.any(String), dead: [DEAD_HREF], unread: 1, total: 3 });
+    again.write(schedule.id);
+    await Bun.sleep(40);
+    expect(later.asked).toEqual([]);
+
+    // Six hours later the links are old: they are read again, and the page says what was read then.
+    f.setClock(f.clock() + ROUTINE_LINK_TTL_MS + MINUTE);
+    again.write(schedule.id);
+    await until(() => readFileSync(path, "utf8").includes("Liens de cette page non vérifiés"));
+    expect(later.asked).toEqual([OK_URL, DEAD_URL]);
+    const written = readFileSync(path, "utf8");
+    expect(written).not.toMatch(/<a [^>]*data-link/);
+    expect(written).not.toContain("rt-link-dead\">");
+    expect(written).toContain("<p class=\"rt-meta\">Liens de cette page non vérifiés : 3 ne peuvent pas être vérifiés.</p>");
+    expect(again.model(schedule.id)?.links).toEqual({ checkedAt: new Date(f.clock()).toISOString(), dead: [], unread: 3, total: 3 });
+  });
+
+  test("a daemon that reads no link asks none and says nothing of them", async () => {
+    const f = await start(() => page("Trois notes du jour", LINKS));
+    const schedule = monitored(f, "Veille du matin");
+    await runOnce(f, schedule.id);
+    await Bun.sleep(40);
+    const written = readFileSync(f.orch.routinePages.indexPathOf(schedule.id), "utf8");
+    expect(written).toContain(`<a href="${DEAD_HREF}">Note B</a>`);
+    expect(written).not.toContain("Liens vérifiés");
+    expect(existsSync(join(f.routinesDir, "links.json"))).toBe(false);
+    expect(f.orch.routinePage(schedule.id)?.links).toEqual({ checkedAt: null, dead: [], unread: 3, total: 3 });
+  });
+
+  test("no more than sixty links of a task are read, those of its newest page first", async () => {
+    const links = reader(() => 200);
+    const many = Array.from({ length: ROUTINE_LINK_LIMIT + 10 }, (_, n) => `<li><a href="https://example.org/notes/${n}">Note ${n}</a></li>`).join("");
+    const f = await start(() => page("Soixante-dix notes du jour", `<ul>${many}</ul>`), { links: links.read });
+    const schedule = monitored(f, "Veille du matin");
+    await runOnce(f, schedule.id);
+    await until(() => readFileSync(f.orch.routinePages.indexPathOf(schedule.id), "utf8").includes("Liens vérifiés"));
+    expect(links.asked).toHaveLength(ROUTINE_LINK_LIMIT);
+    expect(links.asked[0]).toBe("https://example.org/notes/0");
+    expect(f.orch.routinePage(schedule.id)?.links).toEqual({
+      checkedAt: expect.any(String),
+      dead: [],
+      unread: 10,
+      total: ROUTINE_LINK_LIMIT + 10,
+    });
+  });
+
+  test("the reader of the daemon never asks this machine, its network, or a name that resolves nowhere", async () => {
+    for (const address of ["127.0.0.1", "10.0.0.2", "192.168.1.1", "172.16.4.5", "169.254.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.4"]) {
+      expect(localAddress(address), address).toBe(true);
+    }
+    for (const address of ["1.1.1.1", "8.8.8.8", "100.128.0.1", "2606:4700::1111"]) {
+      expect(localAddress(address), address).toBe(false);
+    }
+    // A local server would answer: it is never asked.
+    const served = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("Une page") });
+    let hits = 0;
+    served.fetch = () => {
+      hits += 1;
+      return new Response("Une page");
+    };
+    try {
+      expect(await readLink(`http://127.0.0.1:${served.port}/notes/a`)).toBeNull();
+      expect(await readLink(`http://localhost:${served.port}/notes/a`)).toBeNull();
+      expect(await readLink(`http://box.local/admin`)).toBeNull();
+      expect(await readLink(`http://example.invalid/notes/a`)).toBeNull();
+      expect(hits).toBe(0);
+    } finally {
+      served.stop(true);
+    }
   });
 });

@@ -16,6 +16,9 @@ describe("The document a report page is drawn in", () => {
     expect(doc).toContain(".r-kpis");
     expect(doc).toContain(".r-todo li.is-done");
     expect(doc).toContain(".r-note.is-warn");
+    // The mark of a link that did not answer, as the daemon draws it on the page of a task.
+    expect(doc).toContain('a[href][data-link="dead"]');
+    expect(doc).toContain(".rt-link-dead");
     expect(doc.endsWith("</style></head><body><main class=\"rd\"><h1>Un titre</h1></main></body></html>")).toBe(
       true
     );

@@ -127,12 +127,30 @@ export interface RoutineProposalPatch {
   enabled?: boolean;
 }
 
+/**
+ * What the daemon read of a link of a page when it last asked it. A site that refuses guests
+ * says nothing: its links are never read, and never marked.
+ */
+export type RoutineLinkState = "ok" | "dead" | "unknown";
+
+export interface RoutineLinkCheck {
+  /** When its links were last read; null before the first reading. */
+  checkedAt: string | null;
+  /** The links that did not answer, exactly as they read in the page. */
+  dead: string[];
+  /** The links that could not be read: a site that refuses guests, an address of this machine or its network, a request that failed. Never marked. */
+  unread: number;
+  /** Every link of the page, dead or not. */
+  total: number;
+}
+
 /** The page of one run of a task, as the daemon keeps it for the file of that run and for the console. */
 export interface RoutineRunDetail {
   entry: RoutineEntry;
   reportHtml: string;
   recap: string;
   answer: string | null;
+  links: RoutineLinkCheck | null;
 }
 
 /**
@@ -256,6 +274,8 @@ export interface RoutinePageModel {
   proposals: RoutineProposal[];
   /** True when the task ran more times than its page keeps. */
   truncated: boolean;
+  /** The links of the page shown, and which of them did not answer when the daemon last read them. */
+  links: RoutineLinkCheck | null;
 }
 
 /**
@@ -587,6 +607,28 @@ export interface RoutineWords {
   stoppedOutside: string;
   /** What a proposal whose build failed still offers. */
   failedAgain: string;
+  /** Said beside a link of the page that did not answer. */
+  linkDead: string;
+  /** The opening of the line of the links, once the daemon read some. `{when}`. */
+  linksChecked: string;
+  /** The line of a page whose links were all read and all answered. `{when}`, `{total}`. */
+  linksAll: string;
+  /** The same for a page with one link. `{when}`. */
+  linksAllOne: string;
+  /** The part of the line for the links that did not answer. `{dead}`, `{total}`. */
+  linksDeadPart: string;
+  /** The same for one link. `{total}`. */
+  linksDeadPartOne: string;
+  /** The part of the line for the links that could not be read. `{unread}`. */
+  linksUnreadPart: string;
+  /** The same for one link. */
+  linksUnreadPartOne: string;
+  /** The line of a page whose links that could be read answered, the others being named after. `{when}`, `{part}`. */
+  linksWithUnread: string;
+  /** The line of a page not one of whose links could be read. `{part}`. */
+  linksNoneRead: string;
+  /** What separates the links that did not answer from those that could not be read, in the typographic use of the language. */
+  linksJoin: string;
   decided: string;
   wakePlanned: string;
   noWake: string;
@@ -655,6 +697,17 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
     stoppedOutside:
       "Le lancement de cette amélioration s'est arrêté avant son travail (limite du plan, réseau, sommeil du Mac ou arrêt). Elle attend une nouvelle décision.",
     failedAgain: "La session n'a pas construit cette amélioration. À valider de nouveau dans ThinnyTT, ou à refuser.",
+    linkDead: "lien qui ne répond pas",
+    linksChecked: "Liens vérifiés {when} : ",
+    linksAll: "les {total} de cette page répondent.",
+    linksAllOne: "Lien vérifié {when} : celui de cette page répond.",
+    linksDeadPart: "{dead} sur {total} ne répondent pas, ils sont marqués",
+    linksDeadPartOne: "1 sur {total} ne répond pas, il est marqué",
+    linksUnreadPart: "{unread} ne peuvent pas être vérifiés",
+    linksUnreadPartOne: "1 ne peut pas être vérifié",
+    linksWithUnread: "les autres répondent ; {part}.",
+    linksNoneRead: "Liens de cette page non vérifiés : {part}.",
+    linksJoin: " ; ",
     decided: "Décidée {when}",
     wakePlanned: "Relance prévue {when}",
     noWake: "Travail en cours, aucune relance prévue",
@@ -776,6 +829,17 @@ export const ROUTINE_WORDS: Record<RoutineLang, RoutineWords> = {
     stoppedOutside:
       "The launch of this improvement stopped before its work (plan limit, network, Mac asleep, or stopped). It waits for a new decision.",
     failedAgain: "The session did not build this improvement. To be validated again in ThinnyTT, or refused.",
+    linkDead: "link that does not answer",
+    linksChecked: "Links checked {when}: ",
+    linksAll: "all {total} on this page answer.",
+    linksAllOne: "Link checked {when}: the one on this page answers.",
+    linksDeadPart: "{dead} of {total} do not answer, they are marked",
+    linksDeadPartOne: "1 of {total} does not answer, it is marked",
+    linksUnreadPart: "{unread} cannot be checked",
+    linksUnreadPartOne: "1 cannot be checked",
+    linksWithUnread: "the others answer; {part}.",
+    linksNoneRead: "Links on this page were not checked: {part}.",
+    linksJoin: "; ",
     decided: "Decided {when}",
     wakePlanned: "Wake planned {when}",
     noWake: "Work running, no wake planned",
@@ -1073,6 +1137,8 @@ body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.55 -apple-sy
 .rt h2{margin:0 0 12px;font-size:16px}
 .rt h3{margin:0;font-size:14px}
 .rt-note{margin:16px 0 0;font-size:13px;color:var(--muted)}
+.rt-link-dead{font-size:11px;color:var(--muted);white-space:nowrap}
+a[data-link=dead]{color:var(--muted);text-decoration:line-through}
 .rt-answer{white-space:pre-wrap;background:var(--well);border-radius:var(--radius);padding:16px;margin:0;font-size:14px}
 .rt-list{margin:0;padding:0;list-style:none}
 .rt-list li{display:flex;gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
@@ -1326,6 +1392,50 @@ function historyHtml(entries: readonly RoutineEntry[], lang: RoutineLang, now: n
   return items.length > 0 ? `<ol class="rt-list">${items.join("")}</ol>` : "";
 }
 
+/** Every address a page links to, exactly as its anchors read it, each once, in the order of the page. */
+export function routineLinksOf(html: string): string[] {
+  const links: string[] = [];
+  for (const match of html.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)) {
+    const href = match[1] ?? "";
+    if (href !== "" && !links.includes(href)) links.push(href);
+  }
+  return links;
+}
+
+/**
+ * Marks the links that did not answer when the daemon last read them. The anchor keeps its
+ * address, since the reader may still open it, and says beside it that it did not answer.
+ */
+export function markRoutineLinks(html: string, dead: readonly string[], lang: RoutineLang): string {
+  if (dead.length === 0 || !html.includes("<a")) return html;
+  const note = escapeHtml(routineWords(lang).linkDead);
+  return html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/g, (anchor: string, attributes: string, text: string) => {
+    const href = /\bhref="([^"]*)"/.exec(attributes)?.[1] ?? "";
+    return dead.includes(href)
+      ? `<a${attributes} data-link="dead">${text}</a><span class="rt-link-dead"> (${note})</span>`
+      : anchor;
+  });
+}
+
+/** The line a page draws under its report once the daemon read its links. Null when it read none, or the page has none. */
+export function routineLinksLine(links: RoutineLinkCheck | null, lang: RoutineLang, now: number = Date.now()): string | null {
+  if (!links || links.total === 0 || links.checkedAt === null) return null;
+  const words = routineWords(lang);
+  const { dead, unread, total } = links;
+  // A link that could not be read is never counted among those that answer, and each count is written in its own number.
+  const unreadPart = routineFill(unread === 1 ? words.linksUnreadPartOne : words.linksUnreadPart, { unread });
+  if (unread >= total) return routineFill(words.linksNoneRead, { part: unreadPart });
+  const head = routineFill(words.linksChecked, { when: routineWhen(links.checkedAt, lang, now) });
+  if (dead.length === 0) {
+    // Every link answered, or every link that could be read did.
+    return unread === 0
+      ? routineFill(total === 1 ? words.linksAllOne : head + words.linksAll, { when: routineWhen(links.checkedAt, lang, now), total })
+      : head + routineFill(words.linksWithUnread, { part: unreadPart });
+  }
+  const deadPart = routineFill(dead.length === 1 ? words.linksDeadPartOne : words.linksDeadPart, { dead: dead.length, total });
+  return head + deadPart + (unread === 0 ? "." : words.linksJoin + unreadPart + ".");
+}
+
 /** The page of one run on the disk: its head, the order of the task, its page and its recap. */
 export function buildRoutineEntryPageHtml(input: {
   schedule: ScheduleRecord;
@@ -1336,10 +1446,13 @@ export function buildRoutineEntryPageHtml(input: {
   lang: RoutineLang;
   agentName?: string;
   now?: number;
+  /** The links of that page and which of them did not answer; omitted when the daemon reads none. */
+  links?: RoutineLinkCheck | null;
 }): string {
-  const { schedule, entry, reportHtml, recap, answer, lang, agentName, now = Date.now() } = input;
+  const { schedule, entry, reportHtml, recap, answer, lang, agentName, now = Date.now(), links = null } = input;
   const words = routineWords(lang);
   const when = routineWhen(entry.launchedAt, lang, now);
+  const line = routineLinksLine(links, lang, now);
   const parts = [
     `<header class="rt-head">`,
     `<p class="rt-kicker"><a href="index.html">${escapeHtml(schedule.title)}</a> · ${escapeHtml(routineRhythm(schedule.timing, lang))} · ${escapeHtml(words.agent)} ${escapeHtml(agentName ?? schedule.agentType)}</p>`,
@@ -1349,7 +1462,7 @@ export function buildRoutineEntryPageHtml(input: {
     `<section><details><summary>${escapeHtml(words.order)}</summary><p class="rt-answer">${escapeHtml(schedule.prompt)}</p></details></section>`,
   ];
   if (reportHtml !== "") {
-    parts.push(`<section>${reportHtml}</section>`);
+    parts.push(`<section>${reportHtml}${line ? `<p class="rt-meta">${escapeHtml(line)}</p>` : ""}</section>`);
     if (recap !== "") parts.push(`<section><details><summary>${escapeHtml(words.recap)}</summary>${paragraphLines(recap)}</details></section>`);
   } else if (recap !== "") {
     parts.push(`<section>${paragraphLines(recap)}</section>`);
@@ -1390,8 +1503,10 @@ export function buildRoutinePageHtml(input: RoutineHeadInput): string {
     );
   }
   if (model.current) {
+    // The links of the page were read by the daemon: the page says which of them did not answer.
+    const line = routineLinksLine(model.links, lang, now);
     parts.push(
-      `<section><h2>${escapeHtml(routineFill(words.page, { when: routineWhen(model.current.at, lang, now) }))}</h2>${model.current.reportHtml}</section>`
+      `<section><h2>${escapeHtml(routineFill(words.page, { when: routineWhen(model.current.at, lang, now) }))}</h2>${model.current.reportHtml}${line ? `<p class="rt-meta">${escapeHtml(line)}</p>` : ""}</section>`
     );
     // The recap of that run stays closed, as the console keeps it.
     if (model.current.recap !== "") {

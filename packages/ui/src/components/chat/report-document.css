@@ -99,6 +99,18 @@ a[href]:hover {
   text-decoration-color: var(--console-text-faint, #a3a096);
 }
 
+/* A link the daemon read as gone: struck through, with its note right after it. */
+a[href][data-link="dead"] {
+  color: var(--console-text-faint, #a3a096);
+  text-decoration: line-through;
+}
+
+.rt-link-dead {
+  font-size: 11px;
+  color: var(--console-text-faint, #a3a096);
+  white-space: nowrap;
+}
+
 :focus-visible {
   outline: 2px solid var(--signal-yellow, #f2b705);
   outline-offset: 1px;
