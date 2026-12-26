@@ -7,18 +7,21 @@
  * the client of models and nowhere else: never in an event, an error, a
  * summary or a line of a transcript.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { craftAbsoluteArgs, craftPathsOutsideRoot, craftSchemaTakesPath } from "@thinnytt/shared";
 import { DEFAULT_CAPABILITIES } from "@thinnytt/shared";
 import type { AgentAvailability, AgentCapabilities, ThinnySettings } from "@thinnytt/shared";
 import { computerUseMcpToolMutates } from "../computer-use-mcp";
 import { COMPUTER_USE_MCP_NAME } from "../computer-use-ipc";
+import { CRAFT_SESSION_TOOL_MAX } from "../artcraft";
+import { craftToolOperation } from "../policy-guard";
 import { createLlmClient } from "../llm-client";
 import { runAgentTurn } from "../thinny-agent/loop";
 import { StdioMcpClient, mcpToolsOf } from "../thinny-agent/mcp-client";
-import type { McpToolsOptions } from "../thinny-agent/mcp-client";
+import type { McpPreparedArgs, McpToolsOptions } from "../thinny-agent/mcp-client";
 import { builtinModel } from "../thinny-agent/model-route";
 import { openTranscript } from "../thinny-agent/transcript";
 import { createFileTools } from "../thinny-agent/tools/files";
@@ -52,12 +55,12 @@ export interface ThinnyAdapterOptions {
   resolveRoute: () => Promise<AgentModelRoute | null>;
   /**
    * The settings the turn reads: the approvals, the model of the built-in agent,
-   * and whether its actions on the screen of Computer Use ask first (Ruling
-   * P3-f). Read again at each decision of a turn, so a toggle applies to the
-   * next call.
+   * whether its actions on the screen of Computer Use ask first (Ruling P3-f),
+   * and whether the calls of ArtCraft that modify do the same. Read again at
+   * each decision of a turn, so a toggle applies to the next call.
    */
   getSettings: () => Pick<ThinnySettings, "thinnyApprovals" | "thinnyModel"> &
-    Partial<Pick<ThinnySettings, "computerUseRequireApproval">>;
+    Partial<Pick<ThinnySettings, "computerUseRequireApproval" | "artcraftMutatingAllowed">>;
   /** The client of models of a turn. Left out: the client of the daemon, on the route. */
   createClient?: (route: AgentModelRoute) => AgentModelClient;
   /** The folder the transcripts live in. Left out: `<home>/.thinnytt/sessions/thinny/`. */
@@ -204,8 +207,15 @@ export class ThinnyAdapter implements AgentAdapter {
               signal: controller.signal,
               ...(spec.name === COMPUTER_USE_MCP_NAME ? { timeoutMs: COMPUTER_USE_START_TIMEOUT_MS } : {}),
             });
+            // A helper of ArtCraft that lists more tools than a session carries is closed at once:
+            // the chat of the assistant still reaches it through its four tools of discovery.
+            if (spec.craftApp && mcp.tools.length > CRAFT_SESSION_TOOL_MAX) {
+              await mcp.close();
+              this.reportCraftTooLarge(opts.callbacks, spec, mcp.tools.length);
+              continue;
+            }
             clients.push(mcp);
-            tools.push(...mcpToolsOf(spec.name, mcp, this.mcpToolsOptionsFor(spec.name)));
+            tools.push(...mcpToolsOf(spec.name, mcp, this.mcpToolsOptionsFor(spec, opts.cwd)));
           } catch (error) {
             this.reportServerFailure(opts.callbacks, spec, error);
           }
@@ -263,8 +273,9 @@ export class ThinnyAdapter implements AgentAdapter {
    * next call. The tools that only read run, and every other server runs
    * without approval, as before.
    */
-  private mcpToolsOptionsFor(serverName: string): McpToolsOptions {
-    if (serverName !== COMPUTER_USE_MCP_NAME) return {};
+  private mcpToolsOptionsFor(spec: McpServerSpec, cwd: string | undefined): McpToolsOptions {
+    if (spec.craftApp) return this.craftToolsOptionsFor(spec.craftApp, cwd);
+    if (spec.name !== COMPUTER_USE_MCP_NAME) return {};
     return {
       asks: (toolName: string): string | null => {
         if (this.options.getSettings().computerUseRequireApproval !== true) return null;
@@ -275,6 +286,62 @@ export class ThinnyAdapter implements AgentAdapter {
         );
       },
     };
+  }
+
+  /**
+   * What the tools of a helper of ArtCraft ask, and how their arguments leave.
+   * A tool that modifies asks the owner, and the question is mandatory as the
+   * one of Computer Use, until `artcraftMutatingAllowed` is ticked; a tool that
+   * reads runs. A helper is started without a working folder of its own: every
+   * path of a call is made absolute against the folder of the session, and one
+   * that falls outside is refused before it leaves. The apps that carry flags
+   * of folders refuse by themselves what this did not see.
+   */
+  private craftToolsOptionsFor(appId: string, cwd: string | undefined): McpToolsOptions {
+    const home = homedir();
+    const realPath = (path: string): string => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return path;
+      }
+    };
+    return {
+      asks: (_toolName: string, tool): string | null => {
+        if (this.options.getSettings().artcraftMutatingAllowed === true) return null;
+        const operation = craftToolOperation(tool.name, tool.annotations, craftSchemaTakesPath(tool.inputSchema));
+        if (operation === "read") return null;
+        return operation === "destructive"
+          ? `Asks: "${appId}.${tool.name}" is a tool of a Craft app that destroys data. ` +
+              "You asked to be asked before each ArtCraft tool that destroys data."
+          : `Asks: "${appId}.${tool.name}" is a tool of a Craft app that modifies a document or a file. ` +
+              "You asked to be asked before each ArtCraft tool that modifies.";
+      },
+      prepareArgs: (_tool, args): McpPreparedArgs => {
+        if (!cwd) return { refusal: "the session has no folder for a Craft app to work in." };
+        const outside = craftPathsOutsideRoot(args, cwd, home, realPath);
+        if (outside.length > 0) return { refusal: `"${outside[0]}" is a path outside the folder of this session.` };
+        return { args: craftAbsoluteArgs(args, cwd, home) };
+      },
+    };
+  }
+
+  /**
+   * A helper of ArtCraft that lists too many tools for a session is said on a
+   * card of tool result, as a server that cannot start is: the model made no
+   * call for it, so no tool_call is invented. The turn goes on without it.
+   */
+  private reportCraftTooLarge(callbacks: TurnCallbacks, spec: McpServerSpec, count: number): void {
+    callbacks.onMessage?.(
+      buildToolResultEvent({
+        toolName: spec.name,
+        toolCallId: `mcp-craft-${randomUUID()}`,
+        output:
+          `${spec.name} lists ${count} tools, more than the ${CRAFT_SESSION_TOOL_MAX} a session carries: it was not attached. ` +
+          "The chat of the assistant still reaches it through artcraft_call_tool.",
+        isError: true,
+      }),
+    );
   }
 
   /**
