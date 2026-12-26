@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   craftApp,
   craftAppBundle,
+  craftAbsoluteArgs,
   craftBundleId,
   craftHelperName,
   craftMcpArgs,
@@ -193,6 +194,36 @@ describe("the guard on the paths of a call", () => {
     const real = (p: string): string => (p.endsWith("/link") ? "/private/elsewhere" : p);
     expect(craftPathsOutsideRoot({ path: "link/secret.txt" }, ROOT, HOME, real)).toEqual(["link/secret.txt"]);
     expect(craftPathsOutsideRoot({ path: "sub/a.png" }, ROOT, HOME, real)).toEqual([]);
+  });
+});
+
+describe("the paths of a call made absolute before they leave", () => {
+  test("resolves a relative path and ~ against the folder and the home", () => {
+    expect(craftAbsoluteArgs({ path: "out.png", nested: { file: "~/Images/a.jpg" }, files: ["b.png", "/abs/c.png"] }, ROOT, HOME)).toEqual({
+      path: `${ROOT}/out.png`,
+      nested: { file: `${HOME}/Images/a.jpg` },
+      files: [`${ROOT}/b.png`, "/abs/c.png"],
+    });
+  });
+
+  test("leaves a choice alone under a name that also names one, and keeps what is not a path", () => {
+    expect(craftAbsoluteArgs({ source: "url", image: "selected", output: "png", name: "out.png" }, ROOT, HOME)).toEqual({
+      source: "url",
+      image: "selected",
+      output: "png",
+      name: "out.png",
+    });
+    expect(craftAbsoluteArgs({ source: "dir/a.png", output: "sheet.pdf", image: "~/x.png" }, ROOT, HOME)).toEqual({
+      source: `${ROOT}/dir/a.png`,
+      output: `${ROOT}/sheet.pdf`,
+      image: `${HOME}/x.png`,
+    });
+  });
+
+  test("never changes the arguments it was given", () => {
+    const args = { path: "a.png" };
+    craftAbsoluteArgs(args, ROOT, HOME);
+    expect(args).toEqual({ path: "a.png" });
   });
 });
 

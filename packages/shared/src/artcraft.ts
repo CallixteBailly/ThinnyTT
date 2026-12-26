@@ -406,19 +406,57 @@ export const CRAFT_PATH_KEYS: readonly string[] = [
 export const CRAFT_PATH_SUFFIXES: readonly string[] = ["_path", "_file", "_dir", "_directory"];
 
 const PATH_WALK_DEPTH = 12;
+const CRAFT_PATH_MAX_CHARS = 4096;
 
-function nameCarriesPath(name: string): boolean {
+/**
+ * The names under which a value is a path only when it reads as one: these also name a choice
+ * (`source: "url"`, `image: "selected"`, `output: "png"`).
+ */
+const CRAFT_PATH_WEAK_KEYS: ReadonlySet<string> = new Set(["source", "output", "image", "src", "destination"]);
+
+/** The name of the paths a key of the arguments carries, in its singular form; null when it carries none. */
+function pathKeyOf(name: string): string | null {
   const key = name.toLowerCase();
-  if (CRAFT_PATH_KEYS.includes(key)) return true;
-  if (CRAFT_PATH_SUFFIXES.some((suffix) => key.endsWith(suffix))) return true;
+  if (CRAFT_PATH_KEYS.includes(key)) return key;
+  if (CRAFT_PATH_SUFFIXES.some((suffix) => key.endsWith(suffix))) return "path";
   // A list under a plural: paths, files, sources, images, directories.
-  return [key.replace(/s$/, ""), key.replace(/ies$/, "y"), key.replace(/es$/, "")].some((candidate) =>
-    CRAFT_PATH_KEYS.includes(candidate),
-  );
+  const candidates = [key.replace(/s$/, ""), key.replace(/ies$/, "y"), key.replace(/es$/, "")];
+  return candidates.find((candidate) => CRAFT_PATH_KEYS.includes(candidate)) ?? null;
 }
 
-/** The path as it stands on the disk: its longest part that exists is resolved, the rest is appended. */
-function realPathOf(candidate: string, realPath: (p: string) => string): string {
+/** Whether a value under a name that carries a path reads as a path. */
+function readsAsPath(key: string | null, value: string): boolean {
+  if (key === null) return false;
+  if (!CRAFT_PATH_WEAK_KEYS.has(key)) return true;
+  return value.includes("/") || value.startsWith("~") || /\.[A-Za-z0-9]{1,8}$/.test(value);
+}
+
+/**
+ * Walks the arguments and hands every value that reads as a path to `visit`, which answers what
+ * stands in its place. The arguments are never changed in place.
+ */
+function walkPathValues(args: unknown, visit: (value: string) => string): unknown {
+  const walk = (node: unknown, key: string | null, depth: number): unknown => {
+    if (typeof node === "string") {
+      if (key === null || node.length === 0 || node.length > CRAFT_PATH_MAX_CHARS || !readsAsPath(key, node)) return node;
+      return visit(node);
+    }
+    if (Array.isArray(node)) return node.map((item) => walk(item, key, depth + 1));
+    if (typeof node !== "object" || node === null || depth > PATH_WALK_DEPTH) return node;
+    const out: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
+      out[name] = walk(value, pathKeyOf(name), depth + 1);
+    }
+    return out;
+  };
+  return walk(args, null, 0);
+}
+
+/**
+ * The path as it stands on the disk: its longest part that exists is resolved through the
+ * links of the disk (`/var` gives `/private/var` on macOS), the rest is appended.
+ */
+export function craftRealPath(candidate: string, realPath: (p: string) => string): string {
   let current = candidate;
   const tail: string[] = [];
   for (let depth = 0; depth < 64; depth += 1) {
@@ -451,38 +489,29 @@ export function craftPathsOutsideRoot(
   realPath?: (p: string) => string,
 ): string[] {
   const base = craftNormalizePath(root);
-  const realBase = realPath ? realPathOf(base, realPath) : base;
+  const realBase = realPath ? craftRealPath(base, realPath) : base;
   const outside: string[] = [];
-  const seen = new Set<unknown>();
-
-  const check = (value: string): void => {
+  walkPathValues(args, (value) => {
     const resolved = craftResolvePath(base, value, home);
-    const real = realPath ? realPathOf(resolved, realPath) : resolved;
+    const real = realPath ? craftRealPath(resolved, realPath) : resolved;
     if (!craftPathInside(realBase, real) && !outside.includes(value)) outside.push(value);
-  };
-
-  const walk = (node: unknown, carriesPath: boolean, depth: number): void => {
-    if (typeof node === "string") {
-      if (carriesPath && node.length > 0 && node.length <= 4096) check(node);
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item, carriesPath, depth + 1);
-      return;
-    }
-    if (typeof node !== "object" || node === null || depth > PATH_WALK_DEPTH || seen.has(node)) return;
-    seen.add(node);
-    for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
-      walk(value, nameCarriesPath(name), depth + 1);
-    }
-  };
-  walk(args, false, 0);
+    return value;
+  });
   return outside;
+}
+
+/**
+ * The arguments of a call with every path made absolute against the folder of the call. A
+ * helper is started without a working directory of its own, so a relative path must never
+ * reach it: `out.png` leaves as `/the/folder/out.png`. What is not a path travels as written.
+ */
+export function craftAbsoluteArgs<T>(args: T, root: string, home: string): T {
+  const base = craftNormalizePath(root);
+  return walkPathValues(args, (value) => craftResolvePath(base, value, home)) as T;
 }
 
 export const CRAFT_ROOTS_MAX = 12;
 export const CRAFT_FOR_AGENTS_MAX = 5;
-const CRAFT_PATH_MAX_CHARS = 4096;
 
 /** One absolute folder, `~` expanded, or null. */
 function craftAbsoluteFolder(value: unknown, home: string): string | null {
@@ -549,10 +578,24 @@ export interface PendingArtCraftCall {
 /** Where an app stands on this Mac. */
 export type CraftAppState = "missing" | "app_only" | "found" | "ready" | "failed";
 
+/** Why an install of a helper stopped. The console says each in its own words, then the cause. */
+export type CraftInstallCode =
+  | "not_macos"
+  | "no_archive"
+  | "no_checksum"
+  | "checksum_mismatch"
+  | "download_failed"
+  | "bad_host"
+  | "bad_shape"
+  | "too_big"
+  | "too_long"
+  | "bad_archive"
+  | "helper_missing";
+
 /** An install of a helper in flight, failed a moment ago, or just finished. */
 export type CraftInstallProgress =
   | { phase: "resolve" | "download" | "verify" | "extract" | "check"; received: number; total: number | null }
-  | { phase: "failed"; error: string }
+  | { phase: "failed"; code: CraftInstallCode; error: string }
   | { phase: "done"; version: string | null };
 
 export type CraftHelperSource = "owner" | "installed" | "bundle" | "tools" | "path";
