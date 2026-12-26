@@ -1,5 +1,15 @@
 # Lead: Android and Wear OS pocket client
 
+> **Read this first (2026-12-25, 23:50).** This lead has been executed: the project is in
+> `android/` (three Gradle modules: `core`, `app` for the phone, `wear` for Wear OS), built
+> and tested on the machine of the owner, with `android/README.md` as its guide. The first
+> paragraph below was wrong on one point: the machine had a JDK 21 and the Android command
+> line tools since 2026-12-24 (Homebrew: `openjdk@21`, not linked, and the cask
+> `android-commandlinetools`), which `/usr/libexec/java_home` does not see. The versions
+> read here were checked again on the day of the build: two differ (Android Gradle Plugin
+> 9.5.3 is the newest of its line; the Compose BOM 2026.12.00 needs SDK 37.1, so 2026.09.00
+> was taken). The rest of the lead stays as written, for its reasoning and its sources.
+
 Written on 2026-12-25 for deliverable D12 of the spec
 `docs/superpowers/specs/2026-12-25-portable-pocket-design.md`. It is a lead, not an
 implementation: the machine of the owner has no JDK and no Android SDK, and a first

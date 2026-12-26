@@ -1,8 +1,10 @@
 package com.thinnytt.pocket.app.widget
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -14,6 +16,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -33,6 +36,7 @@ import com.thinnytt.pocket.app.R
 import com.thinnytt.pocket.app.WidgetFailure
 import com.thinnytt.pocket.app.WidgetGlance
 import com.thinnytt.pocket.app.glanceLanguage
+import kotlinx.coroutines.delay
 
 /**
  * The colours of the widget, one value for the day and one for the night, in the tones of
@@ -53,7 +57,17 @@ private object WidgetColors {
  */
 class GlanceWidget : GlanceAppWidget() {
 
+  /**
+   * Two drawings: one line high (40 dp), the counts alone; from 80 dp high, the first
+   * session at work and the last result follow. The launcher picks the one that fits what
+   * it gave. With a single size, Glance would always compose at the smallest one declared.
+   */
+  override val sizeMode: SizeMode =
+    SizeMode.Responsive(setOf(DpSize(180.dp, 40.dp), DpSize(180.dp, 80.dp)))
+
   override suspend fun provideGlance(context: Context, id: GlanceId) {
+    // Kept for the requests of the application: see [update].
+    lastDrawingStartedAt = SystemClock.elapsedRealtime()
     val state = PocketState.of(context)
     val data = state.widgetGlance()
     provideContent {
@@ -65,16 +79,59 @@ class GlanceWidget : GlanceAppWidget() {
 
   companion object {
 
+    /** When the last drawing began, on the clock of the device; zero before the first. */
+    @Volatile
+    private var lastDrawingStartedAt = 0L
+
+    /** How many times a request is asked again when no drawing follows it. */
+    private const val ASKS = 3
+
+    /** How long a drawing is given to begin after a request, polled ten times a second. */
+    private const val ASK_WAIT_MILLIS = 5_000L
+    private const val POLL_MILLIS = 100L
+
     /**
-     * Asks the launcher to draw the widget again. The application calls it after anything
-     * the widget shows may have changed: a pairing, a read, a token forgotten. Left alone,
-     * the widget waits for the period of its description, thirty minutes.
+     * How long to wait before asking again: never less than [RETRY_WAIT_MILLIS], and until
+     * a minute after the drawing before, when this process saw one. The library drops a
+     * request while a worker of this widget is still alive, and one stays alive for some
+     * time after any drawing, the launcher's as well as this one's: 15 to 46 seconds were
+     * measured on an emulator (Glance 1.2.0).
+     */
+    private const val RETRY_WAIT_MILLIS = 30_000L
+    private const val WORKER_LINGER_MILLIS = 60_000L
+
+    /**
+     * Asks the launcher to draw the widget again, and waits for a drawing to begin. The
+     * application calls it after anything the widget shows may have changed: a pairing, a
+     * read, a token forgotten. Left alone, the widget waits for the period of its
+     * description, thirty minutes.
      */
     suspend fun update(context: Context) {
       val widget = GlanceWidget()
-      val manager = GlanceAppWidgetManager(context)
-      // Every widget placed on a home screen is drawn again. None placed: nothing to ask.
-      manager.getGlanceIds(GlanceWidget::class.java).forEach { id -> widget.update(context, id) }
+      // Every widget placed on a home screen, as the library knows them from what the
+      // launcher told it. None placed: nothing to ask.
+      val ids = GlanceAppWidgetManager(context).getGlanceIds(GlanceWidget::class.java)
+      if (ids.isEmpty()) return
+      repeat(ASKS) { _ ->
+        val askedAt = SystemClock.elapsedRealtime()
+        ids.forEach { id -> widget.update(context, id) }
+        if (awaitDrawing(askedAt)) {
+          return
+        }
+        // No drawing began: the library dropped the request. The next one is asked once
+        // the worker of the drawing before, if this process saw one, had the time to end.
+        val sinceDrawing = SystemClock.elapsedRealtime() - lastDrawingStartedAt
+        delay(maxOf(RETRY_WAIT_MILLIS, WORKER_LINGER_MILLIS - sinceDrawing))
+      }
+    }
+
+    /** Waits for a drawing that began after [askedAt]; false when none began in time. */
+    private suspend fun awaitDrawing(askedAt: Long): Boolean {
+      val until = askedAt + ASK_WAIT_MILLIS
+      while (lastDrawingStartedAt <= askedAt && SystemClock.elapsedRealtime() < until) {
+        delay(POLL_MILLIS)
+      }
+      return lastDrawingStartedAt > askedAt
     }
   }
 }
@@ -113,7 +170,7 @@ private fun WidgetSurface(context: Context, data: WidgetGlance) {
         val height = LocalSize.current.height
         val countsColor = if (glance.failed > 0) WidgetColors.failure else WidgetColors.text
         WidgetLine(glance.countsText(language), countsColor, 16.sp, FontWeight.Medium, maxLines = 1)
-        if (height >= 64.dp) {
+        if (height >= 80.dp) {
           Spacer(modifier = GlanceModifier.height(4.dp))
           glance.running.firstOrNull()?.let { first ->
             WidgetLine(first.line, WidgetColors.textMuted, 13.sp, null, maxLines = 1)

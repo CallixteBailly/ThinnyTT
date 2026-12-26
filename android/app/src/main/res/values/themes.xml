@@ -2,8 +2,12 @@
 <resources>
   <!-- The activity holds nothing but the Compose surface: the framework theme only gives
        it a plain window without an action bar, on the ground of the light scheme, so that
-       no frame of another colour shows before the composition draws. -->
+       no frame of another colour shows before the composition draws. The bar of status
+       takes the same ground, with dark icons. The bar of navigation stays the one of the
+       system. -->
   <style name="Theme.Pocket" parent="android:Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">#F2EFE7</item>
+    <item name="android:statusBarColor">#F2EFE7</item>
+    <item name="android:windowLightStatusBar">true</item>
   </style>
 </resources>

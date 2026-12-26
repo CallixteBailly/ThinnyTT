@@ -66,7 +66,9 @@ fun PairingScreen(state: PocketState) {
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
     )
-    state.pairingError?.let { message ->
+    // The error of the pairing, or the reason a paired device came back here: its token
+    // was revoked on the Mac. Said in words in both cases.
+    (state.pairingError ?: state.glanceError)?.let { message ->
       Text(text = message, color = MaterialTheme.colorScheme.error)
     }
     Button(

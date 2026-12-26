@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.wear
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -132,6 +133,8 @@ class WearState private constructor(private val appContext: Context) {
       }
       busy = true
       pairingError = null
+      // The reason of a return to the pairing (a token revoked) is old once a new one starts.
+      glanceError = null
       try {
         val result = Pairing.pair(base, code.trim(), name, HttpURLConnectionTransport())
         if (!keep(result, base, deviceStore)) {
@@ -252,12 +255,14 @@ class WearState private constructor(private val appContext: Context) {
 
   /**
    * Asks the system to draw the tile again, since what it shows changed. Never called from
-   * the tile itself, which would ask for ever. A system that refuses is not a failure of
-   * the application.
+   * the tile itself, which would ask for ever. A system that refuses is said in the log
+   * and never a crash.
    */
   private fun requestTileUpdate() {
     guarded {
       TileService.getUpdater(appContext).requestUpdate(GlanceTileService::class.java)
+    }.onFailure { error ->
+      Log.w("WearState", "the tile could not be asked to update", error)
     }
   }
 

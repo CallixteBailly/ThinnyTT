@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.app
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -129,6 +130,8 @@ class PocketState private constructor(private val appContext: Context) {
       }
       busy = true
       pairingError = null
+      // The reason of a return to the pairing (a token revoked) is old once a new one starts.
+      glanceError = null
       try {
         val result = Pairing.pair(base, code.trim(), name, HttpURLConnectionTransport())
         if (!keep(result, base, deviceStore)) {
@@ -137,7 +140,9 @@ class PocketState private constructor(private val appContext: Context) {
         }
         screen = Screen.Glance
         refresh()
-        guarded { GlanceWidget.update(appContext) }
+        // On its own: a request the library drops is asked again a minute later (see
+        // [GlanceWidget.update]), and the pairing must not stay busy for that.
+        scope.launch { requestWidgetUpdate() }
       } catch (error: PairingError) {
         pairingError = messageOf(error)
       } finally {
@@ -183,11 +188,23 @@ class PocketState private constructor(private val appContext: Context) {
       } finally {
         busy = false
       }
-      // The widget of the home screen draws what this read changed. A widget that cannot
-      // be asked (none placed, a launcher that refuses) is not a failure of the application.
+      // The widget of the home screen draws what this read changed.
       if (changed) {
-        guarded { GlanceWidget.update(appContext) }
+        requestWidgetUpdate()
       }
+    }
+  }
+
+  /**
+   * Asks the launcher to draw the widget again. A widget that cannot be asked (none placed,
+   * a launcher that refuses) is said in the log and never a crash: the widget is not why
+   * the application runs.
+   */
+  private suspend fun requestWidgetUpdate() {
+    runCatching { GlanceWidget.update(appContext) }.onFailure { error ->
+      // Said in the log, never a crash: the widget is not why the application runs.
+      Log.w("PocketState", "the widget could not be asked to update", error)
+      if (error is CancellationException) throw error
     }
   }
 

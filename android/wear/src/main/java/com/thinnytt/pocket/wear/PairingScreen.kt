@@ -57,7 +57,9 @@ fun PairingScreen(state: WearState) {
       textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
       modifier = Modifier.fillMaxWidth(),
     )
-    state.pairingError?.let { message ->
+    // The error of the pairing, or the reason a paired watch came back here: its token
+    // was revoked on the Mac. Said in words in both cases.
+    (state.pairingError ?: state.glanceError)?.let { message ->
       Text(text = message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
     }
     TextButton(

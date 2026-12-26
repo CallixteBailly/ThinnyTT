@@ -7,32 +7,52 @@ tile and one complication. Three Gradle modules: `core` (the contract of the dae
 Android library), `app` (the phone) and `wear` (the watch). The sources of the core are
 compiled into both applications.
 
-## What is verified today (2026-12-25)
+## What is verified (2026-12-26)
 
-- The core passes its unit tests on the JVM: `./gradlew :core:testDebugUnitTest`
-  (44 tests, 0 failed, 0 skipped on the run of this date). They cover the whole fixture
+- The core passes its unit tests on the JVM: `./gradlew :core:testDebugUnitTest` (48 tests,
+  0 failed, 0 skipped). They cover the whole fixture
   `apple/ThinnyPocketCore/Tests/Fixtures/glance.json` (a copy lives in
   `core/src/test/resources/`, with a test that fails when the copies differ), every
   missing field of the glance, the four errors of the client (against a server of the JDK
   on the loopback and against an injected transport), the address rule (the same cases as
-  `Pairing.isAllowedBase` of the Swift core), the bounded name, the six digits, a 200
-  whose token does not start with `tdv_`, the store in memory, the pairing exchange, and
-  the AES-256-GCM round trip of the cipher with a software key of the JDK.
+  `Pairing.isAllowedBase` of the Swift core, and an address without a host), the bounded
+  name, the six digits, a 200 whose token does not start with `tdv_`, the store in memory,
+  the pairing exchange, the date written on four digits in the zone of the device, and the
+  AES-256-GCM round trip of the cipher with a software key of the JDK.
 - The two applications compile to debug APKs: `./gradlew :app:assembleDebug
   :wear:assembleDebug` ends with `BUILD SUCCESSFUL` and writes
-  `app/build/outputs/apk/debug/app-debug.apk` and
-  `wear/build/outputs/apk/debug/wear-debug.apk`.
+  `app/build/outputs/apk/debug/app-debug.apk` (about 15 MB) and
+  `wear/build/outputs/apk/debug/wear-debug.apk` (about 15 MB).
 - Lint passes with no error on both applications: `./gradlew :app:lintDebug
-  :wear:lintDebug`. The warnings left are the two intended ones and two outside the
-  sources: the network security config trusts the authorities installed by the user on
-  purpose (that is how the certificate of the daemon is trusted), the tile declares no
-  preview asset on purpose (the system builds one), and one warning of a library lint
-  jar (`lifecycle-runtime`) whose checks are skipped, not ours.
-- Nothing else. Nothing of this folder was run on a device: no phone and no watch is
-  attached to this machine, so no emulator, no device install, and no runtime behavior
-  is proven. The pairing by a real phone or watch, the widget on a home screen, the tile
-  and the complication on a watch face, the trust of the certificate on each device, and
-  the network of a watch all wait for hardware.
+  :wear:lintDebug`. Three warnings are left: `AcceptsUserCertificates`, once per
+  application, which says that the authorities installed by the user are trusted (a
+  decision, see "The certificate of the daemon on each device"), and
+  `ObsoleteLintCustomCheck`, which comes from the lint jar of a library, not from these
+  sources.
+- The continuous integration (`.github/workflows/ci.yml`) runs the tests, lint and the two
+  builds on every pull request that touches this folder, and keeps the two APKs.
+- The phone application ran on an emulator (Android 14, API 34, the image of a Pixel 6,
+  1080 x 2400) against a daemon of rehearsal on the loopback of the machine, reached
+  through `adb reverse` (the recipe is below):
+  - the pairing with a fresh code is accepted, and the glance is drawn: the counts, the
+    last result, the next task with its date ("Jan 1, 2099, 9:00 AM"), in the light scheme
+    and in the night one, each following the mode of the system;
+  - the glance is still there after the application is closed and opened again;
+  - the widget is listed by the launcher, placed on the home screen, and draws in the light
+    and in the night: the counts, and from 80 dp high the first session at work and the
+    last result. A failed count is drawn in the colour of failures;
+  - a request of the application draws the widget again, outside the window told in "The
+    widget of the home screen", and inside it a minute later;
+  - a device revoked on the Mac is refused at its next read: the application forgets its
+    token and returns to the pairing, saying why ("The daemon no longer accepts this
+    device. Pair again."), the widget asks to pair again, and the token is gone after a
+    restart;
+  - no token in the log of the device, read after a pairing and a read, and no crash.
+- Never seen: a real phone, a watch of any kind (the watch application is compiled and
+  packaged only: its screens, its tile and its complication never ran), a tile, a
+  complication, a certificate trusted on a device, the network of a watch, the secure
+  store of a real device. One image of one API level was run: the behaviour from API 26 to
+  33, and from 35 on, is not seen.
 
 ## The toolchain
 
@@ -42,34 +62,60 @@ command:
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 ```
 
-The JDK is not linked into `/Library/Java`, so `/usr/libexec/java_home` finds nothing:
-always verify through `$JAVA_HOME/bin/java -version`. The wrapper is committed (Gradle
-9.9.4, its SHA-256 checked). The versions are pinned in `gradle/libs.versions.toml`,
-each verified on Google Maven or Maven Central on 2026-12-25: AGP 9.5.3 (built-in
-Kotlin 2.2.10, no `org.jetbrains.kotlin.android` plugin anywhere), the Compose BOM
-2026.09.00 (see the comment in the catalog: the newest BOM 2026.12.00 asks for
-`platforms/android-37.1`, which this machine does not have, and installing is out of
-bounds), Compose for Wear OS 1.7.2, tiles 1.6.2 with protolayout and
-protolayout-material3 1.4.2, glance-appwidget 1.2.0, watchface-complications-data-source
-1.3.0, datastore-preferences 1.3.0. `gradle.properties` sets
-`android.builder.sdkDownload=false`, so a build misses instead of downloading SDK
-packages behind the back of the owner. `local.properties` is never committed.
+Both were installed with Homebrew (`openjdk@21` and `android-commandlinetools`, on
+2026-12-24). The JDK is not linked into `/Library/Java`, so `/usr/libexec/java_home`
+finds nothing: always verify through `$JAVA_HOME/bin/java -version`. The wrapper is
+committed (Gradle 9.9.4, its SHA-256 checked). The versions are pinned in
+`gradle/libs.versions.toml`, each verified on Google Maven or Maven Central on
+2026-12-25: AGP 9.5.3 (built-in Kotlin 2.2.10, no `org.jetbrains.kotlin.android` plugin
+anywhere), the Compose BOM 2026.09.00 (see the comment in the catalog: the newest BOM
+2026.12.00 asks for `platforms/android-37.1`, which this machine does not have), Compose
+for Wear OS 1.7.2, tiles 1.6.2 with protolayout and protolayout-material3 1.4.2,
+glance-appwidget 1.2.0, watchface-complications-data-source 1.3.0, datastore-preferences
+1.3.0. `gradle.properties` sets `android.builder.sdkDownload=false`, so a build misses
+instead of downloading SDK packages behind the back of the owner. `local.properties` is
+never committed.
 
 ## The commands
 
 ```sh
-./gradlew :core:testDebugUnitTest              # the unit tests of the core, on the JVM
-./gradlew :app:assembleDebug :wear:assembleDebug   # the two debug APKs
-./gradlew :app:lintDebug :wear:lintDebug       # lint, no error
+./gradlew :core:testDebugUnitTest                    # the unit tests of the core, on the JVM
+./gradlew :app:assembleDebug :wear:assembleDebug     # the two debug APKs
+./gradlew :app:lintDebug :wear:lintDebug             # lint, no error
 adb install -r app/build/outputs/apk/debug/app-debug.apk      # the phone, attached by USB
 adb install -r wear/build/outputs/apk/debug/wear-debug.apk    # the watch, through its own adb or the phone
 ```
 
 Nothing ships through a store in this project: the debug builds are signed by the debug
 key that the build generates, and the APKs are installed with `adb`.
+
+## Run the phone application on an emulator
+
+The captures of `docs/screenshots/android/` were taken this way, on a daemon of rehearsal
+whose data are specimens: `pairing-light.png`, `pairing-after-revoke-light.png`,
+`glance-light.png`, `glance-night.png`, `widget-light.png` and `widget-night.png`.
+
+```sh
+# Once: a device on the image of Android 14 (the name is free, thinny_pocket here).
+avdmanager create avd -n thinny_pocket -k "system-images;android-34;default;arm64-v8a" -d pixel_6
+# The emulator, without a window.
+emulator -avd thinny_pocket -no-window -no-audio -no-boot-anim -no-snapshot \
+  -gpu swiftshader_indirect -memory 2048
+# In another terminal: the daemon of rehearsal listens on the loopback of the machine, on
+# the port the devices use (47492 here). The reverse of adb opens it inside the emulator.
+adb -e reverse tcp:47492 tcp:47492
+adb -e install -r app/build/outputs/apk/debug/app-debug.apk
+adb -e shell am start -W -n com.thinnytt.pocket.app/.MainActivity
+```
+
+In the application, the address is then `http://127.0.0.1:47492`: the rule of the address
+accepts `http:` on the loopback alone, and the reverse of adb is on the loopback. A
+screenshot is written with `adb -e exec-out screencap -p > screen.png`. The mode of the
+system changes with `adb -e shell cmd uimode night yes` (or `no`). The widget is placed
+like any other: a long press on the home screen, the widgets, "ThinnyTT glance".
 
 ## The pairing
 
@@ -95,22 +141,58 @@ by the pairing. `http:` off the loopback reads as a refused address.
 
 The daemon serves HTTPS from the certificate named in its settings
 (`remoteAccessTlsCert` and `remoteAccessTlsKey`, on main since pull request #40). The
-network security config of both applications trusts the authorities of the system and
-those installed by the user, and adds, in debug builds only, the same anchors as debug
-overrides. Two cases:
+network security config of both applications (`res/xml/network_security_config.xml`)
+trusts the authorities of the system and those the user installed, in every build, and
+nothing else. That is a decision, written in the config itself with its cost: the daemon
+is often reached with a certificate signed by an authority of the owner, and a build that
+trusted only the system would never reach it. The cost: an authority installed on the
+device can read the traffic of this application to the daemon, that is the token of the
+device and the glance. The warning `AcceptsUserCertificates` of lint says the same, and
+stays.
 
 - A certificate from an authority the device knows (a Tailscale certificate, a public
-  authority you control): it just works, nothing to install.
-- A certificate you made yourself: install it once on the phone as a CA certificate
-  (Settings > Security > Encryption & credentials > Install a certificate > CA
-  certificate; the exact screen varies by maker). On the watch, no page read says Wear
-  OS offers a screen that installs a CA: the documented route that needs no screen is
-  the debug build itself, whose debug overrides trust the user authorities; install the
-  CA on the watch the same way if its system offers the screen, and say so here when
-  tried. This certificate step on each device was not run here: no device was attached.
+  authority): nothing to install.
+- A certificate made by the owner: its authority has to be installed once on the device
+  as a CA certificate. On a phone, Settings > Security > Encryption & credentials >
+  Install a certificate > CA certificate (the exact screen varies by maker). On a watch,
+  no page read says Wear OS offers such a screen: install it if its system does, and say
+  so here when tried.
 
-Without a trusted certificate, every read fails as an SSL error, which reads like an
-unreachable daemon: check the certificate first.
+This step was not run here: no device was attached. Without a trusted certificate, every
+read fails as an SSL error, which reads like an unreachable daemon: check the certificate
+first.
+
+## The widget of the home screen
+
+The widget draws the counts of the glance as a title ("1 failed", "3 running"), the first
+session at work and the last result. One line high (40 dp), it holds the counts alone;
+from 80 dp high, the two lines follow. A tap opens the application. It reads the same
+store and the same client as the activity, so it asks the daemon itself at each drawing.
+
+It is drawn by the launcher (every thirty minutes, the period of its description, and on
+a resize, a restart or a change of mode) and by the application, which asks a drawing
+after a pairing, after each read, and after a token is forgotten (`GlanceWidget.update`).
+
+One limit of the library (Glance 1.2.0) was found on the emulator and read in its code:
+a request is dropped while a worker of the widget is still alive, and one stays alive
+for some time after any drawing, 15 to 46 seconds were measured, whether that drawing
+came from the launcher or from the application. So `GlanceWidget.update` watches for a
+drawing after its request and, when none began, asks again: a minute after the drawing
+before, never less than thirty seconds later, up to three times. Seen on the emulator: a
+request sent 3 seconds after a drawing of the launcher was dropped, and the second one
+drew.
+
+A second limit, read in the code of the library and not seen: it lists the widgets of a
+receiver from what the launcher told it, kept with the data of the application. After
+those data were cleared, a request of the application would find nothing to ask until
+the next update of the launcher, and the widget would follow the launcher alone.
+
+## Where the words live
+
+The core carries the words of the counts in English and in French (`GlanceLanguage`),
+chosen from the language of the device. The two applications carry their screens in
+`values/strings.xml` and `values-fr/strings.xml`. The date of the next task follows the
+locale and the zone of the device (`Moments` in the core).
 
 ## What the three modules are
 
