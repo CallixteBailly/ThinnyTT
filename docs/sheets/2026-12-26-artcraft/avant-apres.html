@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArtCraft dans ThinnyTT, avant et après la ronde du 26 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .one { grid-template-columns: 1fr; max-width: 720px; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>ArtCraft dans ThinnyTT, avant et après la ronde du 26 décembre 2026</h1>
+  <p class="lead">Les dix-huit applications d'ArtCraft entrent dans ThinnyTT par un groupe de la page Plugins. À gauche la page de <code>main</code> avant la ronde, à droite celle de la branche. Les mesures sont lues dans le DOM des pages, pas déduites des images.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles d'un démon de démonstration isolé (un dossier temporaire pour maison, une base à lui, un port à lui), fenêtre de 1240 × 820 à l'échelle 2, ramenées à 1240 de large. Thème sombre et console en français, sauf mention. Les vrais pilotes de ce Mac sont reliés sous la maison de démonstration, et les installations passent par le vrai installateur et par les archives publiques des applications.</p>
+    <p><b>Ce qui change entre les deux côtés sans rapport avec la ronde.</b> Aucun agent n'est trouvé par ce démon (ses adaptateurs sont remplacés) : le point rouge sur « Agents » vient de là.</p>
+    <p><b>Ce qui a été ralenti pour une capture.</b> L'extraction de l'archive dure six secondes de plus dans ce démon : sur ce réseau, une installation tient en moins d'une seconde, et ses lignes de progression ne pouvaient pas être prises.</p>
+    <p><b>Ce qui n'a pas été vérifié ici.</b> L'ouverture d'une application (aucune application d'ArtCraft n'est installée sur ce Mac : seul le refus « aucune application » a été vu), un vrai tour d'un modèle dans une session (le démon ne peut pas être pointé sur un modèle), l'application réelle (WKWebView du Mac) et les largeurs autres que 768 et 1240.</p>
+  </div>
+
+  <section>
+    <h2>La page Plugins : un groupe de plus</h2>
+    <p class="note">Avant, la page s'arrêtait après « Préparation automatique ». Le groupe <b>ArtCraft</b> la termine : sa phrase, la ligne qui compte les applications prêtes et les nomme, les <b>dossiers autorisés</b> (douze au plus, avec le dossier que ThinnyTT prête quand aucun n'est nommé), l'interrupteur des outils qui modifient, puis les dix-huit lignes.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-plugins-bas.png" alt="La page Plugins avant, sans le groupe ArtCraft"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-artcraft-haut.png" alt="Le groupe ArtCraft en tête de ses lignes"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le groupe en entier</h2>
+    <p class="note">Dix-huit lignes dans l'ordre du site. Chacune dit son état (<b>Absent</b>, <b>Application seule</b>, <b>Pilote trouvé, à vérifier</b>, <b>Prêt</b>, <b>Refusé</b>) et n'offre que les actions qui lui conviennent : installer le pilote, le vérifier, le retirer, ouvrir l'application, sa page de téléchargement, indiquer ou oublier un chemin, et l'interrupteur <b>Dans les sessions</b>. Tous les boutons sont en vue au repos.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, le groupe entier (2 160 px de haut)</figcaption><img src="apres-groupe-complet.png" alt="Le groupe ArtCraft en entier, ses dix-huit lignes"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les lignes des applications</h2>
+    <p class="note">Un chemin se coupe après ses barres obliques et garde son chemin entier dans son infobulle : le pilote installé par ThinnyTT, trouvé dans les outils ou donné par le propriétaire. La colonne des réglages fait <b>769 px</b> et son contenu <b>769 px</b> : la page ne défile pas en largeur. Une première version écrivait chaque chemin sur une ligne, et la page débordait de <b>105 px</b>.</p>
+    <div class="grid">
+      <figure><figcaption>Après, le milieu des lignes</figcaption><img src="apres-artcraft-lignes.png" alt="Les lignes du milieu du groupe"></figure>
+      <figure><figcaption>Après, les dernières lignes</figcaption><img src="apres-artcraft-bas.png" alt="Les dernières lignes du groupe"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Une installation, depuis le bouton</h2>
+    <p class="note">« Installer le pilote » lance la recherche de la dernière version, son téléchargement (somme vérifiée), l'extraction et la mise en place. Pendant ce temps la ligne dit où elle en est, en <b>octets, Ko, Mo et Go</b> (« 14,7 Mo sur 107,6 Mo »), et rien ne peut être demandé à la ligne. Une première version écrivait le nombre d'octets brut (87 323 958 sur 177 166 072).</p>
+    <div class="grid">
+      <figure><figcaption class="apres">Après, pendant le téléchargement</figcaption><img src="apres-installation-telechargement.png" alt="Une installation en cours, pendant le téléchargement"></figure>
+      <figure><figcaption class="apres">Après, pendant l'extraction</figcaption><img src="apres-installation-extraction.png" alt="Une installation en cours, pendant l'extraction"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Vérifier, retirer</h2>
+    <p class="note">« Vérifier » redemande son poignée de main au pilote : la ligne dit « Vérification terminée. », ou la cause d'un refus. « Retirer » enlève ce que ThinnyTT a installé, et lui seul : la ligne dit « Pilote retiré de EffectCraft. » et l'application passe à <b>Absent</b>.</p>
+    <div class="grid">
+      <figure><figcaption class="apres">Après « Vérifier » sur PhotoCraft</figcaption><img src="apres-verifier.png" alt="La ligne de PhotoCraft après sa vérification"></figure>
+      <figure><figcaption class="apres">Après « Retirer » sur EffectCraft</figcaption><img src="apres-retirer.png" alt="La ligne d'EffectCraft après le retrait de son pilote"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La carte d'un appel qui modifie</h2>
+    <p class="note">Dans le chat, un outil qui modifie attend l'accord du propriétaire. La carte dit la règle appliquée, l'<b>application</b>, l'<b>outil</b>, le <b>dossier</b> où il tournera et l'<b>entrée</b> telle qu'elle partira. « Refuser » ne lance rien : le pilote n'entend jamais l'appel. Un dossier qui ne peut pas être pris (hors des dossiers autorisés, ou absent du disque) est refusé avant la carte : personne n'est invité à confirmer un appel qui ne peut pas tourner.</p>
+    <div class="grid">
+      <figure><figcaption class="apres">Après, la carte qui attend</figcaption><img src="apres-carte-appel.png" alt="La carte de confirmation d'un appel d'ArtCraft"></figure>
+      <figure><figcaption class="apres">Après « Refuser »</figcaption><img src="apres-carte-refusee.png" alt="Le chat après le refus de l'appel"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le même groupe en thème clair</h2>
+    <p class="note">Les chips des chemins et l'interrupteur gardent leur lisibilité sur le fond clair.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, thème clair</figcaption><img src="apres-artcraft-clair-haut.png" alt="Le groupe ArtCraft en thème clair"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>À 768 px de large</h2>
+    <p class="note">Les lignes passent en une colonne, le texte au-dessus de ses boutons. La colonne fait <b>505 px</b> et son contenu <b>505 px</b> : rien ne déborde. Fenêtre de 768 × 900.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, 768 px de large</figcaption><img src="apres-artcraft-etroit-haut.png" alt="Le groupe ArtCraft dans une fenêtre de 768 px"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La même page en anglais</h2>
+    <p class="note">Chaque mot a son équivalent : « Allowed folders », « Run the tools that modify without asking », « Ready », « Missing », « Install the helper », « In sessions ».</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, en anglais</figcaption><img src="apres-artcraft-en-haut.png" alt="The ArtCraft group in English"></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>
