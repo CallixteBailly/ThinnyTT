@@ -1367,8 +1367,9 @@ describe("The links of the page of a scheduled task", () => {
     await until(() => readFileSync(path, "utf8").includes('data-link="dead"'));
     expect(links.asked).toHaveLength(2);
 
-    // Another daemon on the same folder reads what the first one kept.
-    const later = reader(() => 500);
+    // Another daemon on the same folder reads what the first one kept. A challenge (202) and a failure
+    // (500) both say nothing: neither is a page that stands, and neither is dead.
+    const later = reader((url) => (url === OK_URL ? 202 : 500));
     const again = new RoutinePages({
       db: f.db,
       dir: f.routinesDir,

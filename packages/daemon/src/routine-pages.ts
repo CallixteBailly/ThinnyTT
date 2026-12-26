@@ -413,8 +413,9 @@ export class RoutinePages {
       return { state: "unknown", at };
     }
     const status = await reader(url);
-    const state: RoutineLinkState =
-      status === 404 || status === 410 ? "dead" : status !== null && status >= 200 && status < 400 ? "ok" : "unknown";
+    // Only a page that is served stands: an anti-robot challenge answers 202 with no page to read.
+    const served = status === 200 || (status !== null && status >= 203 && status < 400);
+    const state: RoutineLinkState = status === 404 || status === 410 ? "dead" : served ? "ok" : "unknown";
     return { state, at };
   }
 
