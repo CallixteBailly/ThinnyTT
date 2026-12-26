@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rules of the cloud backup and of the device transfer (API 31 and later): the file
+     of DataStore that holds the sealed token of the device never travels. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="file" path="datastore/thinnytt.pocket.tokens.preferences_pb" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="file" path="datastore/thinnytt.pocket.tokens.preferences_pb" />
+  </device-transfer>
+</data-extraction-rules>

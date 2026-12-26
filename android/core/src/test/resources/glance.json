@@ -1,0 +1,33 @@
+{
+  "generatedAt": "2026-12-25T10:30:00.000Z",
+  "running": [
+    {
+      "id": "sess_a1",
+      "title": "Refactor the voice pipeline",
+      "agent": "claude",
+      "projectName": "ThinnyTT",
+      "since": "2026-12-25T10:12:00.000Z"
+    },
+    {
+      "id": "sess_b2",
+      "title": "Write the release notes",
+      "agent": "zcode",
+      "projectName": "ThinnyTT",
+      "since": "2026-12-25T10:20:30.000Z"
+    }
+  ],
+  "waiting": 1,
+  "failed": 1,
+  "last": {
+    "id": "sess_c3",
+    "title": "Update the themes",
+    "agent": "thinny",
+    "state": "completed",
+    "at": "2026-12-25T09:58:00.000Z"
+  },
+  "nextRun": {
+    "id": "sched_d4",
+    "title": "Morning digest",
+    "at": "2026-12-26T08:00:00.000Z"
+  }
+}

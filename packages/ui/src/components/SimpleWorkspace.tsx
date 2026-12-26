@@ -880,7 +880,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                     {/* The list stops at eight rows: what it leaves out is counted, not hidden */}
                     {openSessions.length > 8 && (
                       <p className="field-hint nod-list-more">
-                        {ntr(lang, "tasksMoreSessions", { n: openSessions.length - 8 })}
+                        {ntr(lang, openSessions.length - 8 === 1 ? "tasksMoreSessionsOne" : "tasksMoreSessionsMany", {
+                          n: openSessions.length - 8,
+                        })}
                       </p>
                     )}
                   </>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console de ThinnyTT, avant et après la revue de design du 26 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .one { grid-template-columns: 1fr; max-width: 720px; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Console de ThinnyTT, avant et après la revue de design du 26 décembre 2026</h1>
+  <p class="lead">Neuf corrections prises sur les deux interfaces, à gauche celle de <code>main</code> avant la revue, à droite celle de la branche. Les mesures sont lues dans le DOM des pages, pas déduites des images.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles de deux instances de démonstration isolées, sur deux copies d'une même base de données fictive (trois projets inventés, des sessions inventées). Fenêtre de 1240 × 820, échelle 2, thème sombre, rendu par Chromium.</p>
+    <p><b>Ce qui change entre les deux côtés sans rapport avec la revue.</b> La liste des sessions de l'onglet Tâches et les heures relatives (« il y a 4 j ») : les deux bases vivent à des rythmes différents.</p>
+    <p><b>Ce qui n'a pas été vérifié ici.</b> L'application réelle (WKWebView du Mac), les largeurs 430, 1024, 1440 et 1920 (les largeurs 768 et 900 ont été contrôlées pendant la revue, par le DOM, sans capture pour cette fiche), et la surface téléphone, qui n'a pas été reprise.</p>
+  </div>
+
+  <section>
+    <h2>Activité : le mois et sa barre</h2>
+    <p class="note">Les flèches du mois sont carrées, <b>24 px de côté</b> (un rectangle de 30 × 20 px avant). « Fixer une limite » et « Exporter CSV » sont des boutons de la console, <b>24 px</b>, en texte de corps de 13 px (20 px et un texte de 11 px avant).</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-activite.png" alt="Activité avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-activite.png" alt="Activité après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Mémoire : la barre</h2>
+    <p class="note">« Importer » et « Exporter (.md) » passent à <b>24 px</b>, en texte de corps (20 px et un texte de 11 px avant), comme « Retenir » sur la ligne d'ajout. La recherche reste sur la ligne des filtres.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-memoire.png" alt="Mémoire avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-memoire.png" alt="Mémoire après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Tâches : les actions d'une routine</h2>
+    <p class="note">Les six actions d'une routine sont des chips de <b>20 px</b>, comme tous les chips de la console (24 px avant). La ligne de la routine passe de 142 à 137 px de haut.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-routine.png" alt="Routine avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-routine.png" alt="Routine après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Projets : le titre de la vue, sa phrase et les cartes</h2>
+    <p class="note">Les trois partent du même bord. Avant, le titre était à <b>16 px à droite</b> de sa phrase (336 px depuis le bord gauche de la fenêtre, contre 320). Maintenant tous sont à <b>312,5 px</b>, la colonne restant centrée dans l'espace que laisse la place gardée pour la barre de défilement. C'est la même colonne dans les six vues, qu'elles défilent ou non.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-projets.png" alt="Projets avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-projets.png" alt="Projets après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Réglages : le haut d'une page</h2>
+    <p class="note">La première carte est à <b>16 px</b> sous la phrase de la vue (24 px avant). Toutes les pages des réglages ont maintenant un interligne de 1,5 ; trois pages (Marketplace, compétences d'un projet, inventaire) héritaient encore de celui, plus serré, du navigateur.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-reglages.png" alt="Réglages avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-reglages.png" alt="Réglages après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Réglages : le Marketplace</h2>
+    <p class="note">Le champ de recherche et son bouton tiennent sur une ligne de <b>24 px</b> (un champ de 34 px et un bouton de 20 px avant). Les titres de section sont en <b>600</b> (700 avant), et les parties d'une section sont à <b>8 px</b> les unes des autres.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-marketplace.png" alt="Marketplace avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-marketplace.png" alt="Marketplace après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Un projet, onglet Rapport : la barre des sous-onglets</h2>
+    <p class="note"><b>16 px</b> d'air sous la barre des sous-onglets (64 px avant). Les quatre onglets qui ont une seconde barre (Rapport, Actions, Compétences et agents, Contexte) reçoivent la même règle.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-projet-rapport.png" alt="Rapport avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-projet-rapport.png" alt="Rapport après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Un projet, onglet Contexte</h2>
+    <p class="note"><b>16 px</b> sous la barre aussi (40 px avant), dans une capture prise après cette correction. Et le chemin du projet respire à 16 px sous le bandeau, comme la phrase d'introduction des autres vues (il collait au bandeau avant).</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-projet-contexte.png" alt="Contexte avant"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-projet-contexte.png" alt="Contexte après"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La bulle d'une phrase du chibi</h2>
+    <p class="note">À côté de la figure, la bulle coupe désormais sa phrase à <b>86 px</b> et tient dans la colonne des sources : <b>238 px</b> au plus à droite (297 px avant, soit 49 px au-delà de la colonne de 248 px). Il n'y a pas de capture d'avant de ce défaut : la phrase vient au hasard, et la mesure d'avant a été prise pendant la revue.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-chibi-phrase-2x.png" alt="Bulle du chibi après"></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>

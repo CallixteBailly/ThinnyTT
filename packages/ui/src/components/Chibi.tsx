@@ -454,8 +454,8 @@ const SheetFigure: React.FC<{
 const IVORY = "var(--slime-ivory)";
 const INK = "var(--slime-ink)";
 
-/** The bubble of a phrase: 12 pixels of text, ivory closed by ink as the marks are, a tail that points at the head. Every number is in pixels of the page; beside the figure, the tail stands at `besideAt` pixels under the top of its frame. */
-const SPEECH = { font: 12, lineHeight: 15, base: 12.2, padX: 10, padY: 6, radius: 8, tail: 6, tailHalf: 5, most: 150, gap: 2, besideAt: 14 } as const;
+/** The bubble of a phrase: 12 pixels of text, ivory closed by ink as the marks are, a tail that points at the head. Every number is in pixels of the page; beside the figure, the tail stands at `besideAt` pixels under the top of its frame. `most` is the width of a line over the head and `besideMost` the width of a line beside it: there the bubble starts 134 px from the left edge of the column of the sources (248 px wide) and keeps 8 px from its other edge, which leaves 106 px, 86 of words. Until 2026-12-26 the lines beside were cut at 150 like over the head, and the column cut the bubble. */
+const SPEECH = { font: 12, lineHeight: 15, base: 12.2, padX: 10, padY: 6, radius: 8, tail: 6, tailHalf: 5, most: 150, besideMost: 86, gap: 2, besideAt: 14 } as const;
 
 /** The width a character takes at 12 pixels of the type of the console, as a share of an em: an estimate, wide on purpose so that the bubble is never tight. */
 const speechEm = (char: string): number => {
@@ -468,13 +468,13 @@ const speechEm = (char: string): number => {
 
 const speechWidth = (text: string): number => [...text].reduce((width, char) => width + speechEm(char), 0) * SPEECH.font;
 
-/** The lines of a phrase in its bubble: a phrase is short, so it holds on two lines, cut at a space. */
-export function speechLines(text: string): string[] {
+/** The lines of a phrase in its bubble, cut at a space: a phrase is short, so it holds on two lines over the head (`most`) and on three at the most beside it (`besideMost`). */
+export function speechLines(text: string, most: number = SPEECH.most): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
     const tried = line ? `${line} ${word}` : word;
-    if (line && speechWidth(tried) > SPEECH.most) {
+    if (line && speechWidth(tried) > most) {
       lines.push(line);
       line = word;
     } else {
@@ -511,7 +511,8 @@ export const Speech: React.FC<{ text: string; size: number; leaving?: boolean; s
   leaving = false,
   side = "above",
 }) => {
-  const lines = speechLines(text);
+  const beside = side === "beside";
+  const lines = speechLines(text, beside ? SPEECH.besideMost : SPEECH.most);
   const unit = CHIBI_VIEW.width / size;
   // Every measure is taken in pixels of the page, from the corner of the frame, then carried to the figure.
   const at = (x: number, y: number): readonly [number, number] => [CHIBI_VIEW.x + x * unit, CHIBI_VIEW.y + y * unit];
@@ -519,7 +520,6 @@ export const Speech: React.FC<{ text: string; size: number; leaving?: boolean; s
     points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${n(x)} ${n(y)}`).join("") + (close ? "Z" : "");
   const width = Math.max(...lines.map(speechWidth)) + 2 * SPEECH.padX;
   const height = lines.length * SPEECH.lineHeight + 2 * SPEECH.padY;
-  const beside = side === "beside";
   // The figure stands on the middle of its square (64), which the frame around it does not share.
   const centre = (64 - CHIBI_VIEW.x) / unit;
   // The tail reaches six pixels from the tip to the outer edge of the outline of the body: `reach`
@@ -528,7 +528,9 @@ export const Speech: React.FC<{ text: string; size: number; leaving?: boolean; s
   const reach = SPEECH.tail + 0.5;
   const tip = beside ? at(size + SPEECH.gap, SPEECH.besideAt) : at(centre, -SPEECH.gap);
   const left = beside ? size + SPEECH.gap + reach : centre - width / 2;
-  const top = beside ? SPEECH.besideAt - height / 2 : -SPEECH.gap - reach - height;
+  // Beside, the bubble is centred on its tail as high as two lines: a third goes on under them,
+  // and the bubble still holds in the height of the row.
+  const top = beside ? SPEECH.besideAt - Math.min(height, 2 * SPEECH.lineHeight + 2 * SPEECH.padY) / 2 : -SPEECH.gap - reach - height;
   const bottom = top + height;
   const rootA = beside ? at(left + 0.5, SPEECH.besideAt - SPEECH.tailHalf) : at(centre - SPEECH.tailHalf, bottom - 0.5);
   const rootB = beside ? at(left + 0.5, SPEECH.besideAt + SPEECH.tailHalf) : at(centre + SPEECH.tailHalf, bottom - 0.5);

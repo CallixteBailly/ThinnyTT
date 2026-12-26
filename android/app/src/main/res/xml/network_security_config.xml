@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The rule of the network, as the platform reads it. Cleartext is refused everywhere; the
+  loopback alone may speak plain http, for a daemon run by hand on the same machine.
+
+  The authorities installed by the user count beside those of the system, in every build.
+  This is a decision, and it has a cost. The daemon is reached over https with the
+  certificate the owner gives it, often signed by an authority of his own: on iOS he
+  enables the full trust of that root by hand, on Android the application must say it. A
+  debug build alone would leave any other build unable to reach such a daemon. The cost: an
+  authority installed on the phone can read the traffic of this application to the daemon,
+  the token of the device and the glance. The warning AcceptsUserCertificates of lint says
+  the same, and stays.
+
+  The debug-overrides section only applies while android:debuggable is true: a debug build
+  trusts in addition the authorities a proxy of development installs.
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">::1</domain>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </domain-config>
+
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>

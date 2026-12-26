@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The preview of the tile in the picker of the watch: a black disc, the signal yellow and
+     two lines of grey, as the tile draws the glance. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="64dp"
+  android:height="64dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <path
+    android:fillColor="#000000"
+    android:pathData="M32,0a32,32 0 1,0 0.001,0z" />
+  <path
+    android:fillColor="#F2B705"
+    android:pathData="M27,20a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" />
+  <path
+    android:fillColor="#EEF1F7"
+    android:pathData="M18,32h28v3h-28z" />
+  <path
+    android:fillColor="#B2B6BE"
+    android:pathData="M18,39h20v2h-20z" />
+</vector>

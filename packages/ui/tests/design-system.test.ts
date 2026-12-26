@@ -655,3 +655,129 @@ describe("the sheet of the application of the Mac", () => {
     expect(source.slice(go, source.indexOf("}", go)).includes("font-weight: 600;")).toBe(true);
   });
 });
+
+const settingsSheet = read("src/settings-nav.css");
+
+/** The declarations of the first rule of a sheet whose selector is this one, written whole; null if absent. */
+function firstRule(stylesheet: string, selector: string): Map<string, string> | null {
+  const rule = rulesOf(stylesheet).find((candidate) => candidate.selector === selector);
+  return rule ? rule.declarations : null;
+}
+
+/** The declarations of the first rule of a sheet whose list of selectors holds this one; null if absent. */
+function listedRule(stylesheet: string, selector: string): Map<string, string> | null {
+  const rule = rulesOf(stylesheet).find((candidate) =>
+    candidate.selector.split(",").some((part) => part.trim() === selector),
+  );
+  return rule ? rule.declarations : null;
+}
+
+describe("the review of the console of 2026-12-26", () => {
+  test("bind the height of every button to its token, in the sheet of the base and in the sheet of the Mac", () => {
+    // The base of the console carried 32px, 28px and 24px, covered by the sheet of the Mac only by
+    // the order of the cascade. A rule more specific than its base then gave a button back its old
+    // height: 32px on the line of a field, beside a field of 24px.
+    const heights: ReadonlyArray<readonly [string, string]> = [
+      [".btn", "var(--h-control)"],
+      [".btn-sm", "var(--h-control-sm)"],
+      [".mini-btn", "var(--h-control-sm)"],
+    ];
+    for (const [selector, height] of heights) {
+      expect(firstRule(consoleSheet, selector)?.get("height"), selector + " in console.css").toBe(height);
+      expect(firstRule(macSheet, selector)?.get("height"), selector + " in mac.css").toBe(height);
+    }
+  });
+
+  test("give no chip a height written in pixels", () => {
+    // A chip is a small control, 20px, or a row of a menu, 28px. The shell of the phone frees its own.
+    const heights = new Set(["var(--h-control-sm)", "var(--h-row)", "auto"]);
+    for (const [name, sheet] of [...sheets, ["settings-nav.css", settingsSheet]]) {
+      for (const { selector, declarations } of rulesOf(sheet)) {
+        if (!selector.includes(".mini-btn")) continue;
+        const height = declarations.get("height");
+        if (height === undefined) continue;
+        expect(heights.has(height), name + ": " + selector + " stands at " + height).toBe(true);
+      }
+    }
+  });
+
+  test("keep a control on the line of a field at the height of the field", () => {
+    // A field stands at 24px. So do the buttons of its line, the filters, the searches of the tabs
+    // and of the Marketplace, and the arrows of the month, which are square.
+    const lines: ReadonlyArray<readonly [string, string]> = [
+      [".nod-add-row > .btn", consoleSheet],
+      [".nod-edit-inline-row > .btn", consoleSheet],
+      [".nod-limit-actions > .btn", consoleSheet],
+      [".set-control > .btn", consoleSheet],
+      [".kban-add > .btn", consoleSheet],
+      [".mk-actions > .btn", consoleSheet],
+      [".report-search", tabsSheet],
+      [".brs-input", tabsSheet],
+    ];
+    for (const [selector, sheet] of lines) {
+      expect(listedRule(sheet, selector)?.get("height"), selector).toBe("var(--h-control)");
+    }
+    for (const selector of [".filter", ".nod-page .filter"]) {
+      expect(firstRule(consoleSheet, selector)?.get("height"), selector).toBe("var(--h-control)");
+    }
+    // The actions of a routine are chips like the others, not controls of a line of a field.
+    expect(firstRule(consoleSheet, ".sched-actions .mini-btn")?.get("height")).toBe("var(--h-control-sm)");
+    expect(firstRule(tabsSheet, ".kmenu-panel .mini-btn")?.get("height")).toBe("var(--h-row)");
+    const month = firstRule(consoleSheet, ".nod-month-nav > .btn");
+    expect(month?.get("width")).toBe("var(--h-control)");
+    expect(month?.get("padding")).toBe("0");
+  });
+
+  test("keep the room of the scrollbar, so that a column stays where it was laid", () => {
+    // Without it a thread that overflowed stood half a scrollbar left of its composer, and the title
+    // of a view moved by the width of a scrollbar from one view to the next.
+    expect(firstRule(macSheet, ".nod-chat-scroll")?.get("scrollbar-gutter")).toBe("stable both-edges");
+    expect(firstRule(macSheet, ".nod-section-scroll")?.get("scrollbar-gutter")).toBe("stable");
+  });
+
+  test("lead every heading at 1.2, and the pages of the settings at 1.5", () => {
+    const headings: ReadonlyArray<readonly [string, string]> = [
+      [".chat-h", consoleSheet],
+      [".sched-title", consoleSheet],
+      [".nod-section-header h1", consoleSheet],
+      [":where(.nod-page, .nod-section-scroll, .nod-project) :where(h2)", consoleSheet],
+      [":where(.nod-page, .nod-section-scroll, .nod-project) :where(h3, h4)", consoleSheet],
+    ];
+    for (const [selector, sheet] of headings) {
+      expect(firstRule(sheet, selector)?.get("line-height"), selector).toBe("1.2");
+    }
+    expect(firstRule(macSheet, ".settings-pane")?.get("line-height")).toBe("1.5");
+    expect(firstRule(settingsSheet, ".settings-nav-words")?.get("line-height")).toBe("1.45");
+    for (const selector of [".skill-desc", ".skill-source-desc", ".set-row-label"]) {
+      expect(firstRule(consoleSheet, selector)?.get("line-height"), selector).toBe("1.5");
+    }
+  });
+
+  test("leave 16px under the bar of the sub-tabs, whatever the tab adds between its parts", () => {
+    // A tab spaces its parts by 24px, and the bar kept 16px of its own: 40px of air under the bar
+    // of the Contexte, 64 under the Rapport with the inset of its nested page. The four pages of a
+    // tab of a project are named, so that a bar never keeps more than 16px.
+    const bar = ":is(.report-tab, .kban, .skse, .report-sections, .ctx) > .ptabs";
+    expect(firstRule(macSheet, bar)?.get("margin-bottom")).toBe("calc(var(--sp-4) - var(--sp-6))");
+    const nested = ":is(.report-tab, .kban, .skse) > :is(.report-sections, .skse)";
+    expect(firstRule(macSheet, nested)?.get("padding-top")).toBe("0");
+  });
+
+  test("lay the grid of the inspection on six tracks, then five, then as many as fit", () => {
+    // Six named tracks at the width of the container. An empty seventh, left by auto-fit, drew a
+    // stray hairline at the end of the grid.
+    expect(firstRule(tabsSheet, ".inspect-grid")?.get("grid-template-columns")).toBe("repeat(6, minmax(0, 1fr))");
+    const narrow = blockOf(tabsSheet, "@container tabs (max-width: 760px)");
+    expect(narrow?.includes("repeat(5, minmax(0, 1fr))")).toBe(true);
+    expect(narrow?.includes(".inspect-field.is-wide { grid-column: auto; }")).toBe(true);
+    expect(blockOf(tabsSheet, "@container tabs (max-width: 600px)")?.includes("repeat(auto-fit, minmax(120px, 1fr))")).toBe(true);
+  });
+
+  test("open a row of a tool from the left edge of its summary, and give the Marketplace the rhythm of the settings", () => {
+    expect(firstRule(consoleSheet, ".tool-row-summary > .disclosure-chevron")?.get("margin-left")).toBe("0");
+    expect(firstRule(consoleSheet, ".automation-footer")?.get("padding")).toBe("var(--sp-4) 0");
+    expect(firstRule(consoleSheet, ".mk-pane section")?.get("gap")).toBe("var(--sp-2)");
+    expect(firstRule(consoleSheet, ".mk-pane h2")?.get("font-weight")).toBe("600");
+    expect(firstRule(consoleSheet, ".mk-pane h2")?.get("font-size")).toBe("var(--fs-body)");
+  });
+});
