@@ -30,7 +30,9 @@ compiled into both applications.
   `ObsoleteLintCustomCheck`, which comes from the lint jar of a library, not from these
   sources.
 - The continuous integration (`.github/workflows/ci.yml`) runs the tests, lint and the two
-  builds on every pull request that touches this folder, and keeps the two APKs.
+  builds on every pull request that touches this folder, and keeps the two APKs. First run
+  on GitHub on 2026-12-26 (pull request #47): green in 3 minutes 11 seconds on a runner
+  that had nothing installed.
 - The phone application ran on an emulator (Android 14, API 34, the image of a Pixel 6,
   1080 x 2400) against a daemon of rehearsal on the loopback of the machine, reached
   through `adb reverse` (the recipe is below):
