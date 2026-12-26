@@ -25,6 +25,8 @@
 
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
+  <string name="error_untrusted_certificate">The device does not trust the certificate of the daemon.</string>
+  <string name="pairing_error_unexpected">The pairing failed. Check the address and the code, then try again.</string>
   <string name="error_unreadable">The answer of the daemon could not be read</string>
   <string name="error_bad_address">The address must be https, or http on this machine only</string>
   <string name="pairing_error_bad_code">The code is six digits</string>

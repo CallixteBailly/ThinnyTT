@@ -17,9 +17,10 @@ android {
 }
 
 dependencies {
+  // The client and the store suspend: the coroutines are declared here, not borrowed from
+  // a dependency that happens to carry them.
   implementation(libs.datastore.preferences)
+  implementation(libs.kotlinx.coroutines.core)
 
   testImplementation(libs.junit)
-  testImplementation(libs.kotlinx.coroutines.core)
-  testImplementation(libs.kotlinx.coroutines.test)
 }

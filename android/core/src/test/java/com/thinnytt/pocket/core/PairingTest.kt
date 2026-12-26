@@ -120,6 +120,16 @@ class PairingTest {
     assertFalse(Pairing.isAllowedBase("https:///pair"))
   }
 
+  @Test
+  fun anAddressIsABaseAndNothingElse() {
+    // A port no socket could take, a user, a query, a fragment: refused before any request.
+    assertFalse(Pairing.isAllowedBase("https://home.example.net:473211"))
+    assertFalse(Pairing.isAllowedBase("https://home.example.net:70000"))
+    assertFalse(Pairing.isAllowedBase("https://user:secret@home.example.net"))
+    assertFalse(Pairing.isAllowedBase("https://home.example.net/?code=482913"))
+    assertFalse(Pairing.isAllowedBase("https://home.example.net/#pair"))
+  }
+
   // MARK: The name is bounded before it is sent
 
   @Test
@@ -217,6 +227,13 @@ class PairingTest {
       } catch (expected: PairingError.Unreadable) {
         // the daemon always hands out a tdv_ token
       }
+      val notAWord = FakeTransport(HttpPayload(200, """{"deviceToken": "tdv_not a word"}""".toByteArray()))
+      try {
+        Pairing.pair(base, "482913", "Pixel", notAWord)
+        error("a token with a space should throw")
+      } catch (expected: PairingError.Unreadable) {
+        // a token travels in a header: it is a plain word
+      }
       val notAnObject = FakeTransport(HttpPayload(200, "[1, 2]".toByteArray()))
       try {
         Pairing.pair(base, "482913", "Pixel", notAnObject)
@@ -268,6 +285,13 @@ class PairingTest {
         error("an unreachable daemon should throw")
       } catch (expected: PairingError.Unreachable) {
         // unknown host, refused connection, timeout
+      }
+      val untrusted = FakeTransport(failure = TransportFailure.UNTRUSTED_CERTIFICATE)
+      try {
+        Pairing.pair(base, "482913", "Pixel", untrusted)
+        error("a certificate not trusted should throw")
+      } catch (expected: PairingError.UntrustedCertificate) {
+        // the device does not trust the certificate of the daemon
       }
       val cancelled = FakeTransport(failure = TransportFailure.CANCELLED)
       try {

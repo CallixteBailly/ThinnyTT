@@ -175,6 +175,7 @@ class GlanceClientTest {
     val store = storeWithToken("https://home.example.net:47321")
     val cases = listOf(
       TransportFailure.NO_NETWORK to GlanceError.NoNetwork::class,
+      TransportFailure.UNTRUSTED_CERTIFICATE to GlanceError.UntrustedCertificate::class,
       TransportFailure.UNREACHABLE to GlanceError.Unreachable::class,
       TransportFailure.CANCELLED to GlanceError.Cancelled::class,
     )
@@ -191,6 +192,32 @@ class GlanceClientTest {
         }
       }
     }
+  }
+
+  @Test
+  fun aRedirectIsNotFollowed() {
+    // A redirection could carry the token of the device to another address: the client
+    // reads it as an answer that cannot be, and sends nothing after it.
+    val httpServer = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+    httpServer.createContext("/") { exchange ->
+      captured.add(CapturedRequest(exchange.requestMethod, exchange.requestURI.path, null, emptyMap()))
+      exchange.responseHeaders.add("Location", "/another-place")
+      exchange.sendResponseHeaders(302, -1L)
+      exchange.close()
+    }
+    httpServer.start()
+    server = httpServer
+    val base = "http://127.0.0.1:${httpServer.address.port}"
+    val store = storeWithToken(base)
+    runBlocking {
+      try {
+        GlanceClient(base, store, HttpURLConnectionTransport()).glance()
+        error("a redirect should not read as a glance")
+      } catch (thrown: GlanceError) {
+        assertEquals(GlanceError.Unreadable::class.java, thrown.javaClass)
+      }
+    }
+    assertEquals("one request alone", 1, captured.size)
   }
 
   @Test

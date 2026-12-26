@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.security.KeyStore
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -79,17 +81,19 @@ object TokenCipher {
 
   /**
    * Opens what [encrypt] sealed. Null when the payload is too short, was tampered with, or
-   * was sealed by another key: the caller reads it as a lost token, not as a crash.
+   * was sealed by another key: the caller reads it as a lost token, not as a crash. A key
+   * the Keystore cannot use at the moment throws instead: the token is not lost for that.
    */
   fun decrypt(key: SecretKey, payload: ByteArray): ByteArray? {
     if (payload.size <= IV_SIZE_BYTES) {
       return null
     }
-    val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_SIZE_BITS, payload, 0, IV_SIZE_BYTES))
     return try {
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_SIZE_BITS, payload, 0, IV_SIZE_BYTES))
       cipher.doFinal(payload, IV_SIZE_BYTES, payload.size - IV_SIZE_BYTES)
     } catch (error: AEADBadTagException) {
+      // Tampered with, or sealed by another key.
       null
     }
   }
@@ -169,7 +173,15 @@ class DeviceTokenStore(
   override suspend fun read(base: String): String? {
     val preferences = context.tokenDataStore.data.first()
     val payload = preferences[sealedKey(base)] ?: return null
-    val plaintext = TokenCipher.decrypt(key, decodeBase64(payload))
+    val plaintext = try {
+      TokenCipher.decrypt(key, decodeBase64(payload))
+    } catch (error: GeneralSecurityException) {
+      // The Keystore cannot use its key at this moment: a failure of the provider, not a
+      // lost token. It reads as absent, and nothing is erased.
+      return null
+    } catch (error: ProviderException) {
+      return null
+    }
     if (plaintext == null) {
       // The key of the Keystore changed (a restored backup, a factory reset): the token is
       // gone. Erase what cannot be opened any more.

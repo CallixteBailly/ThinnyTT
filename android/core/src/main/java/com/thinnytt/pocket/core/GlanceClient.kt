@@ -1,12 +1,15 @@
 package com.thinnytt.pocket.core
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -18,6 +21,9 @@ import kotlinx.coroutines.withContext
 sealed class GlanceError(message: String) : Exception(message) {
   /** The machine has no network at all. */
   data object NoNetwork : GlanceError("the machine has no network")
+
+  /** The device does not trust the certificate the daemon serves over https. */
+  data object UntrustedCertificate : GlanceError("the certificate of the daemon is not trusted")
 
   /** The daemon refused the device: 401 or 403, or no token is kept for this address. */
   data object Refused : GlanceError("the daemon refused the device")
@@ -41,9 +47,13 @@ sealed class GlanceError(message: String) : Exception(message) {
   data object Unreadable : GlanceError("the answer of the daemon cannot be read")
 }
 
-/** The kinds of failure that happen below HTTP: the request never got an HTTP answer. */
+/**
+ * The kinds of failure that happen below a usable HTTP answer: the request never got one
+ * the caller could read.
+ */
 enum class TransportFailure {
   NO_NETWORK,
+  UNTRUSTED_CERTIFICATE,
   UNREACHABLE,
   CANCELLED,
 }
@@ -107,6 +117,9 @@ class HttpURLConnectionTransport(
       requestMethod = method
       connectTimeout = timeoutMillis
       readTimeout = timeoutMillis
+      // The daemon answers itself. A redirection would carry the token of the device to
+      // another address, so none is followed: a 3xx then reads as an answer that cannot be.
+      instanceFollowRedirects = false
       for ((name, value) in headers) {
         setRequestProperty(name, value)
       }
@@ -121,7 +134,7 @@ class HttpURLConnectionTransport(
       }
       val status = connection.responseCode
       val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-      val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+      val bytes = stream?.use { readUpTo(it, MAX_BODY_BYTES) } ?: ByteArray(0)
       return HttpPayload(status, bytes)
     } catch (error: IOException) {
       throw mappedFailure(error)
@@ -131,11 +144,15 @@ class HttpURLConnectionTransport(
   }
 
   /**
-   * Maps a transport failure of the JDK to the shared kinds. A machine without a network
-   * is [TransportFailure.NO_NETWORK]; every other failure, including a timeout, is
+   * Maps a transport failure of the JDK to the shared kinds. A certificate the device does
+   * not trust is [TransportFailure.UNTRUSTED_CERTIFICATE]; a machine without a network is
+   * [TransportFailure.NO_NETWORK]; every other failure, including a timeout, is
    * [TransportFailure.UNREACHABLE].
    */
   private fun mappedFailure(error: IOException): TransportException {
+    if (error is SSLHandshakeException) {
+      return TransportException(TransportFailure.UNTRUSTED_CERTIFICATE, error)
+    }
     if (error is NoRouteToHostException) {
       return TransportException(TransportFailure.NO_NETWORK, error)
     }
@@ -148,6 +165,26 @@ class HttpURLConnectionTransport(
       return TransportException(TransportFailure.NO_NETWORK, error)
     }
     return TransportException(TransportFailure.UNREACHABLE, error)
+  }
+
+  /** The first bytes of a stream, up to [limit]: a body of any other size fills nothing. */
+  private fun readUpTo(stream: InputStream, limit: Int): ByteArray {
+    val received = ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    while (received.size() < limit) {
+      val wanted = minOf(chunk.size, limit - received.size())
+      val read = stream.read(chunk, 0, wanted)
+      if (read < 0) {
+        break
+      }
+      received.write(chunk, 0, read)
+    }
+    return received.toByteArray()
+  }
+
+  companion object {
+    /** The largest body read from the daemon: the glance is a few kilobytes, never this. */
+    private const val MAX_BODY_BYTES = 262_144
   }
 }
 
@@ -186,6 +223,7 @@ class GlanceClient(
     } catch (error: TransportException) {
       throw when (error.failure) {
         TransportFailure.NO_NETWORK -> GlanceError.NoNetwork
+        TransportFailure.UNTRUSTED_CERTIFICATE -> GlanceError.UntrustedCertificate
         TransportFailure.UNREACHABLE -> GlanceError.Unreachable
         TransportFailure.CANCELLED -> GlanceError.Cancelled
       }

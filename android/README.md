@@ -9,7 +9,7 @@ compiled into both applications.
 
 ## What is verified (2026-12-26)
 
-- The core passes its unit tests on the JVM: `./gradlew :core:testDebugUnitTest` (48 tests,
+- The core passes its unit tests on the JVM: `./gradlew :core:testDebugUnitTest` (50 tests,
   0 failed, 0 skipped). They cover the whole fixture
   `apple/ThinnyPocketCore/Tests/Fixtures/glance.json` (a copy lives in
   `core/src/test/resources/`, with a test that fails when the copies differ), every
@@ -17,18 +17,23 @@ compiled into both applications.
   on the loopback and against an injected transport), the address rule (the same cases as
   `Pairing.isAllowedBase` of the Swift core, and an address without a host), the bounded
   name, the six digits, a 200 whose token does not start with `tdv_`, the store in memory,
-  the pairing exchange, the date written on four digits in the zone of the device, and the
-  AES-256-GCM round trip of the cipher with a software key of the JDK.
+  the pairing exchange, the date written on four digits in the zone of the device, the
+  AES-256-GCM round trip of the cipher with a software key of the JDK, an address refused
+  as anything but a base (a port no socket takes, a user and a password, a query, a
+  fragment), a redirect not followed (a server of the JDK answering 302), and a certificate
+  not trusted told apart from an unreachable daemon.
 - The two applications compile to debug APKs: `./gradlew :app:assembleDebug
   :wear:assembleDebug` ends with `BUILD SUCCESSFUL` and writes
-  `app/build/outputs/apk/debug/app-debug.apk` (about 15 MB) and
-  `wear/build/outputs/apk/debug/wear-debug.apk` (about 15 MB).
+  `app/build/outputs/apk/debug/app-debug.apk` (15.5 MB as built on 2026-12-26) and
+  `wear/build/outputs/apk/debug/wear-debug.apk` (17.4 MB as built on 2026-12-26). Both are
+  debug builds, and most of each file is the libraries of the interface.
 - Lint passes with no error on both applications: `./gradlew :app:lintDebug
-  :wear:lintDebug`. Three warnings are left: `AcceptsUserCertificates`, once per
+  :wear:lintDebug`. Four warnings are left: `AcceptsUserCertificates`, once per
   application, which says that the authorities installed by the user are trusted (a
-  decision, see "The certificate of the daemon on each device"), and
+  decision, see "The certificate of the daemon on each device"),
   `ObsoleteLintCustomCheck`, which comes from the lint jar of a library, not from these
-  sources.
+  sources, and `OldTargetApi`, on the phone, which says that an Android newer than the one
+  targeted exists (a decision, see "The toolchain").
 - The continuous integration (`.github/workflows/ci.yml`) runs the tests, lint and the two
   builds on every pull request that touches this folder, and keeps the two APKs. First run
   on GitHub on 2026-12-26 (pull request #47): green in 3 minutes 11 seconds on a runner
@@ -46,18 +51,33 @@ compiled into both applications.
   - the widget is listed by the launcher, placed on the home screen, and draws in the light
     and in the night: the counts, and from 80 dp high the first session at work and the
     last result. A failed count is drawn in the colour of failures;
-  - a request of the application draws the widget again, outside the window told in "The
-    widget of the home screen", and inside it a minute later;
+  - a request of the application draws the widget again: at once when no worker of the
+    widget is alive, and inside the window told in "The widget of the home screen" at its
+    second ask, 34 seconds after the first (measured);
+  - a cold start of the application costs one read of the screen and one of the widget
+    (three reads before the review told below), and a change of language one read;
   - a device revoked on the Mac is refused at its next read: the application forgets its
     token and returns to the pairing, saying why ("The daemon no longer accepts this
     device. Pair again."), the widget asks to pair again, and the token is gone after a
     restart;
-  - no token in the log of the device, read after a pairing and a read, and no crash.
+  - an address is refused in words before any connection when its port is out of range
+    (`https://mac.local:473211`), when it carries a user and a password, a query or a
+    fragment, or when it is plain http off the loopback: the port out of range crashed the
+    application before the review;
+  - a daemon in https whose certificate the device does not trust is said in words ("The
+    device does not trust the certificate of the daemon."), tried against a certificate
+    made for the test: before the review it read like an unreachable daemon;
+  - the same refusals in French ("Le démon n'accepte plus cet appareil. Appairez de
+    nouveau.", "L'adresse doit être en https, ou en http sur cette machine seulement");
+  - no token in the log of the device, read after these tries, no crash, and one process
+    from the start to the end.
 - Never seen: a real phone, a watch of any kind (the watch application is compiled and
   packaged only: its screens, its tile and its complication never ran), a tile, a
-  complication, a certificate trusted on a device, the network of a watch, the secure
-  store of a real device. One image of one API level was run: the behaviour from API 26 to
-  33, and from 35 on, is not seen.
+  complication, a certificate trusted on a device (one refused was seen), the network of a
+  watch, the secure store of a real device, the loopback written `::1` (the reverse of adb
+  listens on IPv4 alone; the entry is in the network security config, which loaded). One
+  image of one API level was run: the behaviour from API 26 to 33, and from 35 on, is not
+  seen.
 
 ## The toolchain
 
@@ -83,6 +103,14 @@ glance-appwidget 1.2.0, watchface-complications-data-source 1.3.0, datastore-pre
 1.3.0. `gradle.properties` sets `android.builder.sdkDownload=false`, so a build misses
 instead of downloading SDK packages behind the back of the owner. `local.properties` is
 never committed.
+
+Both applications declare `targetSdk = 34`, the level of the image the emulator ran, while
+`compileSdk` is 37, the level the Compose BOM asks for. Left unset, the plugin had written
+37 in the manifest, above the level of the device the application was tried on. From 35
+on, Android enforces edge to edge, and these screens do not pad the insets of the window
+yet. The cost: on a device under Android 15 or more, the application runs in the
+compatibility mode of its level, and the warning `OldTargetApi` of lint stays until the
+insets are padded and a newer image is run.
 
 ## The commands
 
@@ -133,8 +161,12 @@ before it.
 
 1. In the daemon console, ask for a pairing code.
 2. Open the application on the phone, type the address of the daemon, the six digits and
-   the name of the phone, then pair. The screen shows the errors of the daemon in words:
-   a wrong or spent code, too many attempts, an unreachable daemon.
+   the name of the phone, then pair. The screen shows every refusal in words: a wrong or
+   spent code, too many attempts, an unreachable daemon, a certificate the device does not
+   trust, an address refused, and any other failure ("The pairing failed. Check the address
+   and the code, then try again."), never a crash. On the watch the same screen is a list
+   that scrolls, so that the button is never lost under the keyboard of a round display
+   (written, never run).
 3. Ask a new code in the console for the watch, then do the same on the watch, which has
    its own screen of pairing and keeps its own token in its own store.
 4. A device whose token the owner revoked on the Mac reads its next glance as refused:
@@ -143,7 +175,10 @@ before it.
 
 The address must be `https:` anywhere, or `http:` on the loopback alone (`127.0.0.1`,
 `localhost`, `::1`), which is checked before any connection is opened, by the client as
-by the pairing. `http:` off the loopback reads as a refused address.
+by the pairing. `http:` off the loopback reads as a refused address. The address is a base
+and nothing else: one that carries a user and a password, a query or a fragment is refused,
+and so is a port no socket could take (`473211`), which crashed the application before the
+review told below. Only `127.0.0.1` was run: the reverse of adb listens on IPv4 alone.
 
 ### The certificate of the daemon on each device
 
@@ -167,8 +202,10 @@ stays.
   so here when tried.
 
 This step was not run here: no device was attached. Without a trusted certificate, every
-read fails as an SSL error, which reads like an unreachable daemon: check the certificate
-first.
+read fails and the application says so in words, the same on the screen of the pairing and
+on the glance: "The device does not trust the certificate of the daemon." Seen once, on
+the emulator, on the screen of the pairing, against a certificate made for the test. The
+client follows no redirect: a daemon that sends one reads as an unreadable answer.
 
 ## The widget of the home screen
 
@@ -183,17 +220,65 @@ after a pairing, after each read, and after a token is forgotten (`GlanceWidget.
 
 One limit of the library (Glance 1.2.0) was found on the emulator and read in its code:
 a request is dropped while a worker of the widget is still alive, and one stays alive
-for some time after any drawing, 15 to 46 seconds were measured, whether that drawing
+for some time after any drawing, 15 to 48 seconds were measured, whether that drawing
 came from the launcher or from the application. So `GlanceWidget.update` watches for a
-drawing after its request and, when none began, asks again: a minute after the drawing
-before, never less than thirty seconds later, up to three times. Seen on the emulator: a
-request sent 3 seconds after a drawing of the launcher was dropped, and the second one
-drew.
+drawing after its request and, when none began, asks again: a minute after the end of the
+drawing before, never less than thirty seconds later, up to three times. Seen on the
+emulator: a request sent 3 seconds after a drawing of the launcher was dropped, and so was
+one sent 34 seconds after a drawing; the second ask drew each time. Sent two minutes
+after the last drawing, a request draws at once. With many asks in two minutes (a token
+forgotten, a pairing, a read, two changes of language), the widget drew three times in
+ninety seconds and then stayed still for two: twice it drew again by itself as a worker
+was ending. The cause of those two was not found; each costs one read, and they stopped
+by themselves.
+
+The widget reads the glance once per drawing whatever its size: measured with an ear that
+counted the requests between the emulator and the daemon, a drawing in two sizes costs one
+request.
 
 A second limit, read in the code of the library and not seen: it lists the widgets of a
 receiver from what the launcher told it, kept with the data of the application. After
 those data were cleared, a request of the application would find nothing to ask until
 the next update of the launcher, and the widget would follow the launcher alone.
+
+## The review of 2026-12-26 and what it left
+
+A second reader reviewed the Kotlin sources on 2026-12-26 (23 findings: 0 critical, 2
+high, 11 medium, 10 low) and asked to block the merge until the two high ones were gone.
+What was done, each one seen again on the emulator unless said:
+
+- A port out of range in the address crashed the application: the rule refuses it before
+  any connection, with a user and a password, a query and a fragment, and a pairing that
+  fails for a reason nobody named is said in words.
+- The screen of pairing of the watch was a column of a fixed height: it is a list that
+  scrolls (written, never run).
+- The client followed redirects, and a certificate not trusted read like an unreachable
+  daemon: a redirect is refused, and the certificate has its own words.
+- A cold start read the glance twice for the screen, and an ask of the widget made during
+  a pairing waited for it: one read is in flight at a time, the first is left to the
+  screen when it is drawn, and the widget is asked by a coroutine of its own.
+- The instant watched by the widget was taken before its drawing: it is taken at its end.
+- A pairing with a second daemon left the token of the first in the store: it is erased.
+- The answer of the daemon was read whole, and `targetSdk` was left to the plugin: the
+  body is capped at 256 KiB, and the level is declared.
+
+One claim of the review was measured and found false: the widget was said to read twice
+when drawn in two sizes; it reads once.
+
+Left as it is, and why:
+
+- The secure store is opened on the main thread at the first launch of the application.
+  Moving it off the thread means a screen more, or a state that may not be ready when the
+  screens are drawn. The cost if a device is slow: a freeze of a moment at the first
+  launch. Not measured.
+- The tile is on the Material 3 renderer of the tiles, which draws nothing on Wear OS 3
+  and 4. No watch was available to try either; a second tile on the older renderer would
+  be written and never run.
+- No mutex around the asks of the widget. Two asks that overlap give at most one drawing
+  per worker, and the later one comes back by itself after thirty seconds, so its change
+  is waited for, never lost; a mutex would hold it behind the waits of the first.
+- The widget one line high may cut its text at a large font scale (never tried).
+- Some assertions of `GlanceTest` and `MomentsTest` are written at length (nit).
 
 ## Where the words live
 
@@ -208,7 +293,7 @@ locale and the zone of the device (`Moments` in the core).
 | --- | --- |
 | `core` | The contract of the daemon: the lenient types of the glance, the client of `GET /api/glance`, the pairing of `POST /pair`, the address rule, the store of the token. Compiles into both applications; its unit tests run on the JVM. |
 | `app` | The phone: the screens of pairing and of glance in Compose Material 3, the widget of the home screen with Jetpack Glance, one tap that opens the application. |
-| `wear` | The watch: the glance as a list in Compose for Wear OS (compose-foundation and compose-material3, no compose-material), one tile on the Material 3 renderer of the tiles, one complication of short text, marked standalone in the manifest. |
+| `wear` | The watch: the glance as a list in Compose for Wear OS (compose-foundation and compose-material3, no compose-material), one tile on the Material 3 renderer of the tiles, one complication of short text, marked standalone in the manifest. The tile and the complication give again a glance read less than a minute ago instead of reading each time. |
 
 ## Where the secrets live
 

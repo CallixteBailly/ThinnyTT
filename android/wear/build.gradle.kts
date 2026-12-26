@@ -14,6 +14,10 @@ android {
   defaultConfig {
     applicationId = "com.thinnytt.pocket.wear"
     minSdk = 26
+    // Declared, and under 35: from 35 on, Android enforces edge to edge and these screens
+    // do not pad the insets of the window yet. The level of the image of a watch will
+    // decide in the end: this application never ran on a watch.
+    targetSdk = 34
   }
 
   buildFeatures {
@@ -23,6 +27,7 @@ android {
 
 dependencies {
   implementation(project(":core"))
+  implementation(libs.kotlinx.coroutines.core)
 
   // Compose for Wear OS: foundation and material3, no compose-material.
   implementation(libs.wear.compose.foundation)

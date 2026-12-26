@@ -50,7 +50,7 @@ fun GlanceScreen(state: WearState) {
         item {
           ListHeader { Text(text = stringResource(R.string.glance_running_header)) }
         }
-        items(current.running) { session ->
+        items(current.running, key = { session -> session.id }) { session ->
           Text(text = session.line, style = MaterialTheme.typography.bodyMedium)
         }
       }

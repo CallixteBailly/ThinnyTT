@@ -141,7 +141,8 @@ object Json {
         '\\' -> '\\'
         '/' -> '/'
         'b' -> '\b'
-        'f' -> ''
+        // The form feed, written by its number: the character itself is invisible in a file.
+        'f' -> 0x0C.toChar()
         'n' -> '\n'
         'r' -> '\r'
         't' -> '\t'

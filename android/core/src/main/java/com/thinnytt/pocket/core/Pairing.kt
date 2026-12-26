@@ -30,6 +30,9 @@ sealed class PairingError(message: String) : Exception(message) {
   /** The machine has no network at all. */
   data object NoNetwork : PairingError("the machine has no network")
 
+  /** The device does not trust the certificate the daemon serves. */
+  data object UntrustedCertificate : PairingError("the certificate of the daemon is not trusted")
+
   /** The daemon could not be reached: unknown host, refused connection, timeout. */
   data object Unreachable : PairingError("the daemon could not be reached")
 
@@ -70,9 +73,11 @@ object Pairing {
 
   /**
    * An address is allowed when it is `https:` anywhere, or `http:` on the loopback alone
-   * (127.0.0.1, localhost, ::1): plain http across a network is refused. This one rule is
-   * the one the reader of the glance applies too. The caller runs it BEFORE it opens any
-   * connection: it is the real validation of the address the user typed.
+   * (127.0.0.1, localhost, ::1): plain http across a network is refused. An address is a
+   * base and nothing else: no user, no password, no query, no fragment, and a port a socket
+   * can take. This one rule is the one the reader of the glance applies too. The caller
+   * runs it BEFORE it opens any connection: it is the real validation of the address the
+   * user typed.
    */
   fun isAllowedBase(base: String): Boolean {
     val url = runCatching { URL(base) }.getOrNull() ?: return false
@@ -80,6 +85,14 @@ object Pairing {
     // The JDK answers an empty host for "https://" where the Swift core reads none: an
     // address without a host is refused by both.
     val host = url.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    if (url.userInfo != null || url.query != null || url.ref != null) {
+      return false
+    }
+    // The JDK keeps a port no socket could take (473211): the connection would then fail
+    // with an error that is no IOException.
+    if (url.port !in -1..65535) {
+      return false
+    }
     // The JDK writes an IPv6 literal host with its brackets: "[::1]". The brackets go, so
     // both spellings read as the loopback.
     val bareHost = host.removeSurrounding("[", "]")
@@ -147,8 +160,9 @@ object Pairing {
     } catch (error: TransportException) {
       throw when (error.failure) {
         TransportFailure.NO_NETWORK -> PairingError.NoNetwork
-        TransportFailure.CANCELLED -> PairingError.Cancelled
+        TransportFailure.UNTRUSTED_CERTIFICATE -> PairingError.UntrustedCertificate
         TransportFailure.UNREACHABLE -> PairingError.Unreachable
+        TransportFailure.CANCELLED -> PairingError.Cancelled
       }
     }
     when (payload.status) {
@@ -161,12 +175,23 @@ object Pairing {
     val parsed = Json.parseOrNull(payload.body.decodeToString())
     val values = parsed as? Map<String, Any?> ?: throw PairingError.Unreadable
     val token = values["deviceToken"] as? String ?: throw PairingError.Unreadable
-    // The token always starts with tdv_: a 200 that brings anything else is refused.
-    if (!token.startsWith("tdv_")) {
+    // The token always starts with tdv_ and is a plain word: a 200 that brings anything
+    // else is refused before it is kept.
+    if (!isPlausibleToken(token)) {
       throw PairingError.Unreadable
     }
     val device = values["device"] as? Map<String, Any?>
     return PairingResult(deviceToken = token, deviceName = device?.get("name") as? String)
+  }
+
+  /**
+   * The token as the daemon hands it out: its prefix, then printable ASCII without a
+   * space (it travels in a header, where nothing else is safe), under 512 characters.
+   */
+  private fun isPlausibleToken(token: String): Boolean {
+    return token.length in 5..512 && token.startsWith("tdv_") && token.all { character ->
+      character in '!'..'~'
+    }
   }
 
   /** The word as a JSON string literal: quotes, backslashes and control characters escaped. */

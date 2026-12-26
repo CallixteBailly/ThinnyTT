@@ -66,8 +66,6 @@ class GlanceWidget : GlanceAppWidget() {
     SizeMode.Responsive(setOf(DpSize(180.dp, 40.dp), DpSize(180.dp, 80.dp)))
 
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    // Kept for the requests of the application: see [update].
-    lastDrawingStartedAt = SystemClock.elapsedRealtime()
     val state = PocketState.of(context)
     val data = state.widgetGlance()
     provideContent {
@@ -75,13 +73,16 @@ class GlanceWidget : GlanceAppWidget() {
         WidgetSurface(context, data)
       }
     }
+    // Kept for the requests of the application: see [update]. Written once the drawing is
+    // over, since the worker of the library lingers from that moment.
+    lastDrawingEndedAt = SystemClock.elapsedRealtime()
   }
 
   companion object {
 
-    /** When the last drawing began, on the clock of the device; zero before the first. */
+    /** When the last drawing ended, on the clock of the device; zero before the first. */
     @Volatile
-    private var lastDrawingStartedAt = 0L
+    private var lastDrawingEndedAt = 0L
 
     /** How many times a request is asked again when no drawing follows it. */
     private const val ASKS = 3
@@ -94,7 +95,7 @@ class GlanceWidget : GlanceAppWidget() {
      * How long to wait before asking again: never less than [RETRY_WAIT_MILLIS], and until
      * a minute after the drawing before, when this process saw one. The library drops a
      * request while a worker of this widget is still alive, and one stays alive for some
-     * time after any drawing, the launcher's as well as this one's: 15 to 46 seconds were
+     * time after any drawing, the launcher's as well as this one's: 15 to 48 seconds were
      * measured on an emulator (Glance 1.2.0).
      */
     private const val RETRY_WAIT_MILLIS = 30_000L
@@ -120,18 +121,18 @@ class GlanceWidget : GlanceAppWidget() {
         }
         // No drawing began: the library dropped the request. The next one is asked once
         // the worker of the drawing before, if this process saw one, had the time to end.
-        val sinceDrawing = SystemClock.elapsedRealtime() - lastDrawingStartedAt
+        val sinceDrawing = SystemClock.elapsedRealtime() - lastDrawingEndedAt
         delay(maxOf(RETRY_WAIT_MILLIS, WORKER_LINGER_MILLIS - sinceDrawing))
       }
     }
 
-    /** Waits for a drawing that began after [askedAt]; false when none began in time. */
+    /** Waits for a drawing that ended after [askedAt]; false when none ended in time. */
     private suspend fun awaitDrawing(askedAt: Long): Boolean {
       val until = askedAt + ASK_WAIT_MILLIS
-      while (lastDrawingStartedAt <= askedAt && SystemClock.elapsedRealtime() < until) {
+      while (lastDrawingEndedAt <= askedAt && SystemClock.elapsedRealtime() < until) {
         delay(POLL_MILLIS)
       }
-      return lastDrawingStartedAt > askedAt
+      return lastDrawingEndedAt > askedAt
     }
   }
 }

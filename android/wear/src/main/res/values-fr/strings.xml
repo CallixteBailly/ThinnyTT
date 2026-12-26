@@ -20,6 +20,8 @@
 
   <string name="error_no_network">Aucun réseau sur cette montre</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
+  <string name="error_untrusted_certificate">Cette montre ne reconnaît pas le certificat du démon.</string>
+  <string name="pairing_error_unexpected">L\'appairage a échoué. Vérifiez l\'adresse et le code, puis réessayez.</string>
   <string name="error_unreadable">La réponse du démon est illisible</string>
   <string name="error_bad_address">L\'adresse doit être en https, ou en http sur cette machine seulement</string>
   <string name="pairing_error_bad_code">Le code fait six chiffres</string>

@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.wear
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -67,6 +69,9 @@ class WearState private constructor(private val appContext: Context) {
     @Volatile
     private var instance: WearState? = null
 
+    /** How long the tile and the complication give the last glance again instead of reading. */
+    private const val SURFACE_CACHE_MILLIS = 60_000L
+
     /** The one state of the process, built on the application context. */
     fun of(context: Context): WearState {
       instance?.let { shared -> return shared }
@@ -89,6 +94,13 @@ class WearState private constructor(private val appContext: Context) {
     if (store == null) appContext.getString(R.string.error_store_unavailable) else null
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  /** The read in flight: a second ask while one runs gives no second read. */
+  private var refreshJob: Job? = null
+
+  /** The last glance read and when it came, given again to the tile and the complication. */
+  @Volatile
+  private var lastContent: Pair<Glance, Long>? = null
 
   var screen: Screen by mutableStateOf(Screen.Loading)
     private set
@@ -113,9 +125,10 @@ class WearState private constructor(private val appContext: Context) {
         val base = deviceStore.readActiveBase()
         !base.isNullOrEmpty() && !deviceStore.read(base).isNullOrEmpty()
       }.getOrDefault(false)
+      // The first read is left to the screen of the glance, when it is drawn: a start of the
+      // process by a tile or a complication reads nothing from here.
       if (paired) {
         screen = Screen.Glance
-        refresh()
       } else {
         screen = Screen.Pairing
       }
@@ -146,6 +159,12 @@ class WearState private constructor(private val appContext: Context) {
         requestTileUpdate()
       } catch (error: PairingError) {
         pairingError = messageOf(error)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        // A failure nobody named (a store that throws, a request the watch refuses): said
+        // in words, never a crash of the application.
+        pairingError = appContext.getString(R.string.pairing_error_unexpected)
       } finally {
         busy = false
       }
@@ -154,7 +173,10 @@ class WearState private constructor(private val appContext: Context) {
 
   /** Reads the glance again. A refusal forgets the token and returns to the pairing. */
   fun refresh() {
-    scope.launch {
+    if (refreshJob?.isActive == true) {
+      return
+    }
+    refreshJob = scope.launch {
       val deviceStore = store
       if (deviceStore == null) {
         screen = Screen.Pairing
@@ -168,7 +190,9 @@ class WearState private constructor(private val appContext: Context) {
           screen = Screen.Pairing
         } else {
           glanceError = null
-          glance = GlanceClient(base, deviceStore).glance()
+          val read = GlanceClient(base, deviceStore).glance()
+          glance = read
+          lastContent = read to SystemClock.elapsedRealtime()
           changed = true
         }
       } catch (error: GlanceError.Refused) {
@@ -189,6 +213,8 @@ class WearState private constructor(private val appContext: Context) {
       } finally {
         busy = false
       }
+      // The read is over: an ask that comes from now on reads.
+      refreshJob = null
       // The tile draws what this read changed.
       if (changed) {
         requestTileUpdate()
@@ -198,23 +224,32 @@ class WearState private constructor(private val appContext: Context) {
 
   /** Reads again when the activity comes back: a paired watch shows the state of now. */
   fun onResume() {
-    if (screen == Screen.Glance && !busy) {
+    if (screen == Screen.Glance) {
       refresh()
     }
   }
 
   /**
-   * One read of the glance for the tile and the complication. A refusal erases the token:
-   * the surfaces then read [GlanceRead.NotPaired] and ask for a pairing in words.
+   * One read of the glance for the tile and the complication. A glance read less than a
+   * minute ago is given again: the application asks the tile right after its own read, and
+   * each read is a request. A refusal erases the token: the surfaces then read
+   * [GlanceRead.NotPaired] and ask for a pairing in words.
    */
   suspend fun readForSurfaces(): GlanceRead {
+    lastContent?.let { (recent, at) ->
+      if (SystemClock.elapsedRealtime() - at < SURFACE_CACHE_MILLIS) {
+        return GlanceRead.Content(recent)
+      }
+    }
     val deviceStore = store ?: return GlanceRead.NotPaired
     return try {
       val base = deviceStore.readActiveBase()
       if (base.isNullOrEmpty() || deviceStore.read(base).isNullOrEmpty()) {
         GlanceRead.NotPaired
       } else {
-        GlanceRead.Content(GlanceClient(base, deviceStore).glance())
+        val read = GlanceClient(base, deviceStore).glance()
+        lastContent = read to SystemClock.elapsedRealtime()
+        GlanceRead.Content(read)
       }
     } catch (error: GlanceError.Refused) {
       guarded { forget(deviceStore) }
@@ -230,18 +265,23 @@ class WearState private constructor(private val appContext: Context) {
 
   /**
    * Keeps the answer of the pairing: the sealed token, the address at work, the name. A
-   * write that fails forgets what the ones before may have kept, and the pairing reads as
-   * not done (the contract of the store).
+   * write that fails leaves nothing of this attempt, and the pairing reads as not done (the
+   * contract of the store); the pairing before, if there was one, is left as it was.
    */
   private suspend fun keep(result: PairingResult, base: String, deviceStore: DeviceTokenStore): Boolean {
+    val previous = guarded { deviceStore.readActiveBase() }.getOrNull()
     val kept = guarded {
       deviceStore.write(result.deviceToken, base)
       deviceStore.writeActiveBase(base)
       result.deviceName?.let { deviceName -> deviceStore.writeName(base, deviceName) }
     }
     if (kept.isFailure) {
-      guarded { forget(deviceStore) }
+      guarded { deviceStore.erase(base) }
       return false
+    }
+    // One daemon at a time on a watch: the token of the address paired before is forgotten.
+    if (previous != null && previous != base) {
+      guarded { deviceStore.erase(previous) }
     }
     return true
   }
@@ -251,6 +291,7 @@ class WearState private constructor(private val appContext: Context) {
     deviceStore.readActiveBase()?.let { base -> deviceStore.erase(base) }
     deviceStore.eraseActiveBase()
     glance = null
+    lastContent = null
   }
 
   /**
@@ -274,6 +315,7 @@ class WearState private constructor(private val appContext: Context) {
       PairingError.TooManyAttempts -> appContext.getString(R.string.pairing_error_too_many)
       is PairingError.Rejected -> appContext.getString(R.string.pairing_error_rejected, error.status)
       PairingError.NoNetwork -> appContext.getString(R.string.error_no_network)
+      PairingError.UntrustedCertificate -> appContext.getString(R.string.error_untrusted_certificate)
       PairingError.Unreachable -> appContext.getString(R.string.error_unreachable)
       PairingError.Cancelled -> appContext.getString(R.string.error_unreachable)
       PairingError.Unreadable -> appContext.getString(R.string.error_unreadable)
@@ -283,6 +325,7 @@ class WearState private constructor(private val appContext: Context) {
   private fun messageOf(error: GlanceError): String {
     return when (error) {
       GlanceError.NoNetwork -> appContext.getString(R.string.error_no_network)
+      GlanceError.UntrustedCertificate -> appContext.getString(R.string.error_untrusted_certificate)
       GlanceError.BadAddress -> appContext.getString(R.string.error_bad_address)
       GlanceError.Unreachable -> appContext.getString(R.string.error_unreachable)
       GlanceError.Cancelled -> appContext.getString(R.string.error_unreachable)

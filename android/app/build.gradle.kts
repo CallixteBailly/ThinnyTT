@@ -14,6 +14,9 @@ android {
   defaultConfig {
     applicationId = "com.thinnytt.pocket.app"
     minSdk = 26
+    // The level the emulator ran. From 35 on, Android enforces edge to edge and these
+    // screens do not pad the insets of the window yet.
+    targetSdk = 34
   }
 
   buildFeatures {
@@ -23,6 +26,7 @@ android {
 
 dependencies {
   implementation(project(":core"))
+  implementation(libs.kotlinx.coroutines.core)
 
   implementation(platform(libs.compose.bom))
   implementation(libs.compose.material3)
