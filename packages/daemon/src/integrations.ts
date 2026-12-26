@@ -375,8 +375,16 @@ export class DaemonIntegrationTools implements IntegrationTools {
       this.ready.set(`account_${toolkit}`, active?.id ?? "");
     }
     this.ready.set("vault", this.services.vault ? "1" : "");
-    // A helper that stands is a service configured, ready or not: its handshake is asked at the
-    // first call, never eighteen processes at the opening of a page. Nothing is started here.
+    this.refreshCraft();
+  }
+
+  /**
+   * Reads again what stands for ArtCraft alone. A helper that stands is a service configured,
+   * ready or not: its handshake is asked at the first call, never eighteen processes at the
+   * opening of a page. Nothing is started here. Called after an install, a removal, a handshake
+   * or a patch of its settings: the assistant is lent its tools from then on, or no longer.
+   */
+  refreshCraft(): void {
     let craft: CraftStatus | null = null;
     try {
       craft = this.services.artcraft?.status() ?? null;

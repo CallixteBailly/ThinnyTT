@@ -72,6 +72,8 @@ export interface CraftHost {
   pathEnv: string;
   /** The folders where the bundles of the apps stand. */
   applicationDirs: readonly string[];
+  /** The folders of tools where a helper may stand; the four of the Mac when not given. */
+  toolDirs?: readonly string[];
   exists(path: string): boolean;
   isFile(path: string): boolean;
   canRun(path: string): boolean;
@@ -167,6 +169,15 @@ export function craftResultsDir(home: string): string {
 const TOOL_DIRS = ["~/Tools", "~/.local/bin", "/usr/local/bin", "/opt/homebrew/bin"];
 
 /**
+ * A home that has nothing of this Mac: no folder of applications, no folder of tools, no PATH.
+ * An isolated daemon (a test, a copy of a base) looks there, so that it never finds an app or a
+ * helper the owner installed, and never lends a tool for one.
+ */
+export function emptyCraftHost(home: string): CraftHost {
+  return { ...DEFAULT_CRAFT_HOST, home, applicationDirs: [], toolDirs: [], pathEnv: "" };
+}
+
+/**
  * Where the helper of an app stands, in this order: the path the owner gave, the folder
  * ThinnyTT installed, the bundle of the app, the folders of tools, then the PATH. A folder
  * or a file that cannot be run is skipped.
@@ -194,7 +205,7 @@ export function findCraftHelper(
     const found = standing(join(craftExpandHome(base, host.home), craftAppBundle(app.id), "Contents", "MacOS", helper), "bundle");
     if (found) return found;
   }
-  for (const dir of TOOL_DIRS) {
+  for (const dir of host.toolDirs ?? TOOL_DIRS) {
     const found = standing(join(craftExpandHome(dir, host.home), helper), "tools");
     if (found) return found;
   }
@@ -239,9 +250,11 @@ export class CraftRootError extends Error {
 }
 
 /**
- * The folder of a call. A folder named must be one of the folders of the settings, one of the
- * folders of the projects, or a folder inside one; with exactly one folder known and none named,
- * it is taken; before any folder is known, the daemon lends its own.
+ * The folder of a call. A folder named must be the folder of the daemon, one of the folders of
+ * the settings, one of the folders of the projects, or a folder inside one; with exactly one
+ * folder known and none named, it is taken; otherwise, when none is named, the daemon lends its
+ * own. The folder of the daemon is always taken: a call accepted by the owner is replayed with
+ * the folder its card shows.
  */
 export function craftRootFor(
   named: string | undefined,
@@ -262,7 +275,7 @@ export function craftRootFor(
     throw new CraftRootError("root_unknown", "The folder must be absolute or start with ~.");
   }
   const realCandidate = real(candidate);
-  if (!allowed.some((folder) => craftPathInside(real(folder), realCandidate))) {
+  if (![base, ...allowed].some((folder) => craftPathInside(real(folder), realCandidate))) {
     throw new CraftRootError(
       "root_outside",
       `The folder "${wanted}" is outside the folders ArtCraft may touch here: name a folder of the settings, a folder of a project, or a folder inside one.`,
@@ -336,13 +349,29 @@ export interface CraftServiceOptions {
   projectPaths: () => string[];
   host?: CraftHost;
   /** Installs and removes the helper of an app: none in a test that does not install. */
-  installer?: CraftInstaller;
+  installer?: CraftHelperInstaller;
+  /** Opens the app itself, as the settings ask. `open` of the system when not given. */
+  openBundle?: (bundle: string) => Promise<void>;
+  /** Called once an install ended, done or failed: a helper may stand now. */
+  settled?: () => void;
   /** Starts a helper as a server of MCP: the client of the daemon, or a fake in a test. */
   start?: (spec: McpServerSpec) => Promise<StdioMcpClient>;
   now?: () => number;
 }
 
 type Starter = NonNullable<CraftServiceOptions["start"]>;
+
+/** What the service asks of the installer: the two acts of a click of the owner. */
+export type CraftHelperInstaller = Pick<CraftInstaller, "install" | "remove">;
+
+/** Opens a bundle as the Finder does. `open` says nothing when it works; its code and its line say when it does not. */
+async function openWithSystem(path: string): Promise<void> {
+  const opened = Bun.spawn(["open", path], { stdout: "ignore", stderr: "pipe" });
+  const [code, stderr] = await Promise.all([opened.exited, new Response(opened.stderr).text()]);
+  if (code === 0) return;
+  const line = stderr.trim().split("\n")[0]?.trim();
+  throw new Error(`open answered ${code}${line ? `: ${line}` : "."}`);
+}
 
 interface CraftServer {
   app: CraftApp;
@@ -579,7 +608,7 @@ export class CraftService {
     return row;
   }
 
-  private async runInstall(app: CraftApp, installer: CraftInstaller): Promise<void> {
+  private async runInstall(app: CraftApp, installer: CraftHelperInstaller): Promise<void> {
     try {
       // The helper that stood is ended before its folder goes.
       await this.pool.endApp(app.id);
@@ -597,6 +626,9 @@ export class CraftService {
         code: typeof code === "string" ? (code as CraftInstallCode) : "download_failed",
         error: reason(err),
       });
+    } finally {
+      // A helper may stand now, or have gone: what the assistant is lent is read again.
+      this.options.settled?.();
     }
   }
 
@@ -704,6 +736,26 @@ export class CraftService {
       this.probes.set(id, { helper: helper.path, probe: { ok: false, error: reason(err), checkedAt: this.now() } });
     }
     return this.rowOf(id);
+  }
+
+  /**
+   * Opens the app itself, as its page of the settings asks: the bundle the owner installed, and
+   * nothing else. A folder named like a bundle is an app when it holds its manifest. Never by a
+   * helper, never a document: the click of the owner alone does this.
+   */
+  async openApp(id: string): Promise<{ opened: boolean; bundle: string | null; error: string | null } | null> {
+    const app = craftApp(id);
+    if (!app) return null;
+    const bundle = findCraftBundle(app, this.host);
+    if (!bundle || !this.host.exists(join(bundle, "Contents", "Info.plist"))) {
+      return { opened: false, bundle: null, error: null };
+    }
+    try {
+      await (this.options.openBundle ?? openWithSystem)(bundle);
+      return { opened: true, bundle, error: null };
+    } catch (err) {
+      return { opened: false, bundle, error: reason(err) };
+    }
   }
 
   /** The tools of an app on a folder: asked once, then kept ten minutes. */

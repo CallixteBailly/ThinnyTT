@@ -205,6 +205,18 @@ describe("the folder of a call", () => {
     expect(() => craftRootFor("/etc", [], [], base, host)).toThrow(/outside/);
     expect(() => craftRootFor("relative", ["/Users/owner"], [], base, host)).toThrow(/absolute/);
   });
+
+  test("always takes the folder of the daemon, named or not: the card of a call keeps it", () => {
+    const { home, host } = makeHome();
+    const base = craftDefaultRoot(home);
+    // No folder is known: the one the daemon lends is taken again when the call is replayed with it.
+    expect(craftRootFor(base, [], [], base, host)).toBe(base);
+    expect(craftRootFor(join(base, "sub"), [], [], base, host)).toBe(join(base, "sub"));
+    // Folders are known: the folder of the daemon stays beside them.
+    expect(craftRootFor(base, ["/Users/owner/Images"], [], base, host)).toBe(base);
+    // A folder that only starts like it is another folder.
+    expect(() => craftRootFor(`${base}-other`, [], [], base, host)).toThrow(/outside/);
+  });
 });
 
 describe("the helpers the daemon keeps for the chat", () => {
