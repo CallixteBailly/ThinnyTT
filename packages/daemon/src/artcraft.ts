@@ -8,7 +8,8 @@
  * folder is refused before anything is sent. The apps that carry flags of folders refuse by
  * themselves what ThinnyTT did not see.
  */
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,6 +18,7 @@ import {
   craftAbsoluteArgs,
   craftApp,
   craftAppBundle,
+  craftCarriesPath,
   craftExpandHome,
   craftHelperName,
   craftMcpArgs,
@@ -25,17 +27,20 @@ import {
   craftPathInside,
   craftPathsOutsideRoot,
   craftRealPath,
+  craftSchemaTakesPath,
   type CraftApp,
   type CraftAppStatus,
   type CraftHelperSource,
   type CraftInstallCode,
   type CraftInstallProgress,
+  type CraftOperation,
   type CraftStatus,
   type ThinnySettings,
 } from "@thinnytt/shared";
 import type { McpServerSpec } from "./adapters/types";
 import type { CraftInstaller } from "./artcraft-installer";
-import { type McpCallOutcome, type McpToolDefinition, StdioMcpClient } from "./thinny-agent/mcp-client";
+import { craftToolOperation } from "./policy-guard";
+import { type McpCallOutcome, type McpImagePart, type McpToolDefinition, StdioMcpClient } from "./thinny-agent/mcp-client";
 
 /** A helper of the chat is kept this long after its last call. */
 export const CRAFT_SERVER_IDLE_MS = 5 * 60_000;
@@ -51,6 +56,12 @@ export const CRAFT_START_PAUSE_MS = 30_000;
 export const CRAFT_LISTING_TTL_MS = 10 * 60_000;
 /** A helper that lists more tools than this does not ride with a session of the built-in agent. */
 export const CRAFT_SESSION_TOOL_MAX = 80;
+/** The images of one answer that are kept on the disk; the others are counted and left. */
+export const CRAFT_RESULT_IMAGES_MAX = 4;
+/** An image above this, once decoded, is not kept. */
+export const CRAFT_IMAGE_MAX_BYTES = 32 * 1024 * 1024;
+/** The images kept go after this: the chat reads them when they come, not weeks later. */
+export const CRAFT_RESULTS_KEEP_MS = 3 * 24 * 60 * 60_000;
 
 const SWEEP_INTERVAL_MS = 30_000;
 
@@ -69,6 +80,11 @@ export interface CraftHost {
   /** The path as it stands on the disk, its links followed; the path itself when it stands nowhere. */
   realpath(path: string): string;
   makeDir(path: string): Promise<void>;
+  /** Writes a file of the daemon under its own folder of ArtCraft. */
+  writeFile(path: string, data: Uint8Array): Promise<void>;
+  /** When a file was last written, in milliseconds; null when it stands nowhere. */
+  fileTime(path: string): number | null;
+  remove(path: string): void;
 }
 
 export const DEFAULT_CRAFT_HOST: CraftHost = {
@@ -109,6 +125,23 @@ export const DEFAULT_CRAFT_HOST: CraftHost = {
   makeDir: async (path) => {
     mkdirSync(path, { recursive: true });
   },
+  writeFile: async (path, data) => {
+    await writeFile(path, data);
+  },
+  fileTime: (path) => {
+    try {
+      return statSync(path).mtimeMs;
+    } catch {
+      return null;
+    }
+  },
+  remove: (path) => {
+    try {
+      rmSync(path);
+    } catch {
+      // The file was already gone.
+    }
+  },
 };
 
 /** The folder of ArtCraft under the home of the daemon. */
@@ -124,6 +157,11 @@ export function craftAppsDir(home: string): string {
 /** The folder of the daemon itself, lent to a call before the owner chose any. */
 export function craftDefaultRoot(home: string): string {
   return join(craftInstallRoot(home), "files");
+}
+
+/** Where the images a tool answered are kept. */
+export function craftResultsDir(home: string): string {
+  return join(craftInstallRoot(home), "results");
 }
 
 const TOOL_DIRS = ["~/Tools", "~/.local/bin", "/usr/local/bin", "/opt/homebrew/bin"];
@@ -246,7 +284,15 @@ export type CraftCallCode =
   | "tool_failed";
 
 export type CraftCallResult =
-  | { ok: true; outcome: McpCallOutcome; root: string }
+  | {
+      ok: true;
+      outcome: McpCallOutcome;
+      root: string;
+      /** The images the tool answered, written under the folder of results. */
+      images: string[];
+      /** The images answered and not kept: past four, or no image data. */
+      imagesDropped: number;
+    }
   | { ok: false; code: CraftCallCode; error: string };
 
 export class CraftServiceError extends Error {
@@ -257,6 +303,24 @@ export class CraftServiceError extends Error {
     super(message);
     this.name = "CraftServiceError";
   }
+}
+
+/** The extension of a raster image under its own name. Anything else is kept as bare bytes: nothing opens it as a page. */
+function imageExtension(mimeType: string): string {
+  const type = mimeType.split(";")[0]!.trim().toLowerCase();
+  if (type === "image/png") return "png";
+  if (type === "image/jpeg") return "jpg";
+  if (type === "image/webp") return "webp";
+  if (type === "image/gif") return "gif";
+  return "bin";
+}
+
+/** The bytes of an image the helper answered in base64; null when it is no image data, or too large. */
+function decodeImage(data: string): Buffer | null {
+  const compact = data.replace(/\s+/g, "");
+  if (compact.length === 0 || compact.length > Math.ceil((CRAFT_IMAGE_MAX_BYTES / 3) * 4)) return null;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact) || compact.length % 4 !== 0) return null;
+  return Buffer.from(compact, "base64");
 }
 
 /** What a helper listed, kept ten minutes. */
@@ -461,6 +525,8 @@ export class CraftService {
   private readonly probes = new Map<string, { helper: string; probe: CraftProbe }>();
   private readonly installs = new Map<string, CraftInstallProgress>();
   private readonly timer: ReturnType<typeof setInterval> | null;
+  /** What tells two images of the same clock apart in their name. */
+  private sequence = 0;
 
   constructor(private readonly options: CraftServiceOptions) {
     this.host = options.host ?? DEFAULT_CRAFT_HOST;
@@ -684,11 +750,77 @@ export class CraftService {
       const server = await this.pool.acquire(app, helper, folder);
       const outcome = await this.pool.call(server, input.tool, sent);
       if (outcome.isError) return { ok: false, code: "tool_failed", error: outcome.text.trim() || "The tool answered an error." };
-      return { ok: true, outcome, root: folder };
+      const kept = await this.keepImages(outcome.images);
+      return { ok: true, outcome, root: folder, ...kept };
     } catch (err) {
       return err instanceof CraftServiceError
         ? { ok: false, code: err.code, error: err.message }
         : { ok: false, code: "server_failed", error: reason(err) };
+    }
+  }
+
+  /**
+   * What the helper of an app says one of its tools does: it reads, it writes, or it destroys.
+   * Its annotation first, then its name, cut by a path in the schema of the tool or in the
+   * arguments of the call. Null when nothing says: the supervisor then takes the call for one
+   * that modifies.
+   */
+  async operation(appId: string, tool: string, args?: unknown): Promise<CraftOperation | null> {
+    if (!craftApp(appId) || typeof tool !== "string" || tool.length === 0) return null;
+    try {
+      const listing = await this.listing(appId);
+      const definition = listing.tools.find((entry) => entry.name === tool);
+      if (!definition) return null;
+      return craftToolOperation(
+        definition.name,
+        definition.annotations,
+        craftSchemaTakesPath(definition.inputSchema) || craftCarriesPath(args),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The folder a call will run in, as the service takes it before anything is sent. Null when
+   * the folder named can be taken for none: outside those allowed, or nowhere on the disk.
+   */
+  rootFor(named: unknown): string | null {
+    try {
+      return this.folderOf(typeof named === "string" ? named : undefined);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Writes the images a tool answered under the folder of results, four at most. */
+  private async keepImages(images: McpImagePart[] | undefined): Promise<{ images: string[]; imagesDropped: number }> {
+    const kept: string[] = [];
+    let dropped = 0;
+    const dir = craftResultsDir(this.host.home);
+    for (const image of images ?? []) {
+      const bytes = decodeImage(image.data);
+      if (!bytes || kept.length >= CRAFT_RESULT_IMAGES_MAX) {
+        dropped += 1;
+        continue;
+      }
+      await this.host.makeDir(dir);
+      this.sequence += 1;
+      const path = join(dir, `${this.now().toString(36)}-${this.sequence}.${imageExtension(image.mimeType)}`);
+      await this.host.writeFile(path, new Uint8Array(bytes));
+      kept.push(path);
+    }
+    if (kept.length > 0) this.pruneResults(dir);
+    return { images: kept, imagesDropped: dropped };
+  }
+
+  /** Removes the images kept more than three days ago. Best effort: a file that stays is no harm. */
+  private pruneResults(dir: string): void {
+    const limit = this.now() - CRAFT_RESULTS_KEEP_MS;
+    for (const entry of this.host.readDir(dir)) {
+      const path = join(dir, entry);
+      const time = this.host.fileTime(path);
+      if (time !== null && time < limit) this.host.remove(path);
     }
   }
 

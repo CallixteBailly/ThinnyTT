@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_SETTINGS, craftApp, craftMcpArgs, type CraftApp, type CraftInstallProgress, type ThinnySettings } from "@thinnytt/shared";
@@ -91,6 +91,8 @@ function makeRig(
   settingsPatch: Partial<ThinnySettings> = {},
   startFailsFor: string[] = [],
   installer?: CraftInstaller,
+  tools: McpToolDefinition[] = TOOLS,
+  answer?: (name: string, args: Record<string, unknown>) => McpCallOutcome,
 ): Rig {
   const log: string[] = [];
   const starts: McpServerSpec[] = [];
@@ -110,7 +112,7 @@ function makeRig(
       }
       starts.push(spec);
       log.push(`start ${spec.name}`);
-      const client = new FakeClient(log, TOOLS);
+      const client = new FakeClient(log, tools, answer);
       clients.push(client);
       return client as unknown as StdioMcpClient;
     },
@@ -351,6 +353,99 @@ describe("the helpers the daemon keeps for the chat", () => {
     const dead = await service2.call({ app: "photocraft", tool: "save", arguments: {} });
     expect(dead).toMatchObject({ ok: false, code: "server_failed" });
     await service2.stop();
+  });
+
+  test("says of a tool what the helper says of it, and of an unannotated one what its name and arguments say", async () => {
+    const { home, host } = makeHome();
+    writeHelper(join(home, "Tools", "photocraft-cli"));
+    const schema = (properties: Record<string, unknown>) => ({ type: "object", properties });
+    const rig = makeRig(home, host, {}, [], undefined, [
+      { name: "doc_inspect", description: "", inputSchema: schema({}), annotations: { readOnlyHint: true, destructiveHint: false } },
+      { name: "page_delete", description: "", inputSchema: schema({}), annotations: { readOnlyHint: false, destructiveHint: true } },
+      { name: "render", description: "", inputSchema: schema({ path: { type: "string" } }) },
+      { name: "export_preview", description: "", inputSchema: schema({}), annotations: { readOnlyHint: true } },
+      { name: "list_commands", description: "", inputSchema: schema({}) },
+    ]);
+    expect(await rig.service.operation("photocraft", "doc_inspect")).toBe("read");
+    expect(await rig.service.operation("photocraft", "page_delete")).toBe("destructive");
+    // The helper publishes nothing: the name decides, and a path in the schema of the tool or in
+    // the call says a file will be written.
+    expect(await rig.service.operation("photocraft", "render")).toBe("write");
+    expect(await rig.service.operation("photocraft", "list_commands")).toBe("read");
+    expect(await rig.service.operation("photocraft", "export_preview")).toBe("read");
+    expect(await rig.service.operation("photocraft", "export_preview", { out: "preview.png" })).toBe("write");
+    expect(await rig.service.operation("photocraft", "list_commands", { path: "x" })).toBe("read");
+    // A tool the helper does not list, an app unknown, an app without a helper: nothing is said.
+    expect(await rig.service.operation("photocraft", "nope")).toBeNull();
+    expect(await rig.service.operation("photoshop", "doc_inspect")).toBeNull();
+    expect(await rig.service.operation("vectorcraft", "doc_inspect")).toBeNull();
+    expect(rig.starts).toHaveLength(1);
+    await rig.service.stop();
+  });
+
+  test("says before a call what folder it will run in, or nothing when none can be taken", () => {
+    const { home, host } = makeHome();
+    const rig = makeRig(home, host);
+    expect(rig.service.rootFor(undefined)).toBe(craftDefaultRoot(home));
+    mkdirSync(join(home, "Images"), { recursive: true });
+    mkdirSync(join(home, "Images", "2026"), { recursive: true });
+    rig.settings.artcraftRoots = [join(home, "Images")];
+    expect(rig.service.rootFor(undefined)).toBe(join(home, "Images"));
+    expect(rig.service.rootFor("~/Images/2026")).toBe(join(home, "Images", "2026"));
+    expect(rig.service.rootFor("/etc")).toBeNull();
+    expect(rig.service.rootFor(join(home, "Images", "gone"))).toBeNull();
+    expect(rig.service.rootFor("relative")).toBeNull();
+  });
+
+  test("keeps the images a tool answered under results, four at most, and says how many were dropped", async () => {
+    const { home, host } = makeHome();
+    writeHelper(join(home, "Tools", "photocraft-cli"));
+    const png = Buffer.from("png-bytes").toString("base64");
+    const rig = makeRig(
+      home,
+      host,
+      {},
+      [],
+      undefined,
+      TOOLS,
+      () => ({
+        text: "Rendered.",
+        isError: false,
+        images: [
+          { mimeType: "image/png", data: png },
+          { mimeType: "image/png", data: png },
+          { mimeType: "image/jpeg", data: png },
+          // Not a raster image: kept under a name nothing opens as a page.
+          { mimeType: "image/svg+xml", data: png },
+          { mimeType: "image/png", data: png },
+          // A sixth which is no image data, and a fifth the cap leaves out.
+          { mimeType: "image/png", data: "not base64!" },
+        ],
+      }),
+    );
+    const result = await rig.service.call({ app: "photocraft", tool: "save", arguments: {} });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.imagesDropped).toBe(2);
+    expect(result.images).toHaveLength(4);
+    const results = join(home, ".thinnytt", "artcraft", "results");
+    for (const [index, path] of result.images.entries()) {
+      expect(path.startsWith(`${results}/`)).toBe(true);
+      expect(path.endsWith(index === 2 ? ".jpg" : index === 3 ? ".bin" : ".png")).toBe(true);
+      expect(readFileSync(path).toString()).toBe("png-bytes");
+    }
+    expect(new Set(result.images).size).toBe(4);
+
+    // The images of three days ago go when others are written.
+    rig.advance(10 * 86_400_000);
+    const old = join(results, "old.png");
+    writeFileSync(old, "old");
+    const past = new Date(1_000_000 + 10 * 86_400_000 - 4 * 86_400_000);
+    utimesSync(old, past, past);
+    const again = await rig.service.call({ app: "photocraft", tool: "save", arguments: {} });
+    if (!again.ok) throw new Error(again.error);
+    expect(again.images).toHaveLength(4);
+    expect(existsSync(old)).toBe(false);
+    await rig.service.stop();
   });
 });
 

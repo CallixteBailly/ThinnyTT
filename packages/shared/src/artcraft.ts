@@ -510,6 +510,31 @@ export function craftAbsoluteArgs<T>(args: T, root: string, home: string): T {
   return walkPathValues(args, (value) => craftResolvePath(base, value, home)) as T;
 }
 
+/**
+ * True when the schema of a tool declares an argument whose name surely carries a path: a tool
+ * that takes one may write a file there, whatever its name reads like. A name that also names a
+ * choice (`output: "png"`) says nothing here: the call itself is read, by `craftCarriesPath`.
+ */
+export function craftSchemaTakesPath(inputSchema: unknown): boolean {
+  if (!inputSchema || typeof inputSchema !== "object" || Array.isArray(inputSchema)) return false;
+  const properties = (inputSchema as Record<string, unknown>).properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return false;
+  return Object.keys(properties).some((name) => {
+    const key = pathKeyOf(name);
+    return key !== null && !CRAFT_PATH_WEAK_KEYS.has(key);
+  });
+}
+
+/** True when an argument of a call carries a value that reads as a path, at any depth. */
+export function craftCarriesPath(args: unknown): boolean {
+  let carried = false;
+  walkPathValues(args, (value) => {
+    carried = true;
+    return value;
+  });
+  return carried;
+}
+
 export const CRAFT_ROOTS_MAX = 12;
 export const CRAFT_FOR_AGENTS_MAX = 5;
 

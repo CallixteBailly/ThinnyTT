@@ -16,6 +16,8 @@ import {
   craftAppBundle,
   craftAbsoluteArgs,
   craftBundleId,
+  craftCarriesPath,
+  craftSchemaTakesPath,
   craftHelperName,
   craftMcpArgs,
   craftMcpArgsFor,
@@ -224,6 +226,28 @@ describe("the paths of a call made absolute before they leave", () => {
     const args = { path: "a.png" };
     craftAbsoluteArgs(args, ROOT, HOME);
     expect(args).toEqual({ path: "a.png" });
+  });
+});
+
+describe("a tool that may write a file", () => {
+  test("is one whose schema declares an argument whose name carries a path", () => {
+    expect(craftSchemaTakesPath({ type: "object", properties: { path: { type: "string" } } })).toBe(true);
+    expect(craftSchemaTakesPath({ type: "object", properties: { window: { type: "number" }, out_file: { type: "string" } } })).toBe(true);
+    // A name that also names a choice says nothing on its own, and a path nested deeper is not seen.
+    expect(craftSchemaTakesPath({ type: "object", properties: { output: { type: "string" }, image: { type: "string" } } })).toBe(false);
+    expect(craftSchemaTakesPath({ type: "object", properties: { steps: { type: "array", items: { type: "object", properties: { path: {} } } } } })).toBe(false);
+    expect(craftSchemaTakesPath({ type: "object", properties: { width: { type: "number" } } })).toBe(false);
+    for (const empty of [undefined, null, "path", {}, { properties: [] }, { properties: "path" }]) expect(craftSchemaTakesPath(empty)).toBe(false);
+  });
+
+  test("is one whose call carries a value that reads as a path", () => {
+    expect(craftCarriesPath({ path: "a.png" })).toBe(true);
+    expect(craftCarriesPath({ nested: [{ out: "~/elsewhere" }] })).toBe(true);
+    // A choice is not a path until it reads as one.
+    expect(craftCarriesPath({ output: "png", source: "url" })).toBe(false);
+    expect(craftCarriesPath({ output: "out/main.png" })).toBe(true);
+    expect(craftCarriesPath({ path: 4, other: "a.png" })).toBe(false);
+    for (const empty of [undefined, null, "a.png", 4, []]) expect(craftCarriesPath(empty)).toBe(false);
   });
 });
 

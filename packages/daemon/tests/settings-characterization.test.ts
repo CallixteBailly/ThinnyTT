@@ -381,6 +381,18 @@ const CASES: Array<TestCase> = [
   { key: "openConnectorAdded", input: "no", expect: {} },
   { key: "openConnectorAdded", input: ["slack","slack","SLACK",5,("a".repeat(101))], expect: {"openConnectorAdded":["slack"]} },
   { key: "openConnectorAdded", input: ABSENT, expect: {} },
+  { key: "artcraftRoots", input: ["/a","/a","b"], expect: {"artcraftRoots":["/a"]} },
+  { key: "artcraftRoots", input: "no", expect: {} },
+  { key: "artcraftRoots", input: ABSENT, expect: {} },
+  { key: "artcraftCliPaths", input: {"photocraft":"/opt/photocraft-cli","x":"/bin/sh"}, expect: {"artcraftCliPaths":{"photocraft":"/opt/photocraft-cli"}} },
+  { key: "artcraftCliPaths", input: "no", expect: {} },
+  { key: "artcraftCliPaths", input: ABSENT, expect: {} },
+  { key: "artcraftForAgents", input: ["photocraft","nope","photocraft"], expect: {"artcraftForAgents":["photocraft"]} },
+  { key: "artcraftForAgents", input: "no", expect: {} },
+  { key: "artcraftForAgents", input: ABSENT, expect: {} },
+  { key: "artcraftMutatingAllowed", input: true, expect: {"artcraftMutatingAllowed":true} },
+  { key: "artcraftMutatingAllowed", input: "yes", expect: {} },
+  { key: "artcraftMutatingAllowed", input: ABSENT, expect: {} },
 ];
 
 /** Runs one case: a fresh base, the patch, the read, and the diff against the defaults. */
@@ -421,7 +433,7 @@ describe("the settings read and write as they answer today", () => {
 
   test("the table covers every key of ThinnySettings", () => {
     expect(byKey.size).toBe(Object.keys(DEFAULT_SETTINGS).length);
-    expect(CASES.length).toBe(355);
+    expect(CASES.length).toBe(367);
   });
 
   test("a base without a row reads the defaults", () => {
