@@ -1,0 +1,35 @@
+// The phone application: two screens in Compose Material 3 and the widget of the home
+// screen. The Compose compiler plugin of Kotlin is applied here; AGP 9 compiles the Kotlin
+// itself (built-in Kotlin), so no org.jetbrains.kotlin.android plugin appears.
+plugins {
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.compose)
+}
+
+android {
+  namespace = "com.thinnytt.pocket.app"
+
+  compileSdk = 37
+
+  defaultConfig {
+    applicationId = "com.thinnytt.pocket.app"
+    minSdk = 26
+    // The level the emulator ran. From 35 on, Android enforces edge to edge and these
+    // screens do not pad the insets of the window yet.
+    targetSdk = 34
+  }
+
+  buildFeatures {
+    compose = true
+  }
+}
+
+dependencies {
+  implementation(project(":core"))
+  implementation(libs.kotlinx.coroutines.core)
+
+  implementation(platform(libs.compose.bom))
+  implementation(libs.compose.material3)
+  implementation(libs.activity.compose)
+  implementation(libs.glance.appwidget)
+}

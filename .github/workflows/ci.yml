@@ -1,6 +1,7 @@
 # The continuous integration of ThinnyTT: the Linux build is proven on every
 # push and pull request on main, the macOS build only when its minutes are
-# justified (a manual run, or a change that touches the files of the Mac).
+# justified (a manual run, or a change that touches the files of the Mac), and
+# the Android project when a change touches its folder, or by hand.
 # The jobs run what the owner runs locally: bun run typecheck and bun run test
 # at the root, then the builders of the repository.
 name: ci
@@ -32,6 +33,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
+      android: ${{ steps.paths.outputs.android }}
     steps:
       - name: Check out the full history
         if: github.event_name != 'workflow_dispatch'
@@ -48,6 +50,7 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -72,6 +75,9 @@ jobs:
           fi
           if printf '%s\n' "$changed" | grep -Eq '^(macos/|tests/native-|scripts/build-app\.sh)'; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '^android/'; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
           fi
 
   linux:
@@ -139,3 +145,46 @@ jobs:
         run: bun run build:app
       - name: Run the tests end to end
         run: bun run test:e2e
+
+  # The Android project is built when its folder changes, or by hand. Its
+  # platform of level 37 is installed here under its minor level: the build
+  # never downloads a package of the SDK by itself (gradle.properties).
+  android:
+    needs: changes
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Install JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android command line tools
+        uses: android-actions/setup-android@v4
+      - name: Keep the cache of Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+      - name: Install the platform and the build tools the project builds against
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Test the core, lint and build the two applications
+        working-directory: android
+        run: ./gradlew :core:testDebugUnitTest :app:assembleDebug :wear:assembleDebug :app:lintDebug :wear:lintDebug
+      - name: Keep the two APKs as artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: thinnytt-android
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/wear/build/outputs/apk/debug/wear-debug.apk
+          if-no-files-found: error

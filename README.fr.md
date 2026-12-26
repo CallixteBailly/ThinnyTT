@@ -206,6 +206,23 @@ compilé pour iOS ni pour watchOS. Le projet Xcode est écrit par `xcodegen` dep
 propriétaire peut ajouter. Les étapes et l'état de ce qui est vérifié sont dans
 [`apple/README.md`](apple/README.md) (en anglais).
 
+Le dossier `android/` tient le même client pour Android : une petite application de
+téléphone qui s'appaire avec les mêmes six chiffres, un widget de l'écran d'accueil qui
+dessine le relevé, et une application autonome pour Wear OS avec une tuile et une
+complication. Le jeton est scellé sous une clé du magasin de clés d'Android. Trois modules
+Gradle, construits avec le seul JDK et les Command Line Tools : 48 tests unitaires, lint
+et deux APK de débogage, aussi construits par l'intégration continue. L'application de
+téléphone a été vérifiée sur un émulateur contre un démon de répétition ; aucune montre n'a
+tourné. L'état de ce qui est vérifié, la recette de l'émulateur et les limites du widget
+sont dans [`android/README.md`](android/README.md) (en anglais).
+
+<p>
+  <img src="docs/screenshots/android/fr/pairing-light.png" alt="L'appairage dans l'application Android, en mode clair" width="24%">
+  <img src="docs/screenshots/android/fr/glance-light.png" alt="Le relevé dans l'application Android, en mode clair" width="24%">
+  <img src="docs/screenshots/android/fr/glance-night.png" alt="Le relevé dans l'application Android, en mode nuit" width="24%">
+  <img src="docs/screenshots/android/fr/widget-light.png" alt="Le widget du relevé sur un écran d'accueil d'Android, en mode clair" width="24%">
+</p>
+
 ### Neuf thèmes
 
 Cinq thèmes sombres (sombre, nuit, ardoise, forêt, prune) et quatre clairs (clair, sépia, glacier, menthe). Auto suit l'apparence du Mac.
@@ -234,6 +251,7 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 | 23 et 24 décembre | Les raccourcis vocaux sans modèle, et l'arrêt d'une série d'actions quand le propriétaire reprend la main. L'adaptateur Codex. Quatorze chibis avec une animation par état. Le guide, l'essai, une voix plus rapide, la page de préparation et le décideur. L'agent intégré et la matrice des capacités. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) à [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
 | 25 décembre | L'agent intégré devient celui par défaut et porte le canal du démon à chaque tour. Le chibi vit tout seul : des gestes et des phrases dans une bulle. L'assistant prend le nom de l'application : il s'appelle Thinny, dans l'interface, le code et les documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32), [#34](https://github.com/CallixteBailly/ThinnyTT/pull/34) |
 | 25 décembre | La poche. Une seule préparation d'un ordre et une seule voie vers le modèle ; les réglages normalisés une fois ; des commandes qui tournent sans zsh ; une CI sur Linux et macOS et une image Docker. Le téléphone parle au Mac en HTTPS et lit le coup d'œil en un appel ; la console devient une app de téléphone sous 640 points ; un widget sur le bureau avec le coup d'œil du démon ; des notifications push sur le téléphone relié, éteintes tant qu'on ne les allume pas ; le projet Apple pour l'iPhone et la montre écrit et vérifié sans Xcode, avec la piste Android et Wear OS. | [#38](https://github.com/CallixteBailly/ThinnyTT/pull/38) à [#44](https://github.com/CallixteBailly/ThinnyTT/pull/44) |
+| 26 décembre | La poche sur Android : l'application de téléphone, son widget de l'écran d'accueil, et l'application de montre avec sa tuile et sa complication. Construites, testées et analysées par l'intégration continue ; l'application de téléphone vérifiée sur un émulateur, en anglais et en français. | [#47](https://github.com/CallixteBailly/ThinnyTT/pull/47) |
 
 ## Feuille de route
 
@@ -253,7 +271,7 @@ Sans dates : le projet avance par rounds, chacun livré, vérifié et fusionné.
 - Une couche de découverte des outils à mesure que les serveurs MCP s'accumulent ; les outils de ThinnyTT pour les sessions ZCode.
 - Une leçon écrite depuis un échec vers les compétences apprises.
 - Le retrait du code de la console Expert.
-- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil, puis suivre [la piste Android et Wear OS](docs/superpowers/leads/2026-12-25-android-wear-os.md).
+- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil ; lancer les applications Android sur un vrai téléphone et sur une montre sous Wear OS (la tuile et la complication n'ont jamais tourné), comme il est dit dans [`android/README.md`](android/README.md).
 
 **Plus tard**
 
@@ -334,6 +352,7 @@ Les [recommandations du dépôt](AGENTS.md) tiennent les conventions de code, de
 | `macos/ThinnyShell/` | La coque native en Objective-C, le compagnon de bureau, la voix et la `WKWebView` créée à la demande. |
 | `macos/ThinnyCUA/` | L'aide native du contrôle du Mac. |
 | `apple/` | Le client de la poche pour iOS et watchOS : le noyau testé avec `swiftc`, le projet Xcode décrit par `project.yml`, le widget et l'application de montre. |
+| `android/` | Le client de la poche pour Android et Wear OS : le noyau testé sur la JVM, l'application de téléphone et son widget, l'application de montre et sa tuile. |
 | `skills/` | Les sources de compétences embarquées, avec leurs licences et leur provenance épinglée. |
 | `scripts/` | Les scripts de construction et les outils d'assets. |
 | `tests/` | Les tests d'intégration natifs et de bundle. |

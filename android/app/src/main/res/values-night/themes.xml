@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The same plain window on the ground of the dark scheme (values-night: the resources
+       of the night), so that no white frame shows before the composition draws. The bar of
+       status takes the same ground. -->
+  <style name="Theme.Pocket" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#181E2A</item>
+    <item name="android:statusBarColor">#181E2A</item>
+  </style>
+</resources>

@@ -205,6 +205,22 @@ written by `xcodegen` from `apple/project.yml`; building it on a device waits fo
 which only the owner can add. The steps and the state of what is verified are in
 [`apple/README.md`](apple/README.md).
 
+The folder `android/` holds the same client for Android: a small application for the phone
+that pairs with the same six digits, a widget of the home screen that draws the glance,
+and a standalone application for Wear OS with a tile and a complication. The token is
+sealed under a key of the Android Keystore. Three Gradle modules, built with the JDK and
+the Command Line Tools alone: 48 unit tests, lint and two debug APKs, also built by the
+continuous integration. The phone application was verified on an emulator against a
+daemon of rehearsal; no watch ran. The state of what is verified, the recipe of the
+emulator and the limits of the widget are in [`android/README.md`](android/README.md).
+
+<p>
+  <img src="docs/screenshots/android/pairing-light.png" alt="The pairing in the Android application, in the light mode" width="24%">
+  <img src="docs/screenshots/android/glance-light.png" alt="The glance in the Android application, in the light mode" width="24%">
+  <img src="docs/screenshots/android/glance-night.png" alt="The glance in the Android application, in the night mode" width="24%">
+  <img src="docs/screenshots/android/widget-light.png" alt="The widget of the glance on a home screen of Android, in the light mode" width="24%">
+</p>
+
 ### Nine themes
 
 Five dark themes (dark, night, slate, forest, plum) and four light ones (light, sepia, glacier, mint). Auto follows the look of the Mac.
@@ -233,6 +249,7 @@ The design specification is dated December 1, 2026. The first commit is dated De
 | December 23 and 24 | Voice shortcuts without a model, and the stop of a batch when the owner takes over. The Codex adapter. Fourteen chibis with an animation per state. Guide, dry run, faster voice, readiness page and decider. The built-in agent and the capability matrix. | [#20](https://github.com/CallixteBailly/ThinnyTT/pull/20) to [#28](https://github.com/CallixteBailly/ThinnyTT/pull/28) |
 | December 25 | The built-in agent becomes the default and carries the channel of the daemon on every turn. The chibi lives on its own: gestures and sentences in a bubble. The assistant takes the name of the app: it is called Thinny, in the interface, the code and the documents. | [#29](https://github.com/CallixteBailly/ThinnyTT/pull/29), [#32](https://github.com/CallixteBailly/ThinnyTT/pull/32), [#34](https://github.com/CallixteBailly/ThinnyTT/pull/34) |
 | December 25 | The pocket. One preparation of an order and one way to the model; the settings normalized once; commands that run without zsh; a CI on Linux and macOS and a Docker image. The phone speaks to the Mac over HTTPS and reads the glance in one call; the console becomes a phone app under 640 points; a widget on the desktop with the glance of the daemon; push notifications to the paired phone, off until turned on; the Apple project for the iPhone and the watch written and verified without Xcode, with the lead for Android and Wear OS. | [#38](https://github.com/CallixteBailly/ThinnyTT/pull/38) to [#44](https://github.com/CallixteBailly/ThinnyTT/pull/44) |
+| December 26 | The pocket on Android: the application of the phone, its widget of the home screen, and the application of the watch with its tile and its complication. Built, tested and linted by the continuous integration; the phone application verified on an emulator, in English and in French. | [#47](https://github.com/CallixteBailly/ThinnyTT/pull/47) |
 
 ## Roadmap
 
@@ -252,7 +269,7 @@ No dates: the project moves by rounds, each one shipped, verified and merged. Wh
 - A layer of discovery for tools as MCP servers pile up; the tools of ThinnyTT for ZCode sessions.
 - A lesson written from a failure into the learned skills.
 - The removal of the code of the Expert console.
-- The pocket: open `apple/ThinnyTT.xcodeproj` on a machine with Xcode, run the iPhone application and the widget on a real device, then follow [the Android and Wear OS lead](docs/superpowers/leads/2026-12-25-android-wear-os.md).
+- The pocket: open `apple/ThinnyTT.xcodeproj` on a machine with Xcode, run the iPhone application and the widget on a real device; run the Android applications on a real phone and on a watch with Wear OS (the tile and the complication never ran), as told in [`android/README.md`](android/README.md).
 
 **Later**
 
@@ -333,6 +350,7 @@ The [repository guidelines](AGENTS.md) hold the coding, testing and contribution
 | `macos/ThinnyShell/` | Native Objective-C shell, desktop companion, speech and the on-demand `WKWebView`. |
 | `macos/ThinnyCUA/` | Native helper for Computer Use. |
 | `apple/` | The pocket client for iOS and watchOS: the core tested with `swiftc`, the Xcode project described by `project.yml`, the widget and the watch application. |
+| `android/` | The pocket client for Android and Wear OS: the core tested on the JVM, the phone application and its widget, the watch application and its tile. |
 | `skills/` | Bundled skill sources with their licenses and pinned provenance. |
 | `scripts/` | Build scripts and asset tools. |
 | `tests/` | Native and bundle integration tests. |
