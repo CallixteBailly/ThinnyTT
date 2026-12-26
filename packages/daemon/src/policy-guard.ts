@@ -363,8 +363,8 @@ function craftNameWords(name: string): string[] {
 /**
  * What a tool of a Craft app does: it reads, it writes, or it destroys. The helper says first, by
  * its annotation, and it is right far more often than a name (PdfCraft measures by adding an
- * annotation to the document). Two nets under it, cut on the 713 tools the eighteen helpers
- * listed on 2026-12-26:
+ * annotation to the document). Two nets under it, cut on the 713 tools of the nineteen listings
+ * of the eighteen helpers on 2026-12-26 (PdfCraft in both its modes):
  * - a name that produces a file writes when a path is given, whatever the annotation says
  *   (GridCraft declares a read where it saves a PNG to `path`; CADCraft, SoundCraft and
  *   StencilCraft publish no annotation and do the same);
