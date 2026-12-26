@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CRAFT_FOR_AGENTS_MAX,
   CRAFT_ROOTS_MAX,
@@ -15,6 +15,7 @@ import { useLang, type UiLang } from "../../i18n";
 import { itr, type IntKey } from "../../integrationsStrings";
 import { logoInitial } from "./OpenConnectorLogo";
 import { SettingGroup, SettingItem, SettingList, SettingRow, SwitchRow, useSettings } from "./primitives";
+import { PathText, tildePath, withSlashBreaks } from "../PathText";
 
 /**
  * The group ArtCraft on the page Plugins: the folders the apps may touch, the switch of the tools
@@ -69,8 +70,28 @@ export function craftInstalling(status: CraftStatus | null): boolean {
 }
 
 /** A count as the console writes the others, in the language of the page. */
-function count(lang: UiLang, value: number): string {
-  return value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
+function count(lang: UiLang, value: number, digits = 0): string {
+  return value.toLocaleString(lang === "fr" ? "fr-FR" : "en-US", { maximumFractionDigits: digits });
+}
+
+const SIZE_UNITS = { fr: ["octets", "Ko", "Mo", "Go"], en: ["bytes", "KB", "MB", "GB"] } as const;
+
+/**
+ * A size in bytes as it reads at a glance: octets, then Ko, Mo and Go, rounded to one decimal at
+ * most and shown without it when it counts for nothing (83,3 Mo, then 169 Mo). The number of
+ * bytes of an archive told how far a download was, and nobody read it.
+ */
+export function craftSize(lang: UiLang, bytes: number): string {
+  const units = SIZE_UNITS[lang];
+  let unit = 0;
+  let value = bytes;
+  while (unit < units.length - 1 && value >= 1024) {
+    unit += 1;
+    value /= 1024;
+  }
+  let name: string = units[unit]!;
+  if (unit === 0) name = lang === "fr" ? (value > 1 ? "octets" : "octet") : value === 1 ? "byte" : "bytes";
+  return `${count(lang, value, unit > 0 ? 1 : 0)} ${name}`;
 }
 
 /** Why an install stopped, in the words of the console: each code its own way. The daemon says the cause beside. */
@@ -83,8 +104,8 @@ export function craftPhaseLine(lang: UiLang, progress: CraftInstallProgress): st
   if (progress.phase === "resolve") return itr(lang, "craftPhaseResolve");
   if (progress.phase === "download") {
     return progress.total === null
-      ? itr(lang, "craftPhaseDownloadUnknown", { received: count(lang, progress.received) })
-      : itr(lang, "craftPhaseDownload", { received: count(lang, progress.received), total: count(lang, progress.total) });
+      ? itr(lang, "craftPhaseDownloadUnknown", { received: craftSize(lang, progress.received) })
+      : itr(lang, "craftPhaseDownload", { received: craftSize(lang, progress.received), total: craftSize(lang, progress.total) });
   }
   if (progress.phase === "verify") return itr(lang, "craftPhaseVerify");
   if (progress.phase === "extract") return itr(lang, "craftPhaseExtract");
@@ -108,6 +129,26 @@ export function craftReadyLine(lang: UiLang, status: CraftStatus): string {
 export function isCraftFolder(path: string): boolean {
   const trimmed = path.trim();
   return trimmed.startsWith("/") || trimmed === "~" || trimmed.startsWith("~/");
+}
+
+/**
+ * A sentence of the group that names a folder the owner gave: the folder reads as the path of a
+ * row does, in the mono type, the folder of the user as a tilde, whole in its tooltip, and it
+ * wraps after its slashes. The sentence comes whole from its words: the folder is found in it
+ * wherever its words put it, and a sentence that names another is left as it is.
+ */
+export function craftPathInWords(sentence: string, path: string): ReactNode {
+  const at = path ? sentence.indexOf(path) : -1;
+  if (at < 0) return sentence;
+  return (
+    <>
+      {sentence.slice(0, at)}
+      <span className="is-code" title={path}>
+        <PathText value={tildePath(path)} />
+      </span>
+      {sentence.slice(at + path.length)}
+    </>
+  );
 }
 
 /** The folders with one more. The same list when it is already there; null when the path is no folder or the list is full. */
@@ -147,7 +188,7 @@ interface CraftAppRowProps {
   /** True when the field that names the helper is open on this row. */
   pathOpen: boolean;
   pathValue: string;
-  note: string;
+  note: ReactNode;
   onInstall: () => void;
   onRemove: () => void;
   onVerify: () => void;
@@ -207,14 +248,22 @@ export const CraftAppRow: React.FC<CraftAppRowProps> = ({
       : "",
     app.helperSource ? itr(lang, SOURCE[app.helperSource]) : "",
   ].filter(Boolean);
-  // Where the helper or the app stands, in the mono type: a path is typed or copied.
+  // Where the helper or the app stands: a path as a line of the console reads it (PathText), in
+  // the mono type, whole in its tooltip. It wraps after its slashes, since it holds no space and
+  // can be longer than the page is wide.
   const place = app.helper ? (
     <>
-      {itr(lang, "craftHelperAt", { path: "" }).trimEnd()} <code className="is-code">{app.helper}</code>
+      {itr(lang, "craftHelperAt", { path: "" }).trimEnd()}{" "}
+      <span className="is-code" title={app.helper}>
+        <PathText value={tildePath(app.helper)} />
+      </span>
     </>
   ) : app.bundle ? (
     <>
-      {itr(lang, "craftAppAt", { path: "" }).trimEnd()} <code className="is-code">{app.bundle}</code>
+      {itr(lang, "craftAppAt", { path: "" }).trimEnd()}{" "}
+      <span className="is-code" title={app.bundle}>
+        <PathText value={tildePath(app.bundle)} />
+      </span>
     </>
   ) : null;
   const sessionsLocked = !lent && lentCount >= CRAFT_FOR_AGENTS_MAX;
@@ -354,7 +403,7 @@ export interface ArtCraftGroupBodyProps {
 export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cliPaths, busy, noticeOf, onInstall, onRemove, onVerify, onOpen, change }) => {
   const lang = useLang();
   const [rootValue, setRootValue] = useState("");
-  const [rootNote, setRootNote] = useState("");
+  const [rootNote, setRootNote] = useState<ReactNode>("");
   const [pathFor, setPathFor] = useState<string | null>(null);
   const [pathValue, setPathValue] = useState("");
   const [pathNote, setPathNote] = useState<string | null>(null);
@@ -368,12 +417,12 @@ export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cl
     }
     const added = rootValue.trim();
     setRootValue("");
-    setRootNote((await change({ artcraftRoots: roots })) ? itr(lang, "craftRootsAdded", { path: added }) : itr(lang, "actionFailed"));
+    setRootNote((await change({ artcraftRoots: roots })) ? craftPathInWords(itr(lang, "craftRootsAdded", { path: added }), added) : itr(lang, "actionFailed"));
   };
 
   const removeRoot = async (path: string) => {
     await change({ artcraftRoots: craftRootsRemoved(status?.roots ?? [], path) });
-    setRootNote(itr(lang, "craftRootsRemoved", { path }));
+    setRootNote(craftPathInWords(itr(lang, "craftRootsRemoved", { path }), path));
   };
 
   const setMutating = async (allowed: boolean) => {
@@ -418,7 +467,7 @@ export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cl
       <SettingRow
         label={itr(lang, "craftRootsLabel")}
         htmlFor="set-artcraft-root"
-        description={status ? itr(lang, "craftRootsHint", { path: status.defaultRoot }) : undefined}
+        description={status ? itr(lang, "craftRootsHint", { path: tildePath(status.defaultRoot) }) : undefined}
         note={rootNote}
         live
         wide
@@ -449,7 +498,7 @@ export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cl
       {status && status.roots.length > 0 && (
         <SettingList label={itr(lang, "craftRootsLabel")}>
           {status.roots.map((path) => (
-            <SettingItem key={path} label={<code className="is-code">{path}</code>}>
+            <SettingItem key={path} label={<span className="craft-path" title={path}><PathText value={tildePath(path)} /></span>}>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -481,17 +530,18 @@ export const ArtCraftGroupBody: React.FC<ArtCraftGroupBodyProps> = ({ status, cl
           const givenPath = cliPaths[app.id];
           const sessionsLocked = !status.forAgents.includes(app.id) && lentCount >= CRAFT_FOR_AGENTS_MAX;
           // What the row says under its facts: its install, then why its helper was refused, then
-          // what the daemon or the last command said.
-          const note = running
+          // what the daemon or the last command said. A cause is the daemon's, and can carry a
+          // path: it breaks after its slashes. A folder the owner gave reads in the mono type.
+          const note: ReactNode = running
             ? craftPhaseLine(lang, install!)
             : install?.phase === "failed"
-              ? `${craftPhaseLine(lang, install)} ${install.error}`.trim()
+              ? withSlashBreaks(`${craftPhaseLine(lang, install)} ${install.error}`.trim())
               : install?.phase === "done"
                 ? itr(lang, "craftPhaseDone")
                 : givenPath && !app.helper
-                  ? itr(lang, "craftPathNotRunnable", { path: givenPath })
+                  ? craftPathInWords(itr(lang, "craftPathNotRunnable", { path: givenPath }), givenPath)
                   : app.state === "failed" && app.error
-                    ? itr(lang, "craftRefused", { reason: app.error })
+                    ? withSlashBreaks(itr(lang, "craftRefused", { reason: app.error }))
                     : !status.supported && !app.helper
                       ? itr(lang, "craftUnsupported")
                       : sessionsLocked

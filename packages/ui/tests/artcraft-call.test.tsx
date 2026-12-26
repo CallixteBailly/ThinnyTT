@@ -47,8 +47,11 @@ describe("the card of a confirmation for a tool of a Craft app", () => {
     expect(html).not.toContain("ThinnyTT asks before");
     expect(html).toContain("Application : PhotoCraft");
     expect(html).toContain("Outil : doc_save");
-    // A folder is typed or copied: the mono type.
-    expect(html).toContain('Dossier : <code class="is-code">/Users/owner/.thinnytt/artcraft/files</code>');
+    // A folder is typed or copied: the mono type, the folder of the user as a tilde, whole in
+    // its tooltip, and it wraps after its slashes, since the column of the chat is narrow.
+    expect(html).toContain('Dossier : <span class="is-code" title="/Users/owner/.thinnytt/artcraft/files">');
+    expect(html.replaceAll("<wbr/>", "").replace(/<[^>]+>/g, "")).toContain("Dossier : ~/.thinnytt/artcraft/files");
+    expect(html).not.toContain('<code class="is-code">');
     expect(html).toContain("Entrée, telle qu'elle partira");
     expect(html).toMatch(/<pre class="nod-action-card-args">\{\n  "path": "out.psd"\n\}<\/pre>/);
   });

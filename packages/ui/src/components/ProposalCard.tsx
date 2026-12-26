@@ -16,6 +16,7 @@ import { openConnectorCallLines } from "../openConnectorCall";
 import { describeTiming } from "../scheduleLabels";
 import { IconAlert, IconCheck } from "./Icons";
 import { IconShield } from "./NodIcons";
+import { PathText, tildePath } from "./PathText";
 
 export interface ProposalCardProps {
   proposal: PendingProposal;
@@ -120,7 +121,7 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal, lang, onDe
           <p className="nod-action-card-meta">{craft.tool}</p>
           {craft.root && (
             <p className="nod-action-card-meta">
-              {ntr(lang, "proposalCraftRoot")} <code className="is-code">{craft.root}</code>
+              {ntr(lang, "proposalCraftRoot")} <span className="is-code" title={craft.root}><PathText value={tildePath(craft.root)} /></span>
             </p>
           )}
           {craft.input ? (

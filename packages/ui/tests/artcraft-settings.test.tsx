@@ -7,10 +7,12 @@ import {
   craftInstallInFlight,
   craftInstalling,
   craftPhaseLine,
+  craftPathInWords,
   craftReadyLine,
   craftRootsAdded,
   craftRootsRemoved,
   craftRowActions,
+  craftSize,
   isCraftFolder,
 } from "../src/components/settings/ArtCraftGroup";
 import { SettingsProvider, type SettingsBag } from "../src/components/settings/primitives";
@@ -118,6 +120,11 @@ function button(html: string, text: string): { there: boolean; enabled: boolean 
   if (!found || !found.groups) return { there: false, enabled: false };
   // React writes a boolean attribute that is set as a bare name with an empty value.
   return { there: true, enabled: !/\sdisabled=""/.test(found.groups.attrs ?? "") };
+}
+
+/** What the page says once its tags are gone: a path is drawn with marks of break, which are not text. */
+function textOf(html: string): string {
+  return html.replaceAll("<wbr/>", "").replace(/<[^>]+>/g, "");
 }
 
 describe("the group ArtCraft on the page Plugins", () => {
@@ -237,11 +244,27 @@ describe("the group ArtCraft on the page Plugins", () => {
     expect(craftInstallInFlight({ phase: "done", version: "1" })).toBe(false);
 
     const download: CraftInstallProgress = { phase: "download", received: 4_096, total: 8_192 };
-    // A count is written as the console writes the others, in the language of the page.
-    const frLine = `Téléchargement : ${(4_096).toLocaleString("fr-FR")} sur ${(8_192).toLocaleString("fr-FR")} octets`;
+    // A size reads at a glance: octets, then Ko, Mo and Go, rounded to one decimal at most, a
+    // decimal shown only when it counts, in the language of the page.
+    expect(craftSize("fr", 0)).toBe("0 octet");
+    expect(craftSize("fr", 512)).toBe("512 octets");
+    expect(craftSize("en", 1)).toBe("1 byte");
+    expect(craftSize("fr", 4_096)).toBe("4 Ko");
+    expect(craftSize("en", 4_096)).toBe("4 KB");
+    expect(craftSize("fr", 1_536)).toBe("1,5 Ko");
+    expect(craftSize("en", 1_536)).toBe("1.5 KB");
+    expect(craftSize("fr", 87_323_958)).toBe("83,3 Mo");
+    expect(craftSize("en", 87_323_958)).toBe("83.3 MB");
+    expect(craftSize("fr", 177_166_072)).toBe("169 Mo");
+    expect(craftSize("fr", 1_073_741_824)).toBe("1 Go");
+    expect(craftSize("en", 3_221_225_472)).toBe("3 GB");
+    const frLine = "Téléchargement : 4 Ko sur 8 Ko";
     expect(craftPhaseLine("fr", download)).toBe(frLine);
-    expect(craftPhaseLine("en", download)).toBe(`Download: ${(4_096).toLocaleString("en-US")} of ${(8_192).toLocaleString("en-US")} bytes`);
+    expect(craftPhaseLine("en", download)).toBe("Download: 4 KB of 8 KB");
     expect(craftPhaseLine("fr", { phase: "download", received: 512, total: null })).toBe("Téléchargement : 512 octets");
+    expect(
+      craftPhaseLine("fr", { phase: "download", received: 87_323_958, total: 177_166_072 })
+    ).toBe("Téléchargement : 83,3 Mo sur 169 Mo");
     expect(craftPhaseLine("fr", { phase: "verify", received: 8_192, total: 8_192 })).toBe("Vérification de la somme de contrôle");
     expect(craftPhaseLine("fr", { phase: "extract", received: 8_192, total: 8_192 })).toBe("Extraction de l'archive");
     expect(craftPhaseLine("fr", { phase: "check", received: 8_192, total: 8_192 })).toBe("Mise en place du pilote");
@@ -283,12 +306,19 @@ describe("the group ArtCraft on the page Plugins", () => {
     expect(html).toContain("Les applications ne lisent et n'écrivent que dans ces dossiers");
     expect(html).toContain('aria-label="Retirer le dossier /Users/owner/Images"');
     expect(html).toContain('aria-label="Retirer le dossier ~/Projects/arts"');
-    expect(html.match(/class="set-row-label"><code class="is-code">/g)).toHaveLength(2);
+    // A path is a chip that wraps after its slashes, the folder of the user as a tilde, and whole
+    // in its tooltip. The rule of the console that keeps a chip on one line is for a short name:
+    // on a folder, it made the page scroll sideways.
+    expect(html.match(/class="set-row-label"><span class="craft-path" title="/g)).toHaveLength(2);
+    expect(html).toContain('title="/Users/owner/Images"');
+    expect(textOf(html)).toContain("~/Images");
+    expect(textOf(html)).toContain("~/Projects/arts");
+    expect(html).not.toContain('<code class="is-code">');
     expect(button(html, "Ajouter")).toEqual({ there: true, enabled: false });
     // No folder stands yet: the list is not drawn, and the sentence says where the apps work.
     const none = renderGroup(makeStatus([makeApp()]));
     expect(none).not.toContain("Retirer le dossier");
-    expect(none).toContain("/Users/owner/.thinnytt/artcraft/files");
+    expect(textOf(none)).toContain("~/.thinnytt/artcraft/files");
   });
 
   test("carries the two switches: the tools that modify, and the apps lent to the sessions", () => {
@@ -324,9 +354,12 @@ describe("the group ArtCraft on the page Plugins", () => {
     const html = renderGroup(makeStatus([ready]));
     const row = rowOf(html, "PhotoCraft");
     expect(row).toContain("Éditeur d'images, version 1.2.3, 38 outils, installé par ThinnyTT");
-    expect(row).toContain(
-      "Pilote : <code class=\"is-code\">/Users/owner/.thinnytt/artcraft/apps/photocraft/1.2.3-macos-universal/photocraft-cli</code>"
-    );
+    // The path of the helper reads in the mono type, the folder of the user as a tilde, whole in
+    // its tooltip, and wraps after its slashes.
+    expect(row).toContain('title="/Users/owner/.thinnytt/artcraft/apps/photocraft/1.2.3-macos-universal/photocraft-cli"');
+    expect(textOf(row)).toContain("Pilote : ~/.thinnytt/artcraft/apps/photocraft/1.2.3-macos-universal/photocraft-cli");
+    expect(textOf(row)).not.toContain("/Users/owner");
+    expect(row).not.toContain('<code class="is-code">');
 
     const one = renderGroup(makeStatus([{ ...ready, tools: 1, helperSource: "tools", installed: false }]));
     expect(rowOf(one, "PhotoCraft")).toContain("version 1.2.3, 1 outil, trouvé dans tes outils");
@@ -342,6 +375,38 @@ describe("the group ArtCraft on the page Plugins", () => {
     // The app alone says where it stands.
     const alone = rowOf(renderGroup(makeStatus([makeApp({ state: "app_only", bundle: BUNDLE })])), "PhotoCraft");
     expect(alone).toContain("/Applications/PhotoCraft.app");
+  });
+
+  test("writes a folder inside the words of a note as the console writes a path, and lets a cause break", () => {
+    // A folder the owner named, inside a sentence: the mono type, the folder of the user as a
+    // tilde, whole in its tooltip, and it wraps after its slashes, as the path of a row does.
+    const named = "/Users/owner/.local/share/craft/vectorcraft/0.9.0/vectorcraft-cli";
+    const words = craftPathInWords(`Dossier ajouté : ${named}`, named);
+    const markup = renderToStaticMarkup(createElement("p", null, words));
+    expect(markup).toContain(`<span class="is-code" title="${named}">`);
+    expect(textOf(markup)).toBe("Dossier ajouté : ~/.local/share/craft/vectorcraft/0.9.0/vectorcraft-cli");
+    // A sentence that does not name the folder is left as it is.
+    expect(craftPathInWords("Dossier ajouté : /a", "/b")).toBe("Dossier ajouté : /a");
+    expect(craftPathInWords("Dossier ajouté : /a", "")).toBe("Dossier ajouté : /a");
+
+    const html = renderGroup(makeStatus([makeApp()]), "fr", { cliPaths: { photocraft: named } });
+    expect(html).toContain(`Aucun programme à lancer à ce chemin : <span class="is-code" title="${named}">`);
+    expect(textOf(html)).toContain("Aucun programme à lancer à ce chemin : ~/.local/share/craft/vectorcraft/0.9.0/vectorcraft-cli");
+    expect(html).not.toContain("à ce chemin : /Users/owner");
+
+    // The cause a helper said is the daemon's, and can carry a path: it breaks after its slashes,
+    // as the error of an agent does, and nothing of it is lost.
+    const failed = makeApp({ state: "failed", helper: HELPER, helperSource: "tools", error: `no such file: ${HELPER}` });
+    const refused = rowOf(renderGroup(makeStatus([failed])), "PhotoCraft");
+    expect(textOf(refused)).toContain(`Le pilote n'a pas répondu à la vérification : no such file: ${HELPER}`);
+    expect(refused).toContain("/<wbr/>Users/<wbr/>owner/<wbr/>");
+
+    const notInstalled = makeApp({
+      install: { phase: "failed", code: "bad_archive", error: `could not write into ${HELPER}` },
+    });
+    const line = rowOf(renderGroup(makeStatus([notInstalled])), "PhotoCraft");
+    expect(textOf(line)).toContain(`could not write into ${HELPER}`);
+    expect(line).toContain("/<wbr/>Users/<wbr/>owner/<wbr/>");
   });
 
   test("waits for the daemon without inventing a row", () => {

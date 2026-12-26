@@ -25,3 +25,14 @@
   color: var(--console-text-muted);
   white-space: nowrap;
 }
+
+/* A folder allowed, on its chip: the look of a chip of code (console.css, code.is-code), but it
+   wraps where it must. The rule of the console keeps a chip on one line, for a short name; a
+   folder holds no space and can be longer than the page is wide. */
+.craft-path {
+  padding: 0 var(--sp-1);
+  background: var(--console-chip);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
