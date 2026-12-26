@@ -67,6 +67,7 @@ import {
 import { buildScheduleIdeas } from "./schedule-ideas";
 import { buildUsageReport, monthRange, usageReportToCsv } from "./usage-report";
 import { ConnectorsService, memoryConnectorStores, type ConnectorStores } from "./connectors";
+import type { CraftHelperInstaller, CraftHost } from "./artcraft";
 import type { HostLookup } from "./public-host";
 import { ThinnyDatabase } from "./db";
 import { AssistantSupervisor } from "./assistant";
@@ -138,6 +139,12 @@ export interface DaemonServerOptions {
   connectorsDnsLookup?: HostLookup;
   /** How long a channel waits before looking again without a token, or after a refusal. */
   connectorsIdleMs?: number;
+  /** What this Mac has for ArtCraft: given by a test. An isolated daemon gets a home of its own; the daemon of the owner, this Mac. */
+  craftHost?: CraftHost;
+  /** Installs and removes the helpers of ArtCraft: given by a test. None in an isolated daemon, the installer otherwise. */
+  craftInstaller?: CraftHelperInstaller;
+  /** Opens an app of ArtCraft: given by a test. `open` of the system otherwise. */
+  craftOpen?: (bundle: string) => Promise<void>;
   /** Serves the paired phones on a second ear. On by default: the settings alone say whether it listens. */
   remoteAccess?: boolean;
   /** The interfaces of the second ear. Every one by default; the tests keep it to this machine. */
@@ -801,7 +808,13 @@ export async function createDaemonServer(
     fetch: options.connectorsFetch,
     dnsLookup: options.connectorsDnsLookup,
     idleMs: options.connectorsIdleMs,
+    craftHost: options.craftHost,
+    craftInstaller: options.craftInstaller,
+    craftOpen: options.craftOpen,
   });
+  // The helpers of ArtCraft ride with a turn of the built-in agent, each started in the folder of
+  // the session: the apps the owner lent, and those alone.
+  orchestrator.attachCraftSpecs((cwd) => connectors.craft.sessionSpecs(cwd));
   orchestrator.hooks.notify = async text => {
     assistant.announce(text, { quiet: false });
     return connectors.notifyText(text);
@@ -2934,6 +2947,8 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "Both files of the certificate are needed, or neither" }, 400);
     }
     const updated = orchestrator.updateSettings(body);
+    // A path, a folder or a switch of ArtCraft is read at once by what the assistant is lent.
+    if (Object.keys(body).some((key) => key.startsWith("artcraft"))) connectors.refreshCraft();
     // Push off forgets every subscription at once: nothing is sent and nothing is kept while it
     // is off, and the phones learn it when they ask again.
     if (body.pushNotificationsEnabled === false) {

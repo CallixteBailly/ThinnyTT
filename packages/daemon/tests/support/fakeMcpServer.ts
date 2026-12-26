@@ -15,6 +15,9 @@
  * - `record:<path>`: every `tools/call` received is appended to the file, one
  *   JSON line `{ name, arguments }` per call, so a test reads its recording
  *   and sees whether the server was really reached.
+ * - `craft`: the tool list becomes that of a helper of ArtCraft, with the
+ *   annotations a helper publishes, and each call answers `<name> ok`; with
+ *   `many` beside it, ninety tools that read are added, past the cap of a session.
  */
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -62,6 +65,46 @@ const EXTENDED_TOOLS = [
   },
 ];
 
+/** The tools the craft mode lists: those of a Craft app, with the annotations a helper publishes. */
+const CRAFT_TOOLS = [
+  {
+    name: "doc_inspect",
+    description: "What the active document holds.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: "doc_save",
+    description: "Save the document.",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "page_delete",
+    description: "Delete a page.",
+    inputSchema: { type: "object", properties: { page: { type: "number" } } },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: "render_preview",
+    description: "Render a preview and answer it.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "export_png",
+    description: "Write a PNG to a path.",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+  },
+];
+
+/** The tools the many mode adds to the craft mode: ninety that read, past the cap of a session. */
+const MANY_TOOLS = Array.from({ length: 90 }, (_, index) => ({
+  name: `bulk_${index}`,
+  description: `Bulk tool ${index}.`,
+  inputSchema: { type: "object", properties: {} },
+  annotations: { readOnlyHint: true },
+}));
+
 /** How long the tool `slow` makes its caller wait before it answers. */
 const SLOW_DELAY_MS = 5_000;
 
@@ -85,6 +128,8 @@ void marker;
 const flags = process.argv.slice(3);
 const dieMode = flags.includes("die");
 const extendedMode = flags.includes("extended");
+const craftMode = flags.includes("craft");
+const manyMode = flags.includes("many");
 const recordFlag = flags.find((flag) => flag.startsWith("record:"));
 const recordingPath = recordFlag ? recordFlag.slice("record:".length) : "";
 
@@ -123,10 +168,12 @@ interface FakeTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
-/** The tools the server lists: the four of every run, the extended ones on ask. */
+/** The tools the server lists: the four of every run, the extended ones on ask, those of a helper in the craft mode. */
 function toolsOfRun(): FakeTool[] {
+  if (craftMode) return manyMode ? [...CRAFT_TOOLS, ...MANY_TOOLS] : CRAFT_TOOLS;
   return extendedMode ? [...TOOLS, ...EXTENDED_TOOLS] : TOOLS;
 }
 
@@ -151,6 +198,11 @@ async function reply(method: string, params: Record<string, unknown>, id: unknow
       return;
     }
     record(name, params);
+    // A helper of ArtCraft answers the name of its tool: the tests read that it was reached.
+    if (craftMode) {
+      answer(id, { content: [{ type: "text", text: `${name} ok` }] });
+      return;
+    }
     if (name === "echo") {
       answer(id, { content: [{ type: "text", text: textOf(params) }] });
       return;

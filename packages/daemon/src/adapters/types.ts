@@ -257,6 +257,8 @@ export interface McpServerSpec {
   name: string;
   command: string;
   args: string[];
+  /** The id of the Craft app of ArtCraft whose helper this server is: its tools that modify are asked. */
+  craftApp?: string;
 }
 
 export interface InlineSubagent {

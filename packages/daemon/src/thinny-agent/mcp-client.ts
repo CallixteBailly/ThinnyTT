@@ -17,10 +17,24 @@ import { shellEnvironment } from "./command-policy";
 import { clipOutputForModel } from "./tools/shell";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "./types";
 
+/** What a server says of its tool: a hint read next to the name of the tool, and never a verdict alone. */
+export interface McpToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+}
+
 export interface McpToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: McpToolAnnotations;
+}
+
+/** An image a tool answered, as the base64 the server gave. */
+export interface McpImagePart {
+  mimeType: string;
+  data: string;
 }
 
 export interface McpCallOutcome {
@@ -28,6 +42,8 @@ export interface McpCallOutcome {
   text: string;
   /** True when the tool answered with `isError`. */
   isError: boolean;
+  /** The images the tool answered, in order. Empty for a server that answers text alone. */
+  images?: McpImagePart[];
 }
 
 export interface McpClientOptions {
@@ -73,12 +89,27 @@ function firstLineOf(text: string, maxChars = 160): string {
   return `${line.slice(0, maxChars - 3)}...`;
 }
 
+/** The pages of `tools/list` read at most: a server whose pages never end is not followed further. */
+const TOOLS_LIST_PAGES_MAX = 16;
+
+/** The annotations of a tool, kept when the server gives at least one; undefined when it gives none. */
+function annotationsOf(raw: unknown): McpToolAnnotations | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const read: McpToolAnnotations = {};
+  if (typeof record.title === "string") read.title = record.title;
+  if (record.readOnlyHint === true) read.readOnlyHint = true;
+  if (record.destructiveHint === true) read.destructiveHint = true;
+  return Object.keys(read).length > 0 ? read : undefined;
+}
+
 /** One entry of `tools/list`, read when it is one; null when it is not. */
 function toolDefinitionOf(raw: unknown): McpToolDefinition | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (typeof record.name !== "string" || record.name.length === 0) return null;
   const schema = record.inputSchema;
+  const annotations = annotationsOf(record.annotations);
   return {
     name: record.name,
     description: typeof record.description === "string" ? record.description : "",
@@ -86,6 +117,7 @@ function toolDefinitionOf(raw: unknown): McpToolDefinition | null {
       schema && typeof schema === "object" && !Array.isArray(schema)
         ? (schema as Record<string, unknown>)
         : { type: "object", properties: {} },
+    ...(annotations ? { annotations } : {}),
   };
 }
 
@@ -120,6 +152,7 @@ export class StdioMcpClient {
   private readonly signal: AbortSignal | null;
   private readonly pending = new Map<number, PendingRequest>();
   private toolsList: McpToolDefinition[] = [];
+  private serverInformation: { name: string; version: string } | null = null;
   private nextId = 1;
   private closed = false;
   private abortListener: (() => void) | null = null;
@@ -175,19 +208,29 @@ export class StdioMcpClient {
     return client;
   }
 
+  /** What the server said of itself at the handshake, when it said it. */
+  get serverInfo(): { name: string; version: string } | null {
+    return this.serverInformation;
+  }
+
+  /** True once the server was closed, by `close()` or by its own end. */
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   /** The tools the server holds, read once at the start. */
   get tools(): readonly McpToolDefinition[] {
     return this.toolsList;
   }
 
-  /** Calls one tool of the server and reads what it answered. */
-  async callTool(name: string, args: Record<string, unknown>): Promise<McpCallOutcome> {
+  /** Calls one tool of the server and reads what it answered, at most `timeoutMs` when given. */
+  async callTool(name: string, args: Record<string, unknown>, timeoutMs?: number): Promise<McpCallOutcome> {
     if (this.closed) {
       throw new Error(`The tool "${name}" of the MCP server "${this.spec.name}" failed: the server was closed.`);
     }
     let result: unknown;
     try {
-      result = await this.request("tools/call", { name, arguments: args });
+      result = await this.request("tools/call", { name, arguments: args }, timeoutMs);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       throw new Error(`The tool "${name}" of the MCP server "${this.spec.name}" failed: ${why}`);
@@ -196,12 +239,17 @@ export class StdioMcpClient {
       result && typeof result === "object" && !Array.isArray(result) ? (result as Record<string, unknown>) : {};
     const content = Array.isArray(record.content) ? record.content : [];
     const parts: string[] = [];
+    const images: McpImagePart[] = [];
     for (const raw of content) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-      const part = raw as { type?: unknown; text?: unknown };
+      const part = raw as { type?: unknown; text?: unknown; mimeType?: unknown; data?: unknown };
       if (part.type === "text" && typeof part.text === "string") parts.push(part.text);
+      if (part.type === "image" && typeof part.mimeType === "string" && typeof part.data === "string") {
+        images.push({ mimeType: part.mimeType, data: part.data });
+      }
     }
-    return { text: parts.join("\n"), isError: record.isError === true };
+    // A server that answers text alone keeps the shape it always had.
+    return { text: parts.join("\n"), isError: record.isError === true, ...(images.length > 0 ? { images } : {}) };
   }
 
   /**
@@ -250,26 +298,50 @@ export class StdioMcpClient {
   // The handshake and the pipes.
   // -------------------------------------------------------------------------
 
-  /** `initialize`, then the notification `notifications/initialized`, then `tools/list`. */
+  /** `initialize`, then the notification `notifications/initialized`, then the pages of `tools/list`. */
   private async handshake(): Promise<void> {
-    await this.request("initialize", {
+    const hello = await this.request("initialize", {
       protocolVersion: REQUESTED_PROTOCOL_VERSION,
       capabilities: { tools: {} },
       clientInfo: { name: "thinnytt", version: "1.0.0" },
     });
+    this.readServerInfo(hello);
     // The notification that closes the handshake: the server answers nothing.
     this.notify("notifications/initialized");
-    const listing = await this.request("tools/list", {});
-    const tools =
-      listing && typeof listing === "object" && Array.isArray((listing as { tools?: unknown }).tools)
-        ? (listing as { tools: unknown[] }).tools
-        : [];
+    this.toolsList = await this.listTools();
+  }
+
+  /** The pages of `tools/list`, sixteen at most: a tool named twice is kept once. */
+  private async listTools(): Promise<McpToolDefinition[]> {
     const read: McpToolDefinition[] = [];
-    for (const raw of tools) {
-      const tool = toolDefinitionOf(raw);
-      if (tool !== null) read.push(tool);
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    for (let page = 0; page < TOOLS_LIST_PAGES_MAX; page += 1) {
+      const listing = await this.request("tools/list", cursor === null ? {} : { cursor });
+      const record =
+        listing && typeof listing === "object" && !Array.isArray(listing)
+          ? (listing as { tools?: unknown; nextCursor?: unknown })
+          : {};
+      const tools = Array.isArray(record.tools) ? record.tools : [];
+      for (const raw of tools) {
+        const tool = toolDefinitionOf(raw);
+        if (tool === null || seen.has(tool.name)) continue;
+        seen.add(tool.name);
+        read.push(tool);
+      }
+      cursor = typeof record.nextCursor === "string" && record.nextCursor.length > 0 ? record.nextCursor : null;
+      if (cursor === null) break;
     }
-    this.toolsList = read;
+    return read;
+  }
+
+  /** Keeps what the server said of itself: its name and its version, when it gave both. */
+  private readServerInfo(hello: unknown): void {
+    const record = hello && typeof hello === "object" && !Array.isArray(hello) ? (hello as { serverInfo?: unknown }) : {};
+    const info = record.serverInfo;
+    if (!info || typeof info !== "object" || Array.isArray(info)) return;
+    const { name, version } = info as { name?: unknown; version?: unknown };
+    if (typeof name === "string" && typeof version === "string") this.serverInformation = { name, version };
   }
 
   /** Watches the three pipes of the server for the whole of its life. */
@@ -330,6 +402,8 @@ export class StdioMcpClient {
         this.failPending(new Error(`The MCP server "${this.spec.name}" was closed before it answered.`));
         return;
       }
+      this.closed = true;
+      this.detachSignal();
       // Give the reader of the stderr the moment it needs to drain the pipe,
       // so the error holds the last words of the server and not an empty tail.
       await Promise.race([this.stderrEnded, new Promise((resolve) => setTimeout(resolve, 100))]);
@@ -376,19 +450,15 @@ export class StdioMcpClient {
   // Writing, waiting, ending.
   // -------------------------------------------------------------------------
 
-  /** Sends one request and waits for its reply, at most `timeoutMs`. */
-  private request(method: string, params: Record<string, unknown>): Promise<unknown> {
+  /** Sends one request and waits for its reply, at most `timeoutMs` (that of the client when none is given). */
+  private request(method: string, params: Record<string, unknown>, timeoutMs: number = this.timeoutMs): Promise<unknown> {
     const id = this.nextId;
     this.nextId += 1;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(
-          new Error(
-            `The MCP server "${this.spec.name}" did not answer "${method}" after ${secondsOf(this.timeoutMs)} s.`,
-          ),
-        );
-      }, this.timeoutMs);
+        reject(new Error(`The MCP server "${this.spec.name}" did not answer "${method}" after ${secondsOf(timeoutMs)} s.`));
+      }, timeoutMs);
       this.pending.set(id, { method, resolve, reject, timer });
       try {
         this.write({ jsonrpc: "2.0", id, method, params });
@@ -453,15 +523,26 @@ type CallSettled =
   | { kind: "failure"; err: unknown }
   | { kind: "cancelled" };
 
+/** What a call makes of its arguments before they leave: the arguments as they will be sent, or a refusal. */
+export type McpPreparedArgs = { args: Record<string, unknown> } | { refusal: string };
+
 /** What the caller of the wrapper may say about the tools it wraps. */
 export interface McpToolsOptions {
   /**
    * Says, per tool of the server, whether the caller wants it asked before it
    * runs, and why: the reason in words when the tool asks, null when it runs.
    * Read at each decision, so a setting that moves during a turn applies to
-   * the next call. Left out, every tool runs without approval, as before.
+   * the next call. Left out, every tool runs without approval, as before. The
+   * definition of the tool is given beside its name: the caller reads what the
+   * server annotated.
    */
-  asks?: (toolName: string) => string | null;
+  asks?: (toolName: string, tool: McpToolDefinition) => string | null;
+  /**
+   * Rewrites the arguments of a call before it leaves, or refuses the call: the
+   * daemon gives one for a helper of ArtCraft, which must receive absolute paths
+   * inside the folder of the turn. Left out, the arguments travel as written.
+   */
+  prepareArgs?: (tool: McpToolDefinition, args: Record<string, unknown>) => McpPreparedArgs;
 }
 
 /**
@@ -478,6 +559,7 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
   return client.tools.map((tool): AgentTool => {
     const name = mcpToolName(server, tool.name);
     const asks = options.asks;
+    const prepareArgs = options.prepareArgs;
     const cancelledResult = (output: string): AgentToolResult => ({
       ok: false,
       output,
@@ -493,7 +575,7 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
       description: tool.description.length > 0 ? tool.description : `A tool of the MCP server "${server}".`,
       parameters: tool.inputSchema,
       decide: (): AgentToolDecision => {
-        const askReason = asks ? asks(tool.name) : null;
+        const askReason = asks ? asks(tool.name, tool) : null;
         if (askReason !== null) {
           // The question is mandatory (Ruling P3-g): the mode "never" of the
           // session does not carry an action on the screen of the user
@@ -509,10 +591,19 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
         // The ask is read again here, at run time: a setting that moved between
         // the decision and the run still holds, and no call leaves without the
         // approval the tool asked for.
-        const askReason = asks ? asks(tool.name) : null;
+        const askReason = asks ? asks(tool.name, tool) : null;
         if (askReason !== null && approved !== true) return refusalResult(askReason);
         if (ctx.signal.aborted) return cancelledResult(CANCELLED_BEFORE_OUTPUT);
-        const call = client.callTool(tool.name, args).then(
+        let sentArgs = args;
+        if (prepareArgs) {
+          const prepared = prepareArgs(tool, args);
+          if ("refusal" in prepared) {
+            const why = `Refused: ${prepared.refusal}`;
+            return { ok: false, output: why, summary: `${name}: ${why}` };
+          }
+          sentArgs = prepared.args;
+        }
+        const call = client.callTool(tool.name, sentArgs).then(
           (outcome): CallSettled => ({ kind: "outcome", outcome }),
           (err: unknown): CallSettled => ({ kind: "failure", err }),
         );
@@ -532,6 +623,11 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
           // cap removed included, so the note says what was truly dropped
           // from what the model reads.
           const cut = clipOutputForModel(raced.outcome.text, { sourceChars: raced.outcome.text.length });
+          // An image cannot be shown in a session: the model is told it came, not what it holds.
+          const imageCount = raced.outcome.images?.length ?? 0;
+          const imageNote =
+            imageCount > 0 ? `\n\n[The tool also answered ${imageCount} image${imageCount > 1 ? "s" : ""}, which this session does not show.]` : "";
+          const output = imageNote.length > 0 ? `${cut.output}${imageNote}` : cut.output;
           const head = firstLineOf(raced.outcome.text);
           const tail = head.length > 0 ? `: ${head}` : "";
           const full = cut.outputFull !== undefined ? { outputFull: cut.outputFull } : {};
@@ -543,7 +639,7 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
               ...full,
             };
           }
-          return { ok: true, output: cut.output, summary: `${name}: done${tail}`, ...full };
+          return { ok: true, output, summary: `${name}: done${tail}`, ...full };
         } finally {
           if (onAbort !== null) ctx.signal.removeEventListener("abort", onAbort);
         }

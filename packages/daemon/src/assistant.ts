@@ -1,7 +1,7 @@
 import { ASSISTANT_AUTHOR_SCHEMAS, THINNY_CHANNEL_TOOL_NAMES } from "./thinny-tools";
 import { handleThinnyAdminTool } from "./thinny-admin-handlers";
 import { marketplaceInput } from "./marketplace-routes";
-import type { MarketplaceInstallInput } from "@thinnytt/shared";
+import { ARTCRAFT_CALL_TOOL, type CraftOperation, type MarketplaceInstallInput } from "@thinnytt/shared";
 import {
   countActions,
   isGuideOrder,
@@ -61,7 +61,9 @@ import {
 } from "./assistant-confirmation";
 import { buildUsageReport, monthRange } from "./usage-report";
 import {
+  artcraftCallOf,
   builtInToolGate,
+  craftProhibitionOf,
   evaluateOwnerPolicy,
   OPEN_CONNECTOR_RUN_TOOL,
   openConnectorCallOf,
@@ -252,6 +254,8 @@ type ProposedAction =
       title: string;
       /** What the catalog of OpenConnector said the action does when it was proposed, for its replay. */
       openConnectorOperation?: OpenConnectorOperation;
+      /** What the helper of a Craft app said the tool does when it was proposed, for its replay. */
+      artcraftOperation?: CraftOperation | null;
     };
 
 type PendingAction = ProposedAction & {
@@ -1546,6 +1550,8 @@ export class AssistantSupervisor {
         detail: p.ruleText,
         ruleText: p.ruleText,
         openConnectorCall: openConnectorCallOf(p.toolName, p.args),
+        artcraftCall: artcraftCallOf(p.toolName, p.args),
+        artcraftOperation: p.artcraftOperation ?? null,
         proposedAt: p.proposedAt,
         expiresAt: p.proposedAt + CONFIRMATION_TTL_MS,
       };
@@ -1777,10 +1783,11 @@ export class AssistantSupervisor {
       }
     }
     if (pending.kind === "tool") {
-      // The replay is judged as its card was: with what the catalog said when the owner said yes.
+      // The replay is judged as its card was: with what the catalog and the helper said when the owner said yes.
       return this.executeTool(pending.toolName, pending.args, {
         skipConfirmPolicy: true,
         confirmedOperation: pending.openConnectorOperation,
+        confirmedCraftOperation: pending.artcraftOperation,
       });
     }
     if (pending.kind === "create") {
@@ -1985,7 +1992,7 @@ export class AssistantSupervisor {
   public async executeTool(
     toolName: string,
     args: Record<string, unknown>,
-    options?: { skipConfirmPolicy?: boolean; confirmedOperation?: OpenConnectorOperation },
+    options?: { skipConfirmPolicy?: boolean; confirmedOperation?: OpenConnectorOperation; confirmedCraftOperation?: CraftOperation | null },
   ): Promise<{ ok: boolean; result: unknown; action: AssistantActionResult }> {
     // A model that repeats an action is stopped before it acts again.
     // An explicitly confirmed replay bypasses the duplicate-call loop guard.
@@ -2012,6 +2019,28 @@ export class AssistantSupervisor {
     // Policy lives in the server, not only the prompt: owner rules are enforced deterministically.
     const rules = this.orchestrator.db.listRules();
     const settings = this.orchestrator.db.getSettings();
+    // An app the owner forbade is refused before its helper is started to be asked anything.
+    const prohibition =
+      toolName === ARTCRAFT_CALL_TOOL ? craftProhibitionOf({ toolName, args, rules }) : ({ decision: "allow" } as const);
+    if (prohibition.decision === "deny") {
+      return refused(toolName, prohibition.reason);
+    }
+    // A call of ArtCraft that names no folder gets the one the service will take: the card shows
+    // it, and the replay runs where the card said.
+    if (
+      toolName === ARTCRAFT_CALL_TOOL &&
+      (typeof args.root !== "string" || !args.root.trim()) &&
+      this.integrations?.artcraftRootFor
+    ) {
+      const resolved = await this.integrations.artcraftRootFor(undefined);
+      if (resolved) args = { ...args, root: resolved };
+    }
+    // A folder the service will refuse is refused now, before anything is asked of the helper:
+    // the owner is never asked to confirm a call that cannot run.
+    if (toolName === ARTCRAFT_CALL_TOOL && typeof args.root === "string" && args.root.trim() && this.integrations?.artcraftRootOrRefusal) {
+      const taken = await this.integrations.artcraftRootOrRefusal(args.root);
+      if (taken && "error" in taken) return refused(toolName, taken.error);
+    }
     // What the catalog of OpenConnector says the action does, when one is named: read or write is
     // its word before the words of the id. A runtime out of reach says nothing, and null is passed on.
     // A confirmed replay is not asked again: it keeps the word its card was shown with.
@@ -2021,6 +2050,13 @@ export class AssistantSupervisor {
         : options?.confirmedOperation !== undefined
           ? options.confirmedOperation
           : await this.integrations.openConnectorOperation(args.actionId);
+    // The same for a tool of a Craft app: what its helper says of it, by its annotation and its name.
+    const artcraftOperation =
+      toolName !== ARTCRAFT_CALL_TOOL || typeof args.app !== "string" || typeof args.tool !== "string" || !this.integrations?.artcraftOperation
+        ? null
+        : options?.confirmedCraftOperation !== undefined
+          ? options.confirmedCraftOperation
+          : await this.integrations.artcraftOperation(args.app, args.tool, args.arguments);
     const goalSession = toolName === "set_goal" && typeof args.sessionId === "string"
       ? this.orchestrator.db.getSession(args.sessionId)
       : null;
@@ -2045,11 +2081,13 @@ export class AssistantSupervisor {
       rules,
       standingInstruction: settings.standingInstruction,
       openConnectorOperation,
+      artcraftOperation,
     });
     if (policy.decision === "deny") {
       return refused(toolName, policy.reason);
     }
-    // Then what ThinnyTT asks by itself: an action of OpenConnector that modifies, until the owner allows it.
+    // Then what ThinnyTT asks by itself: an action of OpenConnector or a tool of ArtCraft that
+    // modifies, until the owner allows it.
     const gate =
       verifyCommand
         ? { decision: "confirm" as const, text: `Allow this goal to run the verifier in the session folder? ${verifyCommand}` }
@@ -2058,6 +2096,8 @@ export class AssistantSupervisor {
           : builtInToolGate(toolName, args, {
               openConnectorMutatingAllowed: settings.openConnectorMutatingAllowed,
               openConnectorOperation,
+              artcraftMutatingAllowed: settings.artcraftMutatingAllowed,
+              artcraftOperation,
             });
     if (
       gate.decision === "confirm" &&
@@ -2066,8 +2106,14 @@ export class AssistantSupervisor {
       toolName !== "create_schedule" &&
       toolName !== "delete_schedule"
     ) {
+      // A call of ArtCraft names the app and its tool: both go on the card.
+      const craftHint =
+        toolName === ARTCRAFT_CALL_TOOL && typeof args.app === "string" && typeof args.tool === "string" && args.app.trim() && args.tool.trim()
+          ? `${args.app.trim()}.${args.tool.trim()}`
+          : null;
       const targetHint =
-        typeof args.title === "string" && args.title.trim()
+        craftHint ??
+        (typeof args.title === "string" && args.title.trim()
           ? args.title.trim()
           : typeof args.session === "string" && args.session.trim()
             ? args.session.trim()
@@ -2081,7 +2127,7 @@ export class AssistantSupervisor {
                     ? args.url.trim()
                     : typeof args.app === "string" && args.app.trim()
                       ? args.app.trim()
-                      : toolName;
+                      : toolName);
       const pending = this.propose({
         kind: "tool",
         toolName,
@@ -2090,6 +2136,7 @@ export class AssistantSupervisor {
         title: goalSession ? `Goal verifier: ${goalSession.title}` : `${toolName}: ${targetHint}`,
         what: `run ${toolName} (${targetHint})`,
         openConnectorOperation,
+        artcraftOperation,
       });
       return {
         ok: true,

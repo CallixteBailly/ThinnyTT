@@ -1,13 +1,18 @@
 /**
  * What reaches the assistant from outside the app, and what leaves it: the Telegram channel, the
  * Outlook connector, the other outside services (Linear, Notion, n8n, Composio, OpenConnector,
- * WhatsApp), the credential vault and the isolated browser. Each has its own module for its
- * requests; this service keeps their state in the daemon (the secrets in the Keychain, the rest in
- * the settings), answers their routes, lends their tools to the assistant, looks at the mailbox
- * from time to time, and sends the recap of a scheduled task that has finished.
+ * WhatsApp), ArtCraft and its helpers, the credential vault and the isolated browser. Each has
+ * its own module for its requests; this service keeps their state in the daemon (the secrets in
+ * the Keychain, the rest in the settings), answers their routes, lends their tools to the
+ * assistant, looks at the mailbox from time to time, and sends the recap of a scheduled task that
+ * has finished.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   OPEN_CONNECTOR_ADDED_MAX,
+  craftApp,
   normalizeDigitsSetting,
   normalizeN8nBaseUrlSetting,
   splitTaskOutput,
@@ -19,6 +24,8 @@ import {
 } from "@thinnytt/shared";
 import { foldSpoken } from "./assistant-confirmation";
 import { foldFact } from "./assistant-memory";
+import { DEFAULT_CRAFT_HOST, CraftService, emptyCraftHost, type CraftHelperInstaller, type CraftHost } from "./artcraft";
+import { CraftInstaller } from "./artcraft-installer";
 import { ConnectorError, connectorErrorMessage } from "./connector-error";
 import { COMPOSIO_API_KEY_VAR, COMPOSIO_TOOLKITS, ComposioConnector } from "./composio-connector";
 import { DaemonIntegrationTools } from "./integrations";
@@ -122,6 +129,12 @@ export interface ConnectorsOptions {
   dnsLookup?: HostLookup;
   /** How long the channel waits before looking again without a token, or after a refusal. */
   idleMs?: number;
+  /** What this Mac has for ArtCraft: given by a test. An isolated daemon gets a home of its own; the daemon of the owner, this Mac. */
+  craftHost?: CraftHost;
+  /** Installs and removes the helpers of ArtCraft: given by a test. None in an isolated daemon, the installer otherwise. */
+  craftInstaller?: CraftHelperInstaller;
+  /** Opens an app of ArtCraft: given by a test. `open` of the system otherwise. */
+  craftOpen?: (bundle: string) => Promise<void>;
 }
 
 /** What a route answers: a status and a body. The server writes it as JSON. */
@@ -171,12 +184,16 @@ export class ConnectorsService {
   readonly openconnector: OpenConnectorConnector;
   readonly whatsapp: WhatsAppSender;
   readonly vault: VaultService;
+  /** ArtCraft: where the helpers stand, the installs, and the servers a session of the built-in agent carries. */
+  readonly craft: CraftService;
   /** The tools the outside services lend to the assistant, as the supervisor takes them. */
   readonly tools: DaemonIntegrationTools;
   /** What looks at the mailbox from time to time and says what needs the owner. */
   readonly nudges: NudgeService;
   private readonly browsers = new Map<"chrome" | "docker", IsolatedBrowserService>();
   private readonly env: Record<string, string | undefined>;
+  /** The home of ArtCraft made for an isolated daemon: removed when the service stops. */
+  private readonly ownCraftHome: string | null;
   private readonly unknown = new Map<number, { id: number; name: string; at: string }>();
   /** The sessions where a scheduled task has a turn running, with the title of that task. */
   private readonly awaited = new Map<string, string>();
@@ -261,6 +278,21 @@ export class ConnectorsService {
           ? () => new MemorySecretStore()
           : undefined,
     });
+    // An isolated daemon (a test, a copy of a base) looks at a home of its own: it finds none of
+    // the apps and the helpers of this Mac, and installs none. The daemon of the owner gets this Mac.
+    const isolated = options.stores.telegram instanceof MemorySecretStore;
+    this.ownCraftHome = isolated && !options.craftHost ? mkdtempSync(join(tmpdir(), "thinny-artcraft-")) : null;
+    const craftHost = options.craftHost ?? (this.ownCraftHome ? emptyCraftHost(this.ownCraftHome) : DEFAULT_CRAFT_HOST);
+    this.craft = new CraftService({
+      settings: () => options.orchestrator.db.getSettings(),
+      // The folders of the projects are always folders a call may touch.
+      projectPaths: () => options.orchestrator.db.listProjects().map((project) => project.path),
+      host: craftHost,
+      installer: options.craftInstaller ?? (isolated ? undefined : new CraftInstaller({ home: craftHost.home })),
+      openBundle: options.craftOpen,
+      // Once an install ended, what the assistant is lent is read again.
+      settled: () => this.tools.refreshCraft(),
+    });
     this.tools = new DaemonIntegrationTools({
       linear: this.linear,
       notion: this.notion,
@@ -268,6 +300,7 @@ export class ConnectorsService {
       composio: this.composio,
       openconnector: this.openconnector,
       vault: this.vault,
+      artcraft: this.craft,
       browser: (runner) => this.browserFor(runner),
       settings: () => options.orchestrator.db.getSettings(),
     });
@@ -311,12 +344,20 @@ export class ConnectorsService {
     for (const browser of this.browsers.values()) {
       await browser.close();
     }
+    // The helpers of ArtCraft end with the daemon.
+    await this.craft.stop();
+    if (this.ownCraftHome) rmSync(this.ownCraftHome, { recursive: true, force: true });
     this.unsubscribe();
   }
 
   /** What the last failed poll said, without the token. */
   lastTelegramError(): string | null {
     return this.lastError;
+  }
+
+  /** Reads again what the assistant is lent of ArtCraft: called after a patch of its settings. */
+  refreshCraft(): void {
+    this.tools.refreshCraft();
   }
 
   /**
@@ -483,6 +524,15 @@ export class ConnectorsService {
     const connectionRequest = pathname.match(/^\/api\/connectors\/openconnector\/connections\/requests\/([A-Za-z0-9_-]{8,200})$/);
     if (connectionRequest && connectionRequest[1] && method === "GET") {
       return this.openConnectorCall(() => this.openconnector.connectionRequest(connectionRequest[1]));
+    }
+    if (pathname === "/api/connectors/artcraft") {
+      if (method !== "GET") return { status: 405, body: { error: "Method not allowed" } };
+      return { status: 200, body: this.craft.status() };
+    }
+    // An app is named as the catalog names it, an action as the routes have them: nothing else enters a path.
+    const craftAction = pathname.match(/^\/api\/connectors\/artcraft\/apps\/([a-z0-9-]{1,40})\/(install|verify|open)$/);
+    if (craftAction && craftAction[1] && craftAction[2]) {
+      return this.craftRoute(craftAction[1], craftAction[2], method);
     }
     if (pathname === "/api/connectors/whatsapp" && method === "GET") {
       return { status: 200, body: await this.whatsappStatus() };
@@ -675,6 +725,36 @@ export class ConnectorsService {
     const keySaved = keyFromEnv || (await store.saved());
     const base = status && typeof status === "object" ? (status as Record<string, unknown>) : {};
     return { ...base, name, keySaved, keyFromEnv, envVar };
+  }
+
+  /**
+   * What the page Plugins does to a Craft app: installs or removes its helper, asks its
+   * handshake, opens the app. These are clicks of the owner on a route of the settings, with the
+   * bearer of the daemon as every route: the assistant has no tool that lends them.
+   */
+  private async craftRoute(id: string, action: string, method: string): Promise<ApiReply> {
+    const methods = action === "install" ? ["POST", "DELETE"] : ["POST"];
+    if (!methods.includes(method)) return { status: 405, body: { error: "Method not allowed" } };
+    const app = craftApp(id);
+    if (!app) {
+      return { status: 404, body: { error: `"${id}" is not one of the Craft apps of ArtCraft.`, code: "craft_not_found" } };
+    }
+    if (action === "open") {
+      const opened = await this.craft.openApp(id);
+      if (opened?.opened) return { status: 200, body: { opened: true, bundle: opened.bundle } };
+      // The apps themselves are never installed by ThinnyTT: the row of an app opens its page.
+      return opened?.error
+        ? { status: 502, body: { error: opened.error, code: "craft_open_failed" } }
+        : {
+            status: 409,
+            body: { error: `The app ${app.name} is not in the folders of the applications of this Mac.`, code: "craft_no_bundle" },
+          };
+    }
+    // What the assistant is lent follows at once: a helper may stand now, or have gone.
+    const row =
+      action === "verify" ? await this.craft.verify(id) : method === "DELETE" ? await this.craft.remove(id) : this.craft.install(id);
+    this.tools.refreshCraft();
+    return { status: 200, body: row };
   }
 
   private async n8nStatus(): Promise<Record<string, unknown>> {

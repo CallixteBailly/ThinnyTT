@@ -7,9 +7,17 @@
  */
 import { createHash } from "node:crypto";
 import {
+  ARTCRAFT_CALL_TOOL,
+  ARTCRAFT_DESCRIBE_TOOL,
+  ARTCRAFT_DESTRUCTIVE_TEXT,
+  ARTCRAFT_FIND_TOOLS,
+  ARTCRAFT_GATE_TEXT,
+  ARTCRAFT_LIST_APPS,
   OPEN_CONNECTOR_DESTRUCTIVE_TEXT,
   OPEN_CONNECTOR_GATE_TEXT,
   type AssistantRule,
+  type CraftOperation,
+  type PendingArtCraftCall,
   type PendingOpenConnectorCall,
 } from "@thinnytt/shared";
 
@@ -56,6 +64,19 @@ const MUTATING_TOOLS = new Set<string>([
 
 /** The tool that runs an action of the OpenConnector catalog: what it modifies depends on the action it names. */
 export const OPEN_CONNECTOR_RUN_TOOL = "openconnector_run_action";
+
+/**
+ * The tools that run something a catalog describes, an action of OpenConnector or a tool of a
+ * Craft app: what they modify depends on what they name.
+ */
+const CATALOG_RUN_TOOLS: readonly string[] = [OPEN_CONNECTOR_RUN_TOOL, ARTCRAFT_CALL_TOOL];
+/** The four tools of discovery of ArtCraft the chat of the assistant receives. */
+const ARTCRAFT_TOOLS: readonly string[] = [ARTCRAFT_LIST_APPS, ARTCRAFT_FIND_TOOLS, ARTCRAFT_DESCRIBE_TOOL, ARTCRAFT_CALL_TOOL];
+
+/** True for a tool that runs an action of a catalog: the layers of the policy weigh what it names. */
+export function isCatalogRunTool(toolName: string): boolean {
+  return CATALOG_RUN_TOOLS.includes(toolName);
+}
 
 /**
  * What the catalog of the runtime says an action does: it reads, it writes, or it destroys. Null
@@ -261,18 +282,131 @@ export function openConnectorActionMutates(actionId: string, operation: OpenConn
 }
 
 /**
- * Whether a call modifies something outside the session. The tool decides, and for the catalog of
- * OpenConnector the action it names, as the catalog says of it: a call that names it in another
- * shape is taken as one that modifies, since nothing says it reads.
+ * The words that say a tool of ArtCraft reads, wherever they stand in its name. Cut on the five
+ * apps that publish no annotation: every read they list carries one, and none of their writes
+ * carries one without a word that modifies. "Render", "preview" and "screenshot" are read on
+ * their own, and write a file when a path is given (`craftToolOperation`).
+ */
+const CRAFT_READ_WORDS: ReadonlySet<string> = new Set([
+  "list",
+  "inspect",
+  "get",
+  "read",
+  "query",
+  "find",
+  "search",
+  "describe",
+  "info",
+  "show",
+  "status",
+  "summary",
+  "capabilities",
+  "parity",
+  "measure",
+  "render",
+  "preview",
+  "screenshot",
+]);
+
+/** The words that say a tool of ArtCraft modifies, on top of those two lists above. */
+const CRAFT_WRITE_WORDS: ReadonlySet<string> = new Set([
+  "open",
+  "new",
+  "draw",
+  "paint",
+  "trace",
+  "cut",
+  "paste",
+  "fit",
+  "weld",
+  "align",
+  "nest",
+  "invoke",
+  "input",
+  "click",
+  "drag",
+  "key",
+  "select",
+]);
+
+/**
+ * The words that say a tool destroys what it touches. The hint of the helper says "destructive"
+ * on almost every write in five apps (undo, a key pressed), so the stronger card of ThinnyTT
+ * asks for one of these in the name, with the hint or without it.
+ */
+const CRAFT_DESTRUCTIVE_WORDS: ReadonlySet<string> = new Set([
+  "delete",
+  "remove",
+  "erase",
+  "clear",
+  "wipe",
+  "purge",
+  "truncate",
+  "destroy",
+  "drop",
+  "overwrite",
+  "cut",
+  "replace",
+  "reset",
+  "redact",
+]);
+
+/** The words of a name that writes a file when the tool takes a path. */
+const CRAFT_FILE_WORDS: ReadonlySet<string> = new Set(["render", "preview", "screenshot", "export", "save", "write"]);
+
+/** The words of the name of a tool, its prefix of app dropped: "pdfcraft.page_delete" gives "page" and "delete". */
+function craftNameWords(name: string): string[] {
+  const last = name.toLowerCase().split(".").pop() ?? "";
+  return last.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/**
+ * What a tool of a Craft app does: it reads, it writes, or it destroys. The helper says first, by
+ * its annotation, and it is right far more often than a name (PdfCraft measures by adding an
+ * annotation to the document). Two nets under it, cut on the 713 tools of the nineteen listings
+ * of the eighteen helpers on 2026-12-26 (PdfCraft in both its modes):
+ * - a name that produces a file writes when a path is given, whatever the annotation says
+ *   (GridCraft declares a read where it saves a PNG to `path`; CADCraft, SoundCraft and
+ *   StencilCraft publish no annotation and do the same);
+ * - without an annotation, the name decides, and what is not surely a read modifies: a verb of
+ *   reading, no word that modifies anywhere, and no file to write.
+ * "Destructive" is said by a word of destruction in the name: the hint alone says it of a key
+ * pressed. `takesPath` is read from the schema of the tool and from the arguments of the call.
+ */
+export function craftToolOperation(
+  name: string,
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null,
+  takesPath = false,
+): CraftOperation {
+  const words = craftNameWords(name);
+  const modifies = words.some(
+    (word) => MODIFYING_WORDS.has(word) || ALWAYS_ASKED_WORDS.has(word) || CRAFT_WRITE_WORDS.has(word),
+  );
+  const writesFile = takesPath && words.some((word) => CRAFT_FILE_WORDS.has(word));
+  const destroys = words.some((word) => CRAFT_DESTRUCTIVE_WORDS.has(word));
+  if (annotations?.destructiveHint === true && destroys) return "destructive";
+  if (annotations?.readOnlyHint === true && !writesFile) return "read";
+  if (annotations?.readOnlyHint === false) return "write";
+  if (!modifies && !writesFile && words.some((word) => CRAFT_READ_WORDS.has(word))) return "read";
+  return destroys ? "destructive" : "write";
+}
+
+/**
+ * Whether a call modifies something outside the session. The tool decides; for the catalog of
+ * OpenConnector the action it names, as the catalog says of it; for ArtCraft the tool it names,
+ * as its helper says of it. A call that names it in another shape is taken as one that modifies,
+ * since nothing says it reads.
  */
 export function isMutatingCall(
   toolName: string,
   args: Record<string, unknown>,
   openConnectorOperation: OpenConnectorOperation = null,
+  artcraftOperation: CraftOperation | null = null,
 ): boolean {
   if (toolName === OPEN_CONNECTOR_RUN_TOOL) {
     return typeof args.actionId !== "string" || openConnectorActionMutates(args.actionId, openConnectorOperation);
   }
+  if (toolName === ARTCRAFT_CALL_TOOL) return artcraftOperation !== "read";
   return MUTATING_TOOLS.has(toolName);
 }
 
@@ -401,7 +535,7 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
     id: "outside_write_oc",
     rulePattern:
       /\b(?:linear|notion|tickets?|issues?|wiki|composio|gmail|google\s+(?:calendar|drive|agenda)|drive)\b/i,
-    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    tools: CATALOG_RUN_TOOLS,
     sameWords: [
       /\blinear\b/i,
       /\bnotion\b/i,
@@ -422,7 +556,7 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
   {
     id: "workflow_oc",
     rulePattern: /\b(?:workflows?|n8n|automatisations?|automations?)\b/i,
-    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    tools: CATALOG_RUN_TOOLS,
     argPattern: /\b(?:workflows?|n8n|automations?|scenario)\b/i,
   },
   {
@@ -432,18 +566,27 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
     tools: [OPEN_CONNECTOR_RUN_TOOL],
   },
   {
+    // The same for a call of ArtCraft: a rule about the apps themselves covers every call, the
+    // reads of the four tools of discovery included, since the owner who never touches the family
+    // meant its reads too. The bare word "craft" is left out: it names other things.
+    id: "artcraft",
+    rulePattern: /\b(?:artcraft|art\s*craft|crafting\s+apps?|(?:apps?|applis?|applications?)\s+craft)\b/i,
+    tools: ARTCRAFT_TOOLS,
+  },
+  {
     // An action of OpenConnector that sends or publishes: the rule names the act, and the id of
     // the action carries its verb, read as words.
     id: "openconnector_message",
     rulePattern: /\b(?:e-?mails?|mails?|courriels?|messages?\s+externes?|whatsapp|telegram|envoyer?|publier?|send|publish|post)\b/i,
-    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    tools: CATALOG_RUN_TOOLS,
     argPattern: /\b(?:e-?mails?|mails?|courriels?|outlook|envoyer|repondre|reply|send|post|publish|message|whatsapp|telegram)\b/i,
   },
   {
-    // An action of OpenConnector that moves money: its id names the service or the act.
+    // An action of OpenConnector that moves money: its id names the service or the act. A tool of
+    // ArtCraft is read the same way: by the words of its name.
     id: "openconnector_payment",
     rulePattern: /\b(?:payer?|paiements?|acheter?|achats?|carte\s+bancaire|virement|pay(?:ment)?|purchase|buy|checkout|billing|stripe|refund)\b/i,
-    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    tools: CATALOG_RUN_TOOLS,
     argPattern: /\b(?:payer?|paiements?|achats?|checkout|stripe|virement|pay|payment|purchase|buy|refund|invoice|billing|transfer)\b/i,
   },
   {
@@ -464,13 +607,13 @@ const DOMAIN_MATCHERS: readonly DomainMatcher[] = [
     id: "git_push_deploy_oc",
     rulePattern:
       /\b(?:git\s+push|force\s+push|pousser\s+sur|deployer?|deploiement|deploy|production|prod|publier?|publish|release)\b/i,
-    tools: [OPEN_CONNECTOR_RUN_TOOL],
+    tools: CATALOG_RUN_TOOLS,
     argPattern: /\b(?:git\s+push|push|deploy\w*|deployer|deploiement|production|prod|publier?|publish|release)\b/i,
   },
   {
     id: "delete_files",
     rulePattern: /\b(?:supprimer?|effacer?|rm\s+-rf|delete|drop\s+table|detruire)\b/i,
-    tools: ["create_session", "continue_session", "send_order", "start_mission", "delete_schedule", OPEN_CONNECTOR_RUN_TOOL],
+    tools: ["create_session", "continue_session", "send_order", "start_mission", "delete_schedule", ...CATALOG_RUN_TOOLS],
     argPattern: /\b(?:supprimer?|effacer?|rm\s+-rf|delete|drop|detruire|wipe|purge)\b/i,
   },
 ];
@@ -583,12 +726,30 @@ function serializeArgs(args: Record<string, unknown>): string {
   return fold(parts.join(" "));
 }
 
-/** The action a call of OpenConnector names, as words: a rule reads "send" in "send_email". */
+/** The action a call names, as words: a rule reads "send" in "send_email", "delete" in "page_delete". */
 function actionWords(toolName: string, args: Record<string, unknown>): string {
+  const spelledOf = (value: string): string => {
+    // A name in camelCase is two words to a rule: "listRepos" is read as "list repos".
+    const spelled = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+    return ` ${fold(spelled).replace(/[^a-z0-9]+/g, " ")}`;
+  };
+  if (toolName === ARTCRAFT_CALL_TOOL && typeof args.tool === "string") return spelledOf(args.tool);
   if (toolName !== OPEN_CONNECTOR_RUN_TOOL || typeof args.actionId !== "string") return "";
-  // A name in camelCase is two words to a rule: "listRepos" is read as "list repos".
-  const spelled = args.actionId.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
-  return ` ${fold(spelled).replace(/[^a-z0-9]+/g, " ")}`;
+  return spelledOf(args.actionId);
+}
+
+/**
+ * The names a call of ArtCraft spells for its tool: a rule that writes one of them stops that
+ * tool, as a rule that writes "computer_type" stops that tool. Nothing for any other tool.
+ */
+function craftToolNames(toolName: string, args: Record<string, unknown>): string[] {
+  if (toolName !== ARTCRAFT_CALL_TOOL || typeof args.tool !== "string") return [];
+  const tool = fold(args.tool).trim();
+  const app = typeof args.app === "string" ? fold(args.app).trim() : "";
+  if (!/^[a-z0-9][a-z0-9._-]{1,}$/.test(tool)) return [];
+  const names = [tool];
+  if (/^[a-z0-9][a-z0-9_-]{1,}$/.test(app)) names.push(`${app}.${tool}`, `${app} ${tool}`, `${app}_${tool}`);
+  return names;
 }
 
 /** Extracts distinctive target tokens (project names, domains, tool names) from a rule. */
@@ -597,11 +758,28 @@ function distinctiveRuleTokens(foldedRule: string): string[] {
   return words.filter((w) => !STOPWORDS.has(w) && !/^\d+$/.test(w));
 }
 
-/** The service an action of OpenConnector names, when its name has two characters at least. */
+/** A name as a whole segment of a folded text: its hyphens and underscores also read as spaces. */
+function namesInRule(name: string, foldedRule: string): boolean {
+  const spelled = name
+    .split(/[-_]+/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[-_\\s]+");
+  return new RegExp(`(?:^|[^a-z0-9])${spelled}(?:$|[^a-z0-9])`).test(foldedRule);
+}
+
+/**
+ * The service an action of OpenConnector names, or the app a call of ArtCraft names, when its
+ * name has two characters at least.
+ */
 function serviceOfAction(toolName: string, args: Record<string, unknown>): string | null {
-  if (toolName !== OPEN_CONNECTOR_RUN_TOOL || typeof args.actionId !== "string") return null;
-  const service = args.actionId.slice(0, args.actionId.indexOf("."));
-  return /^[a-z0-9][a-z0-9_-]+$/.test(service) ? service : null;
+  if (toolName === OPEN_CONNECTOR_RUN_TOOL && typeof args.actionId === "string") {
+    const service = args.actionId.slice(0, args.actionId.indexOf("."));
+    return /^[a-z0-9][a-z0-9_-]+$/.test(service) ? service : null;
+  }
+  if (ARTCRAFT_TOOLS.includes(toolName) && typeof args.app === "string") {
+    return /^[a-z0-9][a-z0-9_-]+$/.test(args.app) ? args.app : null;
+  }
+  return null;
 }
 
 function ruleMatchesAction(
@@ -611,6 +789,8 @@ function ruleMatchesAction(
   service: string | null = null,
   readsCatalogAction = false,
   targetArgs: string = foldedArgs,
+  /** What a call of ArtCraft spells for its tool; empty for any other tool. */
+  named: readonly string[] = [],
 ): boolean {
   // 1. Direct tool name mention (e.g. "Never run computer_type" or "Ask before archive_session")
   const actionTool = toolName === "delegate" ? "create_session"
@@ -618,6 +798,8 @@ function ruleMatchesAction(
     : toolName === "thinny_save_command" ? "create_command"
     : toolName;
   if (foldedRule.includes(toolName.toLowerCase()) || foldedRule.includes(actionTool.toLowerCase())) return true;
+  // The tool a call of ArtCraft names is read the same way, as a whole name.
+  if (named.some((spell) => namesInRule(spell, foldedRule))) return true;
 
   // 2. Semantic domain matchers (checked against tool + optional argument pattern)
   for (const domain of DOMAIN_MATCHERS) {
@@ -655,12 +837,10 @@ function ruleMatchesAction(
     }
   }
 
-  // 4. The service an action of OpenConnector names, as a whole word of the rule, even when its
-  //    name is too short for a target: "n8n", "aws" or "s3" are services like any other.
-  if (service) {
-    const escaped = service.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(foldedRule)) return true;
-  }
+  // 4. The service an action of OpenConnector names, or the app a call of ArtCraft names, as a
+  //    whole word of the rule, even when its name is too short for a target: "n8n", "aws" or
+  //    "s3" are services like any other. The hyphen of an id is also read as a space.
+  if (service && namesInRule(service, foldedRule)) return true;
 
   return false;
 }
@@ -673,10 +853,11 @@ export type PolicyDecision =
 /**
  * Evaluates active owner rules deterministically on the server before executing a tool.
  * - Hard prohibition rules ("never", "jamais", "interdit") always win with a server refusal.
- * - Confirmation rules ("approval" category or "ask before" / "sans demander") require explicit confirmation.
+ * - Confirmation rules ("approval" category or ask before / "sans demander") require explicit confirmation.
  * - Pure read-only tools are never blocked. An action of the OpenConnector catalog that reads is
  *   one, with one difference: a hard prohibition still reaches it, since the owner who never
- *   touches a service meant its reads too.
+ *   touches a service meant its reads too. A call of ArtCraft that reads, and its three tools of
+ *   discovery, are read the same way: by the app, by the family, by a target of their input.
  */
 export function evaluateOwnerPolicy(input: {
   toolName: string;
@@ -685,11 +866,15 @@ export function evaluateOwnerPolicy(input: {
   standingInstruction?: string;
   /** What the catalog of the runtime says the OpenConnector action named does, when it was asked. */
   openConnectorOperation?: OpenConnectorOperation;
+  /** What the helper of a Craft app says the tool named does, when it was asked. Null modifies. */
+  artcraftOperation?: CraftOperation | null;
 }): PolicyDecision {
   const { toolName, args, rules } = input;
-  const mutating = isMutatingCall(toolName, args, input.openConnectorOperation);
-  // A pure read is never stopped: for the catalog of OpenConnector, the action named decides.
-  if (!mutating && toolName !== OPEN_CONNECTOR_RUN_TOOL) {
+  const mutating = isMutatingCall(toolName, args, input.openConnectorOperation, input.artcraftOperation ?? null);
+  // A read of a catalog is stopped by a hard prohibition alone. The three tools of discovery of
+  // ArtCraft are reads of it too: the first call of a tool starts the helper of the app.
+  const readOfCatalog = !mutating && (isCatalogRunTool(toolName) || ARTCRAFT_TOOLS.includes(toolName));
+  if (!mutating && !readOfCatalog) {
     return { decision: "allow" };
   }
 
@@ -700,12 +885,16 @@ export function evaluateOwnerPolicy(input: {
 
   const foldedArgs = serializeArgs(args) + actionWords(toolName, args);
   const service = serviceOfAction(toolName, args);
-  const readsCatalogAction = toolName === OPEN_CONNECTOR_RUN_TOOL && !mutating;
-  // The targets a rule may name in what a call carries. On a read of the catalog, they are its
+  const named = craftToolNames(toolName, args);
+  // The targets a rule may name in what a call carries. On a read of a catalog, they are its
   // input alone: the words of an id are the act ("list_tickets"), not something to protect.
   const carried: Record<string, unknown> = { ...args };
-  if (readsCatalogAction) delete carried.actionId;
-  const targetArgs = readsCatalogAction ? serializeArgs(carried) : foldedArgs;
+  if (readOfCatalog) {
+    delete carried.actionId;
+    delete carried.app;
+    delete carried.tool;
+  }
+  const targetArgs = readOfCatalog ? serializeArgs(carried) : foldedArgs;
 
   // Pass 1: Hard prohibitions ("never" / "jamais" / "interdit") always take precedence.
   for (const rule of enabled) {
@@ -719,7 +908,7 @@ export function evaluateOwnerPolicy(input: {
     ) {
       continue;
     }
-    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service, readsCatalogAction, targetArgs)) {
+    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service, readOfCatalog, targetArgs, named)) {
       return {
         decision: "deny",
         rule,
@@ -748,7 +937,7 @@ export function evaluateOwnerPolicy(input: {
       hasNegatedAutonomy ||
       (CONFIRM_CUES.test(foldedRule) && !AUTONOMY_CUES.test(foldedRule));
     if (!isApprovalGate) continue;
-    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service)) {
+    if (ruleMatchesAction(foldedRule, toolName, foldedArgs, service, false, foldedArgs, named)) {
       return {
         decision: "confirm",
         rule,
@@ -761,16 +950,45 @@ export function evaluateOwnerPolicy(input: {
 }
 
 /**
+ * The hard prohibitions that reach a call of ArtCraft whatever its tool does: by the app, by the
+ * family, by a target of its input, by the name of its tool. Read before the helper is asked what
+ * the tool does, so that an app the owner forbade is never started to be asked.
+ */
+export function craftProhibitionOf(input: {
+  toolName: string;
+  args: Record<string, unknown>;
+  rules: readonly AssistantRule[];
+}): PolicyDecision {
+  return evaluateOwnerPolicy({ ...input, artcraftOperation: "read" });
+}
+
+/**
  * The confirmation ThinnyTT asks before a tool, whatever the rules say. Nobody curated the actions
- * of OpenConnector, so one that modifies waits for a yes until the owner allows them without asking
- * in the settings, and nowhere else. A rule lifts nothing here: the assistant writes the rules
- * itself (add_rule), so a rule that opened this door would be one it could open for itself.
+ * of OpenConnector nor the tools of the Craft apps, so one that modifies waits for a yes until the
+ * owner allows them without asking in the settings, and nowhere else. A rule lifts nothing here:
+ * the assistant writes the rules itself (add_rule), so a rule that opened this door would be one
+ * it could open for itself.
  */
 export function builtInToolGate(
   toolName: string,
   args: Record<string, unknown>,
-  options: { openConnectorMutatingAllowed: boolean; openConnectorOperation?: OpenConnectorOperation },
+  options: {
+    openConnectorMutatingAllowed: boolean;
+    openConnectorOperation?: OpenConnectorOperation;
+    artcraftMutatingAllowed?: boolean;
+    artcraftOperation?: CraftOperation | null;
+  },
 ): { decision: "allow" } | { decision: "confirm"; text: string } {
+  if (toolName === ARTCRAFT_CALL_TOOL) {
+    if (options.artcraftMutatingAllowed || !isMutatingCall(toolName, args, null, options.artcraftOperation ?? null)) {
+      return { decision: "allow" };
+    }
+    // A tool whose name says it destroys says so on the card: it is not the same yes to give.
+    return {
+      decision: "confirm",
+      text: options.artcraftOperation === "destructive" ? ARTCRAFT_DESTRUCTIVE_TEXT : ARTCRAFT_GATE_TEXT,
+    };
+  }
   if (
     toolName !== OPEN_CONNECTOR_RUN_TOOL ||
     options.openConnectorMutatingAllowed ||
@@ -781,6 +999,22 @@ export function builtInToolGate(
   // An action the catalog calls destructive says so on the card: it is not the same yes to give.
   const text = options.openConnectorOperation === "destructive" ? OPEN_CONNECTOR_DESTRUCTIVE_TEXT : OPEN_CONNECTOR_GATE_TEXT;
   return { decision: "confirm", text };
+}
+
+/**
+ * What a waiting call of ArtCraft carries, for the card that asks for a yes: the owner sees the
+ * app, the tool, the folder and the input that will run, read from the very arguments kept for
+ * the confirmation. Any other tool shows none of it here.
+ */
+export function artcraftCallOf(toolName: string, args: Record<string, unknown>): PendingArtCraftCall | null {
+  if (toolName !== ARTCRAFT_CALL_TOOL) return null;
+  const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+  return {
+    app: text(args.app),
+    tool: text(args.tool),
+    root: text(args.root),
+    input: args.arguments ?? null,
+  };
 }
 
 /**

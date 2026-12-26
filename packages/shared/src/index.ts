@@ -5,6 +5,7 @@ import type { StageModels, TurnModel } from "./stages";
 import type { WorkStage } from "./actions";
 import type { ReadinessReport } from "./readiness";
 import type { LocalCommandKind } from "./local-commands";
+import type { CraftOperation, PendingArtCraftCall } from "./artcraft";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
@@ -43,6 +44,10 @@ export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventP
 export * from "./changelog";
 
 export * from "./branches";
+
+// The eighteen Craft apps of getartcraft.com: their catalog, the flags of their helper, the guard
+// on the paths of a call and the settings that govern them.
+export * from "./artcraft";
 
 export * from "./actions";
 
@@ -1881,6 +1886,10 @@ export interface PendingProposal {
   ruleText?: string | null;
   /** For a waiting call of OpenConnector: the action, the account and the input, shown on the card. */
   openConnectorCall?: PendingOpenConnectorCall | null;
+  /** For a waiting call on a Craft app of ArtCraft: the app, the tool, the folder and the input, shown on the card. */
+  artcraftCall?: PendingArtCraftCall | null;
+  /** What that call does, as judged when the card was drawn: the replay is judged the same. */
+  artcraftOperation?: CraftOperation | null;
   proposedAt: number;
   expiresAt: number;
 }
@@ -2625,6 +2634,17 @@ export interface ThinnySettings {
    * there first; an account still connects as before.
    */
   openConnectorAdded: string[];
+  /**
+   * The folders the Craft apps of ArtCraft may read and write. The folder of every project is one
+   * of them always; empty, the daemon lends a folder of its own.
+   */
+  artcraftRoots: string[];
+  /** A helper the owner placed elsewhere, by the id of its app: an absolute path. */
+  artcraftCliPaths: Record<string, string>;
+  /** The Craft apps whose helper rides with the sessions of the built-in agent, by their id, five at most. */
+  artcraftForAgents: string[];
+  /** When true, the assistant runs a tool of a Craft app that modifies without asking first. Off unless the owner allows it. */
+  artcraftMutatingAllowed: boolean;
   /** When true, the assistant gets an isolated browser (a throwaway profile) in addition to Computer Use. */
   isolatedBrowserEnabled: boolean;
   /** What runs the isolated browser: a Chromium of the machine, or a container. */
@@ -4119,6 +4139,10 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   openConnectorOrigin: "",
   openConnectorMutatingAllowed: false,
   openConnectorAdded: [],
+  artcraftRoots: [],
+  artcraftCliPaths: {},
+  artcraftForAgents: [],
+  artcraftMutatingAllowed: false,
   isolatedBrowserEnabled: false,
   isolatedBrowserRunner: "chrome",
   automaticPreparation: false,

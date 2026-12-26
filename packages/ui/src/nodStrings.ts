@@ -188,6 +188,12 @@ const NOD_DICT = {
     proposalGateOpenConnector: "ThinnyTT demande avant chaque action OpenConnector qui modifie (Réglages, Plugins, OpenConnector)",
     proposalGateOpenConnectorDestructive:
       "ThinnyTT demande avant chaque action OpenConnector qui détruit des données (Réglages, Plugins, OpenConnector)",
+    proposalGateArtCraft: "ThinnyTT demande avant chaque outil d'ArtCraft qui modifie (Réglages, Plugins, ArtCraft)",
+    proposalGateArtCraftDestructive:
+      "ThinnyTT demande avant chaque outil d'ArtCraft qui détruit des données (Réglages, Plugins, ArtCraft)",
+    proposalCraftApp: "Application : {app}",
+    proposalCraftTool: "Outil : {tool}",
+    proposalCraftRoot: "Dossier :",
     proposalCallAccount: "Compte : {name}",
     proposalCallDefaultAccount: "Compte : celui par défaut du service",
     proposalCallInput: "Entrée, telle qu'elle partira",
@@ -448,6 +454,12 @@ const NOD_DICT = {
     proposalGateOpenConnector: "ThinnyTT asks before each OpenConnector action that modifies (Settings, Plugins, OpenConnector)",
     proposalGateOpenConnectorDestructive:
       "ThinnyTT asks before each OpenConnector action that destroys data (Settings, Plugins, OpenConnector)",
+    proposalGateArtCraft: "ThinnyTT asks before each ArtCraft tool that modifies (Settings, Plugins, ArtCraft)",
+    proposalGateArtCraftDestructive:
+      "ThinnyTT asks before each ArtCraft tool that destroys data (Settings, Plugins, ArtCraft)",
+    proposalCraftApp: "App: {app}",
+    proposalCraftTool: "Tool: {tool}",
+    proposalCraftRoot: "Folder:",
     proposalCallAccount: "Account: {name}",
     proposalCallDefaultAccount: "Account: the default one of the service",
     proposalCallInput: "Input, as it will be sent",

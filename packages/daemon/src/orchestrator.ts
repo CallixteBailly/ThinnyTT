@@ -572,6 +572,8 @@ export class ThinnyOrchestrator {
   private computerUseClearTimer: ReturnType<typeof setTimeout> | null = null;
   /** The MCP server that gives an agent the Computer Use tools, once the daemon serves its socket. */
   private computerUseMcp: McpServerSpec | null = null;
+  /** The helpers of ArtCraft a turn of the built-in agent rides with, read for each turn in the folder of its session. */
+  private craftSpecsFor: ((cwd: string) => McpServerSpec[]) | null = null;
   /** Sessions that belong to a scheduled task: every turn there reaches the web through Computer Use only. */
   private readonly scheduledSessions = new Set<string>();
   /** Maps an active scheduled turn's session id back to its owning schedule id for change detection. */
@@ -2293,6 +2295,15 @@ export class ThinnyOrchestrator {
     this.computerUseMcp = server;
   }
 
+  /**
+   * Gives the built-in agent the helpers of ArtCraft the owner lent to the sessions. The source
+   * is read for each turn, in the folder of its session: it answers the helpers that stand now.
+   * Null detaches them all.
+   */
+  public attachCraftSpecs(source: ((cwd: string) => McpServerSpec[]) | null): void {
+    this.craftSpecsFor = source;
+  }
+
   /** The Computer Use server of a turn: on, served, and accepted by the agent. Null when the agent gets none. */
   private computerUseFor(agentType: AgentType): McpServerSpec | null {
     return this.computerUseMcp && this.db.getSettings().computerUseEnabled && this.adapters[agentType].capabilities.mcpServers
@@ -2305,10 +2316,10 @@ export class ThinnyOrchestrator {
    * on every turn, Computer Use or not: its tools of authoring and the administration of the
    * daemon, and the tools of the screen as well when Computer Use is on. The sessions that use
    * Computer Use keep the server whole, the adapters that take the tools of authoring keep the
-   * reduced one, and the servers of MCP of the settings ride with a turn of the built-in agent
-   * alone. Undefined means no server at all.
+   * reduced one, and the servers of MCP of the settings and the helpers of ArtCraft ride with a
+   * turn of the built-in agent alone. Undefined means no server at all.
    */
-  private channelSpecsFor(adapter: AgentAdapter, computerUseMcp: McpServerSpec | null, settings: ThinnySettings): McpServerSpec[] | undefined {
+  private channelSpecsFor(adapter: AgentAdapter, computerUseMcp: McpServerSpec | null, settings: ThinnySettings, cwd?: string): McpServerSpec[] | undefined {
     const adminChannel = adapter.acceptsAdminChannel?.() === true;
     const specs: McpServerSpec[] = [];
     if (adminChannel && this.computerUseMcp) {
@@ -2320,6 +2331,9 @@ export class ThinnyOrchestrator {
     }
     if (adminChannel) {
       specs.push(...settings.thinnyMcpServers.map((server) => ({ name: server.name, command: server.command, args: [...server.args] })));
+      // The helpers of ArtCraft work in the folder of the session: Claude Code and the other
+      // agents receive none, since nothing of ThinnyTT would ask before a tool that modifies.
+      if (cwd && this.craftSpecsFor) specs.push(...this.craftSpecsFor(cwd).map((server) => ({ ...server })));
     }
     return specs.length > 0 ? specs : undefined;
   }
@@ -3114,7 +3128,7 @@ export class ThinnyOrchestrator {
         // A session that uses Computer Use receives the server whole; the built-in agent carries
         // the channel of the daemon on every turn (administration, and the screen when Computer
         // Use is on); an adapter that takes the tools of authoring alone receives them reduced.
-        mcpServers: this.channelSpecsFor(adapter, computerUseMcp, settings),
+        mcpServers: this.channelSpecsFor(adapter, computerUseMcp, settings, session.cwd),
         subagents: adapter.acceptsInlineSubagents
           ? this.inlineSubagents(settings.subagentContextMode, session.origin === "managed" ? subagent : null)
           : undefined,
