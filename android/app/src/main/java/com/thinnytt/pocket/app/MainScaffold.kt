@@ -57,30 +57,10 @@ fun MainScaffold(state: PocketState) {
           PocketTab.HOME -> HomeScreen(state)
           PocketTab.SESSIONS -> SessionsScreen(state)
           PocketTab.TASKS -> TasksScreen(state)
-          PocketTab.ASSISTANT -> MissingTab(state.tab)
+          PocketTab.ASSISTANT -> AssistantScreen(state)
         }
       }
     }
-  }
-}
-
-/** A tab of plan 5, not drawn yet: the title of the tab, one line. */
-@Composable
-private fun MissingTab(tab: PocketTab) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    Text(
-      text = stringResource(tab.label),
-      style = MaterialTheme.typography.headlineSmall,
-    )
-    Text(
-      text = stringResource(R.string.page_not_ready),
-      style = MaterialTheme.typography.bodyMedium,
-    )
   }
 }
 

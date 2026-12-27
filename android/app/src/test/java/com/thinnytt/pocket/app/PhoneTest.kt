@@ -76,8 +76,10 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = Speaker.NONE,
+    listener: Listener = Listener.NONE,
   ): PocketDeps {
-    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier, Speaker.NONE, Listener.NONE)
+    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier, speaker, listener)
   }
 
   /** The store holds a base and a throwaway token; the state is built on the deps and installed. */
@@ -86,13 +88,15 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = Speaker.NONE,
+    listener: Listener = Listener.NONE,
   ): PocketState {
     runBlocking {
       store.write(TOKEN, BASE)
       store.writeActiveBase(BASE)
       store.writeName(BASE, DEVICE_NAME)
     }
-    return buildState(dispatcher, notifier, linkFactory, transport)
+    return buildState(dispatcher, notifier, linkFactory, transport, speaker, listener)
   }
 
   /** An empty store: the state opens on its pairing. */
@@ -101,8 +105,10 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = Speaker.NONE,
+    listener: Listener = Listener.NONE,
   ): PocketState {
-    return buildState(dispatcher, notifier, linkFactory, transport)
+    return buildState(dispatcher, notifier, linkFactory, transport, speaker, listener)
   }
 
   private fun buildState(
@@ -110,8 +116,10 @@ abstract class PhoneTest {
     notifier: Notifier,
     linkFactory: LinkFactory,
     transport: HttpTransport,
+    speaker: Speaker,
+    listener: Listener,
   ): PocketState {
-    val state = PocketState(context, deps(dispatcher, notifier, linkFactory, transport))
+    val state = PocketState(context, deps(dispatcher, notifier, linkFactory, transport, speaker, listener))
     PocketState.install(state)
     built = state
     return state

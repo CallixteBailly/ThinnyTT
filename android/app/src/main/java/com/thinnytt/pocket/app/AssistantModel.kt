@@ -51,6 +51,13 @@ class AssistantModel(
   var hearing: Boolean by mutableStateOf(false)
 
   /**
+   * True while the voice of the device reads a reply aloud. The model sets it when it hands
+   * the text to the voice; the engine says nothing when a reading ends, so the next order
+   * that leaves, or a forgotten pairing, clears it.
+   */
+  var speaking: Boolean by mutableStateOf(false)
+
+  /**
    * The generation of the model: [clear] bumps it, and a read that started in a generation
    * that is over writes nothing back, neither the state nor the words of an error (see
    * [SessionsModel]).
@@ -73,6 +80,7 @@ class AssistantModel(
       return
     }
     lastSpoken = spoken
+    speaking = false
     val stamp = generation.get()
     sending = true
     try {
@@ -118,6 +126,7 @@ class AssistantModel(
     error = null
     sending = false
     hearing = false
+    speaking = false
     lastSpoken = false
     synchronized(spoken) { spoken.clear() }
   }
@@ -198,6 +207,7 @@ class AssistantModel(
     }
     try {
       speaker.speak(speechText)
+      speaking = true
     } catch (failure: Exception) {
       synchronized(spoken) { spoken.remove(speakId) }
       error = noVoice()

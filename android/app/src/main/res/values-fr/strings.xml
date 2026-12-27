@@ -35,7 +35,6 @@
   <string name="home_approvals_header">Approbations en attente</string>
   <string name="home_approvals_none">Rien ne vous attend</string>
   <string name="home_approvals_all">Tout voir</string>
-  <string name="page_not_ready">Cette page arrive avec une version ultérieure.</string>
   <string name="page_back">Retour</string>
 
   <string name="settings_title">Réglages</string>
@@ -127,6 +126,17 @@
   <string name="run_status_failed">Échec</string>
   <string name="run_status_skipped">Passée</string>
 
+  <string name="assistant_hint">Écrivez ou parlez à l\'assistant</string>
+  <string name="assistant_empty">Rien n\'a encore été dit</string>
+  <string name="assistant_link_down">Le fil arrive avec la liaison en direct. Attendez-la, ou surveillez en continu.</string>
+  <string name="assistant_listening">À l\'écoute</string>
+  <string name="assistant_speaking">Lecture de la réponse</string>
+  <string name="action_summary">%1$s : %2$s</string>
+  <string name="voice_no_recognizer">Cet appareil n\'a pas de reconnaissance vocale.</string>
+  <string name="voice_no_speaker">Cet appareil n\'a pas de voix pour lire à haute voix.</string>
+  <string name="voice_nothing_heard">Rien n\'a été entendu</string>
+  <string name="voice_error">La voix n\'a pas été comprise</string>
+
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cet appareil ne reconnaît pas le certificat du démon.</string>
@@ -141,5 +151,4 @@
   <string name="error_rejected">Le démon a répondu %1$d : %2$s</string>
   <string name="error_store_unavailable">Le stockage sécurisé de cet appareil est indisponible. Redémarrez l\'appareil, puis refaites l\'appairage.</string>
   <string name="error_store_write">Le stockage sécurisé de cet appareil a refusé l\'écriture. Refaites l\'appairage.</string>
-  <string name="voice_no_speaker">Aucune voix sur cet appareil pour lire les réponses</string>
 </resources>

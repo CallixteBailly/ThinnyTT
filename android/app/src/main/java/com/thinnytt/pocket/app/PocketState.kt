@@ -599,6 +599,15 @@ class PocketState internal constructor(
     scope.launch { tasks.action() }
   }
 
+  /**
+   * One action of the assistant, run on the scope of the state: the same road as the
+   * sessions and the tasks. A refusal or a failure of the daemon lands in the words of the
+   * model ([AssistantModel.error]), which the screen shows where it stands.
+   */
+  fun onAssistant(action: suspend AssistantModel.() -> Unit) {
+    scope.launch { assistant.action() }
+  }
+
   /** The words of an error of the daemon, through DaemonWords. */
   fun messageOf(error: DaemonError): String {
     return when (error) {
