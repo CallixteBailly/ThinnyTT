@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectListenings, ProjectRecord } from "@thinnytt/shared";
+import { ProjectFoundAddresses } from "../src/project-found-addresses";
 import { listeningPids, ProjectServers, ProjectServerError } from "../src/project-servers";
 import { Launcher, Machine } from "./support/fakeMachine";
 import { startQuietServer, type QuietServer } from "./support/quietServer";
@@ -191,9 +192,30 @@ describe("the route of what listens from the folder of every project", () => {
           [web.record.id]: [{ port: 3000, address: "127.0.0.1", pid: 11, process: "node", managed: false }],
           [other.record.id]: [],
         },
+        found: {},
       },
     } satisfies { listenings: ProjectListenings });
     expect(machine.calls).toEqual(["lsof"]);
+  });
+
+  test("says beside them the addresses the folders declare, by id of the project, and a project that declares none is not there", async () => {
+    server = await startQuietServer({
+      projectServers: new ProjectServers({ readListing: machine.readListing, readParents: machine.readParents, realPath: (folder) => folder }),
+      projectFound: new ProjectFoundAddresses({ answers: async () => null }),
+    });
+    const web = server.project("web");
+    const other = server.project("other");
+    writeFileSync(join(web.path, ".env.production"), "PRODUCTION_URL=https://www.acme.dev\n");
+
+    const answer = await server.call("GET", "/api/projects/servers");
+
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({
+      listenings: {
+        servers: { [web.record.id]: [], [other.record.id]: [] },
+        found: { [web.record.id]: [{ url: "https://www.acme.dev", label: "production", source: ".env.production" }] },
+      },
+    } satisfies { listenings: ProjectListenings });
   });
 
   test("says the ports could not be read, and not that nothing runs", async () => {

@@ -1048,6 +1048,12 @@ details[open] > summary .ptab-chevron,
 
 .pav-note { white-space: normal; }
 
+/* The file an address found in the folder comes from, said beside it in the kind of type a path reads in */
+.pav-source {
+  color: var(--console-text-muted);
+  font-size: var(--fs-small);
+}
+
 .pav-refusal { color: var(--signal-red-text); }
 
 .pav-actions {

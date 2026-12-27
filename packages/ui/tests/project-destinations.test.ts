@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { ProjectLocalServer, ScheduleRecord } from "@thinnytt/shared";
-import { CARD_REPORTS_MAX, localServerHost, projectDestinations, projectReports } from "../src/projectDestinations";
+import type { ProjectFoundAddress, ProjectLocalServer, ScheduleRecord } from "@thinnytt/shared";
+import {
+  addressHost,
+  CARD_FOUND_MAX,
+  CARD_REPORTS_MAX,
+  foundAddressLabel,
+  foundNotKept,
+  localServerHost,
+  projectDestinations,
+  projectReports,
+} from "../src/projectDestinations";
 
 const task = (id: string, projectId: string | null, lastRunAt: string | null, session: string | null = `run-${id}`): ScheduleRecord =>
   ({
@@ -53,14 +62,44 @@ describe("the reports the card of a project opens", () => {
 });
 
 describe("what the card of a project opens", () => {
-  test("gathers what listens from its folder, the addresses kept on it, and its reports", () => {
+  test("gathers what listens from its folder, the addresses kept on it, the ones its folder declares beside them, and its reports", () => {
     const servers: ProjectLocalServer[] = [{ port: 3000, address: "127.0.0.1", pid: 11, process: "node", managed: false }];
     const links = [{ id: "a", label: "Production", url: "https://app.example.com" }];
+    const found: ProjectFoundAddress[] = [
+      { url: "https://app.example.com/", label: "production", source: ".env.production" },
+      { url: "https://staging.example.com", label: "staging", source: ".env.staging" },
+    ];
     const schedules = [task("daily", "p", "2026-12-26T08:00:00.000Z")];
 
-    expect(projectDestinations({ id: "p", links }, servers, schedules)).toEqual({ servers, links, reports: [schedules[0]] });
-    // A record read before the addresses existed has none, and says so as an empty list.
-    expect(projectDestinations({ id: "p" }, [], [])).toEqual({ servers: [], links: [], reports: [] });
+    expect(projectDestinations({ id: "p", links }, servers, schedules, found)).toEqual({ servers, links, found: [found[1]], reports: [schedules[0]] });
+    // A record read before the addresses existed has none, and says so as an empty list; a daemon that says none of the folder either.
+    expect(projectDestinations({ id: "p" }, [], [])).toEqual({ servers: [], links: [], found: [], reports: [] });
+  });
+});
+
+describe("the addresses the folder of a project declares, on its card", () => {
+  const found = (index: number): ProjectFoundAddress => ({ url: `https://site-${index}.example.com`, label: "site", source: ".env" });
+
+  test("stand behind the ones kept: a found address where one is already kept is not said twice, whatever its last slash", () => {
+    const kept = [{ id: "a", label: "Production", url: "https://app.example.com" }];
+    expect(foundNotKept({ links: kept }, [{ url: "https://app.example.com/", label: "production", source: ".env.production" }, found(1)])).toEqual([found(1)]);
+    // Another port, another page: another address.
+    expect(foundNotKept({ links: kept }, [{ url: "https://app.example.com:8443", label: "site", source: "CNAME" }, found(1)])).toHaveLength(2);
+    expect(foundNotKept({}, [found(1)])).toEqual([found(1)]);
+  });
+
+  test(`are at most ${CARD_FOUND_MAX} on a card, and each is read by its kind and its host`, () => {
+    const many = Array.from({ length: CARD_FOUND_MAX + 2 }, (_, index) => found(index));
+    expect(foundNotKept({ links: [] }, many)).toEqual(many.slice(0, CARD_FOUND_MAX));
+    expect(foundAddressLabel("fr", "production")).toBe("Production");
+    expect(foundAddressLabel("fr", "preview")).toBe("Aperçu");
+    expect(foundAddressLabel("en", "preview")).toBe("Preview");
+    expect(foundAddressLabel("en", "pages")).toBe("GitHub Pages");
+    expect(foundAddressLabel("fr", "fly")).toBe("Fly.io");
+    // A kind the console does not know reads as a site, and an address that does not parse is written as it is.
+    expect(foundAddressLabel("fr", "elsewhere" as ProjectFoundAddress["label"])).toBe("Site");
+    expect(addressHost("https://app.example.com:8443/console")).toBe("app.example.com:8443");
+    expect(addressHost("app.example.com")).toBe("app.example.com");
   });
 });
 
