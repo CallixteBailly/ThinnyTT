@@ -99,6 +99,15 @@ class JsonTest {
   }
 
   @Test
+  fun aFloatThatIsNotFiniteWritesNullLikeADouble() {
+    // NaN and the infinities are words of the JVM, not JSON: the Float mirrors the Double
+    // and writes null, so the body stays readable by every reader of JSON.
+    assertEquals("[null,null,null]", Json.write(listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)))
+    // A finite Float stays a number.
+    assertEquals("-2.5", Json.write(-2.5f))
+  }
+
+  @Test
   fun whatIsWrittenReadsBack() {
     val value = mapOf("text" to "Un ete a 12 cm", "list" to listOf(1L, mapOf("a" to false)))
     assertEquals(Json.parse("""{"text":"Un ete a 12 cm","list":[1,{"a":false}]}"""), Json.parse(Json.write(value)))
