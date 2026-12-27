@@ -105,6 +105,17 @@
   <string name="new_order_start">Démarrer la session</string>
   <string name="new_order_no_project">Aucun projet. L\'ordre part sans projet.</string>
 
+  <string name="channel_sessions">Sessions</string>
+  <string name="channel_approvals">Approbations</string>
+  <string name="channel_tasks">Tâches planifiées</string>
+  <string name="channel_link">La liaison</string>
+  <string name="notice_session_ended">%1$s a terminé</string>
+  <string name="notice_session_failed">%1$s a échoué</string>
+  <string name="notice_session_title_fallback">Session</string>
+  <string name="notice_approval_title">Une approbation attend</string>
+  <string name="notice_approval_text">%1$s dans %2$s</string>
+  <string name="notice_task_failed">La tâche %1$s a échoué</string>
+
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cet appareil ne reconnaît pas le certificat du démon.</string>

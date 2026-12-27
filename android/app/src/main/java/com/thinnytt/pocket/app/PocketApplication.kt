@@ -6,4 +6,10 @@ import android.app.Application
 class PocketApplication : Application() {
 
   val state: PocketState by lazy { PocketState.of(this) }
+
+  override fun onCreate() {
+    super.onCreate()
+    // The channels exist before anything can notify. Creating them again is without effect.
+    NoticeChannels.create(this)
+  }
 }

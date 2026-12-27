@@ -105,6 +105,17 @@
   <string name="new_order_start">Start the session</string>
   <string name="new_order_no_project">No project. The order goes without one.</string>
 
+  <string name="channel_sessions">Sessions</string>
+  <string name="channel_approvals">Approvals</string>
+  <string name="channel_tasks">Scheduled tasks</string>
+  <string name="channel_link">The link</string>
+  <string name="notice_session_ended">%1$s ended</string>
+  <string name="notice_session_failed">%1$s failed</string>
+  <string name="notice_session_title_fallback">Session</string>
+  <string name="notice_approval_title">An approval waits</string>
+  <string name="notice_approval_text">%1$s in %2$s</string>
+  <string name="notice_task_failed">The task %1$s failed</string>
+
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
   <string name="error_untrusted_certificate">The device does not trust the certificate of the daemon.</string>

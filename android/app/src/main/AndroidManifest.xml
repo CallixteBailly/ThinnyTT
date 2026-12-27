@@ -4,6 +4,10 @@
   <!-- The whole application speaks to the daemon over the network, nothing else. -->
   <uses-permission android:name="android.permission.INTERNET" />
 
+  <!-- The notifications of the link (a session ended, an approval waits, a task failed).
+       Asked to the owner when he turns a notification on (Android 13 and later). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
   <application
     android:name=".PocketApplication"
     android:allowBackup="true"
