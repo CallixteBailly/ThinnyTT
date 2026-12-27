@@ -42,7 +42,9 @@ import type {
   ProjectChangelog,
   ProjectContextFile,
   ProjectInspection,
+  ProjectListenings,
   ProjectJournal,
+  ProjectLink,
   ProjectRecord,
   ProjectReportResult,
   ProjectReportView,
@@ -903,12 +905,24 @@ export const api = {
   /** Changes what the owner sets on a project itself. */
   async updateProject(
     id: string,
-    patch: { productionBranch?: string | null; instructions?: string; stageModels?: StageModels; businessLogic?: string; dataSchema?: string },
+    patch: {
+      productionBranch?: string | null;
+      instructions?: string;
+      stageModels?: StageModels;
+      businessLogic?: string;
+      dataSchema?: string;
+      links?: readonly ProjectLink[];
+    },
   ): Promise<{ project: ProjectRecord }> {
     return requestJson<{ project: ProjectRecord }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     });
+  },
+
+  /** What listens from the folder of every project, read by the daemon in one round for the list of the projects. */
+  async getProjectListenings(): Promise<{ listenings: ProjectListenings }> {
+    return requestJson<{ listenings: ProjectListenings }>("/api/projects/servers");
   },
 
   /** A draft of what a project does, or of its schema, written by the assistant from the folder. Read alone: nothing is kept until the owner saves it. */

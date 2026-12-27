@@ -1,4 +1,4 @@
-package com.thinnytt.pocket.app
+package com.thinnytt.pocket.core.model
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -23,9 +23,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The text and the reasoning a session at work streams, until done or reset. */
-data class LiveText(val text: String = "", val thinking: String = "")
-
 /**
  * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole with
  * their stream. The events of the link keep everything fresh without a read; the screens
@@ -35,7 +32,7 @@ data class LiveText(val text: String = "", val thinking: String = "")
  */
 class SessionsModel(
   private val access: DaemonAccess,
-  private val notifier: Notifier,
+  private val listener: SessionListener,
   /** The words of an error of the daemon, as the state writes them. */
   private val words: (DaemonError) -> String,
   /** The scope of the state: the lane every event, read and action of this model runs on. */
@@ -150,14 +147,14 @@ class SessionsModel(
         val approval = event.approval
         if (approval.isPending && approvals.none { it.id == approval.id }) {
           approvals = (approvals + approval).oldestFirst()
-          notifier.approvalWaiting(approval, session(approval.sessionId)?.title ?: "")
+          listener.approvalWaiting(approval, session(approval.sessionId)?.title ?: "")
         }
       }
       is DaemonEvent.ApprovalResolved -> {
         approvals = approvals.filterNot { it.id == event.approval.id }
         // The approval does not outlive its answer: whatever surface answered it, its
         // notification leaves the tray.
-        notifier.approvalAnswered(event.approval.id)
+        listener.approvalAnswered(event.approval.id)
         // The tool got its result: a transcript that was read holds it now.
         if (details.containsKey(event.approval.sessionId)) {
           readAgain(event.approval.sessionId)
@@ -258,7 +255,7 @@ class SessionsModel(
         open(target.sessionId)
       }
       // The answer went: the notification does not outlive it, whatever road answered.
-      notifier.approvalAnswered(approvalId)
+      listener.approvalAnswered(approvalId)
     }
   }
 
@@ -344,7 +341,7 @@ class SessionsModel(
    * One session upserted from an event or from an answer: a main open session takes or
    * replaces its row, a closed one or a subagent leaves the list, and a detail that was
    * read keeps its messages under the new summary. A turn that ends on its own tells the
-   * notifier once; a row the owner closed or archived is an action of the owner, not an
+   * listener once; a row the owner closed or archived is an action of the owner, not an
    * end of turn, and is not told.
    */
   private fun upsert(session: SessionSummary) {
@@ -365,7 +362,7 @@ class SessionsModel(
       // The end of a turn the owner stopped is his doing, not a news to be told: the mark
       // is consumed there. Any other end is told once.
       if (!stopped.remove(session.id)) {
-        notifier.turnEnded(session)
+        listener.turnEnded(session)
       }
     }
   }

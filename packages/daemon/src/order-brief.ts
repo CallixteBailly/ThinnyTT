@@ -29,6 +29,8 @@ export interface OrderInput {
   dataSchema?: string;
   computerUse: boolean;
   scheduled: boolean;
+  /** The agent of the order refuses the tools ThinnyTT denies. False or absent: the browser MCP servers stay, and the brief says to leave them. */
+  browserDenied?: boolean;
   taskRecap: boolean;
   /** The order is one of a scheduled task whose page follows its runs: the note asks for its waits and its proposals too. */
   routine?: boolean;
@@ -63,7 +65,7 @@ export function buildOrder(input: OrderInput): BuiltOrder {
     ["schema", (text) => buildDataSchemaBrief(input.dataSchema ?? "", text)],
     ["business-logic", (text) => buildBusinessLogicBrief(input.businessLogic ?? "", text)],
     ["memory", (text) => buildProjectMemoryBrief(input.projectNotes, text)],
-    ["computer-use", (text) => (input.computerUse ? buildComputerUseBrief(text, { scheduled: input.scheduled }) : text)],
+    ["computer-use", (text) => (input.computerUse ? buildComputerUseBrief(text, { scheduled: input.scheduled, browserDenied: input.browserDenied }) : text)],
     ["recap-note", (text) => (input.taskRecap ? withClosingNote(text, { routine: input.routine }) : text)],
   ];
   let prompt = input.order;

@@ -25,6 +25,7 @@ import {
   isSubagent,
   isValidBranchName,
   normalizeStageModels,
+  readProjectLinks,
   branchBusySessions,
   buildGlance,
   buildSlimeState,
@@ -34,6 +35,7 @@ import {
   parseRoutineProposals,
   routineProposalOrder,
   routineRefusal,
+  PROJECT_LINKS_MAX,
   ROUTINE_LIMITS,
   sanitizeReportHtml,
   splitClosingBlocks,
@@ -1797,9 +1799,10 @@ export class ThinnyOrchestrator {
     // refused even when the agent got no tools to replace them. A session that is not there is not
     // scheduled.
     const scheduled = session !== null && this.scheduledSessions.has(session.id);
+    const agentType = session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent;
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
     // assistant keeps its own access either way.
-    const computerUseMcp = this.computerUseFor(session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent);
+    const computerUseMcp = this.computerUseFor(agentType);
     // An order launched without the user ends with a recap for someone who was away. The rest of
     // the note, for a scheduled task whose page follows its runs, goes with it.
     const taskRecap = options.taskRecap ?? scheduled;
@@ -1816,6 +1819,7 @@ export class ThinnyOrchestrator {
       dataSchema: project?.dataSchema ?? "",
       computerUse: computerUseMcp !== null,
       scheduled,
+      browserDenied: this.adapters[agentType].capabilities.deniedTools,
       taskRecap,
       routine: options.routine ?? (taskRecap && scheduled),
     });
@@ -2068,6 +2072,27 @@ export class ThinnyOrchestrator {
       const text = Array.from((patch[key] as string).trim()).slice(0, PROJECT_KNOWLEDGE_MAX).join("");
       if (text && givesAwayKey(text)) return { ok: false, error: `The ${key} is refused: it gives away a key` };
       updated = this.db.setProjectKnowledge(projectId, key, text);
+      if (!updated) return null;
+    }
+    // The addresses the project is reached at: kept whole or not at all. One that is wrong refuses
+    // the list and names itself; one that carries a key gives it away, since an address is written
+    // in clear on the cards of the projects.
+    if ("links" in patch) {
+      const reading = readProjectLinks(patch.links);
+      if (!reading.ok) {
+        const error =
+          reading.reason === "shape"
+            ? "links must be a list of addresses"
+            : reading.reason === "too_many"
+              ? `a project keeps at most ${PROJECT_LINKS_MAX} addresses`
+              : reading.reason === "label"
+                ? `the label of address ${reading.index} is missing or too long`
+                : `address ${reading.index} is not a web address (http or https)`;
+        return { ok: false, error };
+      }
+      const withKey = reading.links.findIndex((link) => givesAwayKey(link.url) || givesAwayKey(link.label));
+      if (withKey >= 0) return { ok: false, error: `address ${withKey + 1} gives away a key` };
+      updated = this.db.setProjectLinks(projectId, reading.links);
       if (!updated) return null;
     }
     return { ok: true, project: updated };

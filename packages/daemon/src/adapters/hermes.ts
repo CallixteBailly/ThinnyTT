@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource } from "@thinnytt/shared";
-import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
+import { AcpClient, applyAcpUpdate, mcpServersForProtocol, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
   classifyAgentLine,
@@ -62,13 +62,15 @@ export class HermesAdapter implements AgentAdapter {
     resume: true, // continues a session by `--resume <id>` and by session/load (runViaCli, runViaAcp).
     streaming: true, // gives the text as it is written (handleCliLine on the stream, applyAcpUpdate on the bridge).
     thinking: true, // gives the reasoning read in the lines of stream-json (handleCliLine, classifyAgentLine).
-    approvals: false, // asks nothing by default; only the variant under THINNY_HERMES_ACP=1 wires request_permission (runViaAcp).
-    contextGauge: false, // reports no gauge by default; only the variant under THINNY_HERMES_ACP=1 does (runViaAcp).
-    usage: true, // says the tokens read in the lines of the stream (handleCliLine, classifyAgentLine).
-    mcpServers: false, // the MCP servers of a turn are never handed over.
-    deniedTools: false, // the tools denied are never applied.
+    // Two paths. On its bridge (runViaAcp): the variant under THINNY_HERMES_ACP=1, and every turn that
+    // carries MCP servers. On its command line (runViaCli): the other turns.
+    approvals: true, // session/request_permission of its bridge asked to the owner (runViaAcp, onRequestPermission). Its command line asks nothing.
+    contextGauge: true, // the usage_update of its bridge says the share of the window used (runViaAcp). Its command line reports no gauge.
+    usage: true, // says the tokens read in the lines of the stream (handleCliLine, classifyAgentLine). Its bridge says the gauge and not the tokens.
+    mcpServers: true, // a turn that carries servers goes through its bridge, which registers them for the session it opens or loads (startOrContinueTurn, runViaAcp). Its command line takes none.
+    deniedTools: false, // the tools denied are never applied: nothing keeps a tool from Hermes.
     skills: false, // no folder of skills of Hermes is read (skills.ts, skillRoots).
-    unattended: true, // runs a whole turn alone, non-interactive (runViaCli).
+    unattended: true, // runs a whole turn alone, non-interactive (runViaCli, runViaAcp).
     selfSufficient: false, // needs the Hermes binary installed (startOrContinueTurn).
   };
   private readonly getBinary: () => string;
@@ -352,18 +354,67 @@ export class HermesAdapter implements AgentAdapter {
     resultPromise: Promise<TurnResult>;
   } {
     if (this.useAcp) {
-      return this.runViaAcp(opts);
+      return this.runViaAcp(opts, false);
     }
-    return this.runViaCli(opts);
+    if (!opts.mcpServers?.length) {
+      return this.runViaCli(opts);
+    }
+    // A turn that carries servers goes through the bridge of Hermes, which registers them for its
+    // session: its command line takes none. A bridge that cannot even open hands the turn to that
+    // command line. The handle stops whichever of the two is running.
+    let active: { handle: TurnHandle } | null = null;
+    let cancelled = false;
+    const resultPromise = (async (): Promise<TurnResult> => {
+      const bridged = this.runViaAcp(opts, true);
+      active = bridged;
+      const opened = await bridged.resultPromise;
+      if (opened !== null) return opened;
+      if (cancelled) {
+        return {
+          ok: false,
+          nativeSessionId: opts.nativeSessionId,
+          outputText: "",
+          summary: "Cancelled",
+          cancelled: true,
+        };
+      }
+      const ran = this.runViaCli(opts);
+      active = ran;
+      return ran.resultPromise;
+    })();
+    return {
+      handle: {
+        cancel: async () => {
+          cancelled = true;
+          await active?.handle.cancel();
+        },
+      },
+      resultPromise,
+    };
   }
 
-  private runViaAcp(opts: StartTurnOptions): {
+  /** A turn on the bridge of Hermes. Without `handOver`, a bridge that fails ends the turn with its error. */
+  private runViaAcp(opts: StartTurnOptions, handOver: false): {
     handle: TurnHandle;
     resultPromise: Promise<TurnResult>;
+  };
+  /**
+   * With `handOver`, a bridge that fails before anything was asked of the agent resolves null
+   * instead: nothing ran yet, and the caller may run the turn another way.
+   */
+  private runViaAcp(opts: StartTurnOptions, handOver: true): {
+    handle: TurnHandle;
+    resultPromise: Promise<TurnResult | null>;
+  };
+  private runViaAcp(opts: StartTurnOptions, handOver: boolean): {
+    handle: TurnHandle;
+    resultPromise: Promise<TurnResult | null>;
   } {
     let client: AcpClient | null = null;
     let activeSessionId: string | null = opts.nativeSessionId;
     let cancelled = false;
+    // True once the order reached the agent: past it, a failure is the failure of the turn.
+    let prompted = false;
 
     const cancel = async (): Promise<void> => {
       cancelled = true;
@@ -375,7 +426,7 @@ export class HermesAdapter implements AgentAdapter {
       }
     };
 
-    const resultPromise = (async (): Promise<TurnResult> => {
+    const resultPromise = (async (): Promise<TurnResult | null> => {
       const binaryPath = await resolveBinaryPath(this.getBinary());
       if (!binaryPath) {
         return {
@@ -393,6 +444,8 @@ export class HermesAdapter implements AgentAdapter {
         client = new AcpClient({
           command: [binaryPath, "acp"],
           cwd: opts.cwd,
+          // The bridge of Hermes validates the servers of a session with the package `acp`, which refuses one without `env`.
+          mcpServersWithEnv: true,
           onSessionUpdate: (params) => {
             applyAcpUpdate(parseAcpUpdate(params), opts.callbacks, chunks, toolNames);
           },
@@ -406,18 +459,31 @@ export class HermesAdapter implements AgentAdapter {
             });
           },
         });
+        // A cancellation that came while the program was being resolved closed no bridge: nothing
+        // has been asked of the agent, and the bridge just created is closed by the block below.
+        if (cancelled) {
+          return {
+            ok: false,
+            nativeSessionId: activeSessionId,
+            outputText: "",
+            summary: "Cancelled",
+            cancelled: true,
+          };
+        }
 
         await client.initialize();
+        // The servers of the turn ride with the session its bridge opens or loads.
+        const mcpServers = mcpServersForProtocol(opts.mcpServers);
         if (opts.nativeSessionId) {
           try {
-            await client.loadSession(opts.nativeSessionId, opts.cwd);
+            await client.loadSession(opts.nativeSessionId, opts.cwd, mcpServers);
             activeSessionId = opts.nativeSessionId;
           } catch {
-            const created = await client.newSession(opts.cwd);
+            const created = await client.newSession(opts.cwd, mcpServers);
             activeSessionId = created.sessionId;
           }
         } else {
-          const created = await client.newSession(opts.cwd);
+          const created = await client.newSession(opts.cwd, mcpServers);
           activeSessionId = created.sessionId;
         }
 
@@ -425,6 +491,7 @@ export class HermesAdapter implements AgentAdapter {
           opts.callbacks.onNativeSessionId?.(activeSessionId);
         }
 
+        prompted = true;
         await client.prompt(activeSessionId!, opts.prompt);
         const outputText = chunks.join("").trim();
         return {
@@ -444,6 +511,14 @@ export class HermesAdapter implements AgentAdapter {
             summary: "Cancelled",
             cancelled: true,
           };
+        }
+        if (handOver && !prompted) {
+          // The command line of Hermes takes no MCP server: the turn goes on there without the tools of the screen.
+          opts.callbacks.onMessage?.({
+            role: "system",
+            content: `hermes acp unavailable, falling back to CLI: ${message} The MCP servers of the turn are not handed over on the command line: the agent goes without Computer Use this turn.`,
+          });
+          return null;
         }
         return {
           ok: false,

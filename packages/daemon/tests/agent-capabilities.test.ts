@@ -29,16 +29,18 @@ const expected: Record<string, AgentCapabilities> = {
   },
   zcode: {
     ...DEFAULT_CAPABILITIES, discovery: true, resume: true, streaming: true, thinking: true,
-    approvals: true, contextGauge: true, skills: true, unattended: true,
+    approvals: true, contextGauge: true, mcpServers: true, skills: true, unattended: true,
     // No token usage: the bridge, the path a turn takes when it is there, forwards the gauge of
-    // the context and not the tokens of the turn. No MCP servers and no denied tools: opts.mcpServers
-    // and opts.deniedTools are never read.
+    // the context and not the tokens of the turn. The servers of a turn ride with the session the
+    // bridge opens or loads. No denied tools: ZCode refuses a tool by its exact name, and
+    // opts.deniedTools is never read.
   },
   hermes: {
     ...DEFAULT_CAPABILITIES, discovery: true, resume: true, streaming: true, thinking: true,
-    usage: true, unattended: true,
-    // No approvals and no gauge by default: the variant that wires them runs only under
-    // THINNY_HERMES_ACP=1. No MCP servers, no denied tools, no skills.
+    approvals: true, contextGauge: true, usage: true, mcpServers: true, unattended: true,
+    // On its bridge, the path of the variant under THINNY_HERMES_ACP=1 and of every turn that
+    // carries MCP servers: it asks the owner and gauges its context. On its command line, the
+    // other turns: it asks nothing, reports no gauge and takes no server. No denied tools, no skills.
   },
   acp: {
     ...DEFAULT_CAPABILITIES, resume: true, streaming: true, thinking: true,

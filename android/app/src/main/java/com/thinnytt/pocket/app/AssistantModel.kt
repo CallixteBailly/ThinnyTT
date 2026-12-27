@@ -7,6 +7,7 @@ import com.thinnytt.pocket.core.AssistantMessage
 import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
+import com.thinnytt.pocket.core.model.DaemonAccess
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 
