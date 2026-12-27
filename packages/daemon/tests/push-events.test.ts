@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType, type ScheduleRun, type ServerEvent } from "@thinnytt/shared";
 import type { AgentAdapter, StartTurnOptions, TurnHandle, TurnResult } from "../src/adapters/types";
 import { ThinnyDatabase } from "../src/db";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -64,7 +64,7 @@ const completes = (): Promise<TurnResult> =>
 const cancelled = (): TurnResult => ({ ok: true, cancelled: true, nativeSessionId: null, outputText: "", summary: "Cancelled" });
 
 /** An agent that captures its callbacks and whose turn ends only when the test settles it. */
-function silentAgent(): {
+function silentAgent(unattended = false): {
   adapter: AgentAdapter;
   callbacks: () => StartTurnOptions["callbacks"] | undefined;
   settle: (result: TurnResult) => void;
@@ -76,7 +76,7 @@ function silentAgent(): {
     return new Promise<TurnResult>((resolve) => {
       settle = resolve;
     });
-  });
+  }, unattended);
   return { adapter, callbacks: () => callbacks, settle: (result) => settle?.(result) };
 }
 
@@ -413,6 +413,27 @@ describe("the push of a task whose run fails", () => {
     expect(events[0]?.title).toBe("Nightly sweep");
     expect(events[0]?.state).toBe("error");
     expect(events[0]?.sessionId).toBeUndefined();
+  });
+
+  test("a run of a task is told on the link the moment it is recorded", async () => {
+    // Unattended: the scheduler only hands a task to an agent that may run alone.
+    const agent = silentAgent(true);
+    const mounted = await rig({ sender: () => undefined, adapters: { claude: agent.adapter } });
+    const events: ServerEvent[] = [];
+    mounted.orchestrator.onEvent((event) => events.push(event));
+    const schedule = mounted.orchestrator.schedules.create({
+      title: "Veille du matin",
+      prompt: "Releve les nouveautes du projet",
+      agentType: "claude",
+      timing: { kind: "daily", time: "08:00" },
+    });
+    await mounted.orchestrator.schedules.runNow(schedule.id);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const told = events.filter((event) => event.type === "schedule.run_recorded");
+    expect(told.length).toBe(1);
+    const run = (told[0] as { payload: ScheduleRun }).payload;
+    expect(run.scheduleId).toBe(schedule.id);
+    expect(run.status).toBe("completed");
   });
 });
 

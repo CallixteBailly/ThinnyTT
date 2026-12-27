@@ -3222,6 +3222,8 @@ export type ServerEvent =
   | { type: "session.goal.updated"; payload: { sessionId: string; goal: SessionGoal | null } }
   | { type: "schedule.updated"; payload: ScheduleRecord }
   | { type: "schedule.deleted"; payload: { id: string } }
+  /** A run of a scheduled task was just recorded: delivered, skipped, or failed to be delivered. */
+  | { type: "schedule.run_recorded"; payload: ScheduleRun }
   /** The page of a scheduled task was written again: a run ended, a proposal was decided. */
   | { type: "schedule.page.updated"; payload: { scheduleId: string } }
   | { type: "approval.created"; payload: ApprovalRequest }

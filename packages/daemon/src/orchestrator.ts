@@ -776,6 +776,8 @@ export class ThinnyOrchestrator {
       onRun: (schedule, run) => {
         this.hooks.scheduleEvent(schedule, run);
         this.routineLaunched(schedule, run);
+        // Told on the link as it is recorded: a native application decides a notification on it.
+        this.emit({ type: "schedule.run_recorded", payload: run });
       },
       // A run recorded as failed is told to the phone, when push is on and someone listens.
       onScheduleFailed: (schedule) => this.sendScheduleFailedPush(schedule),
