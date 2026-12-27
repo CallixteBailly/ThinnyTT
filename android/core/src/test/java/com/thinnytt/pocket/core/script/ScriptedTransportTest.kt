@@ -1,0 +1,77 @@
+package com.thinnytt.pocket.core.script
+
+import java.net.URL
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val BASE = "https://home.example.net:47321"
+
+class ScriptedTransportTest {
+
+  // MARK: The answer a call takes
+
+  @Test
+  fun aCallTakesTheAnswerOfItsMethodAndPath() {
+    val transport = ScriptedTransport()
+      .reply("GET", "/api/sessions", 200, """{"read":"sessions"}""")
+      .reply("POST", "/api/sessions", 201, """{"written":"session"}""")
+    // The method and the path prefix decide, the query never does.
+    val read = transport.execute("GET", URL("$BASE/api/sessions?activeOnly=true"), emptyMap(), null)
+    assertEquals(200, read.status)
+    assertEquals("""{"read":"sessions"}""", read.body.decodeToString())
+    // The prefix reaches the calls under the path, with the body handed back as sent.
+    val written = transport.execute(
+      "POST",
+      URL("$BASE/api/sessions/s-1/retry"),
+      emptyMap(),
+      "order".toByteArray(Charsets.UTF_8),
+    )
+    assertEquals(201, written.status)
+    assertEquals("""{"written":"session"}""", written.body.decodeToString())
+    // When nothing is planned, the default answer speaks, whatever the call.
+    val fallback = ScriptedTransport().answerAll(500, """{"error":"later"}""")
+    val answered = fallback.execute("GET", URL("$BASE/api/glance"), emptyMap(), null)
+    assertEquals(500, answered.status)
+    assertEquals("""{"error":"later"}""", answered.body.decodeToString())
+  }
+
+  @Test
+  fun aCallNobodyPlannedThrows() {
+    val transport = ScriptedTransport().reply("GET", "/api/glance", 200, "{}")
+    val thrown = runCatching {
+      transport.execute("DELETE", URL("$BASE/api/sessions/s-1"), emptyMap(), null)
+    }.exceptionOrNull()
+    assertTrue("a call nobody planned is a failed test", thrown is IllegalStateException)
+    assertTrue("the message names the method", thrown?.message?.contains("DELETE") == true)
+    assertTrue("the message names the path", thrown?.message?.contains("/api/sessions/s-1") == true)
+  }
+
+  // MARK: What a call keeps of what was sent
+
+  @Test
+  fun whatWasSentStaysReadable() {
+    val transport = ScriptedTransport()
+      .reply("POST", "/api/sessions", 201, "{}")
+      .reply("GET", "/api/sessions", 200, """{"read":"sessions"}""")
+    transport.execute(
+      "POST",
+      URL("$BASE/api/sessions"),
+      mapOf("Authorization" to "Bearer token-of-a-test", "Content-Type" to "application/json"),
+      """{"prompt":"Releve les niveaux"}""".toByteArray(Charsets.UTF_8),
+    )
+    transport.execute("GET", URL("$BASE/api/sessions?activeOnly=true"), emptyMap(), null)
+    val posted = transport.callsTo("POST", "/api/sessions").single()
+    assertEquals("POST", posted.method)
+    assertEquals("$BASE/api/sessions", posted.url)
+    assertEquals("Bearer token-of-a-test", posted.headers["Authorization"])
+    assertEquals("""{"prompt":"Releve les niveaux"}""", posted.body)
+    // The query is not part of the path a call is read by.
+    val gotten = transport.callsTo("GET", "/api/sessions").single()
+    assertEquals("$BASE/api/sessions?activeOnly=true", gotten.url)
+    assertEquals("", gotten.body)
+    assertEquals(2, transport.calls().size)
+    transport.clear()
+    assertTrue("clear leaves no call behind", transport.calls().isEmpty())
+  }
+}

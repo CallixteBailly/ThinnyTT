@@ -2,6 +2,7 @@ package com.thinnytt.pocket.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -17,12 +18,21 @@ class MainActivity : ComponentActivity() {
     setContent {
       PocketTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
+          // The system back closes a page, then returns to the Home tab, then leaves.
+          BackHandler(enabled = state.screen == Screen.Main) {
+            if (state.back()) return@BackHandler
+            if (state.tab != PocketTab.HOME) {
+              state.selectTab(PocketTab.HOME)
+            } else {
+              finish()
+            }
+          }
           // Reading state.screen inside the composition subscribes to it: the screens
           // switch without any transition animation.
           when (state.screen) {
             Screen.Loading -> {}
             Pairing -> PairingScreen(state)
-            Screen.Glance -> GlanceScreen(state)
+            Screen.Main -> MainScaffold(state)
           }
         }
       }
@@ -31,7 +41,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
-    // Back on the screen, a paired device reads the glance again.
+    // Back on the screen, a paired device reads the glance again and keeps its link.
     state.onResume()
+  }
+
+  override fun onPause() {
+    super.onPause()
+    // The activity went away: the polling stops, and the link too unless the watch keeps it.
+    state.onPause()
   }
 }

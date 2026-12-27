@@ -424,6 +424,62 @@ sealed class DaemonEvent {
 
   data class Other(val type: String) : DaemonEvent()
 
+  /**
+   * The frame the daemon would send for this event, so the tests push it back into a link
+   * (`ScriptedLink.push`). Every field the decoders read is written back under the key the
+   * daemon uses, so the frame reads again to the same event. An event of [Other] throws
+   * instead: a test does not send a frame of a type nobody reads.
+   */
+  fun frame(): String {
+    return when (this) {
+      is Snapshot -> frameOf(
+        "snapshot",
+        mapOf(
+          "sessions" to sessions.map { it.encode() },
+          "approvals" to approvals.map { it.encode() },
+          "assistantMessages" to assistantMessages.map { it.encode() },
+          "projects" to projects.map { it.encode() },
+          "schedules" to schedules.map { it.encode() },
+        ),
+      )
+      is SessionUpdated -> frameOf("session.updated", session.encode())
+      is SessionDeleted -> frameOf("session.deleted", mapOf("id" to id))
+      is SessionMessage -> frameOf("session.message", message.encode())
+      is StreamDelta -> {
+        val payload = LinkedHashMap<String, Any?>()
+        payload["sessionId"] = sessionId
+        payload["delta"] = delta
+        payload["done"] = done
+        if (thinking) {
+          payload["kind"] = "thinking"
+        }
+        if (reset) {
+          payload["reset"] = true
+        }
+        frameOf("session.stream_delta", payload)
+      }
+      is ApprovalCreated -> frameOf("approval.created", approval.encode())
+      is ApprovalResolved -> frameOf("approval.resolved", approval.encode())
+      is ScheduleUpdated -> frameOf("schedule.updated", schedule.encode())
+      is ScheduleDeleted -> frameOf("schedule.deleted", mapOf("id" to id))
+      is ScheduleRunRecorded -> frameOf("schedule.run_recorded", run.encode())
+      is ProjectUpdated -> frameOf("project.updated", project.encode())
+      is ProjectDeleted -> frameOf("project.deleted", mapOf("id" to id))
+      is AssistantMessageArrived -> frameOf("assistant.message", message.encode())
+      is AssistantReplyDelta -> {
+        val payload = LinkedHashMap<String, Any?>()
+        payload["delta"] = delta
+        if (reset) {
+          payload["reset"] = true
+        }
+        frameOf("assistant.reply_delta", payload)
+      }
+      is AssistantSpeak -> frameOf("assistant.speak", mapOf("speakId" to speakId, "speechText" to speechText))
+      is Notify -> frameOf("notify", mapOf("title" to title, "body" to body))
+      is Other -> throw IllegalStateException("a test does not send a frame of the type \"$type\"")
+    }
+  }
+
   companion object {
     /** Decodes one frame. A frame that is not JSON, or without a type, reads as `Other("unreadable")`. */
     @Suppress("UNCHECKED_CAST")
@@ -473,3 +529,114 @@ sealed class DaemonEvent {
     }
   }
 }
+
+/**
+ * One frame: the type and its payload, written as the daemon writes them.
+ */
+private fun frameOf(type: String, payload: Any?): String {
+  return Json.write(linkedMapOf("type" to type, "payload" to payload))
+}
+
+// The writers of the records a frame carries. Each one writes back exactly the keys its
+// decoder reads, so a frame built by [DaemonEvent.frame] decodes to the same event.
+
+private fun SessionSummary.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "title" to title,
+  "agentType" to agent,
+  "projectId" to projectId,
+  "projectName" to projectName,
+  "status" to status,
+  "lastSummary" to summary,
+  "progressText" to progress,
+  "model" to model,
+  "origin" to origin,
+  "parentSessionId" to parentSessionId,
+  "closedAt" to closedAt,
+  "lastActivityAt" to lastActivityAt,
+  "statusSince" to statusSince,
+  "createdAt" to createdAt,
+  "costUsd" to costUsd,
+  "lastTurnMs" to lastTurnMs,
+)
+
+private fun ChatMessage.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "sessionId" to sessionId,
+  "role" to role,
+  "kind" to kind,
+  "content" to content,
+  "toolName" to toolName,
+  "toolInput" to toolInput,
+  "toolStatus" to toolStatus,
+  "toolOutput" to toolOutput,
+  "toolCallId" to toolCallId,
+  "filePaths" to filePaths,
+  "durationMs" to durationMs,
+  "createdAt" to createdAt,
+)
+
+private fun Approval.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "sessionId" to sessionId,
+  "agentType" to agent,
+  "toolName" to toolName,
+  "description" to description,
+  "payloadJson" to payloadJson,
+  "status" to status,
+  "createdAt" to createdAt,
+)
+
+private fun Schedule.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "title" to title,
+  "prompt" to prompt,
+  "agentType" to agent,
+  "projectId" to projectId,
+  "enabled" to enabled,
+  "timing" to linkedMapOf(
+    "kind" to timingKind,
+    "time" to time,
+    "everyMinutes" to everyMinutes,
+    "weekdays" to weekdays,
+  ),
+  "lastRunAt" to lastRunAt,
+  "nextRunAt" to nextRunAt,
+  "runCount" to runCount,
+  "lastSessionId" to lastSessionId,
+  "folderMissing" to folderMissing,
+)
+
+private fun ScheduleRun.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "scheduleId" to scheduleId,
+  "sessionId" to sessionId,
+  "status" to status,
+  "reason" to reason,
+  "error" to error,
+  "createdAt" to createdAt,
+  "endedAt" to endedAt,
+)
+
+private fun Project.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "name" to name,
+  "defaultAgent" to defaultAgent,
+  "gitBranch" to gitBranch,
+)
+
+private fun AssistantAction.encode(): Map<String, Any?> = linkedMapOf(
+  "tool" to tool,
+  "ok" to ok,
+  "summary" to summary,
+  "sessionId" to sessionId,
+)
+
+private fun AssistantMessage.encode(): Map<String, Any?> = linkedMapOf(
+  "id" to id,
+  "role" to role,
+  "text" to text,
+  "speechText" to speechText,
+  "createdAt" to createdAt,
+  "actions" to actions.map { it.encode() },
+)
