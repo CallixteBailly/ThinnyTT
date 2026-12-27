@@ -21,6 +21,9 @@ dependencies {
   // a dependency that happens to carry them.
   implementation(libs.datastore.preferences)
   implementation(libs.kotlinx.coroutines.core)
+  // The WebSocket of the link alone: the calls of the client stay on HttpURLConnection.
+  implementation(libs.okhttp)
 
+  testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.junit)
 }
