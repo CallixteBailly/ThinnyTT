@@ -543,7 +543,7 @@ export const SETTINGS_STRINGS = {
     phoneNotifyBody: "Message d'essai envoyé depuis la console.",
     phoneNotifySent: "Message envoyé à {name}.",
     phoneNotifyNone: "{name} n'a pas la liaison ouverte.",
-    phoneNotifyRefused: "Le démon a refusé le message.",
+    phoneNotifyRefused: "Le démon n'a pas reçu le message.",
     phoneUnread: "Le démon n'a pas répondu : l'état des téléphones n'a pas pu être lu.",
     pushNotificationsLabel: "Notifications push",
     pushNotificationsDesc:
@@ -1108,7 +1108,7 @@ export const SETTINGS_STRINGS = {
     phoneNotifyBody: "Test message sent from the console.",
     phoneNotifySent: "Message sent to {name}.",
     phoneNotifyNone: "{name} has no link open.",
-    phoneNotifyRefused: "The daemon refused the message.",
+    phoneNotifyRefused: "The daemon did not receive the message.",
     phoneUnread: "The daemon did not answer: the state of the phones could not be read.",
     pushNotificationsLabel: "Push notifications",
     pushNotificationsDesc:

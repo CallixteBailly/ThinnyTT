@@ -9,7 +9,6 @@ import {
   type PushSubscriptionView,
   type RemoteAccessPayload,
   type RemoteAccessProblem,
-  type RemoteDevice,
   type RemoteDeviceView,
   type ThinnySettings,
 } from "@thinnytt/shared";
@@ -29,13 +28,15 @@ const HOUR = 3600_000;
 // A port taken for the fixture alone: no test here ever binds or reaches one.
 const PORT = 47512;
 
-function phone(patch: Partial<RemoteDevice> = {}): RemoteDevice {
+/** One phone as the list of the Mac shows it, not linked; a patch turns it linked or revoked. */
+function phone(patch: Partial<RemoteDeviceView> = {}): RemoteDeviceView {
   return {
     id: "phone-1",
-    name: "iPhone d'Anthony",
+    name: "Téléphone de test",
     createdAt: new Date(Date.now() - 30 * HOUR).toISOString(),
     lastSeenAt: null,
     revokedAt: null,
+    connected: false,
     ...patch,
   };
 }
@@ -48,6 +49,7 @@ function state(patch: Partial<RemoteAccessPayload> = {}): RemoteAccessPayload {
     problem: null,
     addresses: [`http://192.168.1.12:${PORT}/pair`],
     pairing: null,
+    pairingLink: null,
     devices: [],
     ...patch,
   };
@@ -58,9 +60,10 @@ function bag(settings: Partial<ThinnySettings> = {}): SettingsBag {
     settings: { ...DEFAULT_SETTINGS, ...settings },
     agents: [],
     change: async () => true,
-    status: { catalog: null, assistantKeySaved: false, computerUse: null },
+    status: { catalog: null, assistantKeySaved: false, computerUse: null, byok: null },
     setAssistantKeySaved: () => undefined,
     setComputerUse: () => undefined,
+    setByok: () => undefined,
   };
 }
 
@@ -72,15 +75,13 @@ function renderGroup(
 ): string {
   // React writes the straight apostrophe as an entity: it is read back as the sign.
   return renderToStaticMarkup(
-    createElement(
-      LangProvider,
-      { lang },
-      createElement(
-        SettingsProvider,
-        { value: bag(settings) },
-        createElement(PhoneGroup, { state: given, subscriptions }),
-      ),
-    ),
+    createElement(LangProvider, {
+      lang,
+      children: createElement(SettingsProvider, {
+        value: bag(settings),
+        children: createElement(PhoneGroup, { state: given, subscriptions }),
+      }),
+    }),
   ).replaceAll("&#x27;", "'");
 }
 
@@ -169,7 +170,8 @@ function stubFetch(respond: (asked: AskedRequest) => Response | Promise<Response
       url,
       method: init?.method ?? "GET",
       authorization: headers.get("Authorization"),
-      body: init?.body ?? null,
+      // The tests of this file send sentences alone: the body is read back as the text it is.
+      body: (init?.body ?? null) as string | null,
     });
   }) as typeof fetch;
   return () => {
@@ -185,16 +187,21 @@ function jsonOf(body: unknown, status = 200): Response {
 async function mountGroup(
   given: RemoteAccessPayload,
   settings: Partial<ThinnySettings> = { remoteAccessEnabled: true },
+  lang: UiLang = "fr",
 ): Promise<{ container: HTMLElement; root: Root }> {
-  const container = doc.createElement("div");
-  doc.body.appendChild(container);
+  // The node comes from the document of happy-dom: it is read as the element the page types.
+  const node = doc.createElement("div");
+  const container = node as unknown as HTMLElement;
+  doc.body.appendChild(node);
   const root = createRoot(container);
   root.render(
-    createElement(
-      LangProvider,
-      { lang: "fr" },
-      createElement(SettingsProvider, { value: bag(settings) }, createElement(PhoneGroup, { state: given, subscriptions: null })),
-    ),
+    createElement(LangProvider, {
+      lang,
+      children: createElement(SettingsProvider, {
+        value: bag(settings),
+        children: createElement(PhoneGroup, { state: given, subscriptions: null }),
+      }),
+    }),
   );
   await sleep(20);
   return { container, root };
@@ -444,11 +451,10 @@ describe("The page Appareils", () => {
   test("holds the group of the phone alone: the language stays on Général, the agent with the agents", () => {
     const page = (pane: ReactElement, settings: Partial<ThinnySettings> = {}): string =>
       renderToStaticMarkup(
-        createElement(
-          LangProvider,
-          { lang: "fr" },
-          createElement(SettingsProvider, { value: bag(settings) }, pane),
-        ),
+        createElement(LangProvider, {
+          lang: "fr",
+          children: createElement(SettingsProvider, { value: bag(settings), children: pane }),
+        }),
       );
     const devices = page(createElement(DevicesPane), { remoteAccessEnabled: true });
     expect(devices).toContain('id="set-phone-access"');
@@ -509,24 +515,35 @@ describe("The clicks of the group of the phone", () => {
     }
   });
 
-  test("a refusal of the daemon is said, and nothing breaks", async () => {
+  test("a refusal of the daemon is said, and nothing breaks, in French and in English", async () => {
     setStoredToken("token-of-test");
     const restore = stubFetch(() => jsonOf({ error: "gone" }, 404));
-    const { container, root } = await mountGroup(liveState());
+    const mounted = await mountGroup(liveState());
     try {
-      (buttonOf(container, "Envoyer un message d'essai") as HTMLElement).click();
-      const html = await waitForNote(container, "Le démon a refusé le message.");
-      expect(html).toContain("Le démon a refusé le message.");
+      (buttonOf(mounted.container, "Envoyer un message d'essai") as HTMLElement).click();
+      const html = await waitForNote(mounted.container, "Le démon n'a pas reçu le message.");
+      expect(html).toContain("Le démon n'a pas reçu le message.");
+    } finally {
+      await closeGroup(mounted.root, mounted.container);
+    }
+    // The word holds for a daemon that cannot be reached as well: the same sentence in English.
+    const english = await mountGroup(liveState(), { remoteAccessEnabled: true }, "en");
+    try {
+      (buttonOf(english.container, "Send a test message") as HTMLElement).click();
+      const html = await waitForNote(english.container, "The daemon did not receive the message.");
+      expect(html).toContain("The daemon did not receive the message.");
     } finally {
       restore();
-      await closeGroup(root, container);
+      await closeGroup(english.root, english.container);
     }
   });
 
   test("the button waits while its message is on its way, and a second click sends nothing", async () => {
     setStoredToken("token-of-test");
     const asked: AskedRequest[] = [];
-    let release: (() => void) | null = null;
+    // No initializer: the answer of the gate is written from its callback, and the reading of
+    // the variable must not be narrowed to nothing before it.
+    let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
