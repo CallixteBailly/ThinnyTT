@@ -76,8 +76,8 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
-    speaker: Speaker = Speaker.NONE,
-    listener: Listener = Listener.NONE,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketDeps {
     return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier, speaker, listener)
   }
@@ -88,8 +88,8 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
-    speaker: Speaker = Speaker.NONE,
-    listener: Listener = Listener.NONE,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketState {
     runBlocking {
       store.write(TOKEN, BASE)
@@ -105,8 +105,8 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
-    speaker: Speaker = Speaker.NONE,
-    listener: Listener = Listener.NONE,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketState {
     return buildState(dispatcher, notifier, linkFactory, transport, speaker, listener)
   }
@@ -230,4 +230,23 @@ class HeldTransport(
     }
     return script.execute(method, url, headers, body)
   }
+}
+
+/** The voice of the tests that names none: no engine at all, it reads nothing and answers
+ * its completion at once. Held in this file and not taken from the companions of the two
+ * interfaces: the compiler of the tests fails to resolve those companions from the module
+ * of the tests (a quirk of the shape of the two interfaces, see the report of this wave). */
+private class NoneSpeaker : Speaker {
+  override val available: Boolean = false
+  override fun speak(text: String, onDone: (() -> Unit)?) {
+    onDone?.invoke()
+  }
+  override fun stop() {}
+}
+
+/** The recognizer of the tests that names none: never available, it hears nothing. */
+private class NoneListener : Listener {
+  override val available: Boolean = false
+  override fun listen(onResult: (String) -> Unit, onError: (Int) -> Unit) {}
+  override fun stop() {}
 }

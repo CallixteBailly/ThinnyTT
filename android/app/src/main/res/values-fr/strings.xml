@@ -130,6 +130,7 @@
   <string name="assistant_empty">Rien n\'a encore été dit</string>
   <string name="assistant_link_down">Le fil arrive avec la liaison en direct. Attendez-la, ou surveillez en continu.</string>
   <string name="assistant_listening">À l\'écoute</string>
+  <string name="assistant_speak">Parler</string>
   <string name="assistant_speaking">Lecture de la réponse</string>
   <string name="action_summary">%1$s : %2$s</string>
   <string name="voice_no_recognizer">Cet appareil n\'a pas de reconnaissance vocale.</string>

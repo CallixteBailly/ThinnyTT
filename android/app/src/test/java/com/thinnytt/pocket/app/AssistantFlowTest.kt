@@ -3,6 +3,7 @@ package com.thinnytt.pocket.app
 import android.Manifest
 import android.speech.SpeechRecognizer
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -16,6 +17,7 @@ import com.thinnytt.pocket.core.GlanceReader
 import com.thinnytt.pocket.core.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -99,7 +101,7 @@ class AssistantFlowTest : PhoneTest() {
   fun theWordsHeardFillTheFieldAndNothingLeavesByItself() {
     shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
     openAssistant()
-    compose.onNodeWithContentDescription(context.getString(R.string.assistant_listening)).performClick()
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_speak)).performClick()
     compose.settle()
     assertTrue(listener.listening)
     // The recognizer heard the order: the field takes it, nothing leaves for the daemon.
@@ -120,20 +122,38 @@ class AssistantFlowTest : PhoneTest() {
     listener.available = false
     openAssistant()
     compose.onNodeWithText(context.getString(R.string.voice_no_recognizer)).assertIsDisplayed()
-    compose.onNodeWithContentDescription(context.getString(R.string.assistant_listening)).assertIsNotEnabled()
+    // The button at rest says the action it offers, never a state the device is not in.
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_speak)).assertIsNotEnabled()
   }
 
   @Test
   fun nothingHeardIsSaidInWords() {
     shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
     openAssistant()
-    compose.onNodeWithContentDescription(context.getString(R.string.assistant_listening)).performClick()
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_speak)).performClick()
     compose.settle()
     assertTrue(listener.listening)
     listener.fail(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.voice_nothing_heard)).assertIsDisplayed()
     assertEquals(0, transport.callsTo("POST", "/api/assistant/message").size)
+  }
+
+  @Test
+  fun theMicrophoneStaysDisabledWhileTheDeviceHears() {
+    shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+    openAssistant()
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_speak)).performClick()
+    compose.settle()
+    assertTrue(listener.listening)
+    // A recognition is in flight: the button says the state the device is in, and a second
+    // tap must not take a new engine.
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_listening)).assertIsNotEnabled()
+    // The recognizer answered: the microphone is at work again, described by its action.
+    listener.result("Quelle heure est-il")
+    compose.settle()
+    compose.onNodeWithContentDescription(context.getString(R.string.assistant_speak)).assertIsEnabled()
+    assertFalse(listener.listening)
   }
 
   /** The assistant tab on screen. */
