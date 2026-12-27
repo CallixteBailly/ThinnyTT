@@ -35,7 +35,6 @@
   <string name="home_approvals_header">Approvals waiting</string>
   <string name="home_approvals_none">Nothing waits for you</string>
   <string name="home_approvals_all">See all</string>
-  <string name="page_missing_title">Not ready yet</string>
   <string name="page_not_ready">This page comes with a later version.</string>
   <string name="page_back">Back</string>
 
@@ -109,6 +108,8 @@
   <string name="new_order_no_project">No project. The order goes without one.</string>
 
   <string name="tasks_empty">No scheduled task</string>
+  <!-- The four timing words below mirror the ones ScheduleWords.timing builds in Kotlin
+       (the plain JVM tests of those words cannot read resources): change both together. -->
   <string name="task_timing_once">Once, %1$s</string>
   <string name="task_timing_every">Every %1$d min</string>
   <string name="task_timing_daily">Every day at %1$s</string>

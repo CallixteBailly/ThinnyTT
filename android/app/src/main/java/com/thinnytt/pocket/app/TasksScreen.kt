@@ -85,12 +85,11 @@ private fun TaskRow(task: Schedule, onOpen: () -> Unit, onEnabled: (Boolean) -> 
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      val next = ScheduleWords.moment(task.nextRunAt)
       Text(
-        text = if (next == "-") {
+        text = if (task.nextRunAt == null) {
           stringResource(R.string.task_no_next_run)
         } else {
-          stringResource(R.string.task_next_run, next)
+          stringResource(R.string.task_next_run, ScheduleWords.moment(task.nextRunAt))
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -150,7 +150,8 @@ fun HomeScreen(state: PocketState) {
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = { state.open(Page.TaskPage(nextRun.id)) }),
+            .clickable(onClick = { state.open(Page.TaskPage(nextRun.id)) })
+            .padding(vertical = 16.dp),
         ) {
           Text(
             text = "${nextRun.title} - ${moment(nextRun.at)}",

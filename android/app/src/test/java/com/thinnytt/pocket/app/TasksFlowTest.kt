@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
+import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.Moments
 import java.time.ZoneId
 import java.util.Locale
@@ -30,29 +31,22 @@ class TasksFlowTest : PhoneTest() {
     /**
      * The identifier the specimens give the task of the list (the route of its runs and of
      * its switch reads percent-encoded, the one the transport keeps for a call reads
-     * decoded).
+     * decoded). The glance of the test names it as the task that runs next, so the home
+     * opens the page of the task the schedules carry.
      */
     private const val ID = "<id>"
-
-    /**
-     * The identifier the glance gives the task that runs next: the page it opens reads its
-     * runs the same way.
-     */
-    private const val NEXT_ID = "<id-2>"
 
     /** The identifier the specimen run carries for its session. */
     private const val RUN_SESSION_ID = "<id-3>"
 
     /** The routes as the transport plans them, still encoded. */
     private const val RUNS_ROUTE = "/api/schedules/%3Cid%3E/runs"
-    private const val NEXT_RUNS_ROUTE = "/api/schedules/%3Cid-2%3E/runs"
     private const val ENABLED_ROUTE = "/api/schedules/%3Cid%3E/enabled"
     private const val RUN_ROUTE = "/api/schedules/%3Cid%3E/run"
     private const val RUN_SESSION_ROUTE = "/api/sessions/%3Cid-3%3E"
 
     /** The same routes as the tests count them, decoded. */
     private const val RUNS_PATH = "/api/schedules/$ID/runs"
-    private const val NEXT_RUNS_PATH = "/api/schedules/$NEXT_ID/runs"
     private const val ENABLED_PATH = "/api/schedules/$ID/enabled"
     private const val RUN_PATH = "/api/schedules/$ID/run"
     private const val RUN_SESSION_PATH = "/api/sessions/$RUN_SESSION_ID"
@@ -70,12 +64,15 @@ class TasksFlowTest : PhoneTest() {
   @Before
   fun openTasksApp() {
     // The order matters: the transport takes the first planned prefix that matches, and the
-    // route of a detail or of the runs carries the same prefix as the route of a list.
+    // route of a detail or of the runs carries the same prefix as the route of a list. The
+    // glance of the test stands in front: the next run of the specimens carries <id-2>, a
+    // task the schedules of the specimens do not carry (two documents, two registries of
+    // placeholders), and the home must open the task of the list.
+    transport.replyFirst("GET", "/api/glance", 200, glanceWithTheTaskOfTheSchedules())
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     transport.reply("GET", RUN_SESSION_ROUTE, 200, Specimens.sessionDetail())
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
     transport.reply("GET", RUNS_ROUTE, 200, Specimens.scheduleRuns())
-    transport.reply("GET", NEXT_RUNS_ROUTE, 200, Specimens.scheduleRuns())
     transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
     state = pairedState()
@@ -165,15 +162,18 @@ class TasksFlowTest : PhoneTest() {
 
   @Test
   fun theHomeOpensTheTaskThatRunsNext() {
-    // The line of the next task on the home, from the glance of the specimens.
+    // The line of the next task on the home, from the glance the setup planned: its next
+    // run carries the id of the task the schedules carry.
     val glance = state.glance!!
     val nextRun = glance.nextRun!!
     compose.onNodeWithText("${nextRun.title} - ${momentOf(nextRun.at)}").performClick()
     compose.settle()
-    // The page of that task is open over the home, and it read its runs.
-    awaitCalls("GET", NEXT_RUNS_PATH, 1)
-    compose.waitUntil(5_000) { state.tasks.runs[NEXT_ID]?.isNotEmpty() == true }
+    // The page of that task is open over the home: its title stands in the bar, and it
+    // read its runs.
+    awaitCalls("GET", RUNS_PATH, 1)
+    compose.waitUntil(5_000) { state.tasks.runs[ID]?.isNotEmpty() == true }
     compose.settle()
+    compose.onNodeWithText("Veille du matin").assertIsDisplayed()
     compose.onNodeWithContentDescription(context.getString(R.string.page_back)).assertIsDisplayed()
     compose.onNodeWithText(context.getString(R.string.task_runs_header)).assertIsDisplayed()
   }
@@ -188,5 +188,18 @@ class TasksFlowTest : PhoneTest() {
   /** The moment of a date in the zone and the language of the device, as the screens write it. */
   private fun momentOf(at: java.time.Instant?): String {
     return Moments.text(at, ZoneId.systemDefault(), Locale.getDefault()) ?: "-"
+  }
+
+  /**
+   * The glance of the specimens, whose next run carries the id of the task the schedules
+   * of the specimens carry: the two documents hold two registries of placeholders, and the
+   * page the home opens must be the page of a task the list knows. Only the id is
+   * rewritten, the title and the moment stay the ones of the specimens.
+   */
+  private fun glanceWithTheTaskOfTheSchedules(): String {
+    val glance = Json.parse(Specimens.glance()) as LinkedHashMap<String, Any?>
+    val nextRun = glance["nextRun"] as LinkedHashMap<String, Any?>
+    nextRun["id"] = ID
+    return Json.write(glance)
   }
 }
