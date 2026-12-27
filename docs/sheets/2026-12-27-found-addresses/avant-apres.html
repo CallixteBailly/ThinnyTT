@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les adresses de production trouvées dans le dossier, avant et après</title>
+<style>
+  :root {
+    --line: #d9d6cf;
+    --text: #1f1e1c;
+    --muted: #6b6862;
+    --bg: #f4f2ee;
+    --card: #ffffff;
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-4: 16px;
+    --sp-6: 24px;
+    --sp-8: 32px;
+    --sp-12: 48px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: var(--sp-12) var(--sp-8);
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { margin: 0 0 var(--sp-2); font-size: 24px; line-height: 1.2; }
+  h2 { margin: var(--sp-12) 0 var(--sp-4); font-size: 17px; line-height: 1.3; }
+  p { max-width: 76ch; margin: 0 0 var(--sp-4); }
+  ul { max-width: 76ch; margin: 0 0 var(--sp-4); padding-left: var(--sp-6); }
+  li { margin-bottom: var(--sp-1); }
+  .meta { margin-bottom: var(--sp-6); color: var(--muted); font-size: 13px; }
+  table { width: 100%; margin-bottom: var(--sp-6); border-collapse: collapse; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+  th, td { padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); margin-bottom: var(--sp-6); }
+  figure { margin: 0; padding: var(--sp-2); background: var(--card); border: 1px solid var(--line); }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: var(--sp-2) var(--sp-1) var(--sp-1); color: var(--muted); font-size: 12px; }
+  code { padding: 1px 4px; border-radius: 3px; background: #ebe8e2; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  @media (max-width: 900px) {
+    .pair { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Les adresses de production trouvées dans le dossier, avant et après</h1>
+  <p class="meta">Ronde du 27 décembre 2026. Demande <a href="https://github.com/CallixteBailly/ThinnyTT/pull/71">#71</a>. Toutes les images sont de vraies captures d'une répétition sur deux démons d'essai et cinq projets synthétiques : aucun vrai projet, aucune vraie adresse.</p>
+
+  <h2>Ce qui change</h2>
+  <p>ThinnyTT lit maintenant de lui-même, dans le dossier de chaque projet, les adresses de production qu'il déclare, et les pose sur la carte « Projets » avant le serveur local. Un clic ouvre l'adresse dans le navigateur.</p>
+  <ul>
+    <li>Sur la carte : les adresses d'abord (celles gardées à la main, puis celles trouvées, trois au plus, sans double), ensuite chaque serveur local qui écoute, ensuite les rapports.</li>
+    <li>Sur la page du projet : la barre « Adresses » nomme aussi les adresses trouvées, en lecture seule, avec le fichier d'où chacune vient.</li>
+    <li>Une adresse gardée à la main prend la place d'une adresse qui aurait été trouvée au même endroit.</li>
+  </ul>
+
+  <h2>La liste des projets, en sombre</h2>
+  <div class="pair">
+    <figure><img src="before-liste-sombre-fr.png" alt="La liste des projets avant : seuls un serveur local, une adresse gardée et un rapport sont nommés."><figcaption>Avant : Atelier ne montre que son serveur local, Revue et Notes ne montrent rien.</figcaption></figure>
+    <figure><img src="after-liste-sombre-fr.png" alt="La liste des projets après : chaque projet nomme ses adresses avant son serveur local."><figcaption>Après : Atelier nomme sa production devant son serveur local, Carnet son staging derrière sa production gardée, Notes son site et GitHub Pages, Revue son site et Vercel. Comptes, qui ne déclare rien, ne change pas.</figcaption></figure>
+  </div>
+
+  <h2>Les cartes, en détail</h2>
+  <div class="pair">
+    <figure><img src="crop-before-liste-cartes.png" alt="Les cinq cartes avant."><figcaption>Avant, recadré sur les cartes.</figcaption></figure>
+    <figure><img src="crop-after-liste-cartes.png" alt="Les cinq cartes après."><figcaption>Après, recadré sur les cartes.</figcaption></figure>
+  </div>
+
+  <h2>La page d'un projet, en clair</h2>
+  <div class="pair">
+    <figure><img src="before-page-revue-clair-fr.png" alt="La page de Revue avant : la barre Adresses dit qu'il n'y en a aucune."><figcaption>Avant : « Aucune adresse pour l'instant ».</figcaption></figure>
+    <figure><img src="after-page-revue-clair-fr.png" alt="La page de Revue après : la barre Adresses nomme le site de son Worker et l'adresse Vercel, chacune avec son fichier."><figcaption>Après : le site lu dans <code>wrangler.jsonc</code>, l'adresse Vercel déduite de <code>.vercel/project.json</code>.</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="crop-before-page-revue-clair-fr-adresses.png" alt="La barre Adresses avant."><figcaption>Avant, recadré sur la barre « Adresses ».</figcaption></figure>
+    <figure><img src="crop-after-page-revue-clair-fr-adresses.png" alt="La barre Adresses après."><figcaption>Après, recadré sur la barre « Adresses ».</figcaption></figure>
+  </div>
+  <div class="pair">
+    <figure><img src="crop-after-page-carnet-sombre-fr-adresses.png" alt="La barre Adresses de Carnet : une adresse gardée avec son bouton Retirer, puis un staging trouvé avec son fichier."><figcaption>Carnet : la production gardée (avec « Retirer »), puis le staging trouvé dans <code>.env.staging</code>. Le site trouvé dans <code>.env.example</code>, à la même adresse que la production gardée, n'est pas répété.</figcaption></figure>
+    <figure><img src="crop-after-page-notes-sombre-fr-adresses.png" alt="La barre Adresses de Notes : un site lu dans CNAME et une adresse GitHub Pages lue dans un workflow."><figcaption>Notes : le site lu dans <code>CNAME</code>, puis l'adresse GitHub Pages déduite du remote et de <code>.github/workflows/deploy.yml</code>.</figcaption></figure>
+  </div>
+
+  <h2>À 900 pixels de large</h2>
+  <p>Chaque destination passe à la ligne quand la place manque ; rien ne déborde.</p>
+  <div class="pair">
+    <figure><img src="before-liste-900-clair-fr.png" alt="La liste avant à 900 pixels."><figcaption>Avant.</figcaption></figure>
+    <figure><img src="after-liste-900-clair-fr.png" alt="La liste après à 900 pixels."><figcaption>Après.</figcaption></figure>
+  </div>
+
+  <h2>En anglais</h2>
+  <div class="pair">
+    <figure><img src="before-liste-clair-en.png" alt="La liste des projets avant, en anglais."><figcaption>Avant.</figcaption></figure>
+    <figure><img src="after-liste-clair-en.png" alt="La liste des projets après, en anglais."><figcaption>Après : Production, Staging, Site, GitHub Pages, Vercel, Report.</figcaption></figure>
+  </div>
+
+  <h2>Ce que le démon lit, et ce qu'il écarte</h2>
+  <table>
+    <tr><th>Lecture</th><th>Où</th></tr>
+    <tr><td>Les clés qui nomment un site : <code>PRODUCTION_URL</code>, <code>NEXT_PUBLIC_APP_URL</code>, <code>NEXT_PUBLIC_SITE_URL</code>, <code>STAGING_URL</code>, <code>PREVIEW_URL</code>, <code>VERCEL_URL</code> et leurs variantes</td><td>les fichiers d'environnement à la racine (<code>.env</code>, <code>.env.production</code>, <code>.env.local</code>, <code>.env.example</code>...), les <code>vars</code> d'un <code>wrangler.*</code>, le <code>env</code> d'un <code>vercel.json</code>, l'environnement d'un Compose</td></tr>
+    <tr><td>Le domaine du site</td><td>un fichier <code>CNAME</code>, la <code>site</code> d'Astro, l'<code>url</code> de Docusaurus et de Jekyll, le <code>site_url</code> de MkDocs, le <code>baseURL</code> de Hugo, la <code>metadataBase</code> de Next, la <code>homepage</code> d'un <code>package.json</code>, les règles <code>Host(...)</code> et <code>VIRTUAL_HOST</code> d'un Compose, une route de domaine d'un <code>wrangler</code></td></tr>
+    <tr><td>Le nom du projet sur sa plateforme</td><td><code>.vercel/project.json</code>, <code>firebase.json</code>, <code>fly.toml</code>, le remote Heroku de <code>.git/config</code>, un workflow GitHub Pages avec le remote GitHub</td></tr>
+  </table>
+  <table>
+    <tr><th>Écarté</th><th>Pourquoi</th></tr>
+    <tr><td>Une adresse de cette machine ou un modèle de documentation (<code>localhost</code>, une IP, <code>.local</code>, <code>.internal</code>, <code>.test</code>, <code>example.com</code>)</td><td>ce n'est pas une production</td></tr>
+    <tr><td>Une adresse avec identifiants, une requête, un ancre, un chemin d'API, ou qui donne une clé</td><td>elle ne doit être ni montrée ni ouverte</td></tr>
+    <tr><td>Toute clé qui nomme un service : <code>DATABASE_URL</code>, <code>NEXT_PUBLIC_API_URL</code>, <code>N8N_WEBHOOK_URL</code>, <code>ZAI_BASE_URL</code>, <code>RPC_URL_*</code>, <code>REDIS_URL</code>...</td><td>seules les clés connues pour nommer un site sont lues</td></tr>
+    <tr><td>Une référence à une autre variable, un marqueur entre chevrons, une liste</td><td>ce n'est pas une adresse écrite</td></tr>
+  </table>
+  <p>Une adresse <strong>déduite</strong> du nom d'un projet sur une plateforme n'est montrée que si la plateforme répond pour elle (une demande <code>HEAD</code>, cinq secondes au plus) ; une plateforme qui enverrait vers un domaine hors de chez elle n'est pas suivie. Une adresse <strong>écrite</strong> dans un fichier n'est jamais contactée. Le résultat est gardé une minute par projet.</p>
+
+  <h2>Comment la répétition a été faite</h2>
+  <ul>
+    <li>Deux démons d'essai, chacun dans un faux dossier personnel et sur son propre port, semés à l'identique avec cinq projets synthétiques : Atelier (une production dans <code>.env.production</code>, un serveur local sur le port 5199), Revue (un <code>wrangler.jsonc</code> et un lien Vercel), Carnet (une production gardée à la main, un staging déclaré), Notes (un <code>CNAME</code> et un workflow GitHub Pages), Comptes (rien).</li>
+    <li>Avant : le binaire et l'interface de l'app en service au moment de la ronde. Après : le bundle de la répétition de la branche.</li>
+    <li>Les réponses de Vercel et de GitHub Pages ont été simulées pour les deux noms inventés de la répétition : rien n'a été demandé en ligne pour des noms qui n'existent pas.</li>
+    <li>Le geste a été joué : un clic sur une adresse trouvée ouvre un onglet du navigateur vers cette adresse.</li>
+  </ul>
+
+  <h2>Mise en service</h2>
+  <table>
+    <tr><th></th><th>Bundle</th><th>Construit le</th><th>Mis en service le</th></tr>
+    <tr><td>Avant</td><td><code>0f8b7cc</code></td><td>27 décembre 2026 à 16 h 09</td><td>27 décembre 2026 à 16 h 12</td></tr>
+    <tr><td>Après</td><td><code>1912281</code></td><td>27 décembre 2026 à 17 h 54</td><td>27 décembre 2026 à 17 h 57</td></tr>
+  </table>
+  <p>Le bundle de mise en service a passé ses 114 tests de bout en bout (108 réussis, 6 cas sautés qui demandent un bundle de répétition, 0 échec) avant la bascule. Sur le Mac au moment de la mise en service : la route des écoutes répond pour 31 projets inscrits, dont 3 déclarent des adresses (six en tout : trois adresses Vercel vérifiées, deux sites lus dans un fichier d'environnement, une production). Les seize autres projets au dossier existant ne déclarent rien que le détecteur sache lire.</p>
+</main>
+</body>
+</html>
