@@ -21,6 +21,7 @@ import com.thinnytt.pocket.core.LinkState
 import com.thinnytt.pocket.core.PairedStore
 import com.thinnytt.pocket.core.Pairing
 import com.thinnytt.pocket.core.PairingError
+import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.PairingResult
 import java.util.Locale
@@ -96,7 +97,8 @@ fun glanceLanguage(): GlanceLanguage {
  * [PocketApplication]; the tests install theirs with [install].
  */
 class PocketState internal constructor(
-  private val appContext: Context,
+  /** The context of the process, for the words: the tile reads it without a Context of its own. */
+  internal val appContext: Context,
   val deps: PocketDeps,
 ) : DaemonAccess {
 
@@ -275,6 +277,26 @@ class PocketState internal constructor(
     val base = pairedAddress ?: return null
     val deviceStore = store ?: return null
     return DaemonClient(base, deviceStore, deps.transport())
+  }
+
+  /**
+   * Pairs from a link of pairing (`thinnytt://pair`): a good link pairs at once. A refused
+   * one says why in words on the page of pairing, and never crashes: not a link, a bad
+   * address, or a bad code.
+   */
+  fun pairingFromLink(text: String) {
+    val parts = PairingLink.parse(text)
+    if (parts == null) {
+      pairingError = when (PairingLink.refusal) {
+        PairingLink.Refusal.NOT_A_LINK -> appContext.getString(R.string.pairing_link_not_a_link)
+        PairingLink.Refusal.BAD_ADDRESS -> appContext.getString(R.string.error_bad_address)
+        PairingLink.Refusal.BAD_CODE -> appContext.getString(R.string.pairing_error_bad_code)
+        null -> appContext.getString(R.string.pairing_link_not_a_link)
+      }
+      screen = Screen.Pairing
+      return
+    }
+    pairWithLink(parts)
   }
 
   /** Pairs this device and opens the main screen when the daemon answers, with the link. */

@@ -36,7 +36,35 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- The link of pairing the Mac shows (thinnytt://pair?...): the activity reads it
+           on create and on a new intent, and pairs on its own. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data
+          android:host="pair"
+          android:scheme="thinnytt" />
+      </intent-filter>
+      <!-- The three static shortcuts of the launcher. -->
+      <meta-data
+        android:name="android.app.shortcuts"
+        android:resource="@xml/shortcuts" />
     </activity>
+
+    <!-- The tile of the quick settings: the counts of the glance, and the toggle of the
+         watch. A tap opens the activity, from the foreground; the tile never starts the
+         service of the watch itself. -->
+    <service
+      android:name=".PocketTileService"
+      android:exported="true"
+      android:icon="@drawable/ic_tile"
+      android:label="@string/tile_label"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
 
     <!-- The watch: one foreground service that keeps the link to the daemon open while the
          application is closed, so the phone learns when a session ends, when an approval

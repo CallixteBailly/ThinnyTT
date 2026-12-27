@@ -9,6 +9,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.thinnytt.pocket.app.Screen.Pairing
 
+/** The name of the extra of an intent that asks the activity, from the foreground, to toggle the watch (the tile). */
+const val EXTRA_WATCH = "watch"
+
+/** The value of the extra [EXTRA_WATCH] that asks the toggle. */
+const val WATCH_TOGGLE = "toggle"
+
 class MainActivity : ComponentActivity() {
 
   private val state: PocketState
@@ -50,9 +56,21 @@ class MainActivity : ComponentActivity() {
     openFromIntent(intent)
   }
 
-  /** Reads `page` and `id` of the intent and opens what they name. An absent or unknown page opens nothing. */
+  /**
+   * Reads what the intent names: the page of a notification, a shortcut or the widget; the
+   * toggle of the watch asked by the tile (the activity runs in the foreground, so it is
+   * the one that starts or stops the service of the watch); and the link of pairing. An
+   * intent without extras or data (the launcher) reads nothing.
+   */
   private fun openFromIntent(intent: Intent?) {
     state.openFromExtras(intent?.getStringExtra(EXTRA_PAGE), intent?.getStringExtra(EXTRA_ID))
+    if (intent?.getStringExtra(EXTRA_WATCH) == WATCH_TOGGLE) {
+      state.watch(!AppPrefs.of(this).keepLink)
+    }
+    val data = intent?.data
+    if (data != null) {
+      state.pairingFromLink(data.toString())
+    }
   }
 
   override fun onResume() {

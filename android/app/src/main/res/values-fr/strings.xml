@@ -5,6 +5,11 @@
   <string name="widget_not_paired">Ouvrez l\'application pour appairer cet appareil</string>
   <string name="widget_unreachable">Démon injoignable</string>
   <string name="widget_refused">Appairez de nouveau cet appareil</string>
+  <string name="tile_label">ThinnyTT</string>
+  <string name="tile_not_paired">Non appairé</string>
+  <string name="shortcut_new_order_label">Nouvel ordre</string>
+  <string name="shortcut_sessions_label">Sessions</string>
+  <string name="shortcut_tasks_label">Tâches</string>
 
   <string name="pairing_title">Appairer cet appareil</string>
   <string name="pairing_address_label">Adresse du démon</string>
@@ -13,6 +18,7 @@
   <string name="pairing_name_label">Nom de cet appareil</string>
   <string name="pairing_connect">Appairer</string>
   <string name="pairing_working">Appairage</string>
+  <string name="pairing_link_not_a_link">Ce lien n\'appaire pas d\'appareil.</string>
 
   <string name="glance_title">Coup d\'œil</string>
   <string name="glance_refresh">Relire</string>

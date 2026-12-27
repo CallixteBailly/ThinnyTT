@@ -5,6 +5,11 @@
   <string name="widget_not_paired">Open the app to pair this device</string>
   <string name="widget_unreachable">Daemon unreachable</string>
   <string name="widget_refused">Pair this device again</string>
+  <string name="tile_label">ThinnyTT</string>
+  <string name="tile_not_paired">Not paired</string>
+  <string name="shortcut_new_order_label">New order</string>
+  <string name="shortcut_sessions_label">Sessions</string>
+  <string name="shortcut_tasks_label">Tasks</string>
 
   <string name="pairing_title">Pair this device</string>
   <string name="pairing_address_label">Address of the daemon</string>
@@ -13,6 +18,7 @@
   <string name="pairing_name_label">Name of this device</string>
   <string name="pairing_connect">Pair</string>
   <string name="pairing_working">Pairing</string>
+  <string name="pairing_link_not_a_link">This link does not pair a device.</string>
 
   <string name="glance_title">Glance</string>
   <string name="glance_refresh">Read again</string>
