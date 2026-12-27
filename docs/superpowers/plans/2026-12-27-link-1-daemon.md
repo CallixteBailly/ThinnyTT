@@ -1297,7 +1297,7 @@ plan 2, task 3).
 
 - [ ] **Step 1: Write the tests**
 
-In `packages/daemon/tests/link-daemon.test.ts`, a second `describe("the on and off of a task from a phone")` on the rig of the file (`build()`, `linkedPhone(server, name)`, the token of a phone in the header `Authorization` on the port of the second ear). Create the task on the first ear: `POST /api/schedules` with the token of the owner and `{ title: "Veille du matin", prompt: "Lis le journal du jardin.", agentType: "claude", timing: { every: { everyMinutes: 60 } } }`, status 201, keep `schedule.id`. Then on the second ear:
+In `packages/daemon/tests/link-daemon.test.ts`, a second `describe("the on and off of a task from a phone")` on the rig of the file (`build()`, `linkedPhone(server, name)`, the token of a phone in the header `Authorization` on the port of the second ear). Create the task on the first ear: `POST /api/schedules` with the token of the owner and `{ title: "Veille du matin", prompt: "Lis le journal du jardin.", agentType: "claude", timing: { kind: "every", everyMinutes: 60 } }` (a timing is a flat record with a `kind`, the form `@thinnytt/shared` declares), status 201, keep `schedule.id`. Then on the second ear:
 
 - `POST /api/schedules/<id>/enabled` with `{ "enabled": false }` answers 200 and `{ schedule }` whose `enabled` is `false`; `GET /api/schedules` on the first ear shows the task off;
 - with `{ "enabled": true }` it answers 200 and the task is on again;
