@@ -402,6 +402,8 @@ export interface OrchestratorOptions {
    * glance is ever written to a home.
    */
   widgetGlance?: WidgetGlanceWriter | null;
+  /** For a test: what shows a folder of the Mac in the Finder, so that no window is ever opened from a test. The Finder itself when it is omitted. */
+  revealInFinder?: (path: string) => Promise<void>;
 }
 
 export interface CreateSessionInput {
@@ -489,6 +491,13 @@ function sameFolder(a: string, b: string): boolean {
   } catch {
     return a === b;
   }
+}
+
+/** Asks the Finder to show a folder, selected in its window. Does nothing on another system than macOS. */
+async function showFolderInFinder(path: string): Promise<void> {
+  if (process.platform !== "darwin") return;
+  const proc = Bun.spawn(["open", "-R", path], { stdout: "ignore", stderr: "ignore" });
+  await proc.exited;
 }
 
 export class ThinnyOrchestrator {
@@ -593,6 +602,8 @@ export class ThinnyOrchestrator {
   private readonly scheduledRunScheduleId = new Map<string, string>();
   /** Sessions whose most recent scheduled turn matched the previous output hash (quiet suppression). */
   private readonly unchangedScheduledSessions = new Set<string>();
+  /** What shows a folder in the Finder: the Finder, or what a test gives. */
+  private readonly revealInFinder: (path: string) => Promise<void>;
   /** The page of each scheduled task, written again at each of its runs. */
   public readonly routinePages: RoutinePages;
   /** How the turn of a scheduled run ended before the row of its run was written, by session: read when the row comes. */
@@ -641,6 +652,7 @@ export class ThinnyOrchestrator {
     this.specialists = new SpecialistRegistry(this.db, { now: () => this.now() });
     this.buildStamp = options.buildStamp === undefined ? readBuildStamp() : options.buildStamp;
     this.widgetGlance = options.widgetGlance ?? null;
+    this.revealInFinder = options.revealInFinder ?? showFolderInFinder;
     this.projectMemory = new ProjectMemory(this.db, { now: () => this.now() });
     this.awake = new AwakeWatch(options.powerProbe ?? readMacPower, 60, () => this.now());
     // The model that writes a profile is the one the daemon gives; it may come after this build.
@@ -4208,6 +4220,19 @@ export class ThinnyOrchestrator {
     const proc = Bun.spawn(["open", "-R", resolved.path], { stdout: "ignore", stderr: "ignore" });
     await proc.exited;
     return resolved;
+  }
+
+  /**
+   * Shows the folder of a project in the Finder. The folder is the one of its record: nothing of
+   * the request reaches the disk. Null when the project is unknown; `existed` is false when its
+   * folder is gone, and nothing is shown, since the Finder would open on the last folder it showed.
+   */
+  public async revealProjectPath(projectId: string): Promise<{ path: string; existed: boolean } | null> {
+    const project = this.db.getProject(projectId);
+    if (!project) return null;
+    const existed = existsSync(project.path);
+    if (existed) await this.revealInFinder(project.path);
+    return { path: project.path, existed };
   }
 
   // Hooks ingestion
