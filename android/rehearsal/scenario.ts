@@ -113,9 +113,15 @@ export class RehearsalAdapter implements AgentAdapter {
     });
   }
 
-  /** A line of answer in the text channel. */
+  /**
+   * A line of answer in the text channel, streamed as the real agents stream theirs: the
+   * orchestrator gathers what was streamed into one entry and stores the output of the turn
+   * only when nothing was streamed. A whole message sent through `onMessage` was stored, then
+   * the output of the turn was stored again: the answer stood twice in the transcript. Each
+   * line ends with a newline, so two lines of one turn stay two lines in their entry.
+   */
   private line(callbacks: TurnCallbacks | undefined, content: string): void {
-    callbacks?.onMessage?.({ role: "assistant", content, kind: "text" });
+    callbacks?.onDelta?.(`${content}\n`);
   }
 
   /**

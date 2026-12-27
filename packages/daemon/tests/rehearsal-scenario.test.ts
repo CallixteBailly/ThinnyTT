@@ -98,7 +98,12 @@ describe("the daemon of rehearsal", () => {
     const kinds = detail.messages.map((message) => message.kind ?? "text");
     expect(kinds).toContain("thinking");
     expect(kinds).toContain("tool_call");
-    expect(detail.messages.some((message) => (message.kind ?? "text") === "text" && message.role === "assistant")).toBe(true);
+    // The line of answer stands once: the scenario streams it as the real agents do, and
+    // the daemon stores the output of a turn only when nothing was streamed (a whole
+    // message sent through onMessage was stored a second time at the end of the turn).
+    const answers = detail.messages.filter((message) => (message.kind ?? "text") === "text" && message.role === "assistant");
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.content).toBe("Le relevé du jardin est là.");
     const call = detail.messages.find((message) => message.kind === "tool_call")!;
     expect(call.toolStatus).toBe("success");
     expect(call.toolOutput).toContain("niveau.txt: 12 cm");
@@ -133,10 +138,14 @@ describe("the daemon of rehearsal", () => {
     await until(() => rig!.server.db.getSession(sessionId)?.status === "completed", "the end of the allowed turn");
     const detail = (await answer("GET", `/api/sessions/${sessionId}`)) as {
       session: { status: string };
-      messages: Array<{ role: string; content: string }>;
+      messages: Array<{ kind?: string; role: string; content: string }>;
     };
     expect(detail.session.status).toBe("completed");
-    expect(detail.messages.some((message) => message.content === "Relevé fait : 12 cm.")).toBe(true);
+    // The two lines of the turn (the one before the approval, the answer after it) are one
+    // entry of the transcript, on two lines, and the answer is not stored a second time.
+    const answers = detail.messages.filter((message) => message.role === "assistant" && (message.kind ?? "text") === "text");
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.content).toBe("Je lis le capteur du jardin, j'ai besoin de ton accord.\nRelevé fait : 12 cm.");
   });
 
   test("an order that fails ends the session in error", async () => {
