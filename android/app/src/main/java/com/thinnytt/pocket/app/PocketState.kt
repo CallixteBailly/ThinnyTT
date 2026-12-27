@@ -346,7 +346,7 @@ class PocketState internal constructor(
           deviceStore.eraseActiveBase()
         }
       }
-      prefs.setKeepLink(false)
+      watch(false)
       pairedAddress = null
       deviceName = null
       glance = null
@@ -471,6 +471,47 @@ class PocketState internal constructor(
     stopPolling()
     if (!prefs.keepLink) {
       stopLink()
+    }
+  }
+
+  /**
+   * Turns the watch on or off: the preference, the service and the link move together. On,
+   * the service of the watch is started (from the foreground of the application alone: a
+   * switch of the settings, or the activity the tile opens) and the link opens at once. Off,
+   * the service stops, and the link stops too unless the application is in front (it keeps
+   * its link while it shows, and [onPause] stops it).
+   */
+  fun watch(on: Boolean) {
+    prefs.setKeepLink(on)
+    if (on) {
+      PocketLinkService.start(appContext)
+      startLink()
+    } else {
+      PocketLinkService.stop(appContext)
+      if (!resumed) {
+        stopLink()
+      }
+    }
+  }
+
+  /**
+   * Opens what the extras of an intent name: the tap of a notification, and, later, a
+   * shortcut or the widget. An absent or unknown page opens nothing, and the call is safe
+   * before the first read of the glance: it moves the tabs and the pages alone, and reads
+   * nothing from the daemon.
+   */
+  fun openFromExtras(page: String?, id: String?) {
+    when (page) {
+      PAGE_SESSION -> {
+        selectTab(PocketTab.SESSIONS)
+        if (id != null) {
+          open(Page.SessionPage(id))
+        }
+      }
+      PAGE_NEW_ORDER -> open(Page.NewOrderPage)
+      PAGE_SESSIONS -> selectTab(PocketTab.SESSIONS)
+      PAGE_TASKS -> selectTab(PocketTab.TASKS)
+      else -> Unit
     }
   }
 

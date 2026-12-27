@@ -115,6 +115,9 @@
   <string name="notice_approval_title">An approval waits</string>
   <string name="notice_approval_text">%1$s in %2$s</string>
   <string name="notice_task_failed">The task %1$s failed</string>
+  <string name="notice_action_failed">The decision could not reach the daemon. Open the application to answer.</string>
+  <string name="service_watching">Watching the daemon</string>
+  <string name="service_stop">Stop watching</string>
 
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>

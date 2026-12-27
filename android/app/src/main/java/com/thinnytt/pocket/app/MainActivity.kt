@@ -1,5 +1,6 @@
 package com.thinnytt.pocket.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -15,6 +16,9 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // A tap on a notification (or, later, a shortcut or the widget) may name a page: the
+    // extras of the intent decide what opens.
+    openFromIntent(intent)
     setContent {
       PocketTheme {
         Surface(color = MaterialTheme.colorScheme.background) {
@@ -37,6 +41,18 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    // The activity runs already (launchMode singleTop): the extras of the new intent are
+    // read the same way as on create.
+    openFromIntent(intent)
+  }
+
+  /** Reads `page` and `id` of the intent and opens what they name. An absent or unknown page opens nothing. */
+  private fun openFromIntent(intent: Intent?) {
+    state.openFromExtras(intent?.getStringExtra(EXTRA_PAGE), intent?.getStringExtra(EXTRA_ID))
   }
 
   override fun onResume() {

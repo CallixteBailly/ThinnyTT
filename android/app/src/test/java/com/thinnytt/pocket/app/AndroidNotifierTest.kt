@@ -1,15 +1,26 @@
 package com.thinnytt.pocket.app
 
+import android.app.Notification
 import android.app.NotificationManager
 import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.SessionSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
 /** What the notifier of the device posts: the channels, the intent of a tap, the guards. */
 class AndroidNotifierTest : PhoneTest() {
+
+  companion object {
+
+    /** The title of the session of the tests. */
+    private const val TITLE = "Veille du jardin"
+
+    /** A marker the tests plant in the summary and the progress of a session: it must never reach a notice. */
+    private const val MARKER = "marker-of-a-test"
+  }
 
   @Test
   fun theFourChannelsExistWithTheirImportance() {
@@ -44,10 +55,36 @@ class AndroidNotifierTest : PhoneTest() {
     assertEquals(1, posted.size)
     val notification = posted.single()
     assertEquals(NoticeChannels.SESSIONS, notification.channelId)
+    // The words of the notice: the title of the session and the line of an ended turn, and
+    // nothing of the summary or the progress the session carried.
+    assertEquals(TITLE, notification.extras.getString(Notification.EXTRA_TITLE))
+    assertEquals(context.getString(R.string.notice_session_ended, TITLE), notification.extras.getString(Notification.EXTRA_TEXT))
+    assertFalse(notification.extras.getString(Notification.EXTRA_TITLE)!!.contains(MARKER))
+    assertFalse(notification.extras.getString(Notification.EXTRA_TEXT)!!.contains(MARKER))
     // The tap opens the session: the extras of the content intent carry the page and the id.
     val intent = shadowOf(notification.contentIntent).savedIntent
     assertEquals("session", intent.getStringExtra(EXTRA_PAGE))
     assertEquals("s-1", intent.getStringExtra(EXTRA_ID))
+  }
+
+  @Test
+  fun anApprovalCarriesItsTwoActions() {
+    NoticeChannels.create(context)
+    val manager = context.getSystemService(NotificationManager::class.java)
+    notifier(front = false).approvalWaiting(anApproval("a-1", "s-1"), "Veille du jardin")
+    val posted = shadowOf(manager).allNotifications
+    assertEquals(1, posted.size)
+    val notification = posted.single()
+    assertEquals(2, notification.actions.size)
+    assertEquals(context.getString(R.string.approval_allow), notification.actions[0].title.toString())
+    assertEquals(context.getString(R.string.approval_deny), notification.actions[1].title.toString())
+    // Each action carries the identifier of the approval and its own action, to the receiver.
+    val allow = shadowOf(notification.actions[0].actionIntent).savedIntent
+    assertEquals(ApprovalActionReceiver.ACTION_ALLOW, allow.action)
+    assertEquals("a-1", allow.getStringExtra(ApprovalActionReceiver.EXTRA_APPROVAL_ID))
+    val deny = shadowOf(notification.actions[1].actionIntent).savedIntent
+    assertEquals(ApprovalActionReceiver.ACTION_DENY, deny.action)
+    assertEquals("a-1", deny.getStringExtra(ApprovalActionReceiver.EXTRA_APPROVAL_ID))
   }
 
   @Test
@@ -89,13 +126,13 @@ class AndroidNotifierTest : PhoneTest() {
   private fun aSession(id: String, status: String): SessionSummary {
     return SessionSummary(
       id = id,
-      title = "Veille du jardin",
+      title = TITLE,
       agent = "claude",
       projectId = "project-jardin",
       projectName = "Jardin",
       status = status,
-      summary = "",
-      progress = "",
+      summary = MARKER,
+      progress = MARKER,
       model = "",
       origin = "managed",
       parentSessionId = "",

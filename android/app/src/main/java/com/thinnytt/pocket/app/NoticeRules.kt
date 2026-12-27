@@ -10,6 +10,18 @@ import com.thinnytt.pocket.core.SessionSummary
 /** The value of the extra `page` of a notice whose tap opens the page of a session. */
 const val PAGE_SESSION = "session"
 
+/** The value of the extra `page` of an intent whose tap opens the new order. */
+const val PAGE_NEW_ORDER = "new_order"
+
+/** The value of the extra `page` of an intent whose tap opens the tab of the sessions. */
+const val PAGE_SESSIONS = "sessions"
+
+/** The value of the extra `page` of an intent whose tap opens the tab of the tasks. */
+const val PAGE_TASKS = "tasks"
+
+/** The key of the notice of an approval: one alone per approval, shared by the rules and by the receiver that cancels it. */
+fun approvalKey(approvalId: String): String = "$approvalId|approval"
+
 /** A notification to post. */
 data class Notice(
   /** What tells the same news apart: `sessionId|kind`. */
@@ -83,7 +95,7 @@ class NoticeRules(private val words: NoticeWords, private val limit: Int = 256) 
    * session, and nothing of the description or of the payload of the tool.
    */
   fun approvalWaiting(approval: Approval, sessionTitle: String): Notice? {
-    val key = "${approval.id}|approval"
+    val key = approvalKey(approval.id)
     if (!remember(key)) {
       return null
     }
@@ -107,10 +119,16 @@ class NoticeRules(private val words: NoticeWords, private val limit: Int = 256) 
     return Notice(key, NoticeChannels.TASKS, title, words.taskFailed(title))
   }
 
-  /** A message of the daemon: told every time, each one is a news of its own. */
+  /**
+   * A message of the daemon: told every time, each one is a news of its own. The counter
+   * moves under the same lock as the keys: two messages at once would otherwise share a key
+   * and a notification id, and one would replace the other.
+   */
   fun message(title: String, body: String): Notice {
-    messages += 1
-    return Notice("message|$messages", NoticeChannels.LINK, title, body)
+    synchronized(toldKeys) {
+      messages += 1
+      return Notice("message|$messages", NoticeChannels.LINK, title, body)
+    }
   }
 
   /** Records a key: true when it was not told yet. Guarded, and bounded to the last [limit]. */

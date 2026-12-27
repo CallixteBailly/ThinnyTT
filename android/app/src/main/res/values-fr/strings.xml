@@ -115,6 +115,9 @@
   <string name="notice_approval_title">Une approbation attend</string>
   <string name="notice_approval_text">%1$s dans %2$s</string>
   <string name="notice_task_failed">La tâche %1$s a échoué</string>
+  <string name="notice_action_failed">La décision n\'a pas atteint le démon. Ouvrez l\'application pour répondre.</string>
+  <string name="service_watching">Surveillance du démon</string>
+  <string name="service_stop">Arrêter la surveillance</string>
 
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>

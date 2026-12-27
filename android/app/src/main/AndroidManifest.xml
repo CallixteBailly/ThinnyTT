@@ -8,6 +8,14 @@
        Asked to the owner when he turns a notification on (Android 13 and later). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+  <!-- The service of the watch runs in the foreground to keep the process, and with it the
+       link to the daemon, alive while the application is closed. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+  <!-- Android 14 asks the type of every foreground service to be declared as a permission
+       too: the service of the watch is of type specialUse. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
   <application
     android:name=".PocketApplication"
     android:allowBackup="true"
@@ -18,14 +26,40 @@
     android:networkSecurityConfig="@xml/network_security_config"
     android:theme="@style/Theme.Pocket">
 
+    <!-- singleTop: a tap on a notification comes back to the activity that runs, and the
+         extras of the new intent are read in onNewIntent. -->
     <activity
       android:name=".MainActivity"
-      android:exported="true">
+      android:exported="true"
+      android:launchMode="singleTop">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+
+    <!-- The watch: one foreground service that keeps the link to the daemon open while the
+         application is closed, so the phone learns when a session ends, when an approval
+         waits and when a task fails. Started from the application alone. -->
+    <service
+      android:name=".PocketLinkService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Keeps a link open to the daemon of the owner, to tell him when a session ends, when an approval waits for his decision and when a scheduled task fails." />
+    </service>
+
+    <!-- The Allow and Deny actions of an approval notification. Never exported: only the
+         application builds their intents. -->
+    <receiver
+      android:name=".ApprovalActionReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="com.thinnytt.pocket.app.APPROVAL_ALLOW" />
+        <action android:name="com.thinnytt.pocket.app.APPROVAL_DENY" />
+      </intent-filter>
+    </receiver>
 
     <!-- The widget of the home screen. It reads the same store and the same client as the
          application; a tap on it opens the application. -->

@@ -81,6 +81,14 @@ class AndroidNotifier(
       .setContentTitle(notice.title)
       .setContentText(notice.body)
       .setContentIntent(content)
+      // An approval carries the two actions: Allow and Deny, sent to the receiver. The name
+      // of the tool, the payload and the description never reach the actions.
+      .apply {
+        if (notice.approvalId != null) {
+          addAction(0, appContext.getString(R.string.approval_allow), actionIntent(ApprovalActionReceiver.ACTION_ALLOW, notice))
+          addAction(0, appContext.getString(R.string.approval_deny), actionIntent(ApprovalActionReceiver.ACTION_DENY, notice))
+        }
+      }
       .setAutoCancel(true)
       .build()
     try {
@@ -95,6 +103,20 @@ class AndroidNotifier(
   /** Removes the notification of a key: the approval was answered from the notification. */
   fun cancel(key: String) {
     NotificationManagerCompat.from(appContext).cancel(key.hashCode())
+  }
+
+  /** The intent of one action of an approval: the receiver answers the daemon with it. */
+  private fun actionIntent(action: String, notice: Notice): PendingIntent {
+    val intent = Intent(appContext, ApprovalActionReceiver::class.java)
+      .setAction(action)
+      .putExtra(ApprovalActionReceiver.EXTRA_APPROVAL_ID, notice.approvalId)
+      .putExtra(ApprovalActionReceiver.EXTRA_SESSION_ID, notice.sessionId)
+    return PendingIntent.getBroadcast(
+      appContext,
+      notice.key.hashCode(),
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
   }
 
   /** True when the kind of the channel is on in the preferences; the link has no switch. */
