@@ -11,4 +11,7 @@ interface SessionListener {
 
   /** An approval waits for the owner, in the session named [sessionTitle]. */
   fun approvalWaiting(approval: Approval, sessionTitle: String)
+
+  /** An approval was answered, from any surface: a notification it raised does not outlive it. */
+  fun approvalAnswered(approvalId: String)
 }

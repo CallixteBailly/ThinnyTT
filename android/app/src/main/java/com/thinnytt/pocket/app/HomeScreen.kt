@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,10 +148,17 @@ fun HomeScreen(state: PocketState) {
           style = MaterialTheme.typography.bodyMedium,
         )
       } else {
-        Text(
-          text = "${nextRun.title} - ${moment(nextRun.at)}",
-          style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = { state.open(Page.TaskPage(nextRun.id)) })
+            .padding(vertical = 16.dp),
+        ) {
+          Text(
+            text = "${nextRun.title} - ${moment(nextRun.at)}",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+        }
       }
     } else if (state.pairedAddress == null) {
       Text(

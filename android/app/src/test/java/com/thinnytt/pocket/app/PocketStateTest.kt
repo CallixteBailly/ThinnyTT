@@ -2,6 +2,7 @@ package com.thinnytt.pocket.app
 
 import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.DaemonEvent
+import com.thinnytt.pocket.core.LinkState
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
@@ -41,12 +42,15 @@ class PocketStateTest : PhoneTest() {
   }
 
   /**
-   * The list of the sessions the state asks for beside every successful read of the glance
-   * (see [SessionsModel.refresh]). Without it the scripted transport throws, the catch-all
-   * of the read takes it, and the words of a store error land in [PocketState.glanceError].
+   * The lists the state asks for beside every successful read of the glance: the sessions
+   * (see [SessionsModel.refresh]) and the tasks with their projects (see [TasksModel.refresh]
+   * and [PocketState.refresh]). Without them the scripted transport throws, the catch-all of
+   * the read takes it, and the words of a store error land in [PocketState.glanceError].
    */
   private fun sessionsReply() {
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
   }
 
   private fun pairReply(name: String) {
@@ -134,6 +138,22 @@ class PocketStateTest : PhoneTest() {
       assertEquals(Screen.Pairing, state.screen)
       assertNotNull(state.glanceError)
       assertTrue(link.sockets.all { socket -> socket.closed })
+    }
+  }
+
+  @Test
+  fun aProcessOfTheWatchAloneReopensItsLink() = runTest {
+    // The process of the service alone: the watch on, no activity resumed. The preference
+    // is set before the state is built, as the disk holds it.
+    AppPrefs.of(context).setKeepLink(true)
+    closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
+      runCurrent()
+      assertEquals(Screen.Main, state.screen)
+      // The address and the token are restored: the link opens on its own, with its loop
+      // of polling, and the notification of the service watches a link that is really up.
+      assertFalse(state.resumed)
+      link.openAll()
+      assertEquals(LinkState.CONNECTED, state.linkState)
     }
   }
 

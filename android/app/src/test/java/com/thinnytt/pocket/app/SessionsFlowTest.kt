@@ -73,9 +73,19 @@ class SessionsFlowTest : PhoneTest() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     transport.reply("GET", DETAIL_ROUTE, 200, Specimens.sessionDetail())
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    // The state reads the tasks after the glance and the sessions (plan 5): their two routes
+    // are planned here too. A test that fails the projects on purpose plans its answer in
+    // front of these (ScriptedTransport.replyFirst).
+    transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
     state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
+    // The state reads the tasks right after the glance (plan 5): the setup waits for their
+    // reads too, so a test that plans an answer for one of the routes does it while the
+    // reads of the start are over, never against a call still in flight.
+    awaitCalls("GET", "/api/schedules", 1)
+    awaitCalls("GET", "/api/projects", 1)
     compose.settle()
   }
 
@@ -270,7 +280,9 @@ class SessionsFlowTest : PhoneTest() {
 
   @Test
   fun aFailureOfTheProjectsIsSaidWithoutACrash() {
-    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    // The failure is said in front of the 200 the setup planned: the first planned answer
+    // takes the call.
+    transport.replyFirst("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()
@@ -347,7 +359,10 @@ class SessionsFlowTest : PhoneTest() {
 
   @Test
   fun aRefusalOfTheProjectsForgetsThePairingWithoutACrash() {
-    transport.reply("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
+    // The refusal is said in front of the 200 the setup keeps for the reads of the tasks
+    // (plan 5): the first planned answer takes the call, and the read of the projects of
+    // the new order is the one refused.
+    transport.replyFirst("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()

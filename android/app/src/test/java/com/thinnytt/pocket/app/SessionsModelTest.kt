@@ -432,6 +432,35 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun aSessionTheOwnerStopsWhileItRunsIsNotToldItEnded() = runTest(dispatcher) {
+    transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
+    val model = theModel()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    model.cancel("s-1")
+    awaitCalls("POST", "/api/sessions/s-1/cancel", 1)
+    runCurrent()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "completed")))
+    // The owner stopped the turn: neither the answer of the stop nor the event that follows
+    // it is an end of turn to be told. Only the events and the reads in the background tell
+    // the end of a turn the owner did not stop.
+    assertTrue(notifier.told.isEmpty())
+  }
+
+  @Test
+  fun aStopThatFailsLeavesTheEndANews() = runTest(dispatcher) {
+    transport.reply("POST", "/api/sessions/s-1/cancel", 500, "{\"error\":\"boom\"}")
+    val model = theModel()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    model.cancel("s-1")
+    awaitCalls("POST", "/api/sessions/s-1/cancel", 1)
+    runCurrent()
+    // The stop did not go: the daemon did not stop the turn, and its end is a news as any
+    // other.
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "completed")))
+    assertEquals(listOf("turnEnded s-1"), notifier.told)
+  }
+
+  @Test
   fun createSendsWhatWasPicked() = runTest(dispatcher) {
     transport.reply(
       "POST",
@@ -520,8 +549,11 @@ class SessionsModelTest : PhoneTest() {
   @Test
   fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
-    // The answers of the actions: any POST reads as this one, the scripted transport
-    // behind takes it when no planned reply matches.
+    // ByCallTransport records every call in the scripted transport behind it, which throws
+    // on a call nobody planned: the route of the archive is planned for that record alone,
+    // the answer comes from the by-call list, and the default answer of the wave takes any
+    // call nothing planned.
+    transport.reply("POST", "/api/sessions/s-1/archive", 200, "{}")
     transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
     // The archive holds behind the gate: its answer comes back late, after the model was
     // cleared, and must not write a row back into the emptied list.

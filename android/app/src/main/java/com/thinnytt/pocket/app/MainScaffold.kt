@@ -49,61 +49,18 @@ fun MainScaffold(state: PocketState) {
         when (page) {
           is Page.SessionPage -> SessionScreen(state, page.id)
           Page.NewOrderPage -> NewOrderScreen(state)
-          is Page.TaskPage -> MissingPage(state)
+          is Page.TaskPage -> TaskScreen(state, page.id)
           Page.SettingsPage -> SettingsScreen(state)
         }
       } else {
         when (state.tab) {
           PocketTab.HOME -> HomeScreen(state)
           PocketTab.SESSIONS -> SessionsScreen(state)
-          PocketTab.TASKS -> MissingTab(state.tab)
-          PocketTab.ASSISTANT -> MissingTab(state.tab)
+          PocketTab.TASKS -> TasksScreen(state)
+          PocketTab.ASSISTANT -> AssistantScreen(state)
         }
       }
     }
-  }
-}
-
-/** A tab of plans 4 and 5, not drawn yet: the title of the tab, one line. */
-@Composable
-private fun MissingTab(tab: PocketTab) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    Text(
-      text = stringResource(tab.label),
-      style = MaterialTheme.typography.headlineSmall,
-    )
-    Text(
-      text = stringResource(R.string.page_not_ready),
-      style = MaterialTheme.typography.bodyMedium,
-    )
-  }
-}
-
-/** A page of plans 4 and 5, not drawn yet: a back arrow, a title, one line. */
-@Composable
-private fun MissingPage(state: PocketState) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    IconButton(onClick = { state.back() }) {
-      Icon(PocketIcons.Back, contentDescription = stringResource(R.string.page_back))
-    }
-    Text(
-      text = stringResource(R.string.page_missing_title),
-      style = MaterialTheme.typography.headlineSmall,
-    )
-    Text(
-      text = stringResource(R.string.page_not_ready),
-      style = MaterialTheme.typography.bodyMedium,
-    )
   }
 }
 

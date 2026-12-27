@@ -78,6 +78,7 @@ fun glanceLanguage(): GlanceLanguage {
 private val silentListener = object : SessionListener {
   override fun turnEnded(session: SessionSummary) {}
   override fun approvalWaiting(approval: Approval, sessionTitle: String) {}
+  override fun approvalAnswered(approvalId: String) {}
 }
 
 /**

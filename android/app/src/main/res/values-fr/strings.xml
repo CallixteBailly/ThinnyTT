@@ -5,6 +5,11 @@
   <string name="widget_not_paired">Ouvrez l\'application pour appairer cet appareil</string>
   <string name="widget_unreachable">Démon injoignable</string>
   <string name="widget_refused">Appairez de nouveau cet appareil</string>
+  <string name="tile_label">ThinnyTT</string>
+  <string name="tile_not_paired">Non appairé</string>
+  <string name="shortcut_new_order_label">Nouvel ordre</string>
+  <string name="shortcut_sessions_label">Sessions</string>
+  <string name="shortcut_tasks_label">Tâches</string>
 
   <string name="pairing_title">Appairer cet appareil</string>
   <string name="pairing_address_label">Adresse du démon</string>
@@ -13,6 +18,7 @@
   <string name="pairing_name_label">Nom de cet appareil</string>
   <string name="pairing_connect">Appairer</string>
   <string name="pairing_working">Appairage</string>
+  <string name="pairing_link_not_a_link">Ce lien n\'appaire pas d\'appareil.</string>
 
   <string name="glance_title">Coup d\'œil</string>
   <string name="glance_refresh">Relire</string>
@@ -35,8 +41,6 @@
   <string name="home_approvals_header">Approbations en attente</string>
   <string name="home_approvals_none">Rien ne vous attend</string>
   <string name="home_approvals_all">Tout voir</string>
-  <string name="page_missing_title">Pas encore prête</string>
-  <string name="page_not_ready">Cette page arrive avec une version ultérieure.</string>
   <string name="page_back">Retour</string>
 
   <string name="settings_title">Réglages</string>
@@ -107,6 +111,51 @@
   <string name="new_order_hint">Décrivez le travail à faire</string>
   <string name="new_order_start">Démarrer la session</string>
   <string name="new_order_no_project">Aucun projet. L\'ordre part sans projet.</string>
+
+  <string name="channel_sessions">Sessions</string>
+  <string name="channel_approvals">Approbations</string>
+  <string name="channel_tasks">Tâches planifiées</string>
+  <string name="channel_link">La liaison</string>
+  <string name="notice_session_ended">%1$s a terminé</string>
+  <string name="notice_session_failed">%1$s a échoué</string>
+  <string name="notice_session_title_fallback">Session</string>
+  <string name="notice_approval_title">Une approbation attend</string>
+  <string name="notice_approval_text">%1$s dans %2$s</string>
+  <string name="notice_task_failed">La tâche %1$s a échoué</string>
+  <string name="notice_action_failed">La décision n\'a pas atteint le démon. Ouvrez l\'application pour répondre.</string>
+  <string name="service_watching">Surveillance du démon</string>
+  <string name="service_stop">Arrêter la surveillance</string>
+  <string name="tasks_empty">Aucune tâche planifiée</string>
+  <!-- The four timing words below mirror the ones ScheduleWords.timing builds in Kotlin
+       (the plain JVM tests of those words cannot read resources): change both together. -->
+  <string name="task_timing_once">Une fois, %1$s</string>
+  <string name="task_timing_every">Toutes les %1$d min</string>
+  <string name="task_timing_daily">Tous les jours à %1$s</string>
+  <string name="task_timing_weekly">%1$s à %2$s</string>
+  <string name="task_next_run">Prochaine exécution : %1$s</string>
+  <string name="task_no_next_run">Aucune prochaine exécution</string>
+  <string name="task_last_run">Dernière exécution : %1$s</string>
+  <string name="task_runs_count">%1$d exécutions</string>
+  <string name="task_folder_missing">Le dossier du projet est introuvable</string>
+  <string name="task_enabled">Activée</string>
+  <string name="task_runs_header">Dernières exécutions</string>
+  <string name="task_no_runs">Aucune exécution</string>
+  <string name="action_run_now">Exécuter maintenant</string>
+  <string name="run_status_completed">Terminé</string>
+  <string name="run_status_failed">Échec</string>
+  <string name="run_status_skipped">Passée</string>
+
+  <string name="assistant_hint">Écrivez ou parlez à l\'assistant</string>
+  <string name="assistant_empty">Rien n\'a encore été dit</string>
+  <string name="assistant_link_down">Le fil arrive avec la liaison en direct. Attendez-la, ou surveillez en continu.</string>
+  <string name="assistant_listening">À l\'écoute</string>
+  <string name="assistant_speak">Parlez</string>
+  <string name="assistant_speaking">Lecture de la réponse</string>
+  <string name="action_summary">%1$s : %2$s</string>
+  <string name="voice_no_recognizer">Cet appareil n\'a pas de reconnaissance vocale.</string>
+  <string name="voice_no_speaker">Cet appareil n\'a pas de voix pour lire à haute voix.</string>
+  <string name="voice_nothing_heard">Rien n\'a été entendu</string>
+  <string name="voice_error">La voix n\'a pas été comprise</string>
 
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
