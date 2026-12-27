@@ -218,8 +218,11 @@ class SessionsFlowTest : PhoneTest() {
     compose.settle()
     val body = Json.parse(transport.callsTo("POST", DETAIL_PATH + "/messages").single().body)
     assertEquals("Arrose le jardin", (body as Map<*, *>)["prompt"])
-    // The composer is empty again once the order left.
-    compose.onAllNodesWithText("Arrose le jardin").assertCountEquals(0)
+    // The composer is empty again once the daemon took the order: the field empties on the
+    // answer, not on the click. The call is counted when it leaves, and on a slow machine
+    // (the runner of the continuous integration) the answer lands after that count: an
+    // assertion read at once failed there, so the test waits for the field to be empty.
+    compose.waitUntil(5_000) { compose.onAllNodesWithText("Arrose le jardin").fetchSemanticsNodes().isEmpty() }
   }
 
   @Test
