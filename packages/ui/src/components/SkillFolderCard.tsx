@@ -12,11 +12,14 @@ import { type Translate, tr, useLang, useT } from "../i18n";
 /** How many frameworks the line of a folder names before it counts the rest. */
 const TOOLS_SHOWN = 6;
 
-/** The frameworks of a stack as a line reads them: Prisma with its major version, six names then a count. */
+/**
+ * The frameworks the base teaches in a stack, as a line reads them. The daemon names them, seven at
+ * the most: six are written, then the last is counted.
+ */
 export function stackLine(stack: ProjectSkillStack, t: Translate): string {
-  const tools = stack.tools.map((tool) => (tool === "Prisma" && stack.prismaMajor !== null ? `Prisma ${stack.prismaMajor}` : tool));
-  const shown = tools.slice(0, TOOLS_SHOWN);
-  return tools.length > shown.length ? `${shown.join(", ")}, ${t("skillsFolderMoreTools", { count: tools.length - shown.length })}` : shown.join(", ");
+  const shown = stack.taught.slice(0, TOOLS_SHOWN);
+  if (stack.taught.length <= shown.length) return shown.join(", ");
+  return `${shown.join(", ")}, ${t("skillsFolderMoreTool")}`;
 }
 
 /** What a reading of the folder says about the scope of a project: where the scope comes from, and what the folder announces. */

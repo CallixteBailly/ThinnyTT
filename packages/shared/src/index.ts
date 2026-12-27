@@ -1342,10 +1342,12 @@ export interface ProjectSkillLinks {
 
 /** The frameworks the folder of a project names, as far as the skill base teaches them. */
 export interface ProjectSkillStack {
-  /** The frameworks its manifests and its markers name. */
+  /** Every framework its manifests and its markers name. */
   tools: string[];
   /** The major version of Prisma one of its manifests declares; null when none does or it does not read. */
   prismaMajor: number | null;
+  /** The frameworks that choose a source in the base (Prisma with its version): the ones a line names. */
+  taught: string[];
 }
 
 /** What the folder of a project says it works with, and what it holds for its skills. */

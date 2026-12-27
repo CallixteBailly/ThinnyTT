@@ -2423,7 +2423,7 @@ export class ThinnyOrchestrator {
   ): { project: ProjectRecord; stack: FolderStack; scope: ProjectSkillScope | null; links: SkillLinksOutcome | null } | null {
     const project = this.db.getProject(id);
     if (!project) return null;
-    const nowhere: FolderStack = { tools: [], prismaMajor: null };
+    const nowhere: FolderStack = { tools: [], prismaMajor: null, taught: [] };
     const current = project.skills ?? EMPTY_PROJECT_SKILLS;
     const untouched = { project, stack: nowhere, scope: null, links: null };
     if (!options.byHand && current.setBy !== "folder" && !scopeIsOpen(current)) return untouched;

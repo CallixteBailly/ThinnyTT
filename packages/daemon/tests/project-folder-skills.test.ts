@@ -14,6 +14,7 @@ import {
   reconcileSkillLinks,
   scopeFromFolder,
   skillLinksOf,
+  taughtFrameworks,
   type LinkableSkill,
 } from "../src/project-folder-skills";
 import { ThinnyOrchestrator } from "../src/orchestrator";
@@ -106,6 +107,23 @@ describe("the scope a folder calls for", () => {
   });
 });
 
+describe("the frameworks the line of a folder names", () => {
+  test("names those that choose a source, and leaves the other tools of the folder out", () => {
+    // A front on Next.js, React and Prisma 7, beside tools that choose nothing.
+    expect(taughtFrameworks({ tools: ["Node.js (package.json)", "Next.js", "React", "Prisma", "Vite"], prismaMajor: 7 })).toEqual([
+      "React",
+      "Next.js",
+      "Prisma 7",
+    ]);
+    // A mobile app, and a back end on Prisma alone: its version is named, whatever it is.
+    expect(taughtFrameworks({ tools: ["React", "Expo"], prismaMajor: null })).toEqual(["React", "Expo"]);
+    expect(taughtFrameworks({ tools: ["Fastify"], prismaMajor: 6 })).toEqual(["Prisma 6"]);
+    // Prisma without a version that reads chooses no source, so it is not named.
+    expect(taughtFrameworks({ tools: ["Prisma"], prismaMajor: null })).toEqual([]);
+    expect(taughtFrameworks({ tools: ["Node.js (package.json)", "Vite"], prismaMajor: null })).toEqual([]);
+  });
+});
+
 describe("the version a range starts with", () => {
   test("reads the major of a range, and nothing of what names none", () => {
     expect(majorOf("^6.19.0")).toBe(6);
@@ -128,6 +146,7 @@ describe("the stack of a folder, read", () => {
     const stack = folderStackOf(project);
     expect(stack.tools).toContain("Next.js");
     expect(stack.prismaMajor).toBe(6);
+    expect(stack.taught).toEqual(["Next.js", "Prisma 6"]);
 
     const monorepo = temp("thinny-folder-monorepo-");
     writeFileSync(join(monorepo, "package.json"), JSON.stringify({ workspaces: ["apps/*"] }));
@@ -139,10 +158,11 @@ describe("the stack of a folder, read", () => {
     const read = folderStackOf(monorepo);
     expect(read.tools).toContain("Expo");
     expect(read.prismaMajor).toBe(7);
+    expect(read.taught).toEqual(["Expo", "Prisma 7"]);
   });
 
   test("a folder that is nowhere reads an empty stack", () => {
-    expect(folderStackOf(join(temp("thinny-folder-nowhere-"), "gone"))).toEqual({ tools: [], prismaMajor: null });
+    expect(folderStackOf(join(temp("thinny-folder-nowhere-"), "gone"))).toEqual({ tools: [], prismaMajor: null, taught: [] });
   });
 });
 
@@ -430,7 +450,7 @@ describe("a project configured by its folder", () => {
     expect(links.skills).toEqual(LINKED.map((name) => ({ name, linked: true })));
     expect(links.held).toEqual([]);
     expect(orchestrator!.folderScopeOf(dir)).toEqual({
-      stack: { tools: expect.arrayContaining(["Next.js", "Prisma"]), prismaMajor: 7 },
+      stack: { tools: expect.arrayContaining(["Next.js", "Prisma"]), prismaMajor: 7, taught: ["Next.js", "Prisma 7"] },
       scope: project.skills!,
     });
   });

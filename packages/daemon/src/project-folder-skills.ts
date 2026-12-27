@@ -23,12 +23,18 @@ const REACT_TOOLS: readonly string[] = ["React", "Next.js", "Remix", "Preact"];
 /** The frameworks whose folder is a mobile app: Expo teaches it, with the React Native guide of Vercel. */
 const MOBILE_TOOLS: readonly string[] = ["Expo", "React Native"];
 
-/** What the folder of a project says about its stack, as far as the skill base teaches it. */
-export interface FolderStack {
+/** What the folder of a project says about its stack, and what chooses its scope. */
+export interface FolderFacts {
   /** The frameworks its manifests and its markers name. */
   tools: string[];
   /** The major version of Prisma one of its manifests declares; null when none does or it does not read. */
   prismaMajor: number | null;
+}
+
+/** The stack of a folder as the routes answer it: what was read, and what it calls for in the base. */
+export interface FolderStack extends FolderFacts {
+  /** The frameworks the base teaches, as the line of a folder names them (see `taughtFrameworks`). */
+  taught: string[];
 }
 
 /** The base, as far as the rules of this file read it. */
@@ -43,7 +49,7 @@ export interface FolderBase {
  * base, the setting that cannot be wrong. The guides of Prisma describe version 7, so a folder on
  * version 6 or less does not call on its source.
  */
-export function scopeFromFolder(stack: FolderStack, base: FolderBase): ProjectSkillScope | null {
+export function scopeFromFolder(stack: FolderFacts, base: FolderBase): ProjectSkillScope | null {
   const tools = new Set(stack.tools);
   const mobile = MOBILE_TOOLS.some((tool) => tools.has(tool));
   const web = !mobile && REACT_TOOLS.some((tool) => tools.has(tool));
@@ -62,6 +68,19 @@ export function scopeFromFolder(stack: FolderStack, base: FolderBase): ProjectSk
     skills: guides.filter((name) => base.has(name)).slice(0, PROJECT_SKILLS_MAX),
     setBy: "folder",
   };
+}
+
+/**
+ * The frameworks of a stack the base teaches, as the line of a folder names them: the React fronts,
+ * the mobile apps, and Prisma with the major version its manifest declares. They are the ones that
+ * choose a source. The other tools of a folder (Node.js, Vite, GitHub Actions) choose none, so
+ * they are left out of the line.
+ */
+export function taughtFrameworks(stack: FolderFacts): string[] {
+  const tools = new Set(stack.tools);
+  const taught = [...REACT_TOOLS, ...MOBILE_TOOLS].filter((tool) => tools.has(tool));
+  if (stack.prismaMajor !== null) taught.push(`Prisma ${stack.prismaMajor}`);
+  return taught;
 }
 
 /** The major version a dependency range starts with ("^6.19.0", "~7", "7.2.1"): null when none reads. */
@@ -92,7 +111,8 @@ export function folderStackOf(projectPath: string): FolderStack {
       break;
     }
   }
-  return { tools, prismaMajor };
+  const facts = { tools, prismaMajor };
+  return { ...facts, taught: taughtFrameworks(facts) };
 }
 
 // ---------- The links that make the skills readable from the folder ----------

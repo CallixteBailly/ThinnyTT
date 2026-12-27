@@ -53,7 +53,8 @@ const NONE = { enabled: true, store: true, skills: [], held: [] };
 /** What the daemon answers about a folder on Next.js and Prisma 7, with two links and a name held. */
 const reading = (over: Partial<ProjectSkillFolderReading> = {}): ProjectSkillFolderReading => ({
   exists: true,
-  stack: { tools: ["Next.js", "Prisma"], prismaMajor: 7 },
+  // Node.js chooses no source: the daemon leaves it out of the names a line reads.
+  stack: { tools: ["Next.js", "Prisma", "Node.js (package.json)"], prismaMajor: 7, taught: ["Next.js", "Prisma 7"] },
   scope: FROM_FOLDER,
   links: {
     enabled: true,
@@ -98,7 +99,7 @@ describe("the configuration of a project by its folder", () => {
     expect(byHand).toContain("Remplace les sources et les compétences choisies à la main. Les notes et les compétences écartées restent.");
     expect(byHand).toContain(">Relire le dossier</button>");
     // No framework the base teaches: the whole base stays, whoever set the scope.
-    const plain = reading({ scope: null, stack: { tools: [], prismaMajor: null } });
+    const plain = reading({ scope: null, stack: { tools: ["Node.js (package.json)"], prismaMajor: null, taught: [] } });
     expect(render("fr", facts({ scope: OPEN, reading: plain }))).toContain("Toute la base. Le dossier n'annonce aucun framework que la base enseigne.");
     expect(render("fr", facts({ scope: BY_HAND, reading: plain }))).toContain("Réglé à la main. Le dossier n'annonce aucun framework que la base enseigne.");
     // A scope the folder set, whose folder names none any more.
@@ -162,15 +163,14 @@ describe("the configuration of a project by its folder", () => {
     expect(render("fr", facts())).not.toContain("Le dossier n'a rien changé.");
   });
 
-  test("writes the line of the frameworks with the version of Prisma, and a count past six", () => {
-    expect(stackLine({ tools: ["Next.js", "Prisma"], prismaMajor: 7 }, fr)).toBe("Next.js, Prisma 7");
-    // The version is not read, or Prisma is absent.
-    expect(stackLine({ tools: ["Next.js", "Prisma"], prismaMajor: null }, fr)).toBe("Next.js, Prisma");
-    expect(stackLine({ tools: ["Next.js"], prismaMajor: 7 }, fr)).toBe("Next.js");
-    expect(stackLine({ tools: ["Bun", "Vite", "React", "Next.js", "Prisma", "Docker", "Jest", "Vitest"], prismaMajor: 6 }, fr)).toBe(
-      "Bun, Vite, React, Next.js, Prisma 6, Docker, et 2 autres",
+  test("writes the line of the frameworks the daemon names, and counts the seventh", () => {
+    const line = (taught: string[]) => stackLine({ tools: [], prismaMajor: null, taught }, fr);
+    expect(line(["Next.js", "Prisma 7"])).toBe("Next.js, Prisma 7");
+    // Seven at the most: four React fronts, two mobile frameworks, Prisma. The last one is counted, in the singular.
+    expect(line(["React", "Next.js", "Remix", "Preact", "Expo", "React Native", "Prisma 7"])).toBe(
+      "React, Next.js, Remix, Preact, Expo, React Native, et 1 autre",
     );
-    expect(stackLine({ tools: [], prismaMajor: null }, fr)).toBe("");
+    expect(line([])).toBe("");
     // The sentences built on it, with the same reader.
     expect(linksLine(OPEN, reading({ links: NONE }), fr)).toBe("Aucune compétence liée : le projet travaille avec toute la base, et la lier en entier emplirait le dossier.");
     expect(linksLine(BY_HAND, reading({ links: NONE }), fr)).toContain("Rien à lier");
