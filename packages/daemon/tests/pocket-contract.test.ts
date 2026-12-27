@@ -80,6 +80,7 @@ describe("the contract between the daemon and the Kotlin core", () => {
       ["POST", "/api/approvals/a-1/resolve"],
       ["GET", "/api/schedules"],
       ["PATCH", "/api/schedules/t-1"],
+      ["POST", "/api/schedules/t-1/enabled"],
       ["POST", "/api/schedules/t-1/run"],
       ["GET", "/api/schedules/t-1/runs"],
       ["GET", "/api/projects"],

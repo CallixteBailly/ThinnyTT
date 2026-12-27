@@ -2072,6 +2072,30 @@ async function handleApiRequest(
     }
   }
 
+  // The switch of a task as a telephone asks it: HttpURLConnection sends no PATCH, so the one
+  // change of the switch comes in by POST. The console keeps its own route above.
+  const scheduleEnabledMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/enabled$/);
+  if (scheduleEnabledMatch && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    if (typeof body.enabled !== "boolean") {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    const id = decodeURIComponent(scheduleEnabledMatch[1]!);
+    try {
+      const updated = orchestrator.schedules.update(id, { enabled: body.enabled });
+      if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
+      return jsonResponse(req, { schedule: updated });
+    } catch (err) {
+      // A task that already ran once refuses to wake without a new time: a refusal of the ask.
+      return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid schedule" }, 400);
+    }
+  }
+
   // The page of a scheduled task: the model its file is written from, the page of one of its
   // runs, the decision on a proposal made for it, and the page asked for a run by hand.
   const routinePageMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/page$/);
