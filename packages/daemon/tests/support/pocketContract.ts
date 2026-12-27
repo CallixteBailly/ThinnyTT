@@ -253,12 +253,30 @@ const TIME_KEYS = new Set([
 const PATH_KEYS = /^(cwd|path|worktreePath)$/;
 const NUMBER_KEYS = /^(lastTurnMs|durationMs)$/;
 
-/** The same answer from one run to the next: ids, times, paths and durations read as fixed values. */
+/**
+ * The same answer from one run to the next: ids, times, paths and durations read as fixed
+ * values. One call of the top level is one document: within it, every distinct value read
+ * under a key that matches ID_KEYS takes its own placeholder, in order of first appearance
+ * ("<id>", then "<id-2>", "<id-3>", and so on), and a value met again keeps its placeholder,
+ * so a session and the sessionId of its messages read the same. The registry lives for the
+ * traversal alone, and the private recursion below carries it.
+ */
 export function normalized(value: unknown, key = ""): unknown {
-  if (Array.isArray(value)) return value.map((entry) => normalized(entry));
+  return normalize(value, key, new Map<string, string>());
+}
+
+/** The recursion of [normalized]: the same rules, over one shared registry of ids. */
+function normalize(value: unknown, key: string, ids: Map<string, string>): unknown {
+  if (Array.isArray(value)) return value.map((entry) => normalize(entry, "", ids));
   if (value === null || typeof value !== "object") {
     if (typeof value === "string") {
-      if (ID_KEYS.test(key)) return "<id>";
+      if (ID_KEYS.test(key)) {
+        const known = ids.get(value);
+        if (known !== undefined) return known;
+        const given = ids.size === 0 ? "<id>" : `<id-${ids.size + 1}>`;
+        ids.set(value, given);
+        return given;
+      }
       if (TIME_KEYS.has(key)) return "2026-01-01T00:00:00.000Z";
       if (PATH_KEYS.test(key)) return "<path>";
     }
@@ -267,7 +285,7 @@ export function normalized(value: unknown, key = ""): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
-    out[name] = normalized(entry, name);
+    out[name] = normalize(entry, name, ids);
   }
   return out;
 }

@@ -3,7 +3,7 @@
     "type": "session.updated",
     "payload": {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -73,7 +73,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-3>",
       "sessionId": "<id>",
       "role": "user",
       "content": "Releve les niveaux du jardin",
@@ -85,7 +85,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-4>",
       "sessionId": "<id>",
       "role": "system",
       "content": "Specialist written for this line of work and invoked: Releve les niveaux du jardin (Releve les niveaux du jardin)",
@@ -98,7 +98,7 @@
     "type": "session.updated",
     "payload": {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -120,7 +120,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-5>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -169,7 +169,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-6>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Je releve les niveaux du jardin.",
@@ -200,7 +200,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-7>",
       "sessionId": "<id>",
       "role": "assistant",
       "kind": "thinking",
@@ -214,7 +214,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-8>",
       "sessionId": "<id>",
       "role": "assistant",
       "kind": "tool_call",
@@ -222,14 +222,14 @@
       "toolName": "search",
       "toolInput": "{\"pattern\":\"niveau\"}",
       "toolStatus": "running",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-9>",
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
   },
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-8>",
       "sessionId": "<id>",
       "role": "assistant",
       "kind": "tool_call",
@@ -238,7 +238,7 @@
       "toolInput": "{\"pattern\":\"niveau\"}",
       "toolStatus": "success",
       "toolOutput": "niveau.txt: 12 cm",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-9>",
       "durationMs": 0,
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
@@ -246,7 +246,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-10>",
       "sessionId": "<id>",
       "role": "tool",
       "kind": "tool_result",
@@ -255,14 +255,14 @@
       "toolInput": null,
       "toolStatus": "success",
       "toolOutput": "rien d'autre a lire",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-11>",
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
   },
   {
     "type": "approval.created",
     "payload": {
-      "id": "<id>",
+      "id": "<id-12>",
       "sessionId": "<id>",
       "agentType": "claude",
       "toolName": "Bash",
@@ -277,7 +277,7 @@
     "type": "session.updated",
     "payload": {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -299,7 +299,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-5>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -341,7 +341,7 @@
       ],
       "pendingApprovals": [
         {
-          "id": "<id>",
+          "id": "<id-12>",
           "sessionId": "<id>",
           "agentType": "claude",
           "toolName": "Bash",
@@ -360,7 +360,7 @@
     "type": "session.updated",
     "payload": {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -382,7 +382,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-5>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -397,7 +397,7 @@
   {
     "type": "approval.resolved",
     "payload": {
-      "id": "<id>",
+      "id": "<id-12>",
       "sessionId": "<id>",
       "agentType": "claude",
       "toolName": "Bash",
@@ -445,7 +445,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-13>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
@@ -457,7 +457,7 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-14>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
@@ -488,11 +488,11 @@
     "type": "session.updated",
     "payload": {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
-      "nativeSessionId": "<id>",
+      "nativeSessionId": "<id-15>",
       "cwd": "<path>",
       "worktreePath": null,
       "title": "Veille du jardin",
@@ -510,7 +510,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-5>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -558,11 +558,11 @@
   {
     "type": "schedule.updated",
     "payload": {
-      "id": "<id>",
+      "id": "<id-16>",
       "title": "Veille du matin",
       "prompt": "Releve les nouveautes du projet",
       "agentType": "claude",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "cwd": "<path>",
       "timing": {
         "kind": "daily",
@@ -584,14 +584,14 @@
   {
     "type": "schedule.page.updated",
     "payload": {
-      "scheduleId": "<id>"
+      "scheduleId": "<id-16>"
     }
   },
   {
     "type": "session.updated",
     "payload": {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-17>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -640,7 +640,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -669,7 +669,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -688,8 +688,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-18>",
+      "sessionId": "<id-17>",
       "role": "system",
       "content": "Scheduled task started: Veille du matin",
       "toolName": null,
@@ -700,8 +700,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-19>",
+      "sessionId": "<id-17>",
       "role": "user",
       "content": "Releve les nouveautes du projet",
       "toolName": null,
@@ -712,8 +712,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-20>",
+      "sessionId": "<id-17>",
       "role": "system",
       "content": "Specialist written for this line of work and invoked: Releve les nouveautes du projet (Releve les nouveautes du projet)",
       "toolName": null,
@@ -724,8 +724,8 @@
   {
     "type": "session.updated",
     "payload": {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-17>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -747,7 +747,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-21>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -775,7 +775,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -804,7 +804,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -823,8 +823,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-22>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "content": "Je releve les niveaux du jardin.",
       "toolName": null,
@@ -835,7 +835,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "delta": "Le capteur repond par le fichier du matin.",
       "done": false,
       "kind": "thinking"
@@ -844,7 +844,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "delta": "",
       "done": false,
       "kind": "thinking",
@@ -854,8 +854,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-23>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "kind": "thinking",
       "content": "Le capteur repond par le fichier du matin.",
@@ -868,23 +868,23 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-24>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "kind": "tool_call",
       "content": "",
       "toolName": "search",
       "toolInput": "{\"pattern\":\"niveau\"}",
       "toolStatus": "running",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-9>",
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
   },
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-24>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "kind": "tool_call",
       "content": "",
@@ -892,7 +892,7 @@
       "toolInput": "{\"pattern\":\"niveau\"}",
       "toolStatus": "success",
       "toolOutput": "niveau.txt: 12 cm",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-9>",
       "durationMs": 0,
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
@@ -900,8 +900,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-25>",
+      "sessionId": "<id-17>",
       "role": "tool",
       "kind": "tool_result",
       "content": "recherche terminee",
@@ -909,15 +909,15 @@
       "toolInput": null,
       "toolStatus": "success",
       "toolOutput": "rien d'autre a lire",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-11>",
       "createdAt": "2026-01-01T00:00:00.000Z"
     }
   },
   {
     "type": "approval.created",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-26>",
+      "sessionId": "<id-17>",
       "agentType": "claude",
       "toolName": "Bash",
       "description": "Lire le capteur du jardin",
@@ -930,8 +930,8 @@
   {
     "type": "session.updated",
     "payload": {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-17>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -953,7 +953,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-21>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -980,7 +980,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -1008,8 +1008,8 @@
       ],
       "pendingApprovals": [
         {
-          "id": "<id>",
-          "sessionId": "<id>",
+          "id": "<id-26>",
+          "sessionId": "<id-17>",
           "agentType": "claude",
           "toolName": "Bash",
           "description": "Lire le capteur du jardin",
@@ -1021,7 +1021,7 @@
       ],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -1040,11 +1040,11 @@
   {
     "type": "schedule.updated",
     "payload": {
-      "id": "<id>",
+      "id": "<id-16>",
       "title": "Veille du matin",
       "prompt": "Releve les nouveautes du projet",
       "agentType": "claude",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "cwd": "<path>",
       "timing": {
         "kind": "daily",
@@ -1052,7 +1052,7 @@
       },
       "target": "reuse",
       "enabled": true,
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "lastRunAt": "2026-01-01T00:00:00.000Z",
       "nextRunAt": "2026-01-01T00:00:00.000Z",
       "runCount": 1,
@@ -1061,22 +1061,22 @@
       "lastOutputHash": null,
       "goal": null,
       "folderMissing": false,
-      "lastSessionId": "<id>"
+      "lastSessionId": "<id-17>"
     }
   },
   {
     "type": "schedule.page.updated",
     "payload": {
-      "scheduleId": "<id>"
+      "scheduleId": "<id-16>"
     }
   },
   {
     "type": "schedule.run_recorded",
     "payload": {
-      "id": "<id>",
-      "scheduleId": "<id>",
+      "id": "<id-27>",
+      "scheduleId": "<id-16>",
       "scheduledFor": "2026-01-01T00:00:00.000Z",
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "status": "completed",
       "error": null,
       "createdAt": "2026-01-01T00:00:00.000Z"
@@ -1085,8 +1085,8 @@
   {
     "type": "session.updated",
     "payload": {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-17>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
@@ -1108,7 +1108,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-21>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -1123,8 +1123,8 @@
   {
     "type": "approval.resolved",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-26>",
+      "sessionId": "<id-17>",
       "agentType": "claude",
       "toolName": "Bash",
       "description": "Lire le capteur du jardin",
@@ -1150,7 +1150,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -1179,7 +1179,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -1190,11 +1190,11 @@
           "lastRunAt": "2026-01-01T00:00:00.000Z",
           "runCount": 1,
           "lastRun": {
-            "id": "<id>",
+            "id": "<id-27>",
             "launchedAt": "2026-01-01T00:00:00.000Z",
             "outcome": "running",
             "error": null,
-            "sessionId": "<id>",
+            "sessionId": "<id-17>",
             "hasReport": false,
             "recap": null,
             "headline": null,
@@ -1208,8 +1208,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-28>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
       "toolName": null,
@@ -1220,8 +1220,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-29>",
+      "sessionId": "<id-17>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
       "toolName": null,
@@ -1232,7 +1232,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "delta": "",
       "done": true
     }
@@ -1240,7 +1240,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "delta": "",
       "done": true,
       "kind": "thinking",
@@ -1250,11 +1250,11 @@
   {
     "type": "schedule.updated",
     "payload": {
-      "id": "<id>",
+      "id": "<id-16>",
       "title": "Veille du matin",
       "prompt": "Releve les nouveautes du projet",
       "agentType": "claude",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "cwd": "<path>",
       "timing": {
         "kind": "daily",
@@ -1262,27 +1262,27 @@
       },
       "target": "reuse",
       "enabled": true,
-      "sessionId": "<id>",
+      "sessionId": "<id-17>",
       "lastRunAt": "2026-01-01T00:00:00.000Z",
       "nextRunAt": "2026-01-01T00:00:00.000Z",
       "runCount": 1,
       "createdAt": "2026-01-01T00:00:00.000Z",
       "updatedAt": "2026-01-01T00:00:00.000Z",
-      "lastOutputHash": "<id>",
+      "lastOutputHash": "<id-30>",
       "goal": null,
       "folderMissing": false,
-      "lastSessionId": "<id>"
+      "lastSessionId": "<id-17>"
     }
   },
   {
     "type": "session.updated",
     "payload": {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-17>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
-      "nativeSessionId": "<id>",
+      "nativeSessionId": "<id-15>",
       "cwd": "<path>",
       "worktreePath": null,
       "title": "Veille du matin",
@@ -1300,7 +1300,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-21>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -1315,8 +1315,8 @@
   {
     "type": "session.message",
     "payload": {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-31>",
+      "sessionId": "<id-17>",
       "role": "system",
       "content": "No page written: ThinnyTT will ask again for the page of this run in 30 minutes.",
       "toolName": null,
@@ -1327,7 +1327,7 @@
   {
     "type": "schedule.page.updated",
     "payload": {
-      "scheduleId": "<id>"
+      "scheduleId": "<id-16>"
     }
   },
   {
@@ -1345,7 +1345,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -1374,7 +1374,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -1385,11 +1385,11 @@
           "lastRunAt": "2026-01-01T00:00:00.000Z",
           "runCount": 1,
           "lastRun": {
-            "id": "<id>",
+            "id": "<id-27>",
             "launchedAt": "2026-01-01T00:00:00.000Z",
             "outcome": "done",
             "error": null,
-            "sessionId": "<id>",
+            "sessionId": "<id-17>",
             "hasReport": false,
             "recap": null,
             "headline": null,
@@ -1411,7 +1411,7 @@
   {
     "type": "assistant.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-32>",
       "role": "user",
       "source": "text",
       "language": "fr",
@@ -1434,7 +1434,7 @@
       "status": null,
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -1463,7 +1463,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -1474,11 +1474,11 @@
           "lastRunAt": "2026-01-01T00:00:00.000Z",
           "runCount": 1,
           "lastRun": {
-            "id": "<id>",
+            "id": "<id-27>",
             "launchedAt": "2026-01-01T00:00:00.000Z",
             "outcome": "done",
             "error": null,
-            "sessionId": "<id>",
+            "sessionId": "<id-17>",
             "hasReport": false,
             "recap": null,
             "headline": null,
@@ -1492,7 +1492,7 @@
   {
     "type": "assistant.message",
     "payload": {
-      "id": "<id>",
+      "id": "<id-33>",
       "role": "assistant",
       "source": "text",
       "language": "fr",
@@ -1512,11 +1512,11 @@
   {
     "type": "assistant.speak",
     "payload": {
-      "speakId": "<id>",
+      "speakId": "<id-34>",
       "text": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
       "speechText": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
       "language": "fr",
-      "messageId": "<id>"
+      "messageId": "<id-33>"
     }
   },
   {
@@ -1534,7 +1534,7 @@
       },
       "activeSessions": [
         {
-          "id": "<id>",
+          "id": "<id-17>",
           "title": "Veille du matin",
           "projectName": "Jardin",
           "agentType": "claude",
@@ -1563,7 +1563,7 @@
       "pendingApprovals": [],
       "routines": [
         {
-          "id": "<id>",
+          "id": "<id-16>",
           "title": "Veille du matin",
           "enabled": true,
           "timing": {
@@ -1574,11 +1574,11 @@
           "lastRunAt": "2026-01-01T00:00:00.000Z",
           "runCount": 1,
           "lastRun": {
-            "id": "<id>",
+            "id": "<id-27>",
             "launchedAt": "2026-01-01T00:00:00.000Z",
             "outcome": "done",
             "error": null,
-            "sessionId": "<id>",
+            "sessionId": "<id-17>",
             "hasReport": false,
             "recap": null,
             "headline": null,
@@ -1592,7 +1592,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-35>",
       "delta": "Rele",
       "done": false
     }
@@ -1600,7 +1600,7 @@
   {
     "type": "session.stream_delta",
     "payload": {
-      "sessionId": "<id>",
+      "sessionId": "<id-35>",
       "delta": "",
       "done": false,
       "reset": true
