@@ -119,6 +119,9 @@ class PocketState internal constructor(
       }
     }
 
+    /** How long a read of the glance that failed keeps the tile from asking another one. */
+    private const val GLANCE_RETRY_MS = 15_000L
+
     /**
      * For the tests of the application: puts a state built with fakes in the place of the
      * one of the process, and closes the one before.
@@ -200,6 +203,11 @@ class PocketState internal constructor(
   var glanceError: String? by mutableStateOf(null)
     private set
   var glance: Glance? by mutableStateOf(null)
+    private set
+
+  /** When the last read of the glance failed, in milliseconds; null when it succeeded or none ran. */
+  @Volatile
+  var glanceFailedAt: Long? = null
     private set
   var busy: Boolean by mutableStateOf(false)
     private set
@@ -322,6 +330,7 @@ class PocketState internal constructor(
       pairingError = null
       // The reason of a return to the pairing (a token revoked) is old once a new one starts.
       glanceError = null
+      glanceFailedAt = null
       var paired = false
       try {
         val result = Pairing.pair(base, code.trim(), name, deps.transport())
@@ -383,6 +392,7 @@ class PocketState internal constructor(
       deviceName = null
       glance = null
       glanceError = null
+      glanceFailedAt = null
       pairingError = null
       sessions.clear()
       tasks.clear()
@@ -441,6 +451,7 @@ class PocketState internal constructor(
           val read = reader.glance()
           if (generation == readGeneration) {
             glanceError = null
+            glanceFailedAt = null
             glance = read
             changed = true
             // The lists of the sessions and of the tasks follow the glance: a refusal or a
@@ -460,6 +471,7 @@ class PocketState internal constructor(
       } catch (error: DaemonError) {
         if (generation == readGeneration) {
           glanceError = messageOf(error)
+          glanceFailedAt = System.currentTimeMillis()
           changed = true
         }
       } catch (error: CancellationException) {
@@ -469,6 +481,7 @@ class PocketState internal constructor(
         // a crash.
         if (generation == readGeneration) {
           glanceError = appContext.getString(R.string.error_store_unavailable)
+          glanceFailedAt = System.currentTimeMillis()
           changed = true
         }
       } finally {
@@ -487,6 +500,17 @@ class PocketState internal constructor(
         }
       }
     }
+  }
+
+  /**
+   * Whether a read on demand (the tile of the quick settings) may run now. A read that failed
+   * is not asked again at once: the failure draws the tile, which makes the system listen to
+   * it again, and without this gate a daemon that is down would be read without end while the
+   * panel is open. The gate opens again after [GLANCE_RETRY_MS], the period of the polling.
+   */
+  fun glanceReadWanted(): Boolean {
+    val failedAt = glanceFailedAt ?: return true
+    return System.currentTimeMillis() - failedAt >= GLANCE_RETRY_MS
   }
 
   /** Reads again when the activity comes back, and keeps the link while it shows. */

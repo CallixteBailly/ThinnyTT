@@ -10,7 +10,9 @@ import androidx.annotation.RequiresApi
 
 /**
  * The tile of the quick settings: the counts of the last glance, active while the watch
- * runs. A tap never starts the service of the watch itself: it opens the activity, from the
+ * runs. Paired and nothing read yet, its line is empty until the first glance lands (one read
+ * on demand when it listens, none again at once when that read fails); not paired, it says
+ * so. A tap never starts the service of the watch itself: it opens the activity, from the
  * foreground, with the extra that asks the toggle of the watch. Not paired, the same intent
  * carries no extra and opens the pairing.
  */
@@ -21,11 +23,12 @@ class PocketTileService : TileService() {
     draw()
     // One read on demand when nothing is drawn yet (a fresh process, the usual case when
     // the owner pulls the quick settings): a tile that always says nothing is of little
-    // use. The read is the one of the state (guarded, one at a time, no loop), and its
-    // answer asks the system to listen to the tile again, which lands here and draws the
-    // counts.
+    // use. The read is the one of the state (guarded, one at a time), and its answer asks
+    // the system to listen to the tile again, which lands here and draws the counts. A read
+    // that failed is not asked again at once (PocketState.glanceReadWanted): its failure
+    // asks for the same listen, and the tile would read without end while the daemon is down.
     val state = PocketState.of(applicationContext)
-    if (state.pairedAddress != null && state.glance == null) {
+    if (state.pairedAddress != null && state.glance == null && state.glanceReadWanted()) {
       state.refresh()
     }
   }
@@ -75,7 +78,9 @@ class PocketTileService : TileService() {
     val content = TileContent.of(PocketState.of(applicationContext))
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       tile.subtitle = content.subtitle
-    } else {
+    } else if (content.subtitle.isNotEmpty()) {
+      // Under Android 10 a tile has no subtitle: the counts take the place of the label. An
+      // empty line (a device paired that read nothing yet) must not erase the name of the tile.
       tile.label = content.subtitle
     }
     tile.state = if (content.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

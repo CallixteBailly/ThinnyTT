@@ -90,14 +90,6 @@ class SessionsModel(
    */
   private val stopped = mutableSetOf<String>()
 
-  /**
-   * The reads the events ask for on their own (a turn that ends reads its transcript again,
-   * a tool result too) run on [scope], the lane of the state: one at a time, off the caller
-   * of [apply], like the reads of the transport itself, and cancelled when the state dies.
-   * Each one is quiet: it says nothing in [error], which the user may be reading while it
-   * runs.
-   */
-
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
     val stamp = generation.get()
@@ -137,8 +129,13 @@ class SessionsModel(
     return approvals.filter { it.sessionId == sessionId }
   }
 
-  /** The rules of the link, one event at a time. Nothing here calls the daemon, but a
-   * transcript that was read and must be read again is asked on [scope]. */
+  /**
+   * The rules of the link, one event at a time. Nothing here calls the daemon, but a
+   * transcript that was read and must be read again (a turn that ends, a tool result too) is
+   * asked on [scope], the lane of the state: one at a time, off the caller of this method,
+   * and cancelled when the state dies. Each of these reads is quiet: it says nothing in
+   * [error], which the owner may be reading while it runs.
+   */
   fun apply(event: DaemonEvent) {
     when (event) {
       is DaemonEvent.Snapshot -> {

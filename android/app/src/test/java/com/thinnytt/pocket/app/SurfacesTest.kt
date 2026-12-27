@@ -22,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -180,6 +181,55 @@ class SurfacesTest : PhoneTest() {
       service.onStartListening()
       settlePool()
       assertEquals(1, transport.callsTo("GET", "/api/glance").size)
+    }
+  }
+
+  @Test
+  fun theTileDoesNotReadAgainWhileItsReadFails() {
+    transport.reply("GET", "/api/glance", 500, "{\"error\":\"down\"}")
+    closingState({ paired() }) { state ->
+      val controller = Robolectric.buildService(PocketTileService::class.java).create()
+      val service = controller.get()
+      // The daemon is down: the read on demand fails, and a read that changed something asks
+      // the tile to listen again. Without a gate the tile would read again without end while
+      // the panel is open.
+      service.onStartListening()
+      val until = System.currentTimeMillis() + 5_000L
+      while (state.glanceError == null) {
+        assertTrue("the failure did not land in 5000 ms", System.currentTimeMillis() < until)
+        Thread.sleep(5)
+      }
+      settlePool()
+      assertNotNull(state.glanceError)
+      service.onStartListening()
+      settlePool()
+      assertEquals(1, transport.callsTo("GET", "/api/glance").size)
+    }
+  }
+
+  @Test
+  @Config(sdk = [28])
+  fun underAndroidTenTheCountsTakeTheLabelAndAnEmptyTextLeavesIt() {
+    closingState({ paired() }) { state ->
+      val controller = Robolectric.buildService(PocketTileService::class.java).create()
+      val service = controller.get()
+      val label = service.qsTile.label
+      // Paired, nothing read yet: an empty text must not erase the name of the tile, which is
+      // the only line a tile has under Android 10.
+      service.onTileAdded()
+      assertEquals(label, service.qsTile.label)
+      // The glance lands (a read on demand), then the tile listens again: the counts stand as
+      // the label.
+      transport.reply("GET", "/api/glance", 200, Specimens.glance())
+      sessionsReply()
+      service.onStartListening()
+      awaitGlance()
+      settlePool()
+      service.onStartListening()
+      assertEquals(
+        Glance.decode(Specimens.glance())!!.countsText(glanceLanguage()),
+        service.qsTile.label,
+      )
     }
   }
 
