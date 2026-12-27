@@ -112,6 +112,8 @@ function openSocket(phone: Phone): { socket: WebSocket; frames: NotifyPayload[];
   socket.addEventListener("open", () => sayOpened());
   socket.addEventListener("message", (event) => {
     const frame = JSON.parse(typeof event.data === "string" ? event.data : String(event.data)) as { type: string; payload?: NotifyPayload };
+    // The snapshot is the broadcast every socket receives on open: the device is meant to read it.
+    if (frame.type === "snapshot") return;
     if (frame.type === "notify" && frame.payload) frames.push(frame.payload);
     else others += 1;
   });
@@ -158,6 +160,10 @@ describe("the device on the link", () => {
     expect(first.frames[0]?.title).toBe("ThinnyTT");
     expect(first.frames[0]?.body).toBe("Message d'essai");
     expect(Number.isNaN(Date.parse(first.frames[0]?.at ?? ""))).toBe(false);
+    // No frame that is not a broadcast of opening or a message meant for the device.
+    expect(first.others).toBe(0);
+    expect(second.others).toBe(0);
+    expect(elsewhere.others).toBe(0);
     first.socket.close();
     second.socket.close();
     elsewhere.socket.close();
@@ -184,6 +190,18 @@ describe("the device on the link", () => {
       body: JSON.stringify({ title: "x".repeat(81), body: "" }),
     });
     expect(tooLong.status).toBe(400);
+  });
+
+  test("an unreadable body of the notify route is refused and not answered as a fault of the daemon", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server, "Telephone de test");
+    const response = await fetch(`${loopback(server)}/api/remote/devices/${phone.deviceId}/notify`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: '{"title": "ThinnyTT", broken',
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json() as { error?: unknown }).error).toBeString();
   });
 
   test("the link of pairing names the scheme of the application, the base and the waiting code", async () => {

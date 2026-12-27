@@ -72,6 +72,8 @@ export interface PocketRig {
   port: number;
   sessionId: string;
   scheduleId: string;
+  /** The token of the paired phone, to open another socket as the first. */
+  deviceToken: string;
   /** The answer of the order to the assistant the scenario made, route shape with its `message`. */
   assistantReply: Record<string, unknown>;
   frames: ServerEvent[];
@@ -92,6 +94,23 @@ async function until(condition: () => boolean, what: string, limitMs = 5000): Pr
   }
 }
 
+/** Waits until the link stays quiet: no new frame for `quietMs`, at most `limitMs`. */
+async function untilQuiet(frames: ServerEvent[], quietMs: number, limitMs = 5000): Promise<void> {
+  let seen = frames.length;
+  let quietSince = Date.now();
+  const start = quietSince;
+  while (Date.now() - start < limitMs) {
+    await wait(20);
+    if (frames.length !== seen) {
+      seen = frames.length;
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= quietMs) {
+      return;
+    }
+  }
+  throw new Error("the link of the scenario never stayed quiet");
+}
+
 /**
  * The scenario: one project, one session that runs, waits for an approval and is allowed, one task
  * run once by hand (its run asks an approval too, allowed the same way), a message the Mac sends to
@@ -108,13 +127,20 @@ export async function pocketScenario(): Promise<PocketRig> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code: asked.remote.pairing.code, name: "Telephone de test" }),
   });
-  if (paired.status !== 200) throw new Error(`the pairing of the scenario was refused: ${paired.status}`);
+  if (paired.status !== 200) throw new Error(`the daemon refused POST /pair: ${paired.status}`);
   const linked = (await paired.json()) as { deviceToken: string; device: { id: string } };
   const token = linked.deviceToken;
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const call = (method: string, path: string, body?: unknown): Promise<Response> =>
     fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const answer = async (method: string, path: string, body?: unknown): Promise<unknown> => (await call(method, path, body)).json();
+  // A refusal captured as a body would fail later as a confusing diff of shapes: say it at once.
+  const answer = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+    const response = await call(method, path, body);
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`the daemon refused ${method} ${path}: ${response.status}`);
+    }
+    return response.json();
+  };
   const frames: ServerEvent[] = [];
   // Bun reads the headers of the options; the DOM type of the lib knows the array of protocols alone.
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Authorization: `Bearer ${token}` } } as never);
@@ -150,13 +176,21 @@ export async function pocketScenario(): Promise<PocketRig> {
   await server.call("POST", `/api/remote/devices/${linked.device.id}/notify`, { title: "ThinnyTT", body: "Message d'essai" });
   // One order to the assistant, through the ear: the quiet agents launch no model, so the
   // deterministic command `/status` answers, and the route builds its real shape without one.
+  const orderFrames = frames.length;
   const assistantReply = (await answer("POST", "/api/assistant/message", { text: "/status", language: "fr" })) as Record<string, unknown>;
-  await wait(200);
+  // The frames of the order and of its answer leave around the HTTP reply: wait for both, then
+  // for a quiet period, so the tail of the scenario is in before the capture, slow machine or not.
+  await until(
+    () => frames.slice(orderFrames).filter((frame) => frame.type === "assistant.message").length >= 2,
+    "the message of the order and the answer of the assistant",
+  );
+  await untilQuiet(frames, 200);
   return {
     server,
     port,
     sessionId,
     scheduleId,
+    deviceToken: token,
     assistantReply,
     frames,
     socket,
@@ -169,8 +203,44 @@ export async function pocketScenario(): Promise<PocketRig> {
   };
 }
 
+/**
+ * The snapshot a second socket reads once the scenario is over: the state as it stayed, where
+ * the first socket saw an empty world, its snapshot having come on open.
+ */
+export async function endSnapshot(rig: PocketRig): Promise<ServerEvent | undefined> {
+  // Bun reads the headers of the options; the DOM type of the lib knows the array of protocols alone.
+  const socket = new WebSocket(`ws://127.0.0.1:${rig.port}/ws`, { headers: { Authorization: `Bearer ${rig.deviceToken}` } } as never);
+  const frames: ServerEvent[] = [];
+  socket.addEventListener("message", (event) => {
+    frames.push(JSON.parse(typeof event.data === "string" ? event.data : String(event.data)) as ServerEvent);
+  });
+  try {
+    await until(() => frames.some((frame) => frame.type === "snapshot"), "the snapshot of the end of the scenario");
+    return frames.find((frame) => frame.type === "snapshot");
+  } finally {
+    socket.close();
+  }
+}
+
 const ID_KEYS = /^(id|.*Id|.*Hash)$/;
-const TIME_KEYS = /([Aa]t|Since|scheduledFor)$/;
+/** The exact keys whose value is an instant: read as one fixed instant, the same from run to run. */
+const TIME_KEYS = new Set([
+  "at",
+  "createdAt",
+  "updatedAt",
+  "lastActivityAt",
+  "statusSince",
+  "scheduledFor",
+  "lastRunAt",
+  "nextRunAt",
+  "endedAt",
+  "launchedAt",
+  "resolvedAt",
+  "generatedAt",
+  "closedAt",
+  "archivedAt",
+  "recapAt",
+]);
 const PATH_KEYS = /^(cwd|path|worktreePath)$/;
 const NUMBER_KEYS = /^(lastTurnMs|durationMs)$/;
 
@@ -180,7 +250,7 @@ export function normalized(value: unknown, key = ""): unknown {
   if (value === null || typeof value !== "object") {
     if (typeof value === "string") {
       if (ID_KEYS.test(key)) return "<id>";
-      if (TIME_KEYS.test(key)) return "2026-01-01T00:00:00.000Z";
+      if (TIME_KEYS.has(key)) return "2026-01-01T00:00:00.000Z";
       if (PATH_KEYS.test(key)) return "<path>";
     }
     if (typeof value === "number" && NUMBER_KEYS.test(key)) return 0;
@@ -191,6 +261,93 @@ export function normalized(value: unknown, key = ""): unknown {
     out[name] = normalized(entry, name);
   }
   return out;
+}
+
+/** The type of a value in the words of JSON: an array is not an object, null holds alone. */
+function jsonType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+/** The type with its article, as the reason of a gap names it ("a string", "null"). */
+function namedType(value: unknown): string {
+  const kind = jsonType(value);
+  if (kind === "null" || kind === "undefined") return kind;
+  return kind === "array" || kind === "object" ? `an ${kind}` : `a ${kind}`;
+}
+
+/** True for a frame of the link: an object that carries the string `type` of its event. */
+function isFrame(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Record<string, unknown>).type === "string"
+  );
+}
+
+/**
+ * The frames of the link leave in no order: every frame of the specimen must find in the answer a
+ * frame of the same `type` that no frame of the specimen took yet, and the answer may hold more
+ * frames, even of a type the specimen does not know.
+ */
+function uncoveredFrames(specimen: unknown[], answer: unknown[], path: string): string | null {
+  const taken = new Set<number>();
+  for (let index = 0; index < specimen.length; index += 1) {
+    const want = specimen[index];
+    // The caller checked that every element of the specimen is a frame.
+    if (!isFrame(want)) continue;
+    const kind = want.type as string;
+    let gap: string | null = null;
+    let covered = false;
+    for (let seat = 0; seat < answer.length; seat += 1) {
+      if (taken.has(seat)) continue;
+      const got = answer[seat];
+      if (!isFrame(got) || (got.type as string) !== kind) continue;
+      const miss = uncovered(want, got, `${path}[${index}]`);
+      if (miss === null) {
+        taken.add(seat);
+        covered = true;
+        break;
+      }
+      if (gap === null) gap = miss;
+    }
+    if (!covered) return gap ?? `${path}[${index}] has no frame of the type ${kind} in the answer`;
+  }
+  return null;
+}
+
+/**
+ * Null when the answer covers the specimen; else the path of the first key missing or retyped,
+ * with the reason. The shape alone binds: a key of the specimen must exist in the answer with the
+ * same JSON type, while a key the answer adds and a value that changes are free. An array whose
+ * elements are frames (objects that carry a string `type`, the frames of ws-events.json) compares
+ * without its order.
+ */
+export function uncovered(specimen: unknown, answer: unknown, path = "$"): string | null {
+  if (jsonType(specimen) !== jsonType(answer)) {
+    return `${path} is ${namedType(answer)}, the specimen holds ${namedType(specimen)}`;
+  }
+  if (Array.isArray(specimen)) {
+    // The types already agreed: the answer is an array like the specimen.
+    const given = answer as unknown[];
+    if (specimen.length > 0 && given.length === 0) return `${path} has no element`;
+    if (specimen.every(isFrame)) return uncoveredFrames(specimen, given, path);
+    const shared = Math.min(specimen.length, given.length);
+    for (let index = 0; index < shared; index += 1) {
+      const gap = uncovered(specimen[index], given[index], `${path}[${index}]`);
+      if (gap) return gap;
+    }
+    return null;
+  }
+  if (typeof specimen === "object" && specimen !== null) {
+    const source = specimen as Record<string, unknown>;
+    const reply = answer as Record<string, unknown>;
+    for (const member of Object.keys(source)) {
+      if (reply[member] === undefined) return `${path}.${member} is missing`;
+      const gap = uncovered(source[member], reply[member], `${path}.${member}`);
+      if (gap) return gap;
+    }
+  }
+  return null;
 }
 
 /**

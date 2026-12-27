@@ -510,7 +510,7 @@ export async function createDaemonServer(
 
   /** True while a socket of that paired phone is open on this ear. */
   const deviceConnected = (deviceId: string): boolean =>
-    Array.from(clients).some((ws) => ws.data.deviceId === deviceId);
+    Array.from(clients).some((ws) => ws.data.deviceId === deviceId && ws.readyState === 1);
 
   /** Sends a message to every socket of one paired phone. How many received it. */
   const sendToDevice = (deviceId: string, payload: NotifyPayload): number => {
@@ -2846,7 +2846,14 @@ async function handleApiRequest(
   // phone. From this Mac alone, like the rest of /api/remote.
   const remoteNotifyMatch = pathname.match(/^\/api\/remote\/devices\/([^/]+)\/notify$/);
   if (remoteNotifyMatch && method === "POST") {
-    const body = await parseJsonBody(req);
+    // A message that cannot be read is a refusal of the caller, not a fault of the daemon: the
+    // parse alone throws, the rest of the route reads a body it understood.
+    let body: Record<string, unknown>;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return jsonResponse(req, { error: "Invalid body" }, 400);
+    }
     const title = typeof body.title === "string" ? body.title.trim() : "";
     const text = typeof body.body === "string" ? body.body.trim() : "";
     if (title.length === 0 || title.length > NOTIFY_TITLE_MAX || text.length > NOTIFY_BODY_MAX) {
