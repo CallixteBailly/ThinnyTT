@@ -193,6 +193,93 @@ export function normalized(value: unknown, key = ""): unknown {
   return out;
 }
 
+/** The type of a value in the words of JSON: an array is not an object, null holds alone. */
+function jsonType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+/** The type with its article, as the reason of a gap names it ("a string", "null"). */
+function namedType(value: unknown): string {
+  const kind = jsonType(value);
+  if (kind === "null" || kind === "undefined") return kind;
+  return kind === "array" || kind === "object" ? `an ${kind}` : `a ${kind}`;
+}
+
+/** True for a frame of the link: an object that carries the string `type` of its event. */
+function isFrame(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Record<string, unknown>).type === "string"
+  );
+}
+
+/**
+ * The frames of the link leave in no order: every frame of the specimen must find in the answer a
+ * frame of the same `type` that no frame of the specimen took yet, and the answer may hold more
+ * frames, even of a type the specimen does not know.
+ */
+function uncoveredFrames(specimen: unknown[], answer: unknown[], path: string): string | null {
+  const taken = new Set<number>();
+  for (let index = 0; index < specimen.length; index += 1) {
+    const want = specimen[index];
+    // The caller checked that every element of the specimen is a frame.
+    if (!isFrame(want)) continue;
+    const kind = want.type as string;
+    let gap: string | null = null;
+    let covered = false;
+    for (let seat = 0; seat < answer.length; seat += 1) {
+      if (taken.has(seat)) continue;
+      const got = answer[seat];
+      if (!isFrame(got) || (got.type as string) !== kind) continue;
+      const miss = uncovered(want, got, `${path}[${index}]`);
+      if (miss === null) {
+        taken.add(seat);
+        covered = true;
+        break;
+      }
+      if (gap === null) gap = miss;
+    }
+    if (!covered) return gap ?? `${path}[${index}] has no frame of the type ${kind} in the answer`;
+  }
+  return null;
+}
+
+/**
+ * Null when the answer covers the specimen; else the path of the first key missing or retyped,
+ * with the reason. The shape alone binds: a key of the specimen must exist in the answer with the
+ * same JSON type, while a key the answer adds and a value that changes are free. An array whose
+ * elements are frames (objects that carry a string `type`, the frames of ws-events.json) compares
+ * without its order.
+ */
+export function uncovered(specimen: unknown, answer: unknown, path = "$"): string | null {
+  if (jsonType(specimen) !== jsonType(answer)) {
+    return `${path} is ${namedType(answer)}, the specimen holds ${namedType(specimen)}`;
+  }
+  if (Array.isArray(specimen)) {
+    // The types already agreed: the answer is an array like the specimen.
+    const given = answer as unknown[];
+    if (specimen.length > 0 && given.length === 0) return `${path} has no element`;
+    if (specimen.every(isFrame)) return uncoveredFrames(specimen, given, path);
+    const shared = Math.min(specimen.length, given.length);
+    for (let index = 0; index < shared; index += 1) {
+      const gap = uncovered(specimen[index], given[index], `${path}[${index}]`);
+      if (gap) return gap;
+    }
+    return null;
+  }
+  if (typeof specimen === "object" && specimen !== null) {
+    const source = specimen as Record<string, unknown>;
+    const reply = answer as Record<string, unknown>;
+    for (const member of Object.keys(source)) {
+      if (reply[member] === undefined) return `${path}.${member} is missing`;
+      const gap = uncovered(source[member], reply[member], `${path}.${member}`);
+      if (gap) return gap;
+    }
+  }
+  return null;
+}
+
 /**
  * The frames the scenario cannot produce, typed by the daemon itself. The text of the scenario
  * travels as whole messages (the quiet agent never streams an answer), so the pieces of an answer
