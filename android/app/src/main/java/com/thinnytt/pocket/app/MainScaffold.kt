@@ -47,15 +47,15 @@ fun MainScaffold(state: PocketState) {
       val page = state.top
       if (page != null) {
         when (page) {
-          is Page.SessionPage -> MissingPage(state)
-          Page.NewOrderPage -> MissingPage(state)
+          is Page.SessionPage -> SessionScreen(state, page.id)
+          Page.NewOrderPage -> NewOrderScreen(state)
           is Page.TaskPage -> MissingPage(state)
           Page.SettingsPage -> SettingsScreen(state)
         }
       } else {
         when (state.tab) {
           PocketTab.HOME -> HomeScreen(state)
-          PocketTab.SESSIONS -> MissingTab(state.tab)
+          PocketTab.SESSIONS -> SessionsScreen(state)
           PocketTab.TASKS -> MissingTab(state.tab)
           PocketTab.ASSISTANT -> MissingTab(state.tab)
         }
