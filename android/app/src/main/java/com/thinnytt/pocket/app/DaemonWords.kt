@@ -12,6 +12,9 @@ internal fun wordOf(error: DaemonError): Int {
     DaemonError.Unreachable -> R.string.error_unreachable
     DaemonError.Cancelled -> R.string.error_unreachable
     DaemonError.Unreadable -> R.string.error_unreadable
+    // Rejected and Failed carry a status and a reason: PocketState.messageOf formats them
+    // with both into error_rejected and must stay their only caller, or a direct wordOf
+    // would render the pattern of the string raw.
     is DaemonError.Rejected -> R.string.error_rejected
     is DaemonError.Failed -> R.string.error_rejected
   }

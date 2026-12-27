@@ -18,7 +18,8 @@ class ScriptedLink : LinkFactory {
     val listener: LinkListener,
   ) : LinkSocket {
 
-    /** True once the link itself closed the socket (a stop, or the end of a dropped one). */
+    /** True once the link itself closed the socket (a stop, or the end of a dropped one). Volatile: [ScriptedLink.live] reads it from the thread of the test while the link closes from another. */
+    @Volatile
     var closed = false
       private set
 

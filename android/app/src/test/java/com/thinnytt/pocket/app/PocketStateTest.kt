@@ -5,6 +5,7 @@ import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.SessionSummary
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -256,6 +257,50 @@ class PocketStateTest : PhoneTest() {
     // of the core is given its window, and no third call comes.
     settlePool()
     assertEquals(2, transport.callsTo("GET", "/api/glance").size)
+    state.close()
+  }
+
+  @Test
+  fun aReadThatOutlivesItsPairingIsDropped() = runTest {
+    pairReply("Kitchen")
+    glanceReply()
+    val held = HeldTransport(transport, 401, "{\"error\":\"token revoked\"}")
+    val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler), transport = held)
+    runCurrent()
+    state.onResume()
+    runCurrent()
+    assertTrue(held.entered.await(5, TimeUnit.SECONDS))
+    state.unpair()
+    runCurrent()
+    // The device pairs again while the first read still runs: the read comes back after,
+    // refused, and must say nothing of it to the new pairing.
+    state.pairWithLink(linkOfKitchen())
+    awaitCalls("POST", "/pair", 1, done = { !state.busy && state.screen == Screen.Main })
+    held.releaseHeld()
+    assertTrue(held.finished.await(5, TimeUnit.SECONDS))
+    settlePool()
+    runCurrent()
+    assertEquals(TOKEN, store.read(BASE))
+    assertEquals(Screen.Main, state.screen)
+    assertNull(state.glanceError)
+    assertEquals(Glance.decode(Specimens.glance()), state.glance)
+    state.close()
+  }
+
+  @Test
+  fun unpairWhileAReadRunsLeavesNoBusy() = runTest {
+    glanceReply()
+    val held = HeldTransport(transport, 200, Specimens.glance())
+    val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler), transport = held)
+    runCurrent()
+    state.onResume()
+    runCurrent()
+    assertTrue(held.entered.await(5, TimeUnit.SECONDS))
+    state.unpair()
+    runCurrent()
+    // The read is held and cannot have cleared the flag itself: the unpairing owns it now.
+    assertFalse(state.busy)
+    held.releaseHeld()
     state.close()
   }
 

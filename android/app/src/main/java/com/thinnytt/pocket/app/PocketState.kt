@@ -192,15 +192,33 @@ class PocketState internal constructor(
   private var pollingJob: Job? = null
 
   /**
-   * Cancels the reads that run beside the pairing: the re-read asked by the events of the
-   * link and the loop that reads while the link is down. Nothing of them has a reason once
-   * the token is gone, and a re-read asked by events must not fire over a new pairing.
+   * The generation of the reads: [forgetInFlightReads] moves it, and a read that comes
+   * back after the move writes nothing, even when the cancel could not stop it in time
+   * (a blocking call that is already past its suspension).
    */
+  @Volatile
+  private var readGeneration = 0L
+
+  /**
+   * Cancels the reads that run beside the pairing: the read of the moment, the re-read
+   * asked by the events of the link and the loop that reads while the link is down.
+   * Nothing of them has a reason once the token is gone, and a re-read asked by events
+   * must not fire over a new pairing. The generation moves as well, so a read already
+   * back that the cancel cannot stop writes nothing (see [refresh]).
+   */
+  @Synchronized
   private fun forgetInFlightReads() {
+    readGeneration += 1
+    if (refreshJob?.isActive == true) {
+      refreshJob?.cancel()
+      // The read of the moment owned the flag: a stale read writes nothing, so the one
+      // who forgot it clears the flag in its place.
+      busy = false
+    }
+    refreshJob = null
     glanceJob?.cancel()
     glanceJob = null
-    pollingJob?.cancel()
-    pollingJob = null
+    stopPolling()
   }
 
   /** The link to the daemon, when it runs. */
@@ -340,9 +358,12 @@ class PocketState internal constructor(
     stack.clear()
     screen = Screen.Pairing
     glanceError = appContext.getString(R.string.glance_error_refused)
+    // The widget of the home screen must stop drawing the counts of a refused token.
+    requestWidgetUpdate()
   }
 
   /** Reads the glance again. A refusal forgets the token and returns to the pairing. */
+  @Synchronized
   fun refresh() {
     if (refreshJob?.isActive == true) {
       return
@@ -353,41 +374,58 @@ class PocketState internal constructor(
         return@launch
       }
       busy = true
+      // The pairing may be forgotten while this read runs: the generation taken now says
+      // whether the answer below still speaks for the pairing on screen.
+      val generation = readGeneration
       var changed = false
       try {
         val reader = client()
         if (reader == null) {
           screen = Screen.Pairing
         } else {
-          glanceError = null
-          glance = reader.glance()
-          // The list of the sessions follows the glance: a refusal or a failure of it is
-          // handled by the model itself, on its own line of words.
-          sessions.refresh()
-          changed = true
+          val read = reader.glance()
+          if (generation == readGeneration) {
+            glanceError = null
+            glance = read
+            changed = true
+            // The list of the sessions follows the glance: a refusal or a failure of it is
+            // handled by the model itself, on its own line of words.
+            sessions.refresh()
+          }
         }
       } catch (error: DaemonError.Refused) {
-        // The owner revoked this device on the Mac: the token opens nothing any more.
-        revoked()
-        changed = true
+        // The owner revoked this device on the Mac: the token opens nothing any more. A
+        // read whose pairing changed while it ran (see [forgetInFlightReads]) says nothing.
+        if (generation == readGeneration) {
+          revoked()
+          changed = true
+        }
       } catch (error: DaemonError) {
-        glanceError = messageOf(error)
-        changed = true
+        if (generation == readGeneration) {
+          glanceError = messageOf(error)
+          changed = true
+        }
       } catch (error: CancellationException) {
         throw error
       } catch (error: Exception) {
         // A failure of the store itself (a file that cannot be read): said in words, never
         // a crash.
-        glanceError = appContext.getString(R.string.error_store_unavailable)
-        changed = true
+        if (generation == readGeneration) {
+          glanceError = appContext.getString(R.string.error_store_unavailable)
+          changed = true
+        }
       } finally {
-        busy = false
-      }
-      // The read is over: an ask that comes while the widget is waited for below still reads.
-      refreshJob = null
-      // The widget of the home screen draws what this read changed.
-      if (changed) {
-        requestWidgetUpdate()
+        // A stale read touches nothing: the one who forgot it reset busy, and a newer
+        // read owns the flag and the job now.
+        if (generation == readGeneration) {
+          busy = false
+          // The read is over: an ask that comes while the widget is waited for below still reads.
+          refreshJob = null
+          // The widget of the home screen draws what this read changed.
+          if (changed) {
+            requestWidgetUpdate()
+          }
+        }
       }
     }
   }
@@ -405,8 +443,7 @@ class PocketState internal constructor(
   /** The activity went away: the polling stops, and the link too unless the watch keeps it. */
   fun onPause() {
     resumed = false
-    pollingJob?.cancel()
-    pollingJob = null
+    stopPolling()
     if (!prefs.keepLink) {
       stopLink()
     }
@@ -451,7 +488,12 @@ class PocketState internal constructor(
     link = null
   }
 
-  /** Reads again every fifteen seconds while the link is down. */
+  /**
+   * Reads again every fifteen seconds while the link is down. Guarded: it is entered from
+   * the main thread (onResume) and from the coroutines of the scope (pair, init), and two
+   * entries must not start two loops.
+   */
+  @Synchronized
   private fun startPolling() {
     if (pollingJob?.isActive == true) {
       return
@@ -464,6 +506,13 @@ class PocketState internal constructor(
         }
       }
     }
+  }
+
+  /** Stops the loop that reads while the link is down. Guarded against [startPolling] on another thread. */
+  @Synchronized
+  private fun stopPolling() {
+    pollingJob?.cancel()
+    pollingJob = null
   }
 
   /** An event came from the link: the glance is read again, three seconds after the last event. */

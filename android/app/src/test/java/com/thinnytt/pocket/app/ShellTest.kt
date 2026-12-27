@@ -10,9 +10,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import com.thinnytt.pocket.core.Glance
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -105,5 +107,30 @@ class ShellTest : PhoneTest() {
     scenario = ActivityScenario.launch(MainActivity::class.java)
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.pairing_title)).assertIsDisplayed()
+  }
+
+  @Test
+  fun aPairedDeviceReadsWhileItsFirstGlanceIsHeld() {
+    val held = HeldTransport(transport, 200, Specimens.glance())
+    transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    val state = pairedState(transport = held)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    assertTrue(held.entered.await(5, TimeUnit.SECONDS))
+    compose.settle()
+    // A paired device with nothing read yet reads as reading, never as not paired: the
+    // label stands twice (the section of the home and the button of the read).
+    compose.onAllNodesWithText(context.getString(R.string.home_not_paired)).assertCountEquals(0)
+    compose.onAllNodesWithText(context.getString(R.string.glance_reading)).assertCountEquals(2)
+    held.releaseHeld()
+    assertTrue(held.finished.await(5, TimeUnit.SECONDS))
+    val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(5_000)
+    while (state.glance == null) {
+      assertTrue("the held read did not land its glance in 5000 ms", System.nanoTime() < until)
+      Thread.sleep(5)
+    }
+    compose.settle()
+    val counts = Glance.decode(Specimens.glance())!!.countsText(glanceLanguage())
+    compose.onNodeWithText(counts).assertIsDisplayed()
+    compose.onAllNodesWithText(context.getString(R.string.home_not_paired)).assertCountEquals(0)
   }
 }

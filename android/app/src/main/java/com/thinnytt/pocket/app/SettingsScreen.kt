@@ -3,6 +3,7 @@ package com.thinnytt.pocket.app
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,9 +48,9 @@ fun SettingsScreen(state: PocketState) {
   var voiceReplies by remember { mutableStateOf(state.prefs.voiceReplies) }
   var confirmUnpair by remember { mutableStateOf(false) }
   val context = LocalContext.current
-  val notificationsAllowed = remember {
-    NotificationManagerCompat.from(context).areNotificationsEnabled()
-  }
+  // Read at each composition: once the user grants the permission in the system settings
+  // and comes back, the row must leave without the page leaving the composition.
+  val notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
       modifier = Modifier
@@ -234,12 +235,17 @@ private fun SwitchLine(title: String, desc: String, checked: Boolean, onChecked:
   }
 }
 
-/** Opens the screen of Android where the notifications of this application are allowed. */
+/** Opens the screen of Android where the notifications of this application are allowed. A device with no activity to resolve the intent says so in the log, never a crash. */
 private fun openNotificationSettings(context: Context) {
-  context.startActivity(
-    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-      .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-  )
+  runCatching {
+    context.startActivity(
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    )
+  }.onFailure { error ->
+    // Said in the log, never a crash: the row of the permission is not why the application runs.
+    Log.w("SettingsScreen", "the screen of the notifications could not be opened", error)
+  }
 }
 
 /** The version of the application, from the package. Null reads a dash. */
