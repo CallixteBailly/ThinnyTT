@@ -149,9 +149,16 @@ fun HomeScreen(state: PocketState) {
           style = MaterialTheme.typography.bodyMedium,
         )
       }
-    } else if (state.glanceError == null) {
+    } else if (state.pairedAddress == null) {
       Text(
         text = stringResource(R.string.home_not_paired),
+        style = MaterialTheme.typography.bodyMedium,
+      )
+    } else if (state.glanceError == null) {
+      // A paired device with nothing read yet: the first read is on its way, or a new one
+      // is due, and the home says it is reading, never that the device is not paired.
+      Text(
+        text = stringResource(R.string.glance_reading),
         style = MaterialTheme.typography.bodyMedium,
       )
     }
