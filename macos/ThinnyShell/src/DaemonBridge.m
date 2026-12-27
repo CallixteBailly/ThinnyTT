@@ -711,28 +711,51 @@ didOpenWithProtocol:(nullable NSString *)protocol {
 - (void)fetchSnapshot:(void (^ _Nullable)(ThinnySlimeState * _Nullable state,
                                           ThinnySettingsState * _Nullable settings,
                                           NSError * _Nullable error))completion {
-    NSURLRequest *req = [self authorizedRequestForPath:@"/api/state" method:@"GET" body:nil];
-    [self performJSONRequest:req completion:^(NSDictionary *json, NSError *error) {
-        ThinnySlimeState *state = nil;
-        ThinnySettingsState *settings = nil;
-        if (json) {
-            if ([json[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
-                state = [ThinnySlimeState fromDictionary:json[@"slimeState"]];
-                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
-                    [self.delegate daemonBridge:self didReceiveSlimeState:state];
-                }
-            }
-            if ([json[@"settings"] isKindOfClass:[NSDictionary class]]) {
-                settings = [ThinnySettingsState fromDictionary:json[@"settings"]];
-                if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
-                    [self.delegate daemonBridge:self didReceiveSettings:settings];
-                }
+    // The shell keeps two things of the state of the daemon: the state of the Slime and the
+    // settings. The whole state carries every session of the base and weighs megabytes: the two
+    // are read apart, on the routes that give them.
+    dispatch_group_t group = dispatch_group_create();
+    __block ThinnySlimeState *slimeState = nil;
+    __block ThinnySettingsState *settingsState = nil;
+    __block NSError *firstError = nil;
+
+    dispatch_group_enter(group);
+    NSURLRequest *slimeRequest = [self authorizedRequestForPath:@"/api/slime-state" method:@"GET" body:nil];
+    [self performJSONRequest:slimeRequest completion:^(NSDictionary *json, NSError *error) {
+        if (error && !firstError) {
+            firstError = error;
+        }
+        if ([json[@"slimeState"] isKindOfClass:[NSDictionary class]]) {
+            slimeState = [ThinnySlimeState fromDictionary:json[@"slimeState"]];
+            if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSlimeState:)]) {
+                [self.delegate daemonBridge:self didReceiveSlimeState:slimeState];
             }
         }
-        if (completion) {
-            completion(state, settings, error);
-        }
+        dispatch_group_leave(group);
     }];
+
+    dispatch_group_enter(group);
+    NSURLRequest *settingsRequest = [self authorizedRequestForPath:@"/api/settings" method:@"GET" body:nil];
+    [self performJSONRequest:settingsRequest completion:^(NSDictionary *json, NSError *error) {
+        if (error && !firstError) {
+            firstError = error;
+        }
+        if ([json[@"settings"] isKindOfClass:[NSDictionary class]]) {
+            settingsState = [ThinnySettingsState fromDictionary:json[@"settings"]];
+            if ([self.delegate respondsToSelector:@selector(daemonBridge:didReceiveSettings:)]) {
+                [self.delegate daemonBridge:self didReceiveSettings:settingsState];
+            }
+        }
+        dispatch_group_leave(group);
+    }];
+
+    // The answers of the requests come on the main queue: the group is notified there too, and
+    // the completion comes once with what came.
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        if (completion) {
+            completion(slimeState, settingsState, firstError);
+        }
+    });
 }
 
 // The state of the Slime alone, with its tasks and their last run: what the quick view shows.
