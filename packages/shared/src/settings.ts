@@ -90,6 +90,7 @@ export function normalizeSettings(raw: unknown): ThinnySettings {
     deciderMode: normalizeDeciderMode(input.deciderMode),
     skillAutoSelect: keep(input.skillAutoSelect, fallback.skillAutoSelect),
     skillModelChoice: keep(input.skillModelChoice, fallback.skillModelChoice),
+    projectSkillsInFolder: keep(input.projectSkillsInFolder, fallback.projectSkillsInFolder),
     // These two answer true unless the owner switched them off: absent takes the default.
     specialistAgents: input.specialistAgents === undefined ? fallback.specialistAgents : input.specialistAgents === true,
     specialistModelChoice:
@@ -253,6 +254,7 @@ const SETTING_KINDS: Readonly<Record<string, "boolean" | "number" | "string" | "
   deciderMode: "string",
   skillAutoSelect: "boolean",
   skillModelChoice: "boolean",
+  projectSkillsInFolder: "boolean",
   specialistAgents: "boolean",
   specialistModelChoice: "boolean",
   remoteAccessEnabled: "boolean",

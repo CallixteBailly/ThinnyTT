@@ -146,6 +146,10 @@ const CASES: Array<TestCase> = [
   { key: "skillModelChoice", input: "yes", expect: {"skillModelChoice":"yes"} },
   { key: "skillModelChoice", input: true, expect: {} },
   { key: "skillModelChoice", input: ABSENT, expect: {} },
+  { key: "projectSkillsInFolder", input: false, expect: {"projectSkillsInFolder":false} },
+  { key: "projectSkillsInFolder", input: "yes", expect: {"projectSkillsInFolder":"yes"} },
+  { key: "projectSkillsInFolder", input: true, expect: {} },
+  { key: "projectSkillsInFolder", input: ABSENT, expect: {} },
   { key: "slimeVisible", input: false, expect: {"slimeVisible":false} },
   { key: "slimeVisible", input: "yes", expect: {"slimeVisible":"yes"} },
   { key: "slimeVisible", input: true, expect: {} },
@@ -433,7 +437,7 @@ describe("the settings read and write as they answer today", () => {
 
   test("the table covers every key of ThinnySettings", () => {
     expect(byKey.size).toBe(Object.keys(DEFAULT_SETTINGS).length);
-    expect(CASES.length).toBe(367);
+    expect(CASES.length).toBe(371);
   });
 
   test("a base without a row reads the defaults", () => {

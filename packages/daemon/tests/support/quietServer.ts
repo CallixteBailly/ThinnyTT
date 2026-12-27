@@ -113,6 +113,8 @@ export interface QuietServer {
   call(method: string, path: string, body?: unknown): Promise<Response>;
   /** Registers a project on a folder made for the test. */
   project(name: string): { record: ProjectRecord; path: string };
+  /** The link the skills of a project point at: a temporary one, so that no test writes the home. */
+  baseSkillsLink: string;
   stop(): Promise<void>;
 }
 
@@ -151,6 +153,11 @@ export async function startQuietServer(
     verifyRunner?: GoalVerifyRunner;
     /** The interface the second ear listens on. `127.0.0.1` keeps it to this machine. */
     remoteHostname?: string;
+    /**
+     * The link the skills of a project point at. A temporary one when omitted: the daemon writes
+     * it at each start, and a test must never write the home.
+     */
+    baseSkillsLink?: string;
   } = {},
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
@@ -166,6 +173,9 @@ export async function startQuietServer(
   dirs.push(agentHome);
   const routinesDir = options.routinesDir ?? mkdtempSync(join(tmpdir(), "thinny-quiet-routines-"));
   if (options.routinesDir === undefined) dirs.push(routinesDir);
+  const baseSkillsHome = options.baseSkillsLink === undefined ? mkdtempSync(join(tmpdir(), "thinny-quiet-base-")) : null;
+  if (baseSkillsHome) dirs.push(baseSkillsHome);
+  const baseSkillsLink = options.baseSkillsLink ?? join(baseSkillsHome!, "base-skills");
   const adapters = {
     // Runnable unattended, as the real one is once its loop has landed (Task 8).
     ...(realThinny ? {} : { thinny: new QuietAdapter("thinny", capabilities) }),
@@ -194,9 +204,10 @@ export async function startQuietServer(
       fetchImpl: options.fetchImpl,
       skillBase: new SkillBase(options.skillBaseDir),
       buildStamp: null,
-      ...clock,
-      ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
-    });
+    ...clock,
+    baseSkillsLink,
+    ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
+  });
   } else {
     orchestrator = new ThinnyOrchestrator({
       db,
@@ -205,6 +216,7 @@ export async function startQuietServer(
       fetchImpl: options.fetchImpl,
       buildStamp: null,
       ...clock,
+      baseSkillsLink,
       ...(options.thinnySessionsDir ? { thinnySessionsDir: options.thinnySessionsDir } : {}),
     });
   }
@@ -270,6 +282,7 @@ export async function startQuietServer(
     headers,
     tts: ttsFixture.engine,
     ear: handle.remote,
+    baseSkillsLink,
     get ttsFake() {
       return ttsFixture.fake;
     },

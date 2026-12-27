@@ -31,6 +31,8 @@ import {
   type NotifyPayload,
   type ProjectBranches,
   type ProjectRecord,
+  type ProjectSkillConfigureAnswer,
+  type ProjectSkillFolderReading,
   type PushSubscriptionView,
   type ResolvedLanguage,
   type ServerEvent,
@@ -450,6 +452,10 @@ export async function createDaemonServer(
       discoverIntervalMs: 30_000,
       scheduler: true,
       skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
+      // The skills of a project are linked from the base of ThinnyTT, under its own folder: only
+      // a daemon built here holds that path, so that an orchestrator handed over (a test) never
+      // writes the home of the owner.
+      baseSkillsLink: join(process.env.HOME || homedir(), ".thinnytt", "base-skills"),
       // The glance the widget of the Mac reads: written under the home the daemon holds, at
       // most two seconds after a change. Only a daemon built here carries a writer; an
       // orchestrator handed over (a test) keeps the behavior it was built with.
@@ -1638,8 +1644,44 @@ async function handleApiRequest(
     if (!project) {
       return jsonResponse(req, { error: "Project not found" }, 404);
     }
+    // The scope is the owner's from now on (the mark of the folder is gone with the merge), and the
+    // links of the folder follow it.
+    orchestrator.reconcileProjectSkillLinksQuietly(project);
     orchestrator.emit({ type: "project.updated", payload: project });
     return jsonResponse(req, { project });
+  }
+
+  // The configuration of a project by its folder: what the folder says it works with, and the
+  // links that make it readable by the agents launched outside ThinnyTT.
+  const skillFolderMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/(folder|configure)$/);
+  if (skillFolderMatch) {
+    const id = decodeURIComponent(skillFolderMatch[1]!);
+    if (method === "GET" && skillFolderMatch[2] === "folder") {
+      const project = orchestrator.db.getProject(id);
+      const links = orchestrator.projectSkillLinksOf(id);
+      if (!links || !project) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      const answer = { exists: existsSync(project.path), links, ...orchestrator.folderScopeOf(project.path) } satisfies ProjectSkillFolderReading;
+      return jsonResponse(req, answer);
+    }
+    if (method === "POST" && skillFolderMatch[2] === "configure") {
+      // By hand, whatever the scope is: the owner asked for the folder, and the links follow.
+      const configured = orchestrator.configureProjectSkills(id, { byHand: true });
+      const after = configured ? orchestrator.projectSkillLinksOf(id) : null;
+      if (!configured || !after) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      const answer = {
+        exists: existsSync(configured.project.path),
+        links: after,
+        stack: configured.stack,
+        scope: configured.scope,
+        project: configured.project,
+        outcome: configured.links,
+      } satisfies ProjectSkillConfigureAnswer;
+      return jsonResponse(req, answer);
+    }
   }
 
   // An order as the agent will read it: computed, never sent
@@ -3066,6 +3108,11 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "Both files of the certificate are needed, or neither" }, 400);
     }
     const updated = orchestrator.updateSettings(body);
+    // The links of the skills follow their switch at once: written into every project, or removed from all.
+    if (body.projectSkillsInFolder !== undefined) {
+      orchestrator.writeBaseStoreLink();
+      orchestrator.reconcileAllProjectSkillLinks();
+    }
     // A path, a folder or a switch of ArtCraft is read at once by what the assistant is lent.
     if (Object.keys(body).some((key) => key.startsWith("artcraft"))) connectors.refreshCraft();
     // Push off forgets every subscription at once: nothing is sent and nothing is kept while it

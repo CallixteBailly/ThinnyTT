@@ -129,6 +129,8 @@ The **order preview** shows, before anything runs, the stage read from the order
 
 Skills come from a bundled library of 494 skills from ten pinned sources, from the folders of each project and from those of the user. For each order, a lexical matcher shortlists up to twelve candidates; a skill can be pinned to a session with `/skill <name>` or from the row above the composer.
 
+Each project is configured by its folder. When a folder names a framework the library teaches (React, Next.js, Remix, Preact, Expo, React Native, or Prisma 7 and later), the project works with the general sources, the sources of its framework and its guide; the folder is read when the project is added and at each launch, and a scope set by hand is never touched. The skills of that scope are linked into `.agents/skills` and `.claude/skills` of the project, so the agents launched outside ThinnyTT read them too; the links stay out of the repository. The tab Compétences et agents says where the scope comes from and reads the folder again on demand.
+
 ![The order preview: the stage, the model, the skills sent and the size of each part of the prompt](docs/screenshots/en/project-context-preview.png)
 
 <details>

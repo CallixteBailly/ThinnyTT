@@ -6666,6 +6666,15 @@ code.is-code {
   padding-right: var(--sp-4);
 }
 
+/* The configuration of a project by its folder starts there too: its facts, its skills, its folders */
+.settings-column .skfc-facts,
+.settings-column .skfc-skills,
+.settings-column .skfc-folders,
+.settings-column .skfc .kcard-actions {
+  padding-left: var(--sp-4);
+  padding-right: var(--sp-4);
+}
+
 /* A field and its buttons, on the track of the row. The field never gives up the width a name
    needs: the buttons that do not fit go to the line under it, at the right. */
 .set-control {

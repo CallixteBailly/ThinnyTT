@@ -129,6 +129,8 @@ L'**aperçu d'un ordre** montre, avant que quoi que ce soit tourne, l'étape lue
 
 Les compétences viennent d'une bibliothèque embarquée de 494 compétences issues de dix sources épinglées, des dossiers de chaque projet et de ceux de l'utilisateur. Pour chaque ordre, un rapprochement lexical retient jusqu'à douze candidates ; une compétence s'épingle à une session avec `/skill <nom>` ou depuis la rangée au-dessus du champ.
 
+Chaque projet se configure par son dossier. Quand un dossier annonce un framework que la bibliothèque enseigne (React, Next.js, Remix, Preact, Expo, React Native, ou Prisma 7 et plus), le projet travaille avec les sources générales, les sources de son framework et son guide ; le dossier est lu à l'ajout du projet puis à chaque lancement, et un périmètre réglé à la main n'est jamais touché. Les compétences de ce périmètre sont reliées dans `.agents/skills` et `.claude/skills` du projet, pour que les agents lancés hors de ThinnyTT les lisent aussi ; les liens restent hors du dépôt. L'onglet Compétences et agents dit d'où vient le périmètre et relit le dossier à la demande.
+
 ![L'aperçu d'un ordre : l'étape, le modèle, les compétences envoyées et la taille de chaque partie du prompt](docs/screenshots/fr/project-context-preview.png)
 
 <details>

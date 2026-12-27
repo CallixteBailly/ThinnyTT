@@ -81,6 +81,18 @@ export const SkillsPane: React.FC<SkillsPaneProps> = ({
           checked={settings.skillModelChoice ?? true}
           onChange={(enabled) => void change({ skillModelChoice: enabled })}
         />
+        <SwitchRow
+          id="set-project-skills-in-folder"
+          label={t("projectSkillsInFolder")}
+          description={
+            <>
+              {t("projectSkillsInFolderDescA")} <code className="is-code">.agents/skills</code> {t("projectSkillsInFolderJoin")}{" "}
+              <code className="is-code">.claude/skills</code>, {t("projectSkillsInFolderDescB")}
+            </>
+          }
+          checked={settings.projectSkillsInFolder ?? true}
+          onChange={(enabled) => void change({ projectSkillsInFolder: enabled })}
+        />
         {skillSources.length > 0 && (
           <ul className="skill-sources" role="list" aria-label={t("skillBaseTitle")}>
             {skillSources.map((source) => {
