@@ -220,3 +220,97 @@ describe("the device on the link", () => {
     expect((await overview(server)).pairingLink).toBeNull();
   });
 });
+
+describe("the on and off of a task from a phone", () => {
+  /** The task of the scenario, made on the first ear by the owner; answers its id. */
+  async function plannedTask(server: Built): Promise<string> {
+    const response = await fetch(`${loopback(server)}/api/schedules`, {
+      method: "POST",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Veille du matin",
+        prompt: "Lis le journal du jardin.",
+        agentType: "claude",
+        timing: { kind: "every", everyMinutes: 60 },
+      }),
+    });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { schedule: { id: string } };
+    return body.schedule.id;
+  }
+
+  /** A phone asks the second ear for the switch of one task. */
+  const switched = (server: Built, phone: Phone, id: string, body: string): Promise<Response> =>
+    fetch(`http://127.0.0.1:${phone.port}/api/schedules/${id}/enabled`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${phone.token}`, "Content-Type": "application/json" },
+      body,
+    });
+
+  /** How the Mac reads the switch of one of its tasks. */
+  const readEnabled = async (server: Built, id: string): Promise<boolean | undefined> => {
+    const body = (await (await fetch(`${loopback(server)}/api/schedules`, { headers: owner(server) })).json()) as {
+      schedules: Array<{ id: string; enabled: boolean }>;
+    };
+    return body.schedules.find((schedule) => schedule.id === id)?.enabled;
+  };
+
+  test("a phone turns a task off and on again, and the Mac sees it", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server, "Telephone de test");
+    const id = await plannedTask(server);
+    const off = await switched(server, phone, id, JSON.stringify({ enabled: false }));
+    expect(off.status).toBe(200);
+    expect(((await off.json()) as { schedule: { enabled: boolean } }).schedule.enabled).toBe(false);
+    expect(await readEnabled(server, id)).toBe(false);
+    const on = await switched(server, phone, id, JSON.stringify({ enabled: true }));
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { schedule: { enabled: boolean } }).schedule.enabled).toBe(true);
+    expect(await readEnabled(server, id)).toBe(true);
+  });
+
+  test("a body without a boolean is refused and changes nothing, an unknown task is not found, a stranger is not let in", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server, "Telephone de test");
+    const id = await plannedTask(server);
+    for (const body of ["{}", JSON.stringify({ enabled: "false" }), '{"enabled": false, broken']) {
+      const refused = await switched(server, phone, id, body);
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error?: unknown }).error).toBeString();
+    }
+    expect(await readEnabled(server, id)).toBe(true);
+    const unknown = await switched(server, phone, "00000000-0000-4000-8000-000000000000", JSON.stringify({ enabled: false }));
+    expect(unknown.status).toBe(404);
+    const stranger = await fetch(`http://127.0.0.1:${phone.port}/api/schedules/${id}/enabled`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(stranger.status).toBe(401);
+  });
+
+  test("an id that cannot be read is refused by the two doors, and the console refuses a body it cannot read", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server, "Telephone de test");
+    await plannedTask(server);
+    // The id holds an escape that does not close: a refusal of the ask, not a fault of the daemon.
+    const refused = await switched(server, phone, "%2", JSON.stringify({ enabled: false }));
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error?: unknown }).error).toBe("Bad schedule id");
+    const patchId = await fetch(`${loopback(server)}/api/schedules/%2`, {
+      method: "PATCH",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(patchId.status).toBe(400);
+    expect(((await patchId.json()) as { error?: unknown }).error).toBe("Bad schedule id");
+    // A message the daemon cannot read is a refusal of the caller on the console door too.
+    const patchBody = await fetch(`${loopback(server)}/api/schedules/00000000-0000-4000-8000-000000000000`, {
+      method: "PATCH",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: '{"enabled": false, broken',
+    });
+    expect(patchBody.status).toBe(400);
+    expect(((await patchBody.json()) as { error?: unknown }).error).toBe("Invalid body");
+  });
+});

@@ -63,7 +63,9 @@ describe("the contract between the daemon and the Kotlin core", () => {
     } finally {
       await rig.close();
     }
-  }, 30_000);
+    // Above the sum of the waits the scenario can meet, even in a process that carries the
+    // whole suite: each phase has 20 s, and the scenario holds a dozen of them.
+  }, 90_000);
 
   test("the routes of the phone stay allowed by the second ear", () => {
     const routes = [
@@ -80,6 +82,7 @@ describe("the contract between the daemon and the Kotlin core", () => {
       ["POST", "/api/approvals/a-1/resolve"],
       ["GET", "/api/schedules"],
       ["PATCH", "/api/schedules/t-1"],
+      ["POST", "/api/schedules/t-1/enabled"],
       ["POST", "/api/schedules/t-1/run"],
       ["GET", "/api/schedules/t-1/runs"],
       ["GET", "/api/projects"],
