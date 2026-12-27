@@ -68,8 +68,29 @@ class CaptureTest {
   fun capturesTheJourney() {
     // Pair by the link, from a fresh application: the run cleared it, and no journey ran yet
     // (the class runs first of the three, by its name).
-        scenario?.close()
+    scenario?.close()
     scenario = ActivityScenario.launch(MainActivity::class.java)
+    // Before the pairing, the application not paired: its first screen is the page of
+    // pairing. It is captured twice, once as the home of the application not paired (what
+    // the launcher opens on a fresh install), once as the page of pairing opened by the
+    // tap on the field of the address, with the keyboard of the emulator risen beside it.
+    until("the pairing of the fresh application") { exists(Rehearsal.str(R.string.pairing_title)) }
+    capture("00-home-unpaired.png")
+    runCatching {
+      rule.onNodeWithText(Rehearsal.str(R.string.pairing_address_label)).performClick()
+    }
+    SystemClock.sleep(800)
+    capture("00-pairing.png")
+    // The first back folds the keyboard; if it closed the activity instead (no keyboard
+    // had risen), the launch is asked again: the pairing by link below starts from its
+    // own launch of the activity.
+    Rehearsal.device.pressBack()
+    SystemClock.sleep(400)
+    if (!exists(Rehearsal.str(R.string.pairing_title))) {
+      scenario?.close()
+      scenario = ActivityScenario.launch(MainActivity::class.java)
+      until("the pairing back after the keyboard") { exists(Rehearsal.str(R.string.pairing_title)) }
+    }
     if (!exists(Rehearsal.str(R.string.glance_title))) {
       val link = PairingLink.build(RehearsalArgs.pairBase, Rehearsal.freshCode(), "Emulateur")
       checkNotNull(link) { "the rehearsal could not build a link of pairing" }

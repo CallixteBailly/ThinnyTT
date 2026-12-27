@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La liaison entre le Mac et la poche, avant et après la répétition du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
+  .screen { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; margin-bottom: 16px; max-width: 460px; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .variants { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .variants a { color: var(--muted); }
+  .variants a + a { margin-left: 12px; }
+  pre {
+    margin: 0 0 16px; padding: 12px 16px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text); overflow-x: auto; max-width: 980px;
+  }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>La liaison entre le Mac et la poche, avant et après la répétition du 27 décembre 2026</h1>
+  <p class="lead">Avant : trois écrans, un coup d'œil seul. Après : l'application porte quatre onglets, les sessions du Mac avec leur transcription, les approbations répondues du téléphone, les tâches planifiées, l'assistant Thinny, les réglages, la surveillance en continu, et les surfaces d'Android : le widget, la vignette des réglages rapides, les trois raccourcis, le lien d'appairage. La montre Wear OS lit les sessions et répond à une approbation du poignet.</p>
+
+  <div class="meta">
+    <p><b>Ce que montrent les captures.</b> Les vraies applications sur des émulateurs (Android 14 pour le téléphone, Wear OS 5 pour la montre), contre le démon de répétition lancé depuis les sources : un démon réel sur une base vide, des données d'essai neutres seulement (« Veille du matin », « Nouveautés du projet », « Relevé à valider », « Tour de l'atelier », les projets « Jardin » et « Atelier », un appareil nommé « Emulateur », l'adresse de rebouclage de la répétition). Captures du 27 décembre 2026, en français et en anglais, de jour et de nuit.</p>
+    <p><b>Ce qu'elles ne montrent pas.</b> Un vrai téléphone ni une vraie montre : un émulateur n'a pas de micro, donc pas de voix, et l'onglet Assistant y répond au clavier seul ; la liste de l'onglet Tâches d'une vraie journée n'y figure pas non plus. Une vraie montre est la main du propriétaire.</p>
+  </div>
+
+  <section>
+    <h2>Le départ : l'appairage et le coup d'œil</h2>
+    <p class="note">Avant, l'application demandait l'adresse à la main et dessinait le coup d'œil seul. Après, la console du Mac montre un QR code et un lien qui remplissent l'adresse et le code d'un geste, et l'accueil porte les compteurs, les approbations qui attendent et les sessions au travail.</p>
+    <div class="grid">
+      <figure>
+        <figcaption>Avant : la page d'appairage, à taper à la main</figcaption>
+        <img src="avant-pairing.png" alt="La page d'appairage de l'application d'avant, avec l'adresse, le code et le nom à taper">
+      </figure>
+      <figure>
+        <figcaption class="apres">Après : la page d'appairage de la nouvelle application</figcaption>
+        <img src="apres-pairing.png" alt="La page d'appairage de la nouvelle application, avec le clavier de l'émulateur">
+      </figure>
+    </div>
+    <div class="grid">
+      <figure>
+        <figcaption>Avant : le coup d'œil seul</figcaption>
+        <img src="avant-glance.png" alt="Le coup d'œil de l'application d'avant, ses compteurs et son dernier résultat">
+      </figure>
+      <figure>
+        <figcaption class="apres">Après : l'accueil, avec les compteurs, les approbations et les sessions</figcaption>
+        <img src="apres-glance.png" alt="L'accueil de la nouvelle application, avec les compteurs du démon et les approbations qui attendent">
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les sessions</h2>
+    <p class="note">Les sessions du Mac, par état (« Toutes », « En cours », « En attente », « Terminées »), en direct : une session qui attend une décision porte la mention « En attente de vous », et le bouton du nouvel ordre ouvre sa page depuis la liste.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la liste des sessions</figcaption>
+        <img src="sessions.png" alt="La liste des sessions du démon, avec la session qui attend et les graines de la répétition">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/02-sessions.png">fr jour</a><a href="../../screenshots/android/en-day/02-sessions.png">en jour</a><a href="../../screenshots/android/fr-night/02-sessions.png">fr nuit</a><a href="../../screenshots/android/en-night/02-sessions.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Une session et sa transcription</h2>
+    <p class="note">La page d'une session porte la transcription entière : l'ordre, le raisonnement repliable, l'appel d'outil et son résultat, la réponse. Sous la transcription, le compositeur envoie un ordre au Mac ; les actions Repasser, Archiver et Supprimer suivent. Sur une session qui attend, la carte d'approbation tient la place du compositeur : Autoriser ou Refuser répond au Mac, avec une note facultative.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la transcription de la session finie</figcaption>
+        <img src="session.png" alt="La page de la session finie, sa transcription entière et son compositeur">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/03-session.png">fr jour</a><a href="../../screenshots/android/en-day/03-session.png">en jour</a><a href="../../screenshots/android/fr-night/03-session.png">fr nuit</a><a href="../../screenshots/android/en-night/03-session.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le nouvel ordre</h2>
+    <p class="note">Un ordre part du téléphone : le projet, l'agent, le texte, et une page de session s'ouvre sur la réponse du Mac.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la page du nouvel ordre</figcaption>
+        <img src="new-order.png" alt="La page du nouvel ordre, le projet Jardin choisi et le champ de l'ordre">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/04-new-order.png">fr jour</a><a href="../../screenshots/android/en-day/04-new-order.png">en jour</a><a href="../../screenshots/android/fr-night/04-new-order.png">fr nuit</a><a href="../../screenshots/android/en-night/04-new-order.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les tâches planifiées</h2>
+    <p class="note">Les tâches planifiées du Mac, avec leur rythme, leur prochain passage et leur interrupteur ; « Exécuter maintenant » lance un passage et le range dans la liste.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la liste des tâches</figcaption>
+        <img src="tasks.png" alt="La liste des tâches planifiées, la Veille du matin et les Nouveautés du projet">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/05-tasks.png">fr jour</a><a href="../../screenshots/android/en-day/05-tasks.png">en jour</a><a href="../../screenshots/android/fr-night/05-tasks.png">fr nuit</a><a href="../../screenshots/android/en-night/05-tasks.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Une tâche et ses passages</h2>
+    <p class="note">La page d'une tâche porte ses faits et la liste de ses derniers passages, délivrés, sautés ou échoués.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la page de la tâche</figcaption>
+        <img src="task.png" alt="La page de la tâche Veille du matin, son rythme et ses passages">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/06-task.png">fr jour</a><a href="../../screenshots/android/en-day/06-task.png">en jour</a><a href="../../screenshots/android/fr-night/06-task.png">fr nuit</a><a href="../../screenshots/android/en-night/06-task.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>L'assistant Thinny</h2>
+    <p class="note">Le fil de l'assistant Thinny, demandé au clavier ou à la voix, la réponse lue à voix haute sur un appareil qui en a une ; un émulateur n'a pas de micro, la capture montre la réponse au clavier.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : le fil de l'assistant</figcaption>
+        <img src="assistant.png" alt="Le fil de l'assistant, la question et la réponse de la répétition">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/07-assistant.png">fr jour</a><a href="../../screenshots/android/en-day/07-assistant.png">en jour</a><a href="../../screenshots/android/fr-night/07-assistant.png">fr nuit</a><a href="../../screenshots/android/en-night/07-assistant.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les réglages</h2>
+    <p class="note">Cet appareil, la liaison, les notifications (les trois canaux, sessions, approbations, tâches planifiées), la voix, la version, et « Oublier ce démon » qui rend l'appairage.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la page des réglages</figcaption>
+        <img src="settings.png" alt="La page des réglages, ses trois canaux de notifications et le bouton qui oublie le démon">
+      </figure>
+      <p class="variants">Les autres variantes : <a href="../../screenshots/android/fr-day/08-settings.png">fr jour</a><a href="../../screenshots/android/en-day/08-settings.png">en jour</a><a href="../../screenshots/android/fr-night/08-settings.png">fr nuit</a><a href="../../screenshots/android/en-night/08-settings.png">en nuit</a></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>La montre</h2>
+    <p class="note">L'application de la montre, autonome, appairée par elle-même : l'accueil range les sessions avec leur état en direct, une session se lit dans le rond de l'écran (l'ordre, l'outil, la réponse), et une approbation se répond du poignet, ses deux réponses posées dans le rond de l'écran. Les captures de la montre sont en anglais : l'émulateur de la répétition ne change pas de langue.</p>
+    <div class="grid">
+      <figure>
+        <figcaption class="apres">Après : l'accueil de la montre</figcaption>
+        <img src="wear-home.png" alt="L'accueil de la montre, l'approbation qui attend et les sessions">
+      </figure>
+      <figure>
+        <figcaption class="apres">Après : une session de la montre</figcaption>
+        <img src="wear-session.png" alt="La page d'une session sur la montre, sa transcription dans le rond de l'écran">
+      </figure>
+    </div>
+    <div class="grid">
+      <figure>
+        <figcaption class="apres">Après : l'approbation du poignet</figcaption>
+        <img src="wear-approval.png" alt="La carte d'approbation sur la montre, ses deux réponses entières dans l'écran rond">
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La vignette et les raccourcis</h2>
+    <p class="note">La vignette des réglages rapides porte le nom de l'application ; appairée et après une lecture, sa ligne porte les compteurs du dernier coup d'œil, et un appui ouvre l'application (et bascule la surveillance). Sur la capture, la preuve court avant l'appairage : la vignette dit « Not paired », et le panneau est celui de l'émulateur en anglais. Trois raccourcis statiques vont au nouvel ordre, aux sessions et aux tâches ; l'extrait ci-dessous est celui du dumpsys de l'émulateur, que l'application seule tient.</p>
+    <div class="screen">
+      <figure>
+        <figcaption class="apres">Après : la vignette dans les réglages rapides</figcaption>
+        <img src="tile.png" alt="Le panneau des réglages rapides de l'émulateur, la vignette ThinnyTT sur sa page">
+      </figure>
+    </div>
+    <pre>Package: com.thinnytt.pocket.app  UID: 10152
+  Shortcuts:
+    ShortcutInfo {id=sessions, flags=0x1a4 [ImManIc-rStr]
+      packageName=com.thinnytt.pocket.app
+      intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=sessions}]]
+    ShortcutInfo {id=tasks, flags=0x1a4 [ImManIc-rStr]
+      packageName=com.thinnytt.pocket.app
+      intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=tasks}]]
+    ShortcutInfo {id=new_order, flags=0x1a4 [ImManIc-rStr]
+      packageName=com.thinnytt.pocket.app
+      intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=new_order}]]</pre>
+  </section>
+</main>
+</body>
+</html>

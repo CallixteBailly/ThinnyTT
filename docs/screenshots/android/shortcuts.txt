@@ -1,4 +1,4 @@
-Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-12-27 04:41:55  Last reset: [1798342915959] 2026-12-27 04:41:55  Next reset: [1798429315959] 2026-12-28 04:41:55
+Now: [1798409106998] 2026-12-27 23:05:06  Raw last reset: [1798342915959] 2026-12-27 04:41:55  Last reset: [1798342915959] 2026-12-27 04:41:55  Next reset: [1798429315959] 2026-12-28 04:41:55
 
   Config:    Max icon dim: 252
     Icon format: PNG
@@ -9,27 +9,27 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
     maxShortcutsPerActivity: 15
 
   Stats:
-    getHomeActivities(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    Launcher permission check: count=12, total=0,1ms, avg=0,008ms, max calls/s=5 max dur/s=0,0ms max time=0,0ms
-    getPackageInfo(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    getPackageInfo(SIG): count=11, total=4,9ms, avg=0,446ms, max calls/s=6 max dur/s=4,8ms max time=4,8ms
-    getApplicationInfo: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    cleanupDanglingBitmaps: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    getActivity+metadata: count=7, total=0,1ms, avg=0,011ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    getInstalledPackages: count=1, total=2,1ms, avg=2,132ms, max calls/s=0 max dur/s=0,0ms max time=2,1ms
-    checkPackageChanges: count=1, total=8,5ms, avg=8,499ms, max calls/s=0 max dur/s=0,0ms max time=8,5ms
-    getApplicationResources: count=27, total=0,9ms, avg=0,034ms, max calls/s=0 max dur/s=0,0ms max time=0,3ms
-    resourceNameLookup: count=21, total=0,1ms, avg=0,007ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    getLauncherActivity: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    checkLauncherActivity: count=12, total=4,7ms, avg=0,392ms, max calls/s=0 max dur/s=0,0ms max time=4,4ms
-    isActivityEnabled: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    packageUpdateCheck: count=12, total=0,1ms, avg=0,009ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
-    asyncPreloadUserDelay: count=1, total=32,8ms, avg=32,786ms, max calls/s=0 max dur/s=0,0ms max time=32,8ms
-    getDefaultLauncher(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    getHomeActivities(): count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    Launcher permission check: count=12, total=7.0ms, avg=0.585ms, max calls/s=7 max dur/s=7.0ms max time=6.9ms
+    getPackageInfo(): count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    getPackageInfo(SIG): count=10, total=0.2ms, avg=0.015ms, max calls/s=6 max dur/s=0.1ms max time=0.0ms
+    getApplicationInfo: count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    cleanupDanglingBitmaps: count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    getActivity+metadata: count=8, total=0.1ms, avg=0.008ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    getInstalledPackages: count=1, total=2.2ms, avg=2.245ms, max calls/s=0 max dur/s=0.0ms max time=2.2ms
+    checkPackageChanges: count=1, total=2.6ms, avg=2.641ms, max calls/s=0 max dur/s=0.0ms max time=2.6ms
+    getApplicationResources: count=25, total=2.1ms, avg=0.084ms, max calls/s=0 max dur/s=0.0ms max time=0.7ms
+    resourceNameLookup: count=21, total=0.1ms, avg=0.007ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    getLauncherActivity: count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    checkLauncherActivity: count=12, total=0.9ms, avg=0.074ms, max calls/s=0 max dur/s=0.0ms max time=0.6ms
+    isActivityEnabled: count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
+    packageUpdateCheck: count=12, total=7.0ms, avg=0.586ms, max calls/s=0 max dur/s=0.0ms max time=6.9ms
+    asyncPreloadUserDelay: count=1, total=0.3ms, avg=0.278ms, max calls/s=0 max dur/s=0.0ms max time=0.3ms
+    getDefaultLauncher(): count=0, total=0.0ms, avg=0.000ms, max calls/s=0 max dur/s=0.0ms max time=0.0ms
 
   #Failures: 0
 
-  User: 0  Known locales: en-US  Last app scan: [1798408749521] 2026-12-27 22:59:09
+  User: 0  Known locales: en-US  Last app scan: [1798409077651] 2026-12-27 23:04:37
       Last app scan FP: Android/sdk_phone64_arm64/emu64a:14/UE1A.230829.036.A1/11228894:userdebug/test-keys
       Restore from FP: null
       Cached launcher: null
@@ -75,9 +75,9 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
             intents=[Intent { act=android.intent.action.VIEW dat=content://com.android.providers.media.documents/... flg=0x1000c000 }/null]
             extras=null
             iconRes=2131165342[drawable/ic_images_shortcut], bitmapPath=null, iconUri=null}
-        Total bitmap size: 0 (0 octet(s))
+        Total bitmap size: 0 (0 B)
 
-  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@9b2435f[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@7e29358[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 2]
 
       Package: com.android.contacts  UID: 10095
         Calls: 0
@@ -104,11 +104,11 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
             intents=[Intent { act=android.intent.action.INSERT dat=content://com.android.contacts/... flg=0x1000c000 cmp=com.android.contacts/.activities.ContactEditorActivity }/null]
             extras=null
             iconRes=2131230839[drawable/ic_add_contact_shortcut], bitmapPath=null, iconUri=null}
-        Total bitmap size: 0 (0 octet(s))
+        Total bitmap size: 0 (0 B)
 
-  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@be7d1ac[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@26dbcb1[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 2]
 
-      Package: com.thinnytt.pocket.app  UID: 10153
+      Package: com.thinnytt.pocket.app  UID: 10157
         Calls: 0
         Last known FG: 0
         Last reset: [1798342915959] 2026-12-27 04:41:55
@@ -117,7 +117,7 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
           IsShadow: false (installed)
           Version: 0
           Backup Allowed: true
-          Last package update time: 1798408832707
+          Last package update time: 1798409102279
 
         Shortcuts:
           ShortcutInfo {id=sessions, flags=0x1a4 [ImManIc-rStr]
@@ -130,45 +130,45 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
             categories=null
             persons=null
             icon=null
-            rank=1, timestamp=1798408834668
+            rank=1, timestamp=1798409102353
             intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=sessions}]]
             extras=null
             iconRes=2131099687[drawable/ic_shortcut_sessions], bitmapPath=null, iconUri=null}
           ShortcutInfo {id=tasks, flags=0x1a4 [ImManIc-rStr]
             packageName=com.thinnytt.pocket.app
             activity=ComponentInfo{com.thinnytt.pocket.app/com.thinnytt.pocket.app.MainActivity}
-            shortLabel=Tâches, resId=2131493078[shortcut_tasks_label]
+            shortLabel=Tasks, resId=2131493078[shortcut_tasks_label]
             longLabel=null, resId=0[null]
             disabledMessage=null, resId=0[null]
             disabledReason=[Not disabled]
             categories=null
             persons=null
             icon=null
-            rank=2, timestamp=1798408834668
+            rank=2, timestamp=1798409102353
             intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=tasks}]]
             extras=null
             iconRes=2131099688[drawable/ic_shortcut_tasks], bitmapPath=null, iconUri=null}
           ShortcutInfo {id=new_order, flags=0x1a4 [ImManIc-rStr]
             packageName=com.thinnytt.pocket.app
             activity=ComponentInfo{com.thinnytt.pocket.app/com.thinnytt.pocket.app.MainActivity}
-            shortLabel=Nouvel ordre, resId=2131493076[shortcut_new_order_label]
+            shortLabel=New order, resId=2131493076[shortcut_new_order_label]
             longLabel=null, resId=0[null]
             disabledMessage=null, resId=0[null]
             disabledReason=[Not disabled]
             categories=null
             persons=null
             icon=null
-            rank=0, timestamp=1798408834668
+            rank=0, timestamp=1798409102353
             intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=new_order}]]
             extras=null
             iconRes=2131099686[drawable/ic_shortcut_order], bitmapPath=null, iconUri=null}
-        Total bitmap size: 0 (0 octet(s))
+        Total bitmap size: 0 (0 B)
 
-  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@a9ede75[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 2]
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@a1d7596[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 1]
 
       Package: com.android.settings  UID: 1000
         Calls: 0
-        Last known FG: 99906
+        Last known FG: 47538
         Last reset: [1798342915959] 2026-12-27 04:41:55
 
         PackageInfo:
@@ -219,12 +219,12 @@ Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-1
             intents=[Intent { act=android.settings.WIFI_SETTINGS flg=0x1000c000 }/null]
             extras=null
             iconRes=2131231323[drawable/ic_shortcut_wireless], bitmapPath=null, iconUri=null}
-        Total bitmap size: 0 (0 octet(s))
+        Total bitmap size: 0 (0 B)
 
-  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@ea8e0a[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@62f517[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 2]
 
       Bitmap directories: 
-        Path: bitmaps/ has 0 files, size=0 (0 octet(s))
+        Path: bitmaps/ has 0 files, size=0 (0 B)
 
 
 

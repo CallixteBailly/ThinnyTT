@@ -210,20 +210,32 @@ written by `xcodegen` from `apple/project.yml`; building it on a device waits fo
 which only the owner can add. The steps and the state of what is verified are in
 [`apple/README.md`](apple/README.md).
 
-The folder `android/` holds the same client for Android: a small application for the phone
-that pairs with the same six digits, a widget of the home screen that draws the glance,
-and a standalone application for Wear OS with a tile and a complication. The token is
-sealed under a key of the Android Keystore. Three Gradle modules, built with the JDK and
-the Command Line Tools alone: 48 unit tests, lint and two debug APKs, also built by the
-continuous integration. The phone application was verified on an emulator against a
-daemon of rehearsal; no watch ran. The state of what is verified, the recipe of the
-emulator and the limits of the widget are in [`android/README.md`](android/README.md).
+The folder `android/` holds the same client for Android, in three Gradle modules built
+with the JDK and the Command Line Tools alone. What it does now:
+
+- The phone application pairs by a link (a QR code and a link on the console) and carries
+  four tabs: the glance of the daemon with the approvals that wait, the sessions of the
+  Mac with their transcript and an order to send, the scheduled tasks with their runs,
+  and the assistant Thinny.
+- An approval is answered from the phone, and from the notification itself while the
+  application stays closed. A session that ends or fails, an approval that waits and a
+  scheduled task that fails each tell it in a notification of its own channel.
+- « Surveiller en continu » keeps the link open with the screen off, under a persistent
+  notification; the surfaces of Android follow: the widget of the glance, a tile of the
+  quick settings and three shortcuts.
+- A standalone application for Wear OS reads the sessions and answers an approval from
+  the wrist.
+
+The token is sealed under a key of the Android Keystore. The JVM suites, lint and the two
+debug APKs run in the continuous integration, and a rehearsal boots emulators to run the
+real applications against the real daemon. What the application does, its captures in two
+languages by day and by night, and its limits are in [`android/README.md`](android/README.md).
 
 <p>
-  <img src="docs/screenshots/android/pairing-light.png" alt="The pairing in the Android application, in the light mode" width="24%">
-  <img src="docs/screenshots/android/glance-light.png" alt="The glance in the Android application, in the light mode" width="24%">
-  <img src="docs/screenshots/android/glance-night.png" alt="The glance in the Android application, in the night mode" width="24%">
-  <img src="docs/screenshots/android/widget-light.png" alt="The widget of the glance on a home screen of Android, in the light mode" width="24%">
+  <img src="docs/screenshots/android/fr-day/01-home.png" alt="The home of the Android application, the glance and the approvals that wait" width="24%">
+  <img src="docs/screenshots/android/fr-day/02-sessions.png" alt="The sessions of the Mac in the Android application" width="24%">
+  <img src="docs/screenshots/android/fr-day/05-tasks.png" alt="The scheduled tasks in the Android application" width="24%">
+  <img src="docs/screenshots/android/fr-day/07-assistant.png" alt="The assistant Thinny in the Android application" width="24%">
 </p>
 
 ### Nine themes
@@ -262,6 +274,7 @@ The design specification is dated December 1, 2026. The first commit is dated De
 | December 27 | The destinations of a project: on its card, a click opens a server that listens from its folder, an address kept on the project or the report of one of its tasks. The addresses are kept on the page of the project. The "Copy link" button goes. | [#65](https://github.com/CallixteBailly/ThinnyTT/pull/65) |
 | December 27 | The addresses found in the folder: ThinnyTT reads by itself what a project declares as a production address (files of environment, configurations, Vercel, GitHub Pages, Firebase, Fly, Heroku) and puts them on the card before the local server. An address built from a platform is shown only once the platform answers. | [#71](https://github.com/CallixteBailly/ThinnyTT/pull/71) |
 | December 27 | The configuration of a project by its folder: when a project is added and at each launch, ThinnyTT reads what its folder declares (React, Next.js, Remix, Preact, Expo, React Native, Prisma 7 and later) and sets the scope of the project on its own; a scope set by hand is never touched. The skills of that scope are linked into `.agents/skills` and `.claude/skills` of the project, for the agents launched outside ThinnyTT, and stay out of the repository. | [#72](https://github.com/CallixteBailly/ThinnyTT/pull/72) |
+| December 27 | The link with the Mac, carried in the pocket: the Android application reads the sessions of the daemon live, sends an order, answers an approval from the phone and from a notification, runs and reads the scheduled tasks, talks to the assistant, and watches continuously under its own notification; the pairing becomes a link beside the widget, the tile of the quick settings and three shortcuts; a Wear OS application reads the sessions and answers an approval from the wrist. The whole is proven on emulators by a rehearsal that runs the real applications against the real daemon, with the captures before and after in two languages, by day and by night. | [feat/link-rehearsal](https://github.com/CallixteBailly/ThinnyTT/tree/feat/link-rehearsal) |
 
 ## Roadmap
 
@@ -281,7 +294,7 @@ No dates: the project moves by rounds, each one shipped, verified and merged. Wh
 - A layer of discovery for tools as MCP servers pile up; the tools of ThinnyTT for ZCode sessions.
 - A lesson written from a failure into the learned skills.
 - The removal of the code of the Expert console.
-- The pocket: open `apple/ThinnyTT.xcodeproj` on a machine with Xcode, run the iPhone application and the widget on a real device; run the Android applications on a real phone and on a watch with Wear OS (the tile and the complication never ran), as told in [`android/README.md`](android/README.md).
+- The pocket: open `apple/ThinnyTT.xcodeproj` on a machine with Xcode, run the iPhone application and the widget on a real device; run the Android applications on a real phone and on a watch with Wear OS (on the emulators the surfaces ran, a real watch is the hand of the owner), as told in [`android/README.md`](android/README.md).
 
 **Later**
 

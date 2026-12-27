@@ -211,21 +211,34 @@ compilé pour iOS ni pour watchOS. Le projet Xcode est écrit par `xcodegen` dep
 propriétaire peut ajouter. Les étapes et l'état de ce qui est vérifié sont dans
 [`apple/README.md`](apple/README.md) (en anglais).
 
-Le dossier `android/` tient le même client pour Android : une petite application de
-téléphone qui s'appaire avec les mêmes six chiffres, un widget de l'écran d'accueil qui
-dessine le relevé, et une application autonome pour Wear OS avec une tuile et une
-complication. Le jeton est scellé sous une clé du magasin de clés d'Android. Trois modules
-Gradle, construits avec le seul JDK et les Command Line Tools : 48 tests unitaires, lint
-et deux APK de débogage, aussi construits par l'intégration continue. L'application de
-téléphone a été vérifiée sur un émulateur contre un démon de répétition ; aucune montre n'a
-tourné. L'état de ce qui est vérifié, la recette de l'émulateur et les limites du widget
-sont dans [`android/README.md`](android/README.md) (en anglais).
+Le dossier `android/` tient le même client pour Android, en trois modules Gradle construits
+avec le seul JDK et les Command Line Tools. Ce qu'il fait maintenant :
+
+- L'application de téléphone s'appaire par un lien (un QR code et un lien sur la console)
+  et porte quatre onglets : le coup d'œil du démon avec les approbations qui attendent, les
+  sessions du Mac avec leur transcription et un ordre à envoyer, les tâches planifiées avec
+  leurs passages, et l'assistant Thinny.
+- Une approbation se répond depuis le téléphone, et depuis la notification elle-même tant
+  que l'application reste fermée. Une session qui se termine ou échoue, une approbation qui
+  attend et une tâche planifiée qui échoue le disent chacune dans une notification de son
+  canal.
+- « Surveiller en continu » garde la liaison ouverte écran éteint, sous une notification
+  permanente ; les surfaces d'Android suivent : le widget du coup d'œil, la vignette des
+  réglages rapides et trois raccourcis.
+- Une application autonome pour Wear OS lit les sessions et répond à une approbation du
+  poignet.
+
+Le jeton est scellé sous une clé du magasin de clés d'Android. Les suites JVM, le lint et
+les deux APK de débogage tournent dans l'intégration continue, et une répétition démarre
+des émulateurs pour faire tourner les vraies applications contre le vrai démon. Ce que
+fait l'application, ses captures en deux langues de jour et de nuit, et ses limites sont
+dans [`android/README.md`](android/README.md) (en anglais).
 
 <p>
-  <img src="docs/screenshots/android/fr/pairing-light.png" alt="L'appairage dans l'application Android, en mode clair" width="24%">
-  <img src="docs/screenshots/android/fr/glance-light.png" alt="Le relevé dans l'application Android, en mode clair" width="24%">
-  <img src="docs/screenshots/android/fr/glance-night.png" alt="Le relevé dans l'application Android, en mode nuit" width="24%">
-  <img src="docs/screenshots/android/fr/widget-light.png" alt="Le widget du relevé sur un écran d'accueil d'Android, en mode clair" width="24%">
+  <img src="docs/screenshots/android/fr-day/01-home.png" alt="L'accueil de l'application Android, le coup d'œil et les approbations qui attendent" width="24%">
+  <img src="docs/screenshots/android/fr-day/02-sessions.png" alt="Les sessions du Mac dans l'application Android" width="24%">
+  <img src="docs/screenshots/android/fr-day/05-tasks.png" alt="Les tâches planifiées dans l'application Android" width="24%">
+  <img src="docs/screenshots/android/fr-day/07-assistant.png" alt="L'assistant Thinny dans l'application Android" width="24%">
 </p>
 
 ### Neuf thèmes
@@ -264,6 +277,7 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 | 27 décembre | Les destinations d'un projet : sur sa carte, un clic ouvre un serveur qui écoute depuis son dossier, une adresse gardée sur le projet ou le rapport d'une de ses tâches. Les adresses se gardent sur la page du projet. Le bouton « Copier le lien » s'en va. | [#65](https://github.com/CallixteBailly/ThinnyTT/pull/65) |
 | 27 décembre | Les adresses trouvées dans le dossier : ThinnyTT lit de lui-même ce qu'un projet déclare comme adresse de production (fichiers d'environnement, configurations, Vercel, GitHub Pages, Firebase, Fly, Heroku) et les pose sur la carte avant le serveur local. Une adresse déduite d'une plateforme n'est montrée que si la plateforme répond. | [#71](https://github.com/CallixteBailly/ThinnyTT/pull/71) |
 | 27 décembre | La configuration d'un projet par son dossier : à l'ajout d'un projet puis à chaque lancement, ThinnyTT lit ce que son dossier déclare (React, Next.js, Remix, Preact, Expo, React Native, Prisma 7 et plus) et règle seul le périmètre du projet ; un périmètre réglé à la main n'est jamais touché. Les compétences de ce périmètre sont reliées dans `.agents/skills` et `.claude/skills` du projet, pour les agents lancés hors de ThinnyTT, et restent hors du dépôt. | [#72](https://github.com/CallixteBailly/ThinnyTT/pull/72) |
+| 27 décembre | La liaison avec le Mac, portée dans la poche : l'application Android lit les sessions du démon en direct, envoie un ordre, répond à une approbation depuis le téléphone et depuis une notification, lance et lit les tâches planifiées, parle à l'assistant, et surveille en continu sous sa propre notification ; l'appairage devient un lien, à côté du widget, de la vignette des réglages rapides et de trois raccourcis ; une application Wear OS lit les sessions et répond à une approbation du poignet. Le tout est prouvé sur émulateurs par une répétition qui fait tourner les vraies applications contre le vrai démon, avec les captures avant et après en deux langues, de jour et de nuit. | [feat/link-rehearsal](https://github.com/CallixteBailly/ThinnyTT/tree/feat/link-rehearsal) |
 
 ## Feuille de route
 
@@ -283,7 +297,7 @@ Sans dates : le projet avance par rounds, chacun livré, vérifié et fusionné.
 - Une couche de découverte des outils à mesure que les serveurs MCP s'accumulent ; les outils de ThinnyTT pour les sessions ZCode.
 - Une leçon écrite depuis un échec vers les compétences apprises.
 - Le retrait du code de la console Expert.
-- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil ; lancer les applications Android sur un vrai téléphone et sur une montre sous Wear OS (la tuile et la complication n'ont jamais tourné), comme il est dit dans [`android/README.md`](android/README.md).
+- La poche : ouvrir `apple/ThinnyTT.xcodeproj` sur une machine avec Xcode, lancer l'application d'iPhone et le widget sur un vrai appareil ; lancer les applications Android sur un vrai téléphone et sur une montre sous Wear OS (sur les émulateurs les surfaces ont tourné, une vraie montre est la main du propriétaire), comme il est dit dans [`android/README.md`](android/README.md).
 
 **Plus tard**
 
