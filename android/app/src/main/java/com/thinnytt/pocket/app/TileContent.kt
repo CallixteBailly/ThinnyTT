@@ -7,12 +7,21 @@ package com.thinnytt.pocket.app
 data class TileContent(val subtitle: String, val active: Boolean) {
   companion object {
 
-    /** The counts of the last glance as subtitle, or "Not paired"; active while the watch runs. */
+    /**
+     * The counts of the last glance as subtitle, empty while nothing is read yet (the
+     * label of the tile stands alone until the first glance lands, and the glance that
+     * lands asks for a redraw); the word of a device not paired only when no address is
+     * paired. Active while the watch runs on a paired device.
+     */
     fun of(state: PocketState): TileContent {
-      val glance = state.glance
+      if (state.pairedAddress == null) {
+        return TileContent(
+          subtitle = state.appContext.getString(R.string.tile_not_paired),
+          active = false,
+        )
+      }
       return TileContent(
-        subtitle = glance?.countsText(glanceLanguage())
-          ?: state.appContext.getString(R.string.tile_not_paired),
+        subtitle = state.glance?.countsText(glanceLanguage()) ?: "",
         active = state.prefs.keepLink,
       )
     }

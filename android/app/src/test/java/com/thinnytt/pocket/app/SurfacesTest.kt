@@ -8,11 +8,11 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
+import com.thinnytt.pocket.app.widget.WidgetTarget
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.GlanceSession
 import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
-import com.thinnytt.pocket.app.widget.WidgetTarget
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.Robolectric
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -128,26 +129,57 @@ class SurfacesTest : PhoneTest() {
   }
 
   @Test
-  fun theTileSaysTheCountsAndFollowsTheWatch() {
-    pairReply()
-    transport.reply("GET", "/api/glance", 200, Specimens.glance())
-    sessionsReply()
+  fun theTileOfAnUnpairedDeviceKeepsItsWord() {
     closingState({ unpaired() }) {
       // Not paired: the tile says it, and the tap opens the pairing.
       assertEquals(context.getString(R.string.tile_not_paired), TileContent.of(state).subtitle)
+      assertFalse(TileContent.of(state).active)
       assertEquals(TileTap.NOT_PAIRED, TileContent.tap(state))
-      // The device pairs (the way the link of pairing pairs), the watch stays off: the
-      // subtitle is the counts of the glance, and the tap turns the watch on.
-      state.pairWithLink(linkOfKitchen())
-      awaitCalls("POST", "/pair", 1)
-      awaitGlance()
-      assertEquals(Glance.decode(Specimens.glance())!!.countsText(glanceLanguage()), TileContent.of(state).subtitle)
+    }
+  }
+
+  @Test
+  fun theTileOfAPairedDeviceSaysNothingUntilItsGlanceLands() {
+    transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    sessionsReply()
+    closingState({ paired() }) { state ->
+      // Paired and nothing read yet (a fresh process): no word of a device not paired on a
+      // device that is paired; the label of the tile stands alone until the glance lands.
+      assertEquals("", TileContent.of(state).subtitle)
       assertFalse(TileContent.of(state).active)
       assertEquals(TileTap.START, TileContent.tap(state))
-      // The watch on: the tile is active, and the tap turns it off.
+      // The glance lands: the tile is drawn again, with the counts.
+      state.onResume()
+      awaitGlance()
+      assertEquals(Glance.decode(Specimens.glance())!!.countsText(glanceLanguage()), TileContent.of(state).subtitle)
       state.prefs.setKeepLink(true)
       assertTrue(TileContent.of(state).active)
       assertEquals(TileTap.STOP, TileContent.tap(state))
+    }
+  }
+
+  @Test
+  fun theTileReadsOnceWhenItListensAndHoldsWhatItRead() {
+    transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    sessionsReply()
+    closingState({ paired() }) { state ->
+      // The Robolectric shadow of a TileService does not carry the hierarchy of a service,
+      // so the controller is never destroyed here: the state the test closes reclaims the
+      // link, and the tile holds nothing of its own.
+      val controller = Robolectric.buildService(PocketTileService::class.java).create()
+      val service = controller.get()
+      // One read on demand when the tile listens and the process had read nothing: a
+      // tile that always says nothing is of little use.
+      service.onStartListening()
+      awaitCalls("GET", "/api/glance", 1)
+      awaitGlance()
+      // The glance that landed asks the system to listen to the tile again
+      // (PocketState.requestTileUpdate), and the tile is drawn with the counts.
+      assertEquals(Glance.decode(Specimens.glance())!!.countsText(glanceLanguage()), TileContent.of(state).subtitle)
+      // A second listen reads nothing more: the glance is held, the read is not asked.
+      service.onStartListening()
+      settlePool()
+      assertEquals(1, transport.callsTo("GET", "/api/glance").size)
     }
   }
 

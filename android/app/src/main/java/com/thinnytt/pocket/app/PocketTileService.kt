@@ -19,6 +19,15 @@ class PocketTileService : TileService() {
   override fun onStartListening() {
     super.onStartListening()
     draw()
+    // One read on demand when nothing is drawn yet (a fresh process, the usual case when
+    // the owner pulls the quick settings): a tile that always says nothing is of little
+    // use. The read is the one of the state (guarded, one at a time, no loop), and its
+    // answer asks the system to listen to the tile again, which lands here and draws the
+    // counts.
+    val state = PocketState.of(applicationContext)
+    if (state.pairedAddress != null && state.glance == null) {
+      state.refresh()
+    }
   }
 
   override fun onTileAdded() {
