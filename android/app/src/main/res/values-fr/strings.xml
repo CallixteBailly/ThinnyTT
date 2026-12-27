@@ -108,6 +108,24 @@
   <string name="new_order_start">Démarrer la session</string>
   <string name="new_order_no_project">Aucun projet. L\'ordre part sans projet.</string>
 
+  <string name="tasks_empty">Aucune tâche planifiée</string>
+  <string name="task_timing_once">Une fois, %1$s</string>
+  <string name="task_timing_every">Toutes les %1$d min</string>
+  <string name="task_timing_daily">Tous les jours à %1$s</string>
+  <string name="task_timing_weekly">%1$s à %2$s</string>
+  <string name="task_next_run">Prochaine exécution : %1$s</string>
+  <string name="task_no_next_run">Aucune prochaine exécution</string>
+  <string name="task_last_run">Dernière exécution : %1$s</string>
+  <string name="task_runs_count">%1$d exécutions</string>
+  <string name="task_folder_missing">Le dossier du projet est introuvable</string>
+  <string name="task_enabled">Activée</string>
+  <string name="task_runs_header">Dernières exécutions</string>
+  <string name="task_no_runs">Aucune exécution</string>
+  <string name="action_run_now">Exécuter maintenant</string>
+  <string name="run_status_completed">Terminé</string>
+  <string name="run_status_failed">Échec</string>
+  <string name="run_status_skipped">Passée</string>
+
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cet appareil ne reconnaît pas le certificat du démon.</string>

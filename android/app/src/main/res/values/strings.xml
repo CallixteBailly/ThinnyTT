@@ -108,6 +108,24 @@
   <string name="new_order_start">Start the session</string>
   <string name="new_order_no_project">No project. The order goes without one.</string>
 
+  <string name="tasks_empty">No scheduled task</string>
+  <string name="task_timing_once">Once, %1$s</string>
+  <string name="task_timing_every">Every %1$d min</string>
+  <string name="task_timing_daily">Every day at %1$s</string>
+  <string name="task_timing_weekly">%1$s at %2$s</string>
+  <string name="task_next_run">Next run: %1$s</string>
+  <string name="task_no_next_run">No next run</string>
+  <string name="task_last_run">Last run: %1$s</string>
+  <string name="task_runs_count">%1$d runs</string>
+  <string name="task_folder_missing">The folder of the project is missing</string>
+  <string name="task_enabled">Enabled</string>
+  <string name="task_runs_header">Last runs</string>
+  <string name="task_no_runs">No run yet</string>
+  <string name="action_run_now">Run now</string>
+  <string name="run_status_completed">Completed</string>
+  <string name="run_status_failed">Failed</string>
+  <string name="run_status_skipped">Skipped</string>
+
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
   <string name="error_untrusted_certificate">The device does not trust the certificate of the daemon.</string>

@@ -117,6 +117,16 @@ internal object PocketIcons {
     close()
   }
 
+  /** The face of a clock with its hands, beside the timing of a task. */
+  val Clock: ImageVector = icon("Clock") {
+    moveTo(4f, 12f)
+    arcTo(8f, 8f, 0f, true, true, 20f, 12f)
+    arcTo(8f, 8f, 0f, true, true, 4f, 12f)
+    moveTo(12f, 7f)
+    lineTo(12f, 12f)
+    lineTo(15.5f, 14f)
+  }
+
   /** The box with its lid of a session to close. */
   val Archive: ImageVector = icon("Archive") {
     moveTo(4f, 7f)
