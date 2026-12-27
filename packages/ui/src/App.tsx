@@ -1598,8 +1598,10 @@ export const App: React.FC = () => {
       streamingThinking={thinkingBySession[selectedSession.id] ?? ""}
       retrying={Boolean(retryingSessions[selectedSession.id])}
       sending={Boolean(sendingBySession[selectedSession.id])}
-      onSendSessionMessage={handleSendSessionMessage}
-      onRevealPath={handleRevealSessionPath}
+        onSendSessionMessage={handleSendSessionMessage}
+        // The microphone of the composer on the Mac alone: the console of the phone draws none.
+        voiceLanguage={phoneLayout ? undefined : settings.language}
+        onRevealPath={handleRevealSessionPath}
       onCancelSession={handleCancelSession}
       onRetrySession={handleRetrySession}
       onCloseSession={handleCloseSession}
