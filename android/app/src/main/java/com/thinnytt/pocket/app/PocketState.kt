@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.thinnytt.pocket.app.widget.GlanceWidget
 import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
+import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.DaemonLink
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.GlanceClient
@@ -139,6 +140,13 @@ class PocketState internal constructor(
   val scope: CoroutineScope = CoroutineScope(SupervisorJob() + deps.dispatcher)
 
   val prefs: AppPrefs = AppPrefs.of(appContext)
+
+  /**
+   * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole
+   * with their stream. The events of the link are handed to it, the reads of [refresh]
+   * carry its list, and a refusal or an unpairing forgets everything it holds.
+   */
+  val sessions: SessionsModel = SessionsModel(this, deps.notifier, this::messageOf)
 
   /** The pages open over the tabs; the last is the page on display. */
   val stack: SnapshotStateList<Page> = mutableStateListOf()
@@ -280,6 +288,7 @@ class PocketState internal constructor(
       glance = null
       glanceError = null
       pairingError = null
+      sessions.clear()
       stack.clear()
       screen = Screen.Pairing
       requestWidgetUpdate()
@@ -299,6 +308,7 @@ class PocketState internal constructor(
     pairedAddress = null
     deviceName = null
     glance = null
+    sessions.clear()
     stack.clear()
     screen = Screen.Pairing
     glanceError = appContext.getString(R.string.glance_error_refused)
@@ -323,6 +333,9 @@ class PocketState internal constructor(
         } else {
           glanceError = null
           glance = reader.glance()
+          // The list of the sessions follows the glance: a refusal or a failure of it is
+          // handled by the model itself, on its own line of words.
+          sessions.refresh()
           changed = true
         }
       } catch (error: DaemonError.Refused) {
@@ -385,10 +398,14 @@ class PocketState internal constructor(
         scope.launch { revoked() }
       }
     }
-    opened.onEvent = { _ ->
-      // Any event of the daemon may change what the glance shows: the words of the
-      // consumer hop on the scope of the state, never on the thread of the socket.
-      scope.launch { glanceChanged() }
+    opened.onEvent = { event ->
+      // Every event keeps the sessions fresh, and any of them may change what the glance
+      // shows: the model and the words of the consumer hop on the scope of the state,
+      // never on the thread of the socket.
+      scope.launch {
+        sessions.apply(event)
+        glanceChanged()
+      }
     }
     link = opened
     opened.start(scope)
