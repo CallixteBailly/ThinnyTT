@@ -105,6 +105,15 @@ describe("normalizeSettings", () => {
     expect(absent.specialistModelChoice).toBe(DEFAULT_SETTINGS.specialistModelChoice);
   });
 
+  test("the skills of a project are linked into its folder unless the owner switched that off", () => {
+    // On by default: a project added holds its skills from the first day.
+    expect(DEFAULT_SETTINGS.projectSkillsInFolder).toBe(true);
+    expect(normalizeSettings({}).projectSkillsInFolder).toBe(true);
+    expect(normalizeSettings({ projectSkillsInFolder: false }).projectSkillsInFolder).toBe(false);
+    expect(normalizeSettings({ projectSkillsInFolder: true }).projectSkillsInFolder).toBe(true);
+    expect(settingsPatchRefusal({ projectSkillsInFolder: "no" })).toBe("projectSkillsInFolder must be a boolean");
+  });
+
   test("a number out of its bounds is clamped, or falls back as today decides", () => {
     // Clamped at both ends.
     expect(normalizeSettings({ goalMaxRounds: 0 }).goalMaxRounds).toBe(1);

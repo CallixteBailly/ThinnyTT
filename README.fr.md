@@ -130,6 +130,8 @@ L'**aperçu d'un ordre** montre, avant que quoi que ce soit tourne, l'étape lue
 
 Les compétences viennent d'une bibliothèque embarquée de 494 compétences issues de dix sources épinglées, des dossiers de chaque projet et de ceux de l'utilisateur. Pour chaque ordre, un rapprochement lexical retient jusqu'à douze candidates ; une compétence s'épingle à une session avec `/skill <nom>` ou depuis la rangée au-dessus du champ.
 
+Chaque projet se configure par son dossier. Quand un dossier annonce un framework que la bibliothèque enseigne (React, Next.js, Remix, Preact, Expo, React Native, ou Prisma 7 et plus), le projet travaille avec les sources générales, les sources de son framework et son guide ; le dossier est lu à l'ajout du projet puis à chaque lancement, et un périmètre réglé à la main n'est jamais touché. Les compétences de ce périmètre sont reliées dans `.agents/skills` et `.claude/skills` du projet, pour que les agents lancés hors de ThinnyTT les lisent aussi ; les liens restent hors du dépôt. L'onglet Compétences et agents dit d'où vient le périmètre et relit le dossier à la demande.
+
 ![L'aperçu d'un ordre : l'étape, le modèle, les compétences envoyées et la taille de chaque partie du prompt](docs/screenshots/fr/project-context-preview.png)
 
 <details>
@@ -261,6 +263,7 @@ La spécification de design porte la date du 1er décembre 2026. Le premier comm
 | 27 décembre | Les projets par activité, avec leur temps d'inactivité sur chaque carte ; deux actions par carte, Finder et Supprimer en deux clics, sans toucher au dossier ni aux sessions ; et des liens `thinnytt://` pour un projet et pour un rapport, qui ouvrent leur page dans l'app déjà lancée ou non. | [#52](https://github.com/CallixteBailly/ThinnyTT/pull/52) |
 | 27 décembre | Les destinations d'un projet : sur sa carte, un clic ouvre un serveur qui écoute depuis son dossier, une adresse gardée sur le projet ou le rapport d'une de ses tâches. Les adresses se gardent sur la page du projet. Le bouton « Copier le lien » s'en va. | [#65](https://github.com/CallixteBailly/ThinnyTT/pull/65) |
 | 27 décembre | Les adresses trouvées dans le dossier : ThinnyTT lit de lui-même ce qu'un projet déclare comme adresse de production (fichiers d'environnement, configurations, Vercel, GitHub Pages, Firebase, Fly, Heroku) et les pose sur la carte avant le serveur local. Une adresse déduite d'une plateforme n'est montrée que si la plateforme répond. | [#71](https://github.com/CallixteBailly/ThinnyTT/pull/71) |
+| 27 décembre | La configuration d'un projet par son dossier : à l'ajout d'un projet puis à chaque lancement, ThinnyTT lit ce que son dossier déclare (React, Next.js, Remix, Preact, Expo, React Native, Prisma 7 et plus) et règle seul le périmètre du projet ; un périmètre réglé à la main n'est jamais touché. Les compétences de ce périmètre sont reliées dans `.agents/skills` et `.claude/skills` du projet, pour les agents lancés hors de ThinnyTT, et restent hors du dépôt. | [#72](https://github.com/CallixteBailly/ThinnyTT/pull/72) |
 
 ## Feuille de route
 

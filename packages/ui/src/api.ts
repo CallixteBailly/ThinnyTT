@@ -49,6 +49,8 @@ import type {
   ProjectReportResult,
   ProjectReportView,
   ProjectServersView,
+  ProjectSkillConfigureAnswer,
+  ProjectSkillFolderReading,
   ProjectSkillScope,
   ProjectSkillUsage,
   PushDeliveryResult,
@@ -803,6 +805,19 @@ export const api = {
   /** What one project made of the skills: offered with its orders, opened by its agents. */
   async getProjectSkillUsage(id: string): Promise<{ usage: ProjectSkillUsage }> {
     return requestJson<{ usage: ProjectSkillUsage }>(`/api/projects/${encodeURIComponent(id)}/skills/usage`);
+  },
+
+  /** What the folder of a project says it works with, and the skills of its scope it holds as links. */
+  async getProjectSkillFolder(id: string): Promise<ProjectSkillFolderReading> {
+    return requestJson<ProjectSkillFolderReading>(`/api/projects/${encodeURIComponent(id)}/skills/folder`);
+  },
+
+  /**
+   * Reads the folder of a project again and sets what it works with. Asked by the owner, it goes
+   * over a scope set by hand; the notes and the skills set aside stay, and the links follow.
+   */
+  async configureProjectSkills(id: string): Promise<ProjectSkillConfigureAnswer> {
+    return requestJson<ProjectSkillConfigureAnswer>(`/api/projects/${encodeURIComponent(id)}/skills/configure`, { method: "POST" });
   },
 
   /** The text of a skill: from the base by its name, from the folder of the project by a listed path. */

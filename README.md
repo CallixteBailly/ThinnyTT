@@ -130,6 +130,8 @@ The **order preview** shows, before anything runs, the stage read from the order
 
 Skills come from a bundled library of 494 skills from ten pinned sources, from the folders of each project and from those of the user. For each order, a lexical matcher shortlists up to twelve candidates; a skill can be pinned to a session with `/skill <name>` or from the row above the composer.
 
+Each project is configured by its folder. When a folder names a framework the library teaches (React, Next.js, Remix, Preact, Expo, React Native, or Prisma 7 and later), the project works with the general sources, the sources of its framework and its guide; the folder is read when the project is added and at each launch, and a scope set by hand is never touched. The skills of that scope are linked into `.agents/skills` and `.claude/skills` of the project, so the agents launched outside ThinnyTT read them too; the links stay out of the repository. The tab Compétences et agents says where the scope comes from and reads the folder again on demand.
+
 ![The order preview: the stage, the model, the skills sent and the size of each part of the prompt](docs/screenshots/en/project-context-preview.png)
 
 <details>
@@ -259,6 +261,7 @@ The design specification is dated December 1, 2026. The first commit is dated De
 | December 27 | The projects by activity, with their idle time on each card; two actions per card, Finder and Delete in two clicks, without touching the folder or the sessions; and `thinnytt://` links for a project and for a report, which open their page in the app whether it is already running or not. | [#52](https://github.com/CallixteBailly/ThinnyTT/pull/52) |
 | December 27 | The destinations of a project: on its card, a click opens a server that listens from its folder, an address kept on the project or the report of one of its tasks. The addresses are kept on the page of the project. The "Copy link" button goes. | [#65](https://github.com/CallixteBailly/ThinnyTT/pull/65) |
 | December 27 | The addresses found in the folder: ThinnyTT reads by itself what a project declares as a production address (files of environment, configurations, Vercel, GitHub Pages, Firebase, Fly, Heroku) and puts them on the card before the local server. An address built from a platform is shown only once the platform answers. | [#71](https://github.com/CallixteBailly/ThinnyTT/pull/71) |
+| December 27 | The configuration of a project by its folder: when a project is added and at each launch, ThinnyTT reads what its folder declares (React, Next.js, Remix, Preact, Expo, React Native, Prisma 7 and later) and sets the scope of the project on its own; a scope set by hand is never touched. The skills of that scope are linked into `.agents/skills` and `.claude/skills` of the project, for the agents launched outside ThinnyTT, and stay out of the repository. | [#72](https://github.com/CallixteBailly/ThinnyTT/pull/72) |
 
 ## Roadmap
 

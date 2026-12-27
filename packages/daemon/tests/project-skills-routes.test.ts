@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ProjectRecord, ProjectSkillUsage } from "@thinnytt/shared";
+import type { ProjectRecord, ProjectSkillConfigureAnswer, ProjectSkillFolderReading, ProjectSkillUsage } from "@thinnytt/shared";
 import { ThinnyOrchestrator } from "../src/orchestrator";
-import { startQuietServer, type QuietServer } from "./support/quietServer";
+import { QuietAdapter, startQuietServer, type QuietServer } from "./support/quietServer";
 
 /** A base of two sources with one skill each, as project-routes.test.ts makes one. */
 function twoSkillBase(): string {
@@ -123,5 +123,105 @@ describe("the routes of the skills", () => {
     expect(scoped.status).toBe(200);
     expect(server.orchestrator.matchSkills("Redis session", record.id).map((skill) => skill.name)).toEqual([]);
     expect(server.orchestrator.matchSkills("redis-caching Redis session", record.id).map((skill) => skill.name)).toEqual(["redis-caching"]);
+  });
+});
+
+/** A base whose sources teach a React front: the source Vercel with its guide, and two small general ones. */
+function reactBase(): string {
+  const dir = mkdtempSync(join(tmpdir(), "thinny-skills-folder-routes-"));
+  const skills = [
+    ["vercel", "vercel-react-best-practices"],
+    ["vercel", "vercel-composition-patterns"],
+    ["ecc", "deploy-guide"],
+    ["skills-cli", "find-guides"],
+  ] as const;
+  for (const [source, name] of skills) {
+    mkdirSync(join(dir, source, name), { recursive: true });
+    writeFileSync(join(dir, source, "SOURCE.json"), JSON.stringify({ id: source, name: source }));
+    writeFileSync(join(dir, source, name, "SKILL.md"), `---\nname: ${name}\ndescription: The guide ${name}\n---\n\n# ${name}\n`);
+  }
+  return dir;
+}
+
+/** The skills linked for a React front, single skill first then by name. */
+const REACT_LINKED = ["vercel-react-best-practices", "deploy-guide", "find-guides", "vercel-composition-patterns"];
+
+describe("the configuration of a project by its folder", () => {
+  let server: QuietServer | null = null;
+  afterEach(async () => {
+    await server?.stop();
+    server = null;
+  });
+
+  test("the folder is read, sets the scope of the project when asked, and its skills are linked, then unlinked by the setting", async () => {
+    const base = reactBase();
+    server = await startQuietServer({
+      skillBaseDir: base,
+      // The agents answer no folder of the user here: the skills linked are those of the base alone.
+      adapters: { claude: new QuietAdapter("claude"), zcode: new QuietAdapter("zcode") },
+    });
+    const { record, path } = server.project("kappa");
+    writeFileSync(join(path, "package.json"), JSON.stringify({ dependencies: { next: "15.1.0" } }));
+
+    // Before anything is asked: what the folder says, and a project that holds no link yet.
+    const read = (await (await server.call("GET", `/api/projects/${record.id}/skills/folder`)).json()) as ProjectSkillFolderReading;
+    expect(read.exists).toBe(true);
+    expect(read.scope).toEqual({ sources: ["ecc", "skills-cli", "vercel"], skills: ["vercel-react-best-practices"], setBy: "folder" });
+    expect(read.stack.tools).toContain("Next.js");
+    expect(read.links).toEqual({ enabled: true, store: true, skills: [], held: [] });
+    expect(record.skills).toEqual({ sources: [], skills: [] });
+
+    const configured = await server.call("POST", `/api/projects/${record.id}/skills/configure`);
+    expect(configured.status).toBe(200);
+    const body = (await configured.json()) as ProjectSkillConfigureAnswer;
+    expect(body.exists).toBe(true);
+    expect(body.project.skills).toEqual(read.scope ?? undefined);
+    expect(body.scope).toEqual(read.scope!);
+    expect(body.outcome).toEqual({ linked: REACT_LINKED, kept: [], removed: [], held: [] });
+    expect(body.links.skills).toEqual(REACT_LINKED.map((name) => ({ name, linked: true })));
+    expect(readlinkSync(server.baseSkillsLink)).toBe(base);
+    for (const folder of [".agents/skills", ".claude/skills"]) {
+      for (const name of REACT_LINKED) {
+        expect(readFileSync(join(path, folder, name, "SKILL.md"), "utf8")).toContain(`# ${name}`);
+      }
+    }
+
+    // Asked again with the same folder: the scope stays, every link is kept.
+    const again = (await (await server.call("POST", `/api/projects/${record.id}/skills/configure`)).json()) as ProjectSkillConfigureAnswer;
+    expect(again.outcome).toEqual({ linked: [], kept: REACT_LINKED, removed: [], held: [] });
+    const after = (await (await server.call("GET", `/api/projects/${record.id}/skills/folder`)).json()) as ProjectSkillFolderReading;
+    expect(after.links.skills).toEqual(REACT_LINKED.map((name) => ({ name, linked: true })));
+
+    // The setting off takes every link away, and nothing else of the folder.
+    const off = await server.call("PATCH", "/api/settings", { projectSkillsInFolder: false });
+    expect(off.status).toBe(200);
+    expect(server.db.getSettings().projectSkillsInFolder).toBe(false);
+    expect(existsSync(join(path, ".agents"))).toBe(false);
+    expect(existsSync(join(path, ".claude"))).toBe(false);
+    expect(existsSync(join(path, "package.json"))).toBe(true);
+    const offRead = (await (await server.call("GET", `/api/projects/${record.id}/skills/folder`)).json()) as ProjectSkillFolderReading;
+    expect(offRead.links.enabled).toBe(false);
+  });
+
+  test("a project that is not there is answered so, a scope set by hand is not read over before it is asked, and a folder that is gone is said", async () => {
+    server = await startQuietServer({ skillBaseDir: reactBase() });
+    expect((await server.call("GET", "/api/projects/no-such-project/skills/folder")).status).toBe(404);
+    expect((await server.call("POST", "/api/projects/no-such-project/skills/configure")).status).toBe(404);
+
+    const { record, path } = server.project("lambda");
+    writeFileSync(join(path, "package.json"), JSON.stringify({ dependencies: { next: "15.1.0" } }));
+    server.db.setProjectSkills(record.id, { sources: ["ecc"], skills: [] });
+    const read = (await (await server.call("GET", `/api/projects/${record.id}/skills/folder`)).json()) as ProjectSkillFolderReading;
+    expect(read.scope).toMatchObject({ setBy: "folder" });
+    expect(server.db.getProject(record.id)!.skills).toEqual({ sources: ["ecc"], skills: [] });
+    expect(existsSync(join(path, ".agents"))).toBe(false);
+
+    // A folder that is gone: said so, and nothing is linked nor written.
+    rmSync(path, { recursive: true, force: true });
+    const gone = (await (await server.call("GET", `/api/projects/${record.id}/skills/folder`)).json()) as ProjectSkillFolderReading;
+    expect(gone.exists).toBe(false);
+    expect(gone.scope).toBeNull();
+    // The skills of the scope are still named, none is linked.
+    expect(gone.links.skills).toEqual([{ name: "deploy-guide", linked: false }]);
   });
 });

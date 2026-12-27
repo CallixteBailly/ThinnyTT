@@ -101,6 +101,18 @@ describe("the editor of the scope", () => {
     expect(plain).toContain("<h2");
     expect(plain).not.toContain("<h3");
   });
+
+  test("shows first the configuration of the project by its folder, unless asked otherwise", () => {
+    const html = render(createElement(SkillScopeEditor, { projectId: "p", scope: { sources: [], skills: [] }, sources: [source("ecc")], baseSkills: [] }));
+    // Without an answer of the daemon the block says the folder is being read, and it comes before the sources.
+    expect(html.indexOf("Configuration du projet")).toBeGreaterThan(-1);
+    expect(html.indexOf("Lecture du dossier…")).toBeGreaterThan(-1);
+    expect(html.indexOf("Lecture du dossier…")).toBeLessThan(html.indexOf("<span>ecc</span>"));
+    expect(html).toContain(">Relire le dossier</button>");
+    const bare = render(createElement(SkillScopeEditor, { projectId: "p", scope: { sources: [], skills: [] }, sources: [source("ecc")], baseSkills: [], folder: false }));
+    expect(bare).not.toContain("Configuration du projet");
+    expect(bare).toContain("<span>ecc</span>");
+  });
 });
 
 describe("the scope shown", () => {

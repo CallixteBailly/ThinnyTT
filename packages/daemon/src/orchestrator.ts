@@ -3,7 +3,7 @@ import type { FetchImpl } from "./marketplace";
 import type { WidgetGlanceWriter } from "./widget-glance";
 import { closeSync, constants, fstatSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   SUBAGENTS_INLINE_MAX,
   resolveCommand,
@@ -184,7 +184,18 @@ import { givesAwaySecret, MEMORY_NOTES_MAX_FACTS } from "./assistant-memory";
 import { ProjectMemory, type ProjectModelAsk } from "./project-memory";
 import { clipPushTitle, type PushEventState, type PushSessionEventPayload } from "./push-notifier";
 import { SessionTitler } from "./session-titles";
-import { heldOut, scopeIsOpen, skillInScope } from "./project-scope";
+import { EMPTY_PROJECT_SKILLS, heldOut, scopeIsOpen, skillInScope } from "./project-scope";
+import {
+  ensureBaseStoreLink,
+  folderStackOf,
+  linkableSkills,
+  reconcileSkillLinks,
+  scopeFromFolder,
+  skillLinksOf,
+  type FolderStack,
+  type LinkableSkill,
+  type SkillLinksOutcome,
+} from "./project-folder-skills";
 import { MAX_SELECTED } from "./skill-match";
 import { readProjectJournal } from "./project-journal";
 import {
@@ -270,6 +281,16 @@ const HARNESS_FILE_NAMES_REFUSED = new Set([
  */
 function harnessHome(): string | null {
   return process.env.HOME || homedir();
+}
+
+/** Whether two scopes choose the same sources and the same skills, in the same order. */
+function sameScope(a: ProjectSkillScope, b: ProjectSkillScope): boolean {
+  return (
+    a.sources.length === b.sources.length &&
+    a.skills.length === b.skills.length &&
+    a.sources.every((source, index) => source === b.sources[index]) &&
+    a.skills.every((skill, index) => skill === b.skills[index])
+  );
 }
 
 function formatProgressText(raw: string, maxLen = PROGRESS_MAX_CHARS): string | null {
@@ -366,6 +387,13 @@ export interface OrchestratorOptions {
   skillBaseDir?: string;
   /** The skill bases themselves, for a test that fixes the PATH their tools are looked up in. */
   skillBase?: SkillBase;
+  /**
+   * The link, in the folder of ThinnyTT, that the skills of a project point at (see
+   * `project-folder-skills.ts`). Only the daemon passes it, as it alone writes the home: without
+   * it no skill is ever linked into a project, and a daemon of a test that wants links gives a
+   * path of its own.
+   */
+  baseSkillsLink?: string;
   /**
    * For a test: the folder the transcripts of the built-in agent live in, in place of the home
    * of the daemon. A turn of a test must write nothing to the real home.
@@ -536,6 +564,11 @@ export class ThinnyOrchestrator {
   /** The skills bundled with ThinnyTT, briefed to the agent with the orders they answer. */
   public readonly skillBase: SkillBase;
   /**
+   * The link, in the folder of ThinnyTT, that the skills of a project point at (see
+   * `project-folder-skills.ts`): the path the daemon gave, or null, and then nothing is linked.
+   */
+  private readonly baseSkillsLink: string | null;
+  /**
    * Asks a model which candidates answer an order: the names it kept, or null when it could not
    * choose. The daemon sets it; without it the words of the order decide alone.
    */
@@ -646,6 +679,7 @@ export class ThinnyOrchestrator {
     this.now = options.now ?? (() => Date.now());
     this.turnIdleTimeoutMs = options.turnIdleTimeoutMs ?? null;
     this.skillBase = options.skillBase ?? new SkillBase(options.skillBaseDir ?? "");
+    this.baseSkillsLink = options.baseSkillsLink ?? null;
     this.marketplace = new MarketplaceService(this.db.marketplace, harnessHome, () => {
       this.skillBase.refresh();
       this.harnessInventories.clear();
@@ -909,6 +943,8 @@ export class ThinnyOrchestrator {
     this.closeStrandedSessions();
     this.pickUpFailures();
     this.backfillRoutineEnds();
+    // Last: the configuration of the projects by their folder, which must never hold the start back.
+    this.configureProjectsQuietly();
     if (this.schedulerEnabled) {
       this.schedules.start();
     }
@@ -1286,12 +1322,18 @@ export class ThinnyOrchestrator {
     const gitBranch = await getGitBranch(absPath);
     const known = this.db.getProjectByPath(absPath);
 
-    const project = this.db.upsertProject({
+    let project = this.db.upsertProject({
       name,
       path: absPath,
       defaultAgent,
       gitBranch,
     });
+    // Every project is configured by its folder as it comes, in passing or by hand: what it works
+    // with in the skill base when it chose nothing, and the links that make it readable from the
+    // folder. It reads two manifests and costs a few milliseconds, where the report is left to
+    // the background.
+    this.configureProjectSkillsQuietly(project.id);
+    project = this.db.getProject(project.id) ?? project;
     this.emit({ type: "project.updated", payload: project });
     // A project registered by hand has its architecture report written in the background, in the
     // limit where it has none: a big folder must not hold the answer of the daemon back, and a
@@ -2338,11 +2380,182 @@ export class ThinnyOrchestrator {
   }
 
   public deleteProject(id: string): boolean {
+    const project = this.db.getProject(id);
+    // What ThinnyTT linked into the folder goes with the project; the folder and its own skills stay.
+    if (project && this.baseSkillsLink !== null) {
+      try {
+        reconcileSkillLinks({ projectPath: project.path, storeLink: this.baseSkillsLink, skills: [], enabled: false });
+      } catch (error) {
+        console.error(`[project-skills] the links of ${project.name} could not be removed:`, error);
+      }
+    }
     const deleted = this.db.deleteProject(id);
     if (deleted) {
       this.emit({ type: "project.deleted", payload: { id } });
     }
     return deleted;
+  }
+
+  // The configuration of a project that runs on its own
+
+  /** What the folder of a project says it works with in the skill base; null when it names no framework the base teaches. */
+  public folderScopeOf(projectPath: string): { stack: FolderStack; scope: ProjectSkillScope | null } {
+    const stack = folderStackOf(projectPath);
+    return {
+      stack,
+      scope: scopeFromFolder(stack, {
+        sources: this.skillBase.sources().map((source) => source.id),
+        has: (name) => this.skillBase.find(name) !== null,
+      }),
+    };
+  }
+
+  /**
+   * Reads the folder of a project and sets what it works with. On its own, only a project that
+   * chose nothing, or one whose scope its folder already set: a scope the owner set by hand is
+   * never touched. By hand, whatever its scope: the owner asked for the folder, and the links
+   * follow in the same call. A scope the folder set gives way to the whole base when its folder
+   * names no framework the base teaches anymore.
+   */
+  public configureProjectSkills(
+    id: string,
+    options: { byHand?: boolean } = {},
+  ): { project: ProjectRecord; stack: FolderStack; scope: ProjectSkillScope | null; links: SkillLinksOutcome | null } | null {
+    const project = this.db.getProject(id);
+    if (!project) return null;
+    const nowhere: FolderStack = { tools: [], prismaMajor: null, taught: [] };
+    const current = project.skills ?? EMPTY_PROJECT_SKILLS;
+    const untouched = { project, stack: nowhere, scope: null, links: null };
+    if (!options.byHand && current.setBy !== "folder" && !scopeIsOpen(current)) return untouched;
+    if (!existsSync(project.path)) return untouched;
+    const read = this.folderScopeOf(project.path);
+    const scope =
+      read.scope ?? (current.setBy === "folder" && !scopeIsOpen(current) ? { ...EMPTY_PROJECT_SKILLS, setBy: "folder" as const } : null);
+    if (!scope) return { project, stack: read.stack, scope: null, links: null };
+    if (current.setBy === "folder" && sameScope(current, scope)) {
+      // The same scope reads nothing new: the record is left as it is, its date of change too.
+      return { project, stack: read.stack, scope, links: options.byHand ? this.reconcileProjectSkillLinks(project) : null };
+    }
+    const saved = this.db.setProjectSkills(id, {
+      ...scope,
+      ...(current.excluded?.length ? { excluded: current.excluded } : {}),
+      ...(current.notes ? { notes: current.notes } : {}),
+    });
+    if (!saved) return { project, stack: read.stack, scope, links: null };
+    this.emit({ type: "project.updated", payload: saved });
+    return { project: saved, stack: read.stack, scope, links: options.byHand ? this.reconcileProjectSkillLinks(saved) : null };
+  }
+
+  /** The skills of the base the agents already read at the level of the user, whatever the project. */
+  private userReadableSkills(): Set<string> {
+    // The home is given twice on purpose: an omitted one reads the account, not the home of the daemon.
+    return new Set(listSkills(null, harnessHome(), this.agentSkillRoots(null, harnessHome())).map((skill) => skill.name));
+  }
+
+  /** The skills of the base the folder of a project may hold a link to. */
+  private linkablesOf(project: ProjectRecord, readable: ReadonlySet<string>): LinkableSkill[] {
+    const baseDir = this.skillBase.dir;
+    const base = this.skillBase.list().map((skill) => ({
+      name: skill.name,
+      source: skill.source,
+      dir: relative(baseDir, dirname(skill.file)),
+    }));
+    return linkableSkills(project.skills ?? EMPTY_PROJECT_SKILLS, base, readable);
+  }
+
+  /**
+   * Makes the folder of a project hold the skills of its scope, as the setting says. An open
+   * scope links nothing: the whole base would flood the folder.
+   */
+  public reconcileProjectSkillLinks(project: ProjectRecord, readable: ReadonlySet<string> = this.userReadableSkills()): SkillLinksOutcome {
+    // Without a base nothing is touched (a bundle without its skills), and without the link to it
+    // nothing is either: only the daemon gives it.
+    const storeLink = this.baseSkillsLink;
+    if (storeLink === null || !this.skillBase.available || this.skillBase.dir === "") {
+      return { linked: [], kept: [], removed: [], held: [] };
+    }
+    const enabled = this.db.getSettings().projectSkillsInFolder;
+    return reconcileSkillLinks({
+      projectPath: project.path,
+      storeLink,
+      skills: enabled ? this.linkablesOf(project, readable) : [],
+      enabled,
+    });
+  }
+
+  public reconcileProjectSkillLinksQuietly(project: ProjectRecord): void {
+    try {
+      this.reconcileProjectSkillLinks(project);
+    } catch (error) {
+      console.error(`[project-skills] the links of ${project.name} could not be written:`, error);
+    }
+  }
+
+  /** Configures a project by its folder on its own, then its links. A failure is said in the log, never thrown. */
+  public configureProjectSkillsQuietly(id: string): void {
+    try {
+      const configured = this.configureProjectSkills(id);
+      if (configured) this.reconcileProjectSkillLinksQuietly(configured.project);
+    } catch (error) {
+      console.error(`[project-skills] the project ${id} could not be configured by its folder:`, error);
+    }
+  }
+
+  /** Every project at once: after the setting of the links changed. */
+  public reconcileAllProjectSkillLinks(): void {
+    const readable = this.userReadableSkills();
+    for (const project of this.db.listProjects()) {
+      try {
+        this.reconcileProjectSkillLinks(project, readable);
+      } catch (error) {
+        console.error(`[project-skills] the links of ${project.name} could not be written:`, error);
+      }
+    }
+  }
+
+  /** What the folder of a project holds for its skills, as the tab of the project shows it. */
+  public projectSkillLinksOf(
+    id: string,
+  ): { enabled: boolean; store: boolean; skills: Array<{ name: string; linked: boolean }>; held: string[] } | null {
+    const project = this.db.getProject(id);
+    if (!project) return null;
+    const enabled = this.db.getSettings().projectSkillsInFolder;
+    const storeLink = this.baseSkillsLink;
+    // Without the link to the base (only the daemon has it) the skills are named, none is linked.
+    if (storeLink === null || !this.skillBase.available || this.skillBase.dir === "") {
+      return { enabled, store: false, skills: [], held: [] };
+    }
+    const names = enabled ? this.linkablesOf(project, this.userReadableSkills()).map((skill) => skill.name) : [];
+    const links = skillLinksOf(project.path, storeLink, names);
+    return {
+      enabled,
+      store: existsSync(storeLink),
+      skills: names.map((name) => ({ name, linked: links.present.includes(name) })),
+      held: links.held,
+    };
+  }
+
+  /** The stable link to the base, written again when the bundle moved. False without a base, without the link, or when something else holds its name. */
+  public writeBaseStoreLink(): boolean {
+    if (this.baseSkillsLink === null || !this.skillBase.available || !this.skillBase.dir) return false;
+    return ensureBaseStoreLink(this.baseSkillsLink, this.skillBase.dir);
+  }
+
+  /**
+   * At each start: the link to the base is written again (the bundle may have moved), every
+   * project whose folder can set its scope has it, and the links follow. Nothing here may hold
+   * the start back or fail it.
+   */
+  private configureProjectsQuietly(): void {
+    try {
+      this.writeBaseStoreLink();
+      for (const project of this.db.listProjects()) {
+        this.configureProjectSkills(project.id);
+      }
+      this.reconcileAllProjectSkillLinks();
+    } catch (error) {
+      console.error("[project-skills] the configuration of the projects failed:", error);
+    }
   }
 
   /** Gives the agents the Computer Use tools through the MCP server the daemon started. */
@@ -2584,6 +2797,10 @@ export class ThinnyOrchestrator {
             defaultAgent: item.agentType,
             gitBranch,
           });
+          // Born from a session: configured by its folder at once, a few milliseconds, so that
+          // the next session opened there finds its skills linked.
+          this.configureProjectSkillsQuietly(project.id);
+          project = this.db.getProject(project.id) ?? project;
           this.emit({ type: "project.updated", payload: project });
         }
 

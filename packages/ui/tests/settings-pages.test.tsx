@@ -410,4 +410,17 @@ describe("the page Compétences", () => {
     const source = readFileSync(join(uiRoot, "src/components/settings/SkillsPane.tsx"), "utf8");
     expect(source.includes("listSkills")).toBe(false);
   });
+
+  test("offers the switch that links the skills into the folders of the projects, on by default", () => {
+    const french = renderSkills("fr");
+    expect(french).toContain("Lier les compétences dans le dossier des projets");
+    expect(french).toMatch(/<input[^>]*id="set-project-skills-in-folder"[^>]*role="switch"[^>]*checked=""/);
+    // The two folders are named as identifiers, never as plain words of a sentence.
+    expect(french).toContain('<code class="is-code">.agents/skills</code>');
+    expect(french).toContain('<code class="is-code">.claude/skills</code>');
+    expect(french).toContain("où les agents lancés hors de ThinnyTT les lisent. Les liens restent hors du dépôt.");
+    const english = renderSkills("en");
+    expect(english).toContain("Link the skills into the folders of the projects");
+    expect(english).toContain("where the agents launched outside ThinnyTT read them. The links stay out of the repository.");
+  });
 });

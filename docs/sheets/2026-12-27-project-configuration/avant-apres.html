@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La configuration d'un projet par son dossier, avant et après la ronde du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .one { grid-template-columns: 1fr; max-width: 880px; }
+  table { border-collapse: collapse; margin: 0 0 16px; font-size: 13px; }
+  th, td { padding: 6px 16px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td:last-child { color: var(--accent); }
+  code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  ul { margin: 0 0 16px; padding-left: 20px; color: var(--muted); max-width: 980px; }
+  li { margin: 0 0 6px; }
+  li b { color: var(--text); font-weight: 600; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>La configuration d'un projet par son dossier, avant et après la ronde du 27 décembre 2026</h1>
+  <p class="lead">Avant, chaque projet naissait avec toute la bibliothèque de compétences et rien ne se passait tant que le périmètre n'était pas réglé à la main, source par source. Après, le démon lit le dossier de chaque projet quand il l'ajoute et à chacun de ses lancements : un dossier qui annonce un framework que la bibliothèque enseigne donne son périmètre au projet (les sources générales, les sources du framework, un guide), et les compétences de ce périmètre sont reliées dans le dossier du projet pour que les agents lancés hors de ThinnyTT les lisent aussi. Un périmètre réglé à la main n'est jamais touché. À gauche la version d'avant la ronde, à droite celle d'après.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles de deux démons d'essai isolés (un dossier temporaire pour maison, une base à lui, un port à lui), bâtis depuis les sources : côté « avant », le commit alors en service <code>663c18d</code> ; côté « après », la branche de la ronde. Même maison d'essai pour les deux, trois projets inventés dans trois dépôts git d'essai : <code>atelier</code> (Next.js 15, React 19, Prisma 7.1), <code>jardin</code> (React 19, Vite 6), <code>carnet</code> (Vue 3.5). Fenêtre de 1240 × 820, thème clair, console en français. Aucune donnée du propriétaire.</p>
+    <p><b>Ce qui diffère entre les deux côtés sans rapport avec la ronde.</b> La bande jaune en haut (« L'outil de contrôle de l'écran est absent ») est la même des deux côtés : un démon d'essai n'a pas d'outil de contrôle. Dans les réglages, la ligne « Serveur MCP » d'OpenDesign apparaît côté « avant » seulement : elle dépend d'un serveur détecté sur le Mac au moment de la capture. Le point rouge de « Préparation » est le même des deux côtés.</p>
+    <p><b>Mise en service.</b> Décrite ici une fois faite.</p>
+  </div>
+
+  <section>
+    <h2>L'onglet Compétences et agents d'un projet</h2>
+    <p class="note">Avant, l'onglet allait directement aux sources, toutes décochées : le projet travaillait avec toute la base, et rien ne disait ce que son dossier contenait. Après, un premier bloc <b>Configuration du projet</b> dit d'où vient le périmètre, en clair, et ce que le dossier tient : les compétences reliées, et les deux dossiers où elles le sont. Sous lui, les sources du périmètre déduit sont cochées, le guide de React est épinglé.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-atelier-competences.png" alt="L'onglet Compétences et agents du projet atelier avant la ronde : aucune configuration, les dix sources décochées"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-atelier-competences.png" alt="Le même onglet après la ronde : le bloc Configuration du projet dit le périmètre déduit du dossier, les 11 compétences liées et leurs deux dossiers ; Archify et ECC sont cochés"></figure>
+    </div>
+    <p class="note"><b>Ce que le démon a fait à son lancement</b>, lu sur ses routes et dans les trois dépôts d'essai, sans qu'un bouton soit pressé :</p>
+    <table>
+      <tr><th>Projet d'essai</th><th>Son dossier</th><th>Ce que le démon a écrit</th></tr>
+      <tr><td><code>atelier</code></td><td>Next.js 15, React 19, Prisma 7.1</td><td>périmètre : archify, ecc, skills-cli, vercel, prisma, le guide <code>vercel-react-best-practices</code> ; 11 liens dans <code>.agents/skills</code> et 11 dans <code>.claude/skills</code></td></tr>
+      <tr><td><code>jardin</code></td><td>React 19, Vite 6</td><td>rien : son périmètre (prisma seul) avait été réglé à la main avant la ronde</td></tr>
+      <tr><td><code>carnet</code></td><td>Vue 3.5</td><td>rien : aucun framework que la base enseigne, le projet garde toute la base</td></tr>
+    </table>
+    <p class="note">Les liens sont des liens symboliques vers la base de ThinnyTT (un seul dossier sur le disque, <code>~/.thinnytt/base-skills</code>). Le dépôt git ne les voit pas : le démon écrit leurs chemins dans le fichier d'exclusion local du dépôt (<code>.git/info/exclude</code>), jamais dans un fichier suivi. Un nom déjà pris dans le dossier (un vrai dossier, un lien vers ailleurs) n'est jamais remplacé : il est dit « nom occupé ».</p>
+  </section>
+
+  <section>
+    <h2>Le bloc, en détail</h2>
+    <p class="note">Deux faits, dans les deux colonnes des faits d'un contexte. <b>Périmètre</b> : d'où il vient et ce que le dossier annonce ; seuls sont nommés les frameworks qui choisissent une source (React, Next.js, Prisma avec sa version), jamais Node.js ou Vite. <b>Dans le dossier</b> : combien de compétences sont liées, lesquelles, et où. Puis l'action <b>Relire le dossier</b>, visible au repos.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après : le bloc du projet atelier</figcaption><img src="apres-detail-atelier.png" alt="Le bloc Configuration du projet : Périmètre, déduit du dossier : React, Next.js, Prisma 7 ; Dans le dossier, 11 compétences liées, lisibles par les agents lancés hors de ThinnyTT, leurs onze noms, dans .agents/skills et .claude/skills ; le bouton Relire le dossier"></figure>
+    </div>
+    <table>
+      <tr><th>Lue sur le démon</th><th>Avant</th><th>Après</th></tr>
+      <tr><td>Périmètre d'un projet ajouté</td><td>toute la base</td><td>déduit du dossier, ou toute la base s'il n'annonce rien</td></tr>
+      <tr><td>Quand le dossier est lu</td><td>jamais</td><td>à l'ajout, à chaque lancement du démon, à la naissance d'un projet d'une session découverte, et à la demande</td></tr>
+      <tr><td>Périmètre réglé à la main</td><td>aucune notion d'origine</td><td>reconnu comme tel, jamais remplacé sans un appui</td></tr>
+      <tr><td>Compétences lisibles hors de ThinnyTT</td><td>aucune</td><td>celles du périmètre fermé, 24 au plus, dans deux dossiers du projet</td></tr>
+      <tr><td>Réglage pour tout éteindre</td><td>aucun</td><td>Réglages, Compétences : « Lier les compétences dans le dossier des projets »</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Un périmètre réglé à la main n'est jamais remplacé tout seul</h2>
+    <p class="note">Le projet <code>jardin</code> avait prisma seul, réglé à la main avant la ronde. Son dossier annonce React : le démon ne le touche pas. Le bloc le dit en clair, « Réglé à la main. Le dossier annonce React. », et la note au-dessus du bouton prévient que lire le dossier remplace les sources et les compétences choisies à la main (les notes et les compétences écartées restent). Un appui plus loin : le périmètre devient celui du dossier, les 4 liens de prisma cèdent la place à 7, et la ligne du résultat dit ce qui a été écrit.</p>
+    <div class="grid">
+      <figure><figcaption>Avant l'appui : réglé à la main</figcaption><img src="apres-jardin-a-la-main.png" alt="Le projet jardin : Réglé à la main. Le dossier annonce React. 4 compétences liées de prisma, la note de remplacement au-dessus du bouton Relire le dossier"></figure>
+      <figure><figcaption class="apres">Après l'appui : déduit du dossier</figcaption><img src="apres-jardin-relu.png" alt="Le projet jardin après la lecture demandée : Déduit du dossier : React. 7 compétences liées, et la ligne 7 compétences liées, 4 liens retirés à côté du bouton"></figure>
+    </div>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après l'appui, le bloc</figcaption><img src="apres-detail-jardin-relu.png" alt="Le bloc du projet jardin après la lecture demandée, avec sa ligne de résultat"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Un dossier sans framework enseigné garde toute la base</h2>
+    <p class="note">Le projet <code>carnet</code> est en Vue. La base n'a ni source ni guide pour Vue : le projet garde toute la base, et rien n'est lié dans son dossier (lier la base en entier emplirait le dossier). Le bloc le dit sans laisser croire qu'un périmètre a été choisi.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après : le projet carnet</figcaption><img src="apres-carnet.png" alt="Le projet carnet : Toute la base. Le dossier n'annonce aucun framework que la base enseigne. Aucune compétence liée : le projet travaille avec toute la base, et la lier en entier emplirait le dossier"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les réglages, page Compétences</h2>
+    <p class="note">Un troisième interrupteur, allumé par défaut : « Lier les compétences dans le dossier des projets ». Éteint, le démon retire de chaque projet les liens qu'il a écrits (et rien d'autre) ; les compétences passent alors seulement par les ordres de ThinnyTT. Rallumé, il les écrit de nouveau.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-reglages.png" alt="La page Compétences des réglages avant la ronde : deux interrupteurs"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-reglages.png" alt="La page Compétences des réglages après la ronde : un troisième interrupteur, Lier les compétences dans le dossier des projets, allumé"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Ce que la ronde ne fait pas</h2>
+    <ul>
+      <li><b>Les agents hors de ThinnyTT n'ont pas été exercés.</b> Les liens sont écrits là où les outils les cherchent (<code>.agents/skills</code>, le dossier partagé ; <code>.claude/skills</code>, celui de Claude Code), et le contenu lié est celui de la base. Qu'une vraie session de ZCode ou de Claude Code ouverte dans le projet liste ces compétences n'a pas été vérifié dans une session réelle.</li>
+      <li><b>L'amélioration continue reste attachée aux ordres.</b> Ce qu'un projet apprend (la mémoire d'assistance, les spécialistes) se règle sur les sessions que le démon conduit ; une session découverte hors de ThinnyTT n'en fait naître ni l'un ni l'autre, et les compétences que Thinny apprend ne sont pas reliées dans les dossiers.</li>
+      <li><b>Deux sources ne sont jamais liées en entier.</b> <code>ecc</code> (293 compétences) et <code>open-design</code> (169) : elles restent dans le périmètre, annoncées à l'agent, sans entrer dans le dossier.</li>
+      <li><b>Hermes ne lit aucun des deux dossiers</b> : les compétences lui passent par les ordres, comme avant.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
