@@ -24,8 +24,11 @@ class AndroidListener(private val context: Context) : Listener {
   private var current: SpeechRecognizer? = null
 
   /** Starts one recognition: the best text heard comes back in [onResult], the code of the
-   * engine in [onError]. */
+   * engine in [onError]. One recognition at a time: the engine still held is destroyed
+   * before a new one takes its place, or a second tap would leak the first engine. */
   override fun listen(onResult: (String) -> Unit, onError: (Int) -> Unit) {
+    current?.destroy()
+    current = null
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toString())

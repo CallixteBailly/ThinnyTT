@@ -59,18 +59,22 @@ fun AssistantScreen(state: PocketState) {
   // other code says the voice was not understood.
   var heardError by remember { mutableStateOf<Int?>(null) }
   val listeningLabel = stringResource(R.string.assistant_listening)
+  val speakLabel = stringResource(R.string.assistant_speak)
 
   fun listen() {
     heardError = null
     model.hearing = true
     listener.listen(
       onResult = { text ->
+        // The recognition ended by itself: the screen marks the device at rest again.
         model.hearing = false
+        listener.stop()
         order = text
         heard = true
       },
       onError = { code ->
         model.hearing = false
+        listener.stop()
         heardError = code
       },
     )
@@ -208,8 +212,12 @@ fun AssistantScreen(state: PocketState) {
       )
       IconButton(
         onClick = { onMic() },
-        enabled = listener.available && !model.sending,
-        modifier = Modifier.semantics { contentDescription = listeningLabel },
+        // One recognition at a time: while the device hears, the button is out of reach,
+        // and its description says the state the device is in, not the one at rest.
+        enabled = listener.available && !model.sending && !model.hearing,
+        modifier = Modifier.semantics {
+          contentDescription = if (model.hearing) listeningLabel else speakLabel
+        },
       ) {
         Icon(PocketIcons.Mic, contentDescription = null)
       }
