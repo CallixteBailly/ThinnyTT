@@ -45,6 +45,7 @@ import {
   initSessionTokenFromUrl,
   isNativeShellAvailable,
   isPairedPhone,
+  readConsoleAddress,
   type CreateSessionInput,
   type ResumeMissionOptions,
   type ComposerCommand,
@@ -178,9 +179,18 @@ export const App: React.FC = () => {
   const [reportAsked, setReportAsked] = useState(false);
   // The task whose page was asked from the panel: several tasks may lead to one session.
   const [scheduleAskedId, setScheduleAskedId] = useState<string | null>(null);
-  const [simpleSection, setSimpleSection] = useState<SimpleSection>("chat");
+  // A link of the app names what opens first (see `readConsoleAddress`): the page of a project, or
+  // the page of a task on the report tab of its session once the tasks are read.
+  const [startAddress] = useState(() => readConsoleAddress());
+  const [simpleSection, setSimpleSection] = useState<SimpleSection>(() =>
+    startAddress.project ? "projects" : "chat",
+  );
   // The project whose journal is open in the Simple. The console of the Expert keeps its own.
-  const [simpleProjectId, setSimpleProjectId] = useState<string | null>(null);
+  const [simpleProjectId, setSimpleProjectId] = useState<string | null>(startAddress.project);
+  // The task whose page the address names, until the tasks are read and its session opens.
+  const [reportAskedById, setReportAskedById] = useState<string | null>(startAddress.report);
+  // True once the daemon answered its state: until then an empty list of tasks says nothing.
+  const [schedulesRead, setSchedulesRead] = useState(false);
   // Moves each time a session, a task or a mission changed: an open journal then reads itself again.
   const [journalRefreshKey, setJournalRefreshKey] = useState(0);
   const refreshJournal = useMemo(
@@ -300,6 +310,7 @@ export const App: React.FC = () => {
     }
     if (Array.isArray(snapshot.schedules)) {
       setSchedules(snapshot.schedules);
+      setSchedulesRead(true);
     }
     if ("pendingProposal" in snapshot) {
       setPendingProposal(snapshot.pendingProposal ?? null);
@@ -726,6 +737,18 @@ export const App: React.FC = () => {
     }
   };
 
+  // A link of the app named the page of a task: its session opens on the report tab as soon as the
+  // tasks are read. A task the daemon no longer knows opens nothing, and the link is forgotten.
+  // The handler of the day is reached through a ref, as the events of the daemon are.
+  const openSchedulePageRef = useRef(handleOpenSchedulePage);
+  openSchedulePageRef.current = handleOpenSchedulePage;
+  useEffect(() => {
+    if (reportAskedById === null || !schedulesRead) return;
+    const asked = reportAskedById;
+    setReportAskedById(null);
+    if (schedules.some((schedule) => schedule.id === asked)) openSchedulePageRef.current(asked);
+  }, [reportAskedById, schedulesRead, schedules]);
+
   const handleBackFromSession = () => {
     setSelectedSessionId(null);
     setSelectedRunAt(null);
@@ -834,6 +857,23 @@ export const App: React.FC = () => {
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : trNow("deleteProjectFailed"));
     }
+  };
+
+  // The same deletion from the Simple: the view says the refusal itself, so it is thrown back to it.
+  const handleDeleteSimpleProject = async (projectId: string) => {
+    await api.deleteProject(projectId);
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    if (simpleProjectId === projectId) setSimpleProjectId(null);
+    if (selectedProjectKey === projectId) {
+      setSelectedProjectKey(null);
+      if (selectedView === "project") showCentreView("assistant");
+    }
+    refreshJournal();
+  };
+
+  /** Shows the folder of a project in the Finder. The refusal of the daemon goes back to the view, which says it. */
+  const handleRevealProject = async (projectId: string) => {
+    await api.revealProject(projectId);
   };
 
   const handleSendSessionMessage = async (
@@ -1303,6 +1343,8 @@ export const App: React.FC = () => {
       onDeleteSession={handleDeleteSession}
       onCloseSession={handleCloseSession}
       onAddProjects={handleAddProjects}
+      onDeleteProject={handleDeleteSimpleProject}
+      onRevealProject={handleRevealProject}
     />
   );
 
@@ -1762,6 +1804,7 @@ export const App: React.FC = () => {
           onChangeMode={handleChangeExperienceMode}
           onOpenSettingsTab={openSettingsOn}
           onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
+          onChangeApprovals={(nextApprovals) => void handleUpdateSettings({ agentApprovals: nextApprovals })}
           onSendAssistant={handleSendAssistantMessage}
           onDecideProposal={handleDecideProposal}
           onResolveApproval={handleResolveApproval}

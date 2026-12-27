@@ -168,7 +168,7 @@ export const THINNY_ADMIN_TOOL_SCHEMAS = [
   {
     name: "thinny_set_settings",
     description:
-      "Change a few settings of ThinnyTT at once: thinnyApprovals, thinnyModel, thinnyMcpServers, " +
+      "Change a few settings of ThinnyTT at once: agentApprovals (full: the agents are asked nothing; ask: a card waits for the owner), thinnyModel, thinnyMcpServers, " +
       "defaultAgent, autoCompactPercent, turnIdleTimeoutMinutes, assistantMemory, projectMemory, " +
       "hooksEnabled, autoRetryFailedTurns, routineWakes, monthlyBudgetUsd, taskCheckInUsd, standingInstruction, writingStyle. " +
       "Anything else is refused. They apply at once, as the console does.",

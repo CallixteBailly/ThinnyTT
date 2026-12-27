@@ -81,6 +81,28 @@ export function zcodeTitleSource(raw: string | null | undefined): SessionTitleSo
   return "placeholder";
 }
 
+/** The modes of ZCode a turn runs in: `build` asks before it changes, `yolo` asks nothing. */
+export const ZCODE_MODE_ASK = "build";
+export const ZCODE_MODE_FULL = "yolo";
+
+/**
+ * The mode of ZCode for a turn of ThinnyTT. Null when the turn names none: the bridge then
+ * keeps its own default, which creates every session in `yolo`.
+ */
+export function bridgeModeOf(approvals: StartTurnOptions["approvals"]): string | null {
+  if (approvals === "ask") return ZCODE_MODE_ASK;
+  if (approvals === "full") return ZCODE_MODE_FULL;
+  return null;
+}
+
+/** The mode a session wore, as the bridge says it in its answer to `session/load`. Null when it says none. */
+export function sessionModeOf(reply: Record<string, unknown>): string | null {
+  const modes = reply.modes;
+  if (modes === null || typeof modes !== "object") return null;
+  const current = (modes as Record<string, unknown>).currentModeId;
+  return typeof current === "string" && current.length > 0 ? current : null;
+}
+
 export interface ZCodeAdapterOptions {
   getNodeBinary?: () => string;
   getZCodeScript?: () => string;
@@ -1170,12 +1192,20 @@ export class ZCodeAdapter implements AgentAdapter {
     let compacting = false;
     // True when a compaction took the bridge over: the turn leaves it open, and the compaction closes it.
     let keepOpen = false;
+    // The mode a resumed session wore, to be given back when the turn ends. Null for a session
+    // the turn created, or one left in its own mode.
+    let modeToGiveBack: string | null = null;
+    // What the bridge says of the mode of the session it loaded.
+    let ownMode: string | null = null;
 
     try {
       const acpEnv: Record<string, string> = { ZCODE_BIN: zcodeScript, ZCODE_NODE: nodePath };
       if (opts.model && opts.model.trim().length > 0) {
         acpEnv.ZCODE_MODEL = opts.model.trim();
       }
+      // A session the turn creates asks before it changes under "ask". Under "full" the bridge
+      // creates it in "yolo", its own default.
+      if (opts.approvals === "ask") acpEnv.ZCODE_ACP_MODE = ZCODE_MODE_ASK;
       client = new AcpClient({
         command: [nodePath, acpBin],
         cwd: opts.cwd,
@@ -1202,8 +1232,9 @@ export class ZCodeAdapter implements AgentAdapter {
       await client.initialize();
       if (opts.nativeSessionId) {
         try {
-          await client.loadSession(opts.nativeSessionId, opts.cwd);
+          const loaded = await client.loadSession(opts.nativeSessionId, opts.cwd);
           sessionId = opts.nativeSessionId;
+          ownMode = sessionModeOf(loaded);
         } catch {
           const created = await client.newSession(opts.cwd);
           sessionId = created.sessionId;
@@ -1214,6 +1245,17 @@ export class ZCodeAdapter implements AgentAdapter {
       }
       if (sessionId) {
         onSessionId(sessionId);
+      }
+      // A session resumed from elsewhere keeps the mode it was given there, except a plan: the
+      // turn runs in the mode of ThinnyTT, and the session gets its own back when the turn ends.
+      // A bridge that refuses the switch changes nothing: the orchestrator then answers each
+      // request of the agent as the mode says.
+      const mode = bridgeModeOf(opts.approvals);
+      if (ownMode !== null && mode !== null && ownMode !== "plan" && ownMode !== mode) {
+        modeToGiveBack = await client.setMode(sessionId!, mode).then(
+          () => ownMode,
+          () => null,
+        );
       }
 
       await client.prompt(sessionId!, opts.prompt);
@@ -1239,6 +1281,11 @@ export class ZCodeAdapter implements AgentAdapter {
       }
       return result;
     } finally {
+      // The mode the session wore before the turn is given back before the bridge closes. A
+      // bridge already closed (a cancellation) keeps it: the next turn switches again.
+      if (client && sessionId && modeToGiveBack !== null) {
+        await client.setMode(sessionId, modeToGiveBack).catch(() => undefined);
+      }
       if (client && !keepOpen) {
         await client.close();
       }

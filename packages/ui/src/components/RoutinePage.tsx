@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  reportDeepLink,
   routineEntryLine,
   routineEntryReason,
   routineFill,
@@ -15,10 +16,14 @@ import {
   type RoutineProposalState,
   type RoutineStateKind,
 } from "@thinnytt/shared";
+import { copyText } from "../api";
 import { AGENT_LABELS, useLang, useT } from "../i18n";
 import type { RoutinePageHost } from "../useRoutinePage";
 import { ReportDocument } from "./chat/ReportDocument";
 import { IconChevron, IconFile } from "./Icons";
+
+/** How long the button of the link says it was copied. */
+const LINK_COPIED_MS = 4000;
 
 /** The colour of the state of a run among those of the console; the state of a task is that of its last run. */
 export function routineStateToken(state: RoutineStateKind): string {
@@ -115,6 +120,21 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
 }) => {
   const t = useT();
   const lang = useLang();
+  // The link of the page, copied for a moment: the button says it until the reader has pasted it.
+  const [linkCopied, setLinkCopied] = useState(false);
+  const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (linkTimer.current) window.clearTimeout(linkTimer.current);
+    },
+    [],
+  );
+  const copyLink = async () => {
+    if (!(await copyText(reportDeepLink(model.schedule.id)))) return;
+    setLinkCopied(true);
+    if (linkTimer.current) window.clearTimeout(linkTimer.current);
+    linkTimer.current = setTimeout(() => setLinkCopied(false), LINK_COPIED_MS);
+  };
   const words = routineWords(lang);
   const schedule = model.schedule;
   const head = routineHead({ model, lang, agentName: AGENT_LABELS[schedule.agentType] });
@@ -247,6 +267,9 @@ export const RoutinePage: React.FC<RoutinePageProps> = ({
               onClick={() => host.showFile("browser")}
             >
               {t("routineOpenInBrowser")}
+            </button>
+            <button type="button" className="mini-btn" title={t("routineCopyLinkTitle")} onClick={() => void copyLink()}>
+              {linkCopied ? t("routineLinkCopied") : t("routineCopyLink")}
             </button>
           </div>
         </div>

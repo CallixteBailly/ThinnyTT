@@ -112,10 +112,21 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
 }
 
 - (void)showWindowWithSessionId:(nullable NSString *)sessionId {
-    NSURL *url = [self.daemonBridge dashboardURLWithSessionId:sessionId];
+    NSMutableDictionary<NSString *, NSString *> *query = [NSMutableDictionary dictionary];
+    if (sessionId.length > 0) {
+        query[@"session"] = sessionId;
+    }
+    [self showWindowAtQuery:query];
+}
+
+// Opens the console, on the page the query names. Without a window one is created and loads the
+// page; with one, the page is loaded again when the query names a page, and kept as it is otherwise.
+- (void)showWindowAtQuery:(nullable NSDictionary<NSString *, NSString *> *)query {
+    NSURL *url = [self.daemonBridge dashboardURLWithQuery:query];
     if (!url) {
         return;
     }
+    BOOL namesAPage = query.count > 0;
 
     if (!self.window) {
         NSRect frame = NSMakeRect(0, 0, 1240, 820);
@@ -199,7 +210,7 @@ static void *kEffectiveAppearanceContext = &kEffectiveAppearanceContext;
         self.webView = wv;
 
         [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
-    } else if (sessionId.length > 0) {
+    } else if (namesAPage) {
         [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
     }
 

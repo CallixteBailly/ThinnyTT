@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, rea
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Dirent, Stats } from "node:fs";
 import { isSecretRealPath } from "../command-policy";
-import { resolveInWorkspace } from "../paths";
+import { realRoots, resolveInWorkspace, underRoot } from "../paths";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "../types";
 
 export const MAX_WRITE_BYTES = 1_048_576;
@@ -241,7 +241,7 @@ function walkFolder(folder: string, prefix: string, depth: number, out: string[]
 // The tools.
 // ---------------------------------------------------------------------------
 
-function readFileTool(credentialFiles: readonly string[]): AgentTool {
+function readFileTool(credentialFiles: readonly string[], readRoots: readonly string[]): AgentTool {
   return {
     name: "read_file",
     description:
@@ -263,6 +263,10 @@ function readFileTool(credentialFiles: readonly string[]): AgentTool {
       const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
+        // A folder ThinnyTT itself briefs the turn from (its base of skills) is read without asking.
+        if (underRoot(resolved.absolute, readRoots)) {
+          return { decision: "run", reason: `Reads ${resolved.display} on its own: a folder of ThinnyTT.` };
+        }
         return {
           decision: "ask",
           reason: `Asks: "${path.value}" reads outside the project folder: ${resolved.absolute}.`,
@@ -283,7 +287,7 @@ function readFileTool(credentialFiles: readonly string[]): AgentTool {
         if (secret !== null) {
           return failPath("read_file", resolved.display, `Refused: ${secret}`);
         }
-        if (!resolved.inside && !approved) {
+        if (!resolved.inside && !approved && !underRoot(resolved.absolute, readRoots)) {
           return failPath("read_file", resolved.display, outsideRefusal(path.value));
         }
         let stat: Stats;
@@ -553,7 +557,7 @@ function editFileTool(credentialFiles: readonly string[]): AgentTool {
   };
 }
 
-function listFilesTool(credentialFiles: readonly string[]): AgentTool {
+function listFilesTool(credentialFiles: readonly string[], readRoots: readonly string[]): AgentTool {
   return {
     name: "list_files",
     description:
@@ -578,6 +582,10 @@ function listFilesTool(credentialFiles: readonly string[]): AgentTool {
       const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
+        // A folder ThinnyTT itself briefs the turn from (its base of skills) is listed without asking.
+        if (underRoot(resolved.absolute, readRoots)) {
+          return { decision: "run", reason: `Lists ${resolved.display} on its own: a folder of ThinnyTT.` };
+        }
         return {
           decision: "ask",
           reason: `Asks: "${given}" lists outside the project folder: ${resolved.absolute}.`,
@@ -600,7 +608,7 @@ function listFilesTool(credentialFiles: readonly string[]): AgentTool {
         if (secret !== null) {
           return failPath("list_files", resolved.display, `Refused: ${secret}`);
         }
-        if (!resolved.inside && !approved) {
+        if (!resolved.inside && !approved && !underRoot(resolved.absolute, readRoots)) {
           return failPath("list_files", resolved.display, outsideRefusal(given));
         }
         let stat: Stats;
@@ -636,7 +644,13 @@ function listFilesTool(credentialFiles: readonly string[]): AgentTool {
  * is the list of the files of credentials the agents keep, answered by their adapters: a path
  * on it is refused as a file of secrets. Without it, only the generic secrets are refused.
  */
-export function createFileTools(options: { credentialFiles?: readonly string[] } = {}): AgentTool[] {
+/**
+ * The four tools of files. `readRoots` names folders outside the project that `read_file` and
+ * `list_files` read without asking: those ThinnyTT itself briefs the turn from. A write in them
+ * asks as any write outside the project does.
+ */
+export function createFileTools(options: { credentialFiles?: readonly string[]; readRoots?: readonly string[] } = {}): AgentTool[] {
   const credentialFiles = options.credentialFiles ?? [];
-  return [readFileTool(credentialFiles), writeFileTool(credentialFiles), editFileTool(credentialFiles), listFilesTool(credentialFiles)];
+  const readRoots = realRoots(options.readRoots ?? []);
+  return [readFileTool(credentialFiles, readRoots), writeFileTool(credentialFiles), editFileTool(credentialFiles), listFilesTool(credentialFiles, readRoots)];
 }

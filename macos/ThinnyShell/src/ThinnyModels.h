@@ -148,6 +148,8 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *ThinnySafeString(id _Nullable value, NSString *fallback);
 FOUNDATION_EXPORT NSInteger ThinnySafeInteger(id _Nullable value, NSInteger fallback);
 FOUNDATION_EXPORT BOOL ThinnySafeBool(id _Nullable value, BOOL fallback);
+/** The first section of the path of a link, decoded: the id a link of the app names (`thinnytt://project/<id>`). Empty when the path carries none. */
+FOUNDATION_EXPORT NSString *ThinnyFirstPathSection(NSURL *url);
 
 #pragma mark - Interface language (FR / EN)
 

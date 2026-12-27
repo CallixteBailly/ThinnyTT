@@ -215,6 +215,15 @@ describe("bash", () => {
       expect(decision.decision).toBe("ask");
       expect(decision.reason).toContain(`Asks to run: ${command}`);
       expect(decision.reason).toContain("file of agent credentials");
+      // The one question the mode "full" keeps: the decision carries the sentence the
+      // loop gives the model under that mode.
+      expect(decision.refusal).toContain("the command names a file of credentials of another tool.");
+    });
+
+    test("a question about an ordinary file carries no refusal: the mode full approves it", () => {
+      const decision = askTool.decide({ command: `echo x > ${join(home, "outside.txt")}` }, makeCtx());
+      expect(decision.decision).toBe("ask");
+      expect(decision.refusal).toBeUndefined();
     });
   });
 

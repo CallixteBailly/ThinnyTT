@@ -54,12 +54,12 @@ export interface ThinnyAdapterOptions {
   /** The route of the chat of the assistant: the provider, the key, the model. Null when none. */
   resolveRoute: () => Promise<AgentModelRoute | null>;
   /**
-   * The settings the turn reads: the approvals, the model of the built-in agent,
-   * whether its actions on the screen of Computer Use ask first (Ruling P3-f),
-   * and whether the calls of ArtCraft that modify do the same. Read again at
+   * The settings the turn reads: the mode of authorization (when the turn carries none), the
+   * model of the built-in agent, whether its actions on the screen of Computer Use ask first
+   * (Ruling P3-f), and whether the calls of ArtCraft that modify do the same. Read again at
    * each decision of a turn, so a toggle applies to the next call.
    */
-  getSettings: () => Pick<ThinnySettings, "thinnyApprovals" | "thinnyModel"> &
+  getSettings: () => Pick<ThinnySettings, "agentApprovals" | "thinnyModel"> &
     Partial<Pick<ThinnySettings, "computerUseRequireApproval" | "artcraftMutatingAllowed">>;
   /** The client of models of a turn. Left out: the client of the daemon, on the route. */
   createClient?: (route: AgentModelRoute) => AgentModelClient;
@@ -71,6 +71,12 @@ export interface ThinnyAdapterOptions {
    * out, the list is empty and no file of a tool is a secret for the tools of this file.
    */
   credentialFiles?: () => string[];
+  /**
+   * The folders outside the project that the tools of files and of search read without asking:
+   * those ThinnyTT itself briefs the turn from (its base of skills). Read again at each turn.
+   * Left out, every folder outside the project asks.
+   */
+  readRoots?: () => string[];
 }
 
 /** A session id is a UUID, as the store of transcripts demands before it touches the disk. */
@@ -192,10 +198,16 @@ export class ThinnyAdapter implements AgentAdapter {
       // The files of credentials are read again at each turn: what the other tools keep may
       // change while the daemon runs.
       const credentialFiles = this.readCredentialFiles();
+      // The folders ThinnyTT itself briefs the turn from are read without asking, whatever the mode.
+      const readRoots = this.options.readRoots?.() ?? [];
+      // The mode of the turn, else of the settings. The loop keeps the words of the built-in
+      // agent: "full" never asks, "ask" does.
+      const mode = opts.approvals ?? settings.agentApprovals;
+      const approvals: "ask" | "never" = mode === "full" ? "never" : "ask";
       const tools = [
-        ...createFileTools({ credentialFiles }),
-        ...createSearchTools({ credentialFiles }),
-        createShellTool({ approvals: () => settings.thinnyApprovals, credentialFiles }),
+        ...createFileTools({ credentialFiles, readRoots }),
+        ...createSearchTools({ credentialFiles, readRoots }),
+        createShellTool({ approvals: () => approvals, credentialFiles }),
         ...createWebTools(),
       ];
       const clients: StdioMcpClient[] = [];
@@ -229,7 +241,7 @@ export class ThinnyAdapter implements AgentAdapter {
           prompt: opts.prompt,
           model,
           autoCompactPercent: opts.autoCompactPercent ?? null,
-          approvals: settings.thinnyApprovals,
+          approvals,
           deniedTools: opts.deniedTools,
           callbacks: opts.callbacks,
           signal: controller.signal,

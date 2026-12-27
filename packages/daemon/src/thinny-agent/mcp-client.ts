@@ -577,9 +577,9 @@ export function mcpToolsOf(server: string, client: StdioMcpClient, options: McpT
       decide: (): AgentToolDecision => {
         const askReason = asks ? asks(tool.name, tool) : null;
         if (askReason !== null) {
-          // The question is mandatory (Ruling P3-g): the mode "never" of the
+          // The question is mandatory (Ruling P3-g): the mode "full" of the
           // session does not carry an action on the screen of the user
-          // through, whatever thinnyApprovals says.
+          // through, whatever agentApprovals says.
           return { decision: "ask", reason: askReason, mandatory: true };
         }
         return {

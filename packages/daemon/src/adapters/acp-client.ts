@@ -243,6 +243,15 @@ export class AcpClient {
     return this.request<Record<string, unknown>>("session/compact", { sessionId }, timeoutMs);
   }
 
+  /**
+   * Switches the mode of authorization a session runs in (an extension of the ZCode bridge, which
+   * the spec spells `session/set_mode`): `plan`, `build`, `edit`, `guarded` or `yolo`. The mode
+   * becomes the mode of the session itself, in the store of the agent.
+   */
+  public setMode(sessionId: string, mode: string): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("session/setMode", { sessionId, mode });
+  }
+
   public async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;

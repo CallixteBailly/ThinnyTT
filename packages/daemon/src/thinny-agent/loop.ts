@@ -370,6 +370,12 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnOutc
 
     let approved = false;
     if (decision.decision === "ask") {
+      if (decision.refusal !== undefined && input.approvals === "never") {
+        // The mode that allows everything keeps one refusal: a file of
+        // credentials of another tool. The question is not turned away, no
+        // card is raised, and the model reads why.
+        return finish(decision.refusal, true);
+      }
       if (input.approvals === "never" && decision.mandatory !== true) {
         // The session never asks: the call runs on its own, as the shell tool
         // does. A mandatory ask (Ruling P3-g, computerUseRequireApproval) is
