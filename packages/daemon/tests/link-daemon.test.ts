@@ -288,4 +288,29 @@ describe("the on and off of a task from a phone", () => {
     });
     expect(stranger.status).toBe(401);
   });
+
+  test("an id that cannot be read is refused by the two doors, and the console refuses a body it cannot read", async () => {
+    const server = await build();
+    const phone = await linkedPhone(server, "Telephone de test");
+    await plannedTask(server);
+    // The id holds an escape that does not close: a refusal of the ask, not a fault of the daemon.
+    const refused = await switched(server, phone, "%2", JSON.stringify({ enabled: false }));
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error?: unknown }).error).toBe("Bad schedule id");
+    const patchId = await fetch(`${loopback(server)}/api/schedules/%2`, {
+      method: "PATCH",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(patchId.status).toBe(400);
+    expect(((await patchId.json()) as { error?: unknown }).error).toBe("Bad schedule id");
+    // A message the daemon cannot read is a refusal of the caller on the console door too.
+    const patchBody = await fetch(`${loopback(server)}/api/schedules/00000000-0000-4000-8000-000000000000`, {
+      method: "PATCH",
+      headers: { ...owner(server), "Content-Type": "application/json" },
+      body: '{"enabled": false, broken',
+    });
+    expect(patchBody.status).toBe(400);
+    expect(((await patchBody.json()) as { error?: unknown }).error).toBe("Invalid body");
+  });
 });

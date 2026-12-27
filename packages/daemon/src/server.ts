@@ -2043,11 +2043,22 @@ async function handleApiRequest(
   }
   const scheduleMatch = pathname.match(/^\/api\/schedules\/([^/]+)(?:\/(run|runs))?$/);
   if (scheduleMatch) {
-    const id = decodeURIComponent(scheduleMatch[1]!);
+    // An escape that does not close is a refusal of the ask, not a fault of the daemon.
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
     const action = scheduleMatch[2];
     if (!action) {
       if (method === "PATCH") {
-        const body = await parseJsonBody(req);
+        let body: Record<string, unknown>;
+        try {
+          body = await parseJsonBody(req);
+        } catch {
+          return jsonResponse(req, { error: "Invalid body" }, 400);
+        }
         try {
           const updated = orchestrator.schedules.update(id, body);
           if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
@@ -2085,7 +2096,12 @@ async function handleApiRequest(
     if (typeof body.enabled !== "boolean") {
       return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
     }
-    const id = decodeURIComponent(scheduleEnabledMatch[1]!);
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleEnabledMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
     try {
       const updated = orchestrator.schedules.update(id, { enabled: body.enabled });
       if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
