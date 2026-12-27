@@ -4429,15 +4429,41 @@ details[open] > summary .disclosure-chevron {
   flex: none;
 }
 
-/* The link of a project just copied, under its name: the mono type on its own line, wrapped, so a
-   narrow column never cuts it. Not a chip: the whole link is read and picked as one. */
-.nod-item-main .nod-project-link {
-  display: block;
-  font-family: var(--font-mono);
+/* What one click opens for a project, under its path: a server that listens from its folder, an
+   address kept on it, the report of one of its tasks. Each is a button drawn as a link, underlined
+   at rest, so it is read as a door without waiting for the pointer. */
+.nod-item-dests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  min-width: 0;
   font-size: var(--fs-small);
-  color: var(--console-text-muted);
+}
+
+.nod-dest {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--console-text);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--console-line-strong);
+  text-underline-offset: 2px;
   overflow-wrap: anywhere;
-  user-select: all;
+  cursor: pointer;
+}
+
+.nod-dest:hover { text-decoration-color: var(--console-text); }
+
+.nod-dest:active { opacity: 0.8; }
+
+.nod-dest-kind {
+  margin-right: var(--sp-1);
+  color: var(--console-text-muted);
 }
 
 .nod-chip {

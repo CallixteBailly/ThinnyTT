@@ -23,6 +23,8 @@ import com.thinnytt.pocket.core.Pairing
 import com.thinnytt.pocket.core.PairingError
 import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.PairingResult
+import com.thinnytt.pocket.core.model.DaemonAccess
+import com.thinnytt.pocket.core.model.SessionsModel
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,16 +64,6 @@ sealed interface Page {
   data object NewOrderPage : Page
   data class TaskPage(val id: String) : Page
   data object SettingsPage : Page
-}
-
-/** What a model needs from the application. */
-interface DaemonAccess {
-
-  /** The client of the daemon at work, or null when this device is not paired. */
-  fun client(): DaemonClient?
-
-  /** The daemon refused the token of the device: the application forgets it and returns to the pairing. */
-  suspend fun revoked()
 }
 
 /** Why the widget has nothing to draw: the device was revoked, or the daemon is away. */

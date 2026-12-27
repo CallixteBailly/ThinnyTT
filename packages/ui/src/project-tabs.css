@@ -1040,3 +1040,67 @@ details[open] > summary .ptab-chevron,
   white-space: pre-wrap;
   font-size: var(--fs-small);
 }
+
+/* ============ The addresses of a project: a strip like the one of its servers, under it ============ */
+
+.pav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius);
+  background: var(--console-strip);
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+}
+
+/* Eight pixels between the two strips, read as two lines of one thing */
+.psv + .pav { margin-top: var(--sp-2); }
+
+.pav-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--console-text);
+}
+
+.pav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.pav-note { white-space: normal; }
+
+.pav-refusal { color: var(--signal-red-text); }
+
+.pav-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+/* The form that keeps an address takes the whole line under the ones already kept */
+.pav-form {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pav-name { flex: 0 1 180px; width: auto; }
+
+.pav-url { flex: 1 1 240px; width: auto; max-width: 420px; }
+
+/* The two ways out of the form wrap together: neither stands alone on a line */
+.pav-form-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-2);
+}

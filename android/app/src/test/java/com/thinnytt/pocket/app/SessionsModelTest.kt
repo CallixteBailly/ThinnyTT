@@ -14,6 +14,9 @@ import com.thinnytt.pocket.core.NewOrder
 import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
+import com.thinnytt.pocket.core.model.DaemonAccess
+import com.thinnytt.pocket.core.model.LiveText
+import com.thinnytt.pocket.core.model.SessionsModel
 import java.net.URL
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
@@ -545,8 +548,9 @@ class SessionsModelTest : PhoneTest() {
     model.open("s-1")
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
-    // The action runs beside the test, the way the screens run it: on a real dispatcher.
-    val action = launch(Dispatchers.IO) { model.archive("s-1") }
+    // The action runs beside the test, on a one-lane dispatcher on the pool of IO, the
+    // shape the screens get from the device.
+    val action = launch(Dispatchers.IO.limitedParallelism(1)) { model.archive("s-1") }
     awaitCalls("POST", "/api/sessions/s-1/archive", 1)
     runCurrent()
     // Everything is forgotten while the archive is still held behind the gate.

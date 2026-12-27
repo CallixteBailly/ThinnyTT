@@ -76,6 +76,7 @@ import { SimpleProjects } from "./components/SimpleProjects";
 import { createThrottle } from "./journalRefresh";
 import { useProjectJournal } from "./useProjectJournal";
 import { useProjectServers } from "./useProjectServers";
+import { useProjectListenings } from "./useProjectListenings";
 import { scheduleOfSession, useRoutinePage } from "./useRoutinePage";
 import { NewSessionPanel } from "./components/NewSessionPanel";
 import { effectiveDefaultAgent } from "./agentDefaults";
@@ -203,6 +204,8 @@ export const App: React.FC = () => {
   );
   // What listens from the folder of the project the Simple has open, read again while it stays open.
   const simpleServers = useProjectServers(simpleSection === "projects" ? (simpleProjectId ?? "") : "");
+  // What listens from the folder of every project, read again while the list of the projects is shown.
+  const simpleListenings = useProjectListenings(simpleSection === "projects" && simpleProjectId === null);
   const [settings, setSettings] = useState<ThinnySettings>(DEFAULT_SETTINGS);
   // The console is painted with the theme of its settings; nothing moves before they arrive.
   useConsoleTheme(settings);
@@ -1325,6 +1328,9 @@ export const App: React.FC = () => {
       journal={simpleJournal.journal}
       error={simpleJournal.error}
       servers={simpleServers}
+      listenings={simpleListenings}
+      schedules={schedules}
+      onOpenSchedulePage={handleOpenSchedulePage}
       onOpenProject={setSimpleProjectId}
       onBack={() => setSimpleProjectId(null)}
       onSelectSession={(sessionId) => {

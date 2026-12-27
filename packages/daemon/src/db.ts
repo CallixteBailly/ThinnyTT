@@ -38,12 +38,14 @@ import {
   normalizeMemoryStage,
   normalizeRuleCategory,
   normalizeStageModels,
+  normalizeProjectLinks,
   nextPosition,
   PROJECT_INSTRUCTIONS_MAX,
   PROJECT_KNOWLEDGE_MAX,
   type KnowledgePart,
   type ProjectAction,
   type ProjectRecord,
+  type ProjectLink,
   type ProjectSkillScope,
   type ResolvedLanguage,
   type RoutinePending,
@@ -129,6 +131,8 @@ interface ProjectRow {
   stage_models_json: string;
   business_logic?: string | null;
   data_schema?: string | null;
+  /** A JSON list of the addresses of the project. Null, or absent from a base opened before them, when none was kept. */
+  links_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -443,6 +447,7 @@ function laterIso(first: string | null, second: string): string {
 
 function mapProjectRow(row: ProjectRow, lastSessionActivity: string | null): ProjectRecord {
   const stageModels = normalizeStageModels(row.stage_models_json);
+  const links = normalizeProjectLinks(row.links_json);
   return {
     id: row.id,
     name: row.name,
@@ -456,6 +461,8 @@ function mapProjectRow(row: ProjectRow, lastSessionActivity: string | null): Pro
     // A text of knowledge stands on the record once written: a project without one reads as it read before.
     ...(row.business_logic ? { businessLogic: row.business_logic } : {}),
     ...(row.data_schema ? { dataSchema: row.data_schema } : {}),
+    // The addresses stand on the record once one is kept: a project without one reads as it read before them.
+    ...(links.length > 0 ? { links } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     // What happened last in the project: its last session that moved, else the last change of its record.
@@ -1775,6 +1782,11 @@ export class ThinnyDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.query("ALTER TABLE projects ADD COLUMN links_json TEXT").run();
+    } catch {
+      // Column already exists
+    }
     this.db
       .query("CREATE INDEX IF NOT EXISTS idx_assistant_facts_project ON assistant_facts (project_id, updated_at DESC)")
       .run();
@@ -2041,6 +2053,15 @@ export class ThinnyDatabase {
     this.db
       .query("UPDATE projects SET stage_models_json = ?, updated_at = ? WHERE id = ?")
       .run(JSON.stringify(models), new Date().toISOString(), id);
+    return this.getProject(id);
+  }
+
+  /** Writes the addresses the project is reached at. One without an id is given one before the write; none left, the column is emptied. */
+  public setProjectLinks(id: string, links: readonly ProjectLink[]): ProjectRecord | null {
+    const kept = links.map((link) => ({ ...link, id: link.id || crypto.randomUUID() }));
+    this.db
+      .query("UPDATE projects SET links_json = ?, updated_at = ? WHERE id = ?")
+      .run(kept.length > 0 ? JSON.stringify(kept) : null, new Date().toISOString(), id);
     return this.getProject(id);
   }
 

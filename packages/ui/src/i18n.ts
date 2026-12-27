@@ -1025,7 +1025,7 @@ const dict = {
     scheduleWorkspace: "Espace de travail ThinnyTT",
     scheduleFolderMissing: "Dossier absent",
     scheduleAgentNoComputerUse:
-      "Seul Claude peut recevoir Computer Use. Avec {agent}, la t\u00e2che ne peut pas agir sur l'\u00e9cran ni dans votre Chrome.",
+      "{agent} ne peut pas recevoir Computer Use. Avec cet agent, la t\u00e2che ne peut pas agir sur l'\u00e9cran ni dans votre Chrome.",
     skillsSection: "Comp\u00e9tences",
     skillsInInventoryNote:
       "Les compétences installées dans tes outils, celles de tes projets et de leurs dossiers sont dans l'inventaire.",
@@ -1188,9 +1188,6 @@ const dict = {
     routineAskPage: "Demander la page",
     routineShowInFinder: "Afficher dans le Finder",
     routineOpenInBrowser: "Ouvrir dans le navigateur",
-    routineCopyLink: "Copier le lien",
-    routineCopyLinkTitle: "Le lien ouvre cette page dans ThinnyTT, même si l'app n'est pas lancée.",
-    routineLinkCopied: "Lien copié",
     routineBackToCurrent: "Revenir à la page actuelle",
     routineOpenSession: "Ouvrir la session",
     routineReadFailed: "La page de la tâche n'a pas pu être lue.",
@@ -2467,7 +2464,7 @@ const dict = {
     scheduleWorkspace: "ThinnyTT workspace",
     scheduleFolderMissing: "Folder missing",
     scheduleAgentNoComputerUse:
-      "Only Claude can receive Computer Use. With {agent}, the task cannot act on the screen or in your Chrome.",
+      "{agent} cannot receive Computer Use. With this agent, the task cannot act on the screen or in your Chrome.",
     skillsSection: "Skills",
     skillsInInventoryNote:
       "The skills installed in your tools, those of your projects and of their folders are in the inventory.",
@@ -2630,9 +2627,6 @@ const dict = {
     routineAskPage: "Ask for the page",
     routineShowInFinder: "Show in Finder",
     routineOpenInBrowser: "Open in the browser",
-    routineCopyLink: "Copy link",
-    routineCopyLinkTitle: "The link opens this page in ThinnyTT, even when the app is not launched.",
-    routineLinkCopied: "Link copied",
     routineBackToCurrent: "Back to the current page",
     routineOpenSession: "Open the session",
     routineReadFailed: "The page of the task could not be read.",
