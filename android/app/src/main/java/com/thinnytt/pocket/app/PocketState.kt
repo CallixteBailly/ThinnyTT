@@ -141,6 +141,25 @@ class PocketState internal constructor(
    */
   val sessions: SessionsModel = SessionsModel(this, deps.notifier, this::messageOf, scope)
 
+  /**
+   * The scheduled tasks of the Mac and their runs: the events of the link keep them fresh,
+   * the reads of [refresh] carry their lists, and a refusal or an unpairing forgets
+   * everything it holds.
+   */
+  val tasks: TasksModel = TasksModel(this, deps.notifier, this::messageOf)
+
+  /**
+   * The thread of the assistant, its reply as it streams, and the voice of the device
+   * reading the replies of an order spoken.
+   */
+  val assistant: AssistantModel = AssistantModel(
+    this,
+    deps.speaker,
+    { prefs.voiceReplies },
+    this::voiceWords,
+    this::messageOf,
+  )
+
   /** The pages open over the tabs; the last is the page on display. */
   val stack: SnapshotStateList<Page> = mutableStateListOf()
 
@@ -329,6 +348,8 @@ class PocketState internal constructor(
       glanceError = null
       pairingError = null
       sessions.clear()
+      tasks.clear()
+      assistant.clear()
       stack.clear()
       screen = Screen.Pairing
       requestWidgetUpdate()
@@ -350,6 +371,8 @@ class PocketState internal constructor(
     deviceName = null
     glance = null
     sessions.clear()
+    tasks.clear()
+    assistant.clear()
     stack.clear()
     screen = Screen.Pairing
     glanceError = appContext.getString(R.string.glance_error_refused)
@@ -383,9 +406,11 @@ class PocketState internal constructor(
             glanceError = null
             glance = read
             changed = true
-            // The list of the sessions follows the glance: a refusal or a failure of it is
-            // handled by the model itself, on its own line of words.
+            // The lists of the sessions and of the tasks follow the glance: a refusal or a
+            // failure of them is handled by the models themselves, each on its own line of
+            // words.
             sessions.refresh()
+            tasks.refresh()
           }
         }
       } catch (error: DaemonError.Refused) {
@@ -464,17 +489,20 @@ class PocketState internal constructor(
       }
     }
     opened.onEvent = { event ->
-      // Every event keeps the sessions fresh, and any of them may change what the glance
-      // shows: the model and the words of the consumer hop on the scope of the state,
-      // never on the thread of the socket. The link at work is captured when the frame
-      // arrives: an event of a link that is no longer the one at work when its coroutine
-      // runs (an unpairing, a refused token, a new pairing) writes nothing.
+      // Every event keeps the sessions, the tasks and the thread of the assistant fresh,
+      // and any of them may change what the glance shows: the models and the words of the
+      // consumer hop on the scope of the state, never on the thread of the socket. The
+      // link at work is captured when the frame arrives: an event of a link that is no
+      // longer the one at work when its coroutine runs (an unpairing, a refused token, a
+      // new pairing) writes nothing.
       val mine = link
       scope.launch {
         if (link != mine) {
           return@launch
         }
         sessions.apply(event)
+        tasks.apply(event)
+        assistant.apply(event)
         glanceChanged()
       }
     }
@@ -554,6 +582,24 @@ class PocketState internal constructor(
     scope.launch { sessions.action() }
   }
 
+  /**
+   * One action of the tasks, run on the scope of the state: the screens stay out of
+   * coroutines. A refusal or a failure of the daemon lands in the words of the model
+   * ([TasksModel.error]), which the screens show where they stand.
+   */
+  fun onTasks(action: suspend TasksModel.() -> Unit) {
+    scope.launch { tasks.action() }
+  }
+
+  /**
+   * One action of the assistant, run on the scope of the state: the same road as the
+   * sessions and the tasks. A refusal or a failure of the daemon lands in the words of the
+   * model ([AssistantModel.error]), which the screen shows where it stands.
+   */
+  fun onAssistant(action: suspend AssistantModel.() -> Unit) {
+    scope.launch { assistant.action() }
+  }
+
   /** The words of an error of the daemon, through DaemonWords. */
   fun messageOf(error: DaemonError): String {
     return when (error) {
@@ -561,6 +607,11 @@ class PocketState internal constructor(
       is DaemonError.Failed -> appContext.getString(R.string.error_rejected, error.status, error.reason)
       else -> appContext.getString(wordOf(error))
     }
+  }
+
+  /** The words of a device that has no voice to read the replies. */
+  private fun voiceWords(): String {
+    return appContext.getString(R.string.voice_no_speaker)
   }
 
   /** The words of an error of the pairing. */

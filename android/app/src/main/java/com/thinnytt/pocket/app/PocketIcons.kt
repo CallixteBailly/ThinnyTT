@@ -117,6 +117,16 @@ internal object PocketIcons {
     close()
   }
 
+  /** The face of a clock with its hands, beside the timing of a task. */
+  val Clock: ImageVector = icon("Clock") {
+    moveTo(4f, 12f)
+    arcTo(8f, 8f, 0f, true, true, 20f, 12f)
+    arcTo(8f, 8f, 0f, true, true, 4f, 12f)
+    moveTo(12f, 7f)
+    lineTo(12f, 12f)
+    lineTo(15.5f, 14f)
+  }
+
   /** The box with its lid of a session to close. */
   val Archive: ImageVector = icon("Archive") {
     moveTo(4f, 7f)
@@ -149,6 +159,37 @@ internal object PocketIcons {
     moveTo(6f, 9f)
     lineTo(12f, 15f)
     lineTo(18f, 9f)
+  }
+
+  /** The microphone of an order spoken: its capsule, its cradle and its base. */
+  val Mic: ImageVector = icon("Mic") {
+    moveTo(9.5f, 4f)
+    lineTo(14.5f, 4f)
+    lineTo(14.5f, 12f)
+    lineTo(9.5f, 12f)
+    close()
+    moveTo(6f, 11f)
+    lineTo(6f, 13f)
+    lineTo(18f, 13f)
+    lineTo(18f, 11f)
+    moveTo(12f, 13f)
+    lineTo(12f, 20f)
+    moveTo(9f, 20f)
+    lineTo(15f, 20f)
+  }
+
+  /** The loudspeaker of a reply read aloud: its cone and one wave. */
+  val Speaker: ImageVector = icon("Speaker") {
+    moveTo(5f, 9.5f)
+    lineTo(9f, 9.5f)
+    lineTo(13.5f, 5f)
+    lineTo(13.5f, 19f)
+    lineTo(9f, 14.5f)
+    lineTo(5f, 14.5f)
+    close()
+    moveTo(16.5f, 9.5f)
+    lineTo(18.5f, 12f)
+    lineTo(16.5f, 14.5f)
   }
 
   /** The cross of a line that folds back. */

@@ -41,12 +41,15 @@ class PocketStateTest : PhoneTest() {
   }
 
   /**
-   * The list of the sessions the state asks for beside every successful read of the glance
-   * (see [SessionsModel.refresh]). Without it the scripted transport throws, the catch-all
-   * of the read takes it, and the words of a store error land in [PocketState.glanceError].
+   * The lists the state asks for beside every successful read of the glance: the sessions
+   * (see [SessionsModel.refresh]) and the tasks with their projects (see [TasksModel.refresh]
+   * and [PocketState.refresh]). Without them the scripted transport throws, the catch-all of
+   * the read takes it, and the words of a store error land in [PocketState.glanceError].
    */
   private fun sessionsReply() {
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
   }
 
   private fun pairReply(name: String) {

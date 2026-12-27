@@ -520,8 +520,11 @@ class SessionsModelTest : PhoneTest() {
   @Test
   fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
-    // The answers of the actions: any POST reads as this one, the scripted transport
-    // behind takes it when no planned reply matches.
+    // ByCallTransport records every call in the scripted transport behind it, which throws
+    // on a call nobody planned: the route of the archive is planned for that record alone,
+    // the answer comes from the by-call list, and the default answer of the wave takes any
+    // call nothing planned.
+    transport.reply("POST", "/api/sessions/s-1/archive", 200, "{}")
     transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
     // The archive holds behind the gate: its answer comes back late, after the model was
     // cleared, and must not write a row back into the emptied list.

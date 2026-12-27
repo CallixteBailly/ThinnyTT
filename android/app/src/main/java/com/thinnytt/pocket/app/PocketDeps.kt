@@ -21,6 +21,10 @@ class PocketDeps(
   val linkFactory: LinkFactory,
   val dispatcher: CoroutineDispatcher,
   val notifier: Notifier,
+  /** The voice that reads the replies aloud. Its [Speaker.available] is false on a device without one. */
+  val speaker: Speaker,
+  /** The voice that hears an order. Its [Listener.available] is false on a device without one. */
+  val listener: Listener,
 ) {
   companion object {
 
@@ -42,6 +46,8 @@ class PocketDeps(
         linkFactory = OkHttpLinkFactory(),
         dispatcher = Dispatchers.IO.limitedParallelism(1),
         notifier = Notifier.NONE,
+        speaker = AndroidSpeaker(appContext),
+        listener = AndroidListener(appContext),
       )
     }
   }

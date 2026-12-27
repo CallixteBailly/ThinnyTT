@@ -76,8 +76,10 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketDeps {
-    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier)
+    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier, speaker, listener)
   }
 
   /** The store holds a base and a throwaway token; the state is built on the deps and installed. */
@@ -86,13 +88,15 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketState {
     runBlocking {
       store.write(TOKEN, BASE)
       store.writeActiveBase(BASE)
       store.writeName(BASE, DEVICE_NAME)
     }
-    return buildState(dispatcher, notifier, linkFactory, transport)
+    return buildState(dispatcher, notifier, linkFactory, transport, speaker, listener)
   }
 
   /** An empty store: the state opens on its pairing. */
@@ -101,8 +105,10 @@ abstract class PhoneTest {
     notifier: Notifier = Notifier.NONE,
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
+    speaker: Speaker = NoneSpeaker(),
+    listener: Listener = NoneListener(),
   ): PocketState {
-    return buildState(dispatcher, notifier, linkFactory, transport)
+    return buildState(dispatcher, notifier, linkFactory, transport, speaker, listener)
   }
 
   private fun buildState(
@@ -110,8 +116,10 @@ abstract class PhoneTest {
     notifier: Notifier,
     linkFactory: LinkFactory,
     transport: HttpTransport,
+    speaker: Speaker,
+    listener: Listener,
   ): PocketState {
-    val state = PocketState(context, deps(dispatcher, notifier, linkFactory, transport))
+    val state = PocketState(context, deps(dispatcher, notifier, linkFactory, transport, speaker, listener))
     PocketState.install(state)
     built = state
     return state
@@ -222,4 +230,23 @@ class HeldTransport(
     }
     return script.execute(method, url, headers, body)
   }
+}
+
+/** The voice of the tests that names none: no engine at all, it reads nothing and answers
+ * its completion at once. Held in this file and not taken from the companions of the two
+ * interfaces: the compiler of the tests fails to resolve those companions from the module
+ * of the tests (a quirk of the shape of the two interfaces, see the report of this wave). */
+private class NoneSpeaker : Speaker {
+  override val available: Boolean = false
+  override fun speak(text: String, onDone: (() -> Unit)?) {
+    onDone?.invoke()
+  }
+  override fun stop() {}
+}
+
+/** The recognizer of the tests that names none: never available, it hears nothing. */
+private class NoneListener : Listener {
+  override val available: Boolean = false
+  override fun listen(onResult: (String) -> Unit, onError: (Int) -> Unit) {}
+  override fun stop() {}
 }
