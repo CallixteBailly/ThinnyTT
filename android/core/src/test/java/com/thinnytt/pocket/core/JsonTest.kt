@@ -90,6 +90,8 @@ class JsonTest {
     assertEquals("""{"enabled":true}""", Json.write(mapOf("enabled" to true)))
     assertEquals("""{"decision":"allow","note":"depuis le telephone"}""", Json.write(mapOf("decision" to "allow", "note" to "depuis le telephone")))
     assertEquals("""[1,2.5,null,"x"]""", Json.write(listOf(1L, 2.5, null, "x")))
+    // A Float, a Short or a Byte is a number on the wire, as an Int or a Long is.
+    assertEquals("""[1.5,9,7]""", Json.write(listOf(1.5f, 9.toShort(), 7.toByte())))
     assertEquals("""{"projectId":null}""", Json.write(mapOf("projectId" to null)))
     // The e-acute is written as itself: the writer keeps UTF-8 as it is. In a raw string
     // \u00e9 stays as its six characters, which would say the writer escaped the letter.

@@ -1,5 +1,7 @@
 package com.thinnytt.pocket.core
 
+import java.net.URLEncoder
+
 /**
  * The ways a call to the daemon can fail, told apart for the screens to show the right words.
  * The first seven are those of [GlanceError], read through the same transport; the last two say
@@ -30,7 +32,7 @@ sealed class DaemonError(message: String) : Exception(message) {
   /** The daemon refused the call itself (400, 404, 409...), with its words cut to a line. */
   data class Rejected(val status: Int, val reason: String) : DaemonError("the daemon answered $status")
 
-  /** The daemon could not answer the call: a 5xx. */
+  /** The daemon could not answer the call: a 5xx, or a status outside the answers (1xx, 3xx). */
   data class Failed(val status: Int, val reason: String) : DaemonError("the daemon failed with $status")
 
   companion object {
@@ -52,9 +54,11 @@ sealed class DaemonError(message: String) : Exception(message) {
 /** The answer of one call: its status, its body read as JSON (null when it is not JSON) and its text. */
 class DaemonAnswer(val status: Int, val body: Any?, val text: String) {
   /** The body when it is an object, null otherwise. */
+  @Suppress("UNCHECKED_CAST")
   val values: Map<String, Any?>? get() = body as? Map<String, Any?>
 
   /** The object kept under a key of the body (`{ session: ... }`), or null. */
+  @Suppress("UNCHECKED_CAST")
   fun wrapped(key: String): Map<String, Any?>? = values?.get(key) as? Map<String, Any?>
 
   /** The list of objects kept under a key of the body (`{ sessions: [...] }`), or empty. */
@@ -99,7 +103,9 @@ class DaemonClient(
     if (token.isNullOrEmpty()) {
       throw DaemonError.Refused
     }
-    val url = DaemonEndpoint.url(base, path) ?: throw DaemonError.Unreadable
+    // A base the rule of the address allows but that builds no URL is a defect of the
+    // address, not of an answer: it reads as BadAddress.
+    val url = DaemonEndpoint.url(base, path) ?: throw DaemonError.BadAddress
     val headers = LinkedHashMap<String, String>()
     // The token goes in the Authorization header and nowhere else: never a query
     // parameter, never a log line, never the message of an exception.
@@ -138,6 +144,79 @@ class DaemonClient(
     return words.trim().take(REASON_MAX)
   }
 
+  /**
+   * One identifier as a path segment: percent-encoded, so a slash, a space or a "?" inside it
+   * cannot change the shape of the route.
+   */
+  private fun segment(value: String): String =
+    URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
   /** The glance of the daemon. */
   suspend fun glance(): Glance = Glance.decode(ok("GET", "/api/glance").text) ?: throw DaemonError.Unreadable
+
+  /** The main sessions of the Mac. `activeOnly` keeps those that run or wait. The subagents are left out. */
+  suspend fun sessions(activeOnly: Boolean = false): List<SessionSummary> =
+    ok("GET", if (activeOnly) "/api/sessions?activeOnly=true" else "/api/sessions").list("sessions").map { SessionSummary.decode(it) }.filter { !it.isSubagent }
+
+  /** One session whole, with its transcript. A body without a session reads as unreadable. */
+  suspend fun session(id: String): SessionDetail =
+    SessionDetail.decode(ok("GET", "/api/sessions/${segment(id)}").values ?: throw DaemonError.Unreadable) ?: throw DaemonError.Unreadable
+
+  private suspend fun sessionOf(answer: DaemonAnswer): SessionSummary =
+    SessionSummary.decode(answer.wrapped("session") ?: throw DaemonError.Unreadable)
+
+  /** Starts a session with a first order. */
+  suspend fun createSession(order: NewOrder): SessionSummary = sessionOf(ok("POST", "/api/sessions", order.body))
+
+  /** Sends an answer to a session. The daemon refuses it (409) while a turn runs: the screen says why. */
+  suspend fun sendMessage(sessionId: String, prompt: String): SessionSummary =
+    sessionOf(ok("POST", "/api/sessions/${segment(sessionId)}/messages", mapOf("prompt" to prompt)))
+
+  /** Runs the last order of a session again. */
+  suspend fun retry(sessionId: String): SessionSummary = sessionOf(ok("POST", "/api/sessions/${segment(sessionId)}/retry"))
+
+  /** Stops the turn that runs. */
+  suspend fun cancel(sessionId: String): SessionSummary = sessionOf(ok("POST", "/api/sessions/${segment(sessionId)}/cancel"))
+
+  /** Opens again a session the owner closed. */
+  suspend fun reopen(sessionId: String): SessionSummary = sessionOf(ok("POST", "/api/sessions/${segment(sessionId)}/reopen"))
+
+  suspend fun archive(sessionId: String): SessionSummary = sessionOf(ok("POST", "/api/sessions/${segment(sessionId)}/archive"))
+
+  /** Deletes a session. The daemon refuses it (409) while it runs. */
+  suspend fun deleteSession(sessionId: String) {
+    ok("DELETE", "/api/sessions/${segment(sessionId)}")
+  }
+
+  /** Answers an approval. The daemon refuses an unknown one (404) and the screen says it. */
+  suspend fun resolveApproval(approvalId: String, decision: ApprovalDecision, note: String? = null): Approval =
+    Approval.decode(
+      ok(
+        "POST",
+        "/api/approvals/${segment(approvalId)}/resolve",
+        mapOf("decision" to decision.word) + (note?.takeIf { it.isNotBlank() }?.let { mapOf("note" to it.trim()) } ?: emptyMap()),
+      ).wrapped("approval") ?: throw DaemonError.Unreadable,
+    )
+
+  suspend fun schedules(): List<Schedule> = ok("GET", "/api/schedules").list("schedules").map { Schedule.decode(it) }
+
+  suspend fun setScheduleEnabled(scheduleId: String, enabled: Boolean): Schedule =
+    Schedule.decode(ok("PATCH", "/api/schedules/${segment(scheduleId)}", mapOf("enabled" to enabled)).wrapped("schedule") ?: throw DaemonError.Unreadable)
+
+  /** Runs a task now, without moving its next run. */
+  suspend fun runSchedule(scheduleId: String): ScheduleRun =
+    ScheduleRun.decode(ok("POST", "/api/schedules/${segment(scheduleId)}/run").wrapped("run") ?: throw DaemonError.Unreadable)
+
+  suspend fun scheduleRuns(scheduleId: String): List<ScheduleRun> =
+    ok("GET", "/api/schedules/${segment(scheduleId)}/runs").list("runs").map { ScheduleRun.decode(it) }
+
+  suspend fun projects(): List<Project> = ok("GET", "/api/projects").list("projects").map { Project.decode(it) }
+
+  /**
+   * Talks to the assistant. An order sent from the phone says `source: "text"` whatever its way
+   * here: the Mac never reads it aloud, the phone reads the reply with its own voice.
+   */
+  suspend fun sendAssistantMessage(text: String): AssistantReply =
+    AssistantReply.decode(ok("POST", "/api/assistant/message", mapOf("text" to text, "source" to "text")).values ?: throw DaemonError.Unreadable)
+      ?: throw DaemonError.Unreadable
 }

@@ -40,6 +40,8 @@ object Json {
       is Boolean -> out.append(value)
       is Int, is Long -> out.append(value.toString())
       is Double -> out.append(if (value.isFinite()) value.toString() else "null")
+      // The other numbers of the JVM are numbers on the wire too, not words.
+      is Float, is Short, is Byte -> out.append(value.toString())
       is String -> writeString(out, value)
       is Map<*, *> -> {
         out.append('{')
