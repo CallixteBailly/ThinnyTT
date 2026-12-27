@@ -1,4 +1,4 @@
-package com.thinnytt.pocket.app
+package com.thinnytt.pocket.core.model
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -23,9 +23,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The text and the reasoning a session at work streams, until done or reset. */
-data class LiveText(val text: String = "", val thinking: String = "")
-
 /**
  * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole with
  * their stream. The events of the link keep everything fresh without a read; the screens
@@ -35,7 +32,7 @@ data class LiveText(val text: String = "", val thinking: String = "")
  */
 class SessionsModel(
   private val access: DaemonAccess,
-  private val notifier: Notifier,
+  private val listener: SessionListener,
   /** The words of an error of the daemon, as the state writes them. */
   private val words: (DaemonError) -> String,
   /** The scope of the state: the lane every event, read and action of this model runs on. */
@@ -81,14 +78,6 @@ class SessionsModel(
 
   /** The read that wrote each transcript last, by identifier (see [reads]). */
   private val detailWrites = HashMap<String, Long>()
-
-  /**
-   * The reads the events ask for on their own (a turn that ends reads its transcript again,
-   * a tool result too) run on [scope], the lane of the state: one at a time, off the caller
-   * of [apply], like the reads of the transport itself, and cancelled when the state dies.
-   * Each one is quiet: it says nothing in [error], which the user may be reading while it
-   * runs.
-   */
 
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
@@ -145,7 +134,7 @@ class SessionsModel(
         val approval = event.approval
         if (approval.isPending && approvals.none { it.id == approval.id }) {
           approvals = (approvals + approval).oldestFirst()
-          notifier.approvalWaiting(approval, session(approval.sessionId)?.title ?: "")
+          listener.approvalWaiting(approval, session(approval.sessionId)?.title ?: "")
         }
       }
       is DaemonEvent.ApprovalResolved -> {
@@ -328,7 +317,7 @@ class SessionsModel(
    * One session upserted from an event or from an answer: a main open session takes or
    * replaces its row, a closed one or a subagent leaves the list, and a detail that was
    * read keeps its messages under the new summary. A turn that ends on its own tells the
-   * notifier once; a row the owner closed or archived is an action of the owner, not an
+   * listener once; a row the owner closed or archived is an action of the owner, not an
    * end of turn, and is not told.
    */
   private fun upsert(session: SessionSummary) {
@@ -343,7 +332,7 @@ class SessionsModel(
       details[session.id] = detail.copy(session = session)
     }
     if (!leaves && previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
-      notifier.turnEnded(session)
+      listener.turnEnded(session)
     }
   }
 

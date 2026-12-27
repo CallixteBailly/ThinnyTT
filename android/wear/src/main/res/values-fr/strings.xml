@@ -9,16 +9,24 @@
   <string name="pairing_connect">Appairer</string>
   <string name="pairing_working">Appairage</string>
 
-  <string name="glance_title">Coup d\'œil</string>
-  <string name="glance_refresh">Relire</string>
-  <string name="glance_reading">Lecture</string>
-  <string name="glance_running_header">Sessions en cours</string>
-  <string name="glance_last_header">Dernier résultat</string>
-  <string name="glance_next_header">Prochaine tâche</string>
-  <string name="glance_no_last">Aucun résultat</string>
-  <string name="glance_no_next">Rien de prévu</string>
+  <string name="wear_approval_item">%1$s dans %2$s</string>
+  <string name="wear_no_sessions">Aucune session</string>
+  <string name="wear_tool_item">Outil : %1$s</string>
+  <string name="wear_messages_none">Aucun message</string>
+  <string name="wear_stop">Arrêter</string>
+  <string name="wear_approval_allow">Autoriser</string>
+  <string name="wear_approval_deny">Refuser</string>
+  <string name="wear_link_live">Lien en direct</string>
+  <string name="wear_link_down">Lien fermé</string>
+  <string name="tile_approvals">%1$d en attente, touchez pour répondre</string>
+  <string name="state_running">En cours</string>
+  <string name="state_waiting">En attente de vous</string>
+  <string name="state_completed">Terminé</string>
+  <string name="state_error">Échec</string>
+  <string name="state_idle">Au repos</string>
 
   <string name="error_no_network">Aucun réseau sur cette montre</string>
+  <string name="error_rejected">Le démon a répondu %1$d : %2$s</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cette montre ne reconnaît pas le certificat du démon.</string>
   <string name="pairing_error_unexpected">L\'appairage a échoué. Vérifiez l\'adresse et le code, puis réessayez.</string>
