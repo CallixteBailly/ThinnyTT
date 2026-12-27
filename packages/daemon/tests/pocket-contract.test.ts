@@ -4,6 +4,7 @@ import { isRemotePathAllowed } from "../src/remote-access";
 import {
   FIXTURE_FILES,
   TOLD_EVENTS,
+  endSnapshot,
   fixtureExists,
   normalized,
   pocketScenario,
@@ -29,7 +30,10 @@ describe("the contract between the daemon and the Kotlin core", () => {
   test("every answer of the routes the phone uses is written once and never drifts", async () => {
     const rig = await pocketScenario();
     try {
-      const snapshot = rig.frames.find((frame) => frame.type === "snapshot");
+      // The snapshot of the end: the first socket saw an empty world, its snapshot having come
+      // on open, so a second one reads the state as the scenario left it. The frames of the
+      // first stay what they are.
+      const snapshot = await endSnapshot(rig);
       const captured: Record<string, unknown> = {
         "glance.json": await rig.answer("GET", "/api/glance"),
         "sessions.json": await rig.answer("GET", "/api/sessions"),
@@ -47,9 +51,12 @@ describe("the contract between the daemon and the Kotlin core", () => {
           writeFixture(file, captured[file]);
           continue;
         }
-        // The shape alone binds: a key of the specimen must exist in the answer with the same
-        // JSON type; a key the daemon adds and a value that changes are free.
-        const gap = uncovered(readFixture(file), captured[file] === undefined ? undefined : normalized(captured[file]));
+        // A capture that is missing is a fault of the scenario: it says so, instead of comparing
+        // nothing. The shape alone binds: a key of the specimen must exist in the answer with the
+        // same JSON type; a key the daemon adds and a value that changes are free.
+        const answer = captured[file];
+        if (answer === undefined) throw new Error(`the scenario captured nothing for ${file}`);
+        const gap = uncovered(readFixture(file), normalized(answer));
         expect(gap, gap ? `${file}: ${gap}` : undefined).toBeNull();
       }
       expect(FIXTURE_FILES.every((file) => fixtureExists(file))).toBe(true);

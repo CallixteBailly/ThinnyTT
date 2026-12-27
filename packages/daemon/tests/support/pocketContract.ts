@@ -72,6 +72,8 @@ export interface PocketRig {
   port: number;
   sessionId: string;
   scheduleId: string;
+  /** The token of the paired phone, to open another socket as the first. */
+  deviceToken: string;
   /** The answer of the order to the assistant the scenario made, route shape with its `message`. */
   assistantReply: Record<string, unknown>;
   frames: ServerEvent[];
@@ -92,6 +94,23 @@ async function until(condition: () => boolean, what: string, limitMs = 5000): Pr
   }
 }
 
+/** Waits until the link stays quiet: no new frame for `quietMs`, at most `limitMs`. */
+async function untilQuiet(frames: ServerEvent[], quietMs: number, limitMs = 5000): Promise<void> {
+  let seen = frames.length;
+  let quietSince = Date.now();
+  const start = quietSince;
+  while (Date.now() - start < limitMs) {
+    await wait(20);
+    if (frames.length !== seen) {
+      seen = frames.length;
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= quietMs) {
+      return;
+    }
+  }
+  throw new Error("the link of the scenario never stayed quiet");
+}
+
 /**
  * The scenario: one project, one session that runs, waits for an approval and is allowed, one task
  * run once by hand (its run asks an approval too, allowed the same way), a message the Mac sends to
@@ -108,13 +127,20 @@ export async function pocketScenario(): Promise<PocketRig> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code: asked.remote.pairing.code, name: "Telephone de test" }),
   });
-  if (paired.status !== 200) throw new Error(`the pairing of the scenario was refused: ${paired.status}`);
+  if (paired.status !== 200) throw new Error(`the daemon refused POST /pair: ${paired.status}`);
   const linked = (await paired.json()) as { deviceToken: string; device: { id: string } };
   const token = linked.deviceToken;
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const call = (method: string, path: string, body?: unknown): Promise<Response> =>
     fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const answer = async (method: string, path: string, body?: unknown): Promise<unknown> => (await call(method, path, body)).json();
+  // A refusal captured as a body would fail later as a confusing diff of shapes: say it at once.
+  const answer = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+    const response = await call(method, path, body);
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`the daemon refused ${method} ${path}: ${response.status}`);
+    }
+    return response.json();
+  };
   const frames: ServerEvent[] = [];
   // Bun reads the headers of the options; the DOM type of the lib knows the array of protocols alone.
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Authorization: `Bearer ${token}` } } as never);
@@ -150,13 +176,21 @@ export async function pocketScenario(): Promise<PocketRig> {
   await server.call("POST", `/api/remote/devices/${linked.device.id}/notify`, { title: "ThinnyTT", body: "Message d'essai" });
   // One order to the assistant, through the ear: the quiet agents launch no model, so the
   // deterministic command `/status` answers, and the route builds its real shape without one.
+  const orderFrames = frames.length;
   const assistantReply = (await answer("POST", "/api/assistant/message", { text: "/status", language: "fr" })) as Record<string, unknown>;
-  await wait(200);
+  // The frames of the order and of its answer leave around the HTTP reply: wait for both, then
+  // for a quiet period, so the tail of the scenario is in before the capture, slow machine or not.
+  await until(
+    () => frames.slice(orderFrames).filter((frame) => frame.type === "assistant.message").length >= 2,
+    "the message of the order and the answer of the assistant",
+  );
+  await untilQuiet(frames, 200);
   return {
     server,
     port,
     sessionId,
     scheduleId,
+    deviceToken: token,
     assistantReply,
     frames,
     socket,
@@ -169,8 +203,44 @@ export async function pocketScenario(): Promise<PocketRig> {
   };
 }
 
+/**
+ * The snapshot a second socket reads once the scenario is over: the state as it stayed, where
+ * the first socket saw an empty world, its snapshot having come on open.
+ */
+export async function endSnapshot(rig: PocketRig): Promise<ServerEvent | undefined> {
+  // Bun reads the headers of the options; the DOM type of the lib knows the array of protocols alone.
+  const socket = new WebSocket(`ws://127.0.0.1:${rig.port}/ws`, { headers: { Authorization: `Bearer ${rig.deviceToken}` } } as never);
+  const frames: ServerEvent[] = [];
+  socket.addEventListener("message", (event) => {
+    frames.push(JSON.parse(typeof event.data === "string" ? event.data : String(event.data)) as ServerEvent);
+  });
+  try {
+    await until(() => frames.some((frame) => frame.type === "snapshot"), "the snapshot of the end of the scenario");
+    return frames.find((frame) => frame.type === "snapshot");
+  } finally {
+    socket.close();
+  }
+}
+
 const ID_KEYS = /^(id|.*Id|.*Hash)$/;
-const TIME_KEYS = /([Aa]t|Since|scheduledFor)$/;
+/** The exact keys whose value is an instant: read as one fixed instant, the same from run to run. */
+const TIME_KEYS = new Set([
+  "at",
+  "createdAt",
+  "updatedAt",
+  "lastActivityAt",
+  "statusSince",
+  "scheduledFor",
+  "lastRunAt",
+  "nextRunAt",
+  "endedAt",
+  "launchedAt",
+  "resolvedAt",
+  "generatedAt",
+  "closedAt",
+  "archivedAt",
+  "recapAt",
+]);
 const PATH_KEYS = /^(cwd|path|worktreePath)$/;
 const NUMBER_KEYS = /^(lastTurnMs|durationMs)$/;
 
@@ -180,7 +250,7 @@ export function normalized(value: unknown, key = ""): unknown {
   if (value === null || typeof value !== "object") {
     if (typeof value === "string") {
       if (ID_KEYS.test(key)) return "<id>";
-      if (TIME_KEYS.test(key)) return "2026-01-01T00:00:00.000Z";
+      if (TIME_KEYS.has(key)) return "2026-01-01T00:00:00.000Z";
       if (PATH_KEYS.test(key)) return "<path>";
     }
     if (typeof value === "number" && NUMBER_KEYS.test(key)) return 0;
