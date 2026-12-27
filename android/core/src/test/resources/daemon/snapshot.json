@@ -1,0 +1,171 @@
+{
+  "sessions": [
+    {
+      "id": "<id>",
+      "projectId": "<id>",
+      "projectName": "Jardin",
+      "agentType": "claude",
+      "model": null,
+      "nativeSessionId": "<id>",
+      "cwd": "<path>",
+      "worktreePath": null,
+      "title": "Veille du matin",
+      "titleSource": "daemon",
+      "status": "completed",
+      "origin": "managed",
+      "lastSummary": "Releve fait : 12 cm.",
+      "progressText": null,
+      "lastActivityAt": "2026-01-01T00:00:00.000Z",
+      "statusSince": "2026-01-01T00:00:00.000Z",
+      "lastTurnMs": 0,
+      "costUsd": null,
+      "recapAt": null,
+      "missionId": null,
+      "closedAt": null,
+      "archivedAt": null,
+      "pinnedSkills": [],
+      "specialistId": "<id>",
+      "parentNativeId": null,
+      "parentSessionId": null,
+      "hookDepth": 0,
+      "subagentType": null,
+      "subagentTask": null,
+      "diagnosis": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "subagentCount": 0
+    },
+    {
+      "id": "<id>",
+      "projectId": "<id>",
+      "projectName": "Jardin",
+      "agentType": "claude",
+      "model": null,
+      "nativeSessionId": "<id>",
+      "cwd": "<path>",
+      "worktreePath": null,
+      "title": "Veille du jardin",
+      "titleSource": "daemon",
+      "status": "completed",
+      "origin": "managed",
+      "lastSummary": "Releve fait : 12 cm.",
+      "progressText": null,
+      "lastActivityAt": "2026-01-01T00:00:00.000Z",
+      "statusSince": "2026-01-01T00:00:00.000Z",
+      "lastTurnMs": 0,
+      "costUsd": null,
+      "recapAt": null,
+      "missionId": null,
+      "closedAt": null,
+      "archivedAt": null,
+      "pinnedSkills": [],
+      "specialistId": "<id>",
+      "parentNativeId": null,
+      "parentSessionId": null,
+      "hookDepth": 0,
+      "subagentType": null,
+      "subagentTask": null,
+      "diagnosis": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "subagentCount": 0
+    }
+  ],
+  "approvals": [
+    {
+      "id": "<id>",
+      "sessionId": "<id>",
+      "agentType": "claude",
+      "toolName": "Bash",
+      "description": "Lire le capteur du jardin",
+      "payloadJson": "{\"command\":\"cat niveau.txt\"}",
+      "status": "allowed",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "resolvedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "<id>",
+      "sessionId": "<id>",
+      "agentType": "claude",
+      "toolName": "Bash",
+      "description": "Lire le capteur du jardin",
+      "payloadJson": "{\"command\":\"cat niveau.txt\"}",
+      "status": "allowed",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "resolvedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "assistantMessages": [
+    {
+      "id": "<id>",
+      "role": "user",
+      "source": "text",
+      "language": "fr",
+      "text": "/status",
+      "speechText": null,
+      "actions": [],
+      "missionId": null,
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "<id>",
+      "role": "assistant",
+      "source": "text",
+      "language": "fr",
+      "text": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+      "speechText": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+      "actions": [
+        {
+          "tool": "list_sessions",
+          "ok": true,
+          "summary": "2 open"
+        }
+      ],
+      "missionId": null,
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "<id>",
+      "name": "Jardin",
+      "path": "<path>",
+      "defaultAgent": "claude",
+      "gitBranch": null,
+      "skills": {
+        "sources": [],
+        "skills": []
+      },
+      "productionBranch": null,
+      "instructions": "",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "schedules": [
+    {
+      "id": "<id>",
+      "title": "Veille du matin",
+      "prompt": "Releve les nouveautes du projet",
+      "agentType": "claude",
+      "projectId": "<id>",
+      "cwd": "<path>",
+      "timing": {
+        "kind": "daily",
+        "time": "08:00"
+      },
+      "target": "reuse",
+      "enabled": true,
+      "lastOutputHash": "<id>",
+      "sessionId": "<id>",
+      "lastRunAt": "2026-01-01T00:00:00.000Z",
+      "nextRunAt": "2026-01-01T00:00:00.000Z",
+      "runCount": 1,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "goal": null,
+      "folderMissing": false,
+      "lastSessionId": "<id>"
+    }
+  ]
+}

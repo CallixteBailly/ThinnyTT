@@ -51,6 +51,8 @@ function run(group: typeof groups[number], files: string[]) {
         THINNY_TEST_LANE: group, THINNY_WRITE_DAEMON_JSON: "false",
         // Names the ripgrep exposed in the false home: a suite that depends on it checks it.
         ...(rg ? { THINNY_TEST_RG: join(home, "rg") } : {}),
+        // The writer of the contract specimens asks for the rewrite through this variable alone.
+        ...(process.env.THINNY_POCKET_FIXTURES ? { THINNY_POCKET_FIXTURES: process.env.THINNY_POCKET_FIXTURES } : {}),
         ...(group === "macos" && {
           THINNY_TEST_TTS_PYTHON: join(homedir(), ".thinnytt", "tts-engine", "venv", "bin", "python"),
           PYTHONDONTWRITEBYTECODE: "1", HF_HUB_OFFLINE: "1",

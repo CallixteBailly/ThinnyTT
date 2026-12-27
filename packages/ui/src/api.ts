@@ -1537,6 +1537,14 @@ export const api = {
     return "remote" in res ? res.remote : res;
   },
 
+  /** Sends a message to the sockets of one paired phone: the test of its notifications. */
+  async notifyRemoteDevice(id: string, title: string, body: string): Promise<{ sent: number }> {
+    return requestJson<{ sent: number }>(`/api/remote/devices/${encodeURIComponent(id)}/notify`, {
+      method: "POST",
+      body: JSON.stringify({ title, body }),
+    });
+  },
+
   /** The push subscriptions the daemon keeps, without the keys of the browsers. */
   async listPushSubscriptions(): Promise<PushSubscriptionView[]> {
     const res = await requestJson<{ subscriptions?: PushSubscriptionView[] }>("/api/push/subscriptions");

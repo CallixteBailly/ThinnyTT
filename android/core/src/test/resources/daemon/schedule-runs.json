@@ -1,0 +1,16 @@
+{
+  "runs": [
+    {
+      "id": "<id>",
+      "scheduleId": "<id>",
+      "scheduledFor": "2026-01-01T00:00:00.000Z",
+      "sessionId": "<id>",
+      "status": "completed",
+      "error": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "endedAt": "2026-01-01T00:00:00.000Z",
+      "end": "silent",
+      "answer": "Releve fait : 12 cm."
+    }
+  ]
+}

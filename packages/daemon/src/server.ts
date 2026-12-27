@@ -28,6 +28,7 @@ import {
   type LanguageCode,
   type MemoryArea,
   type MemoryStage,
+  type NotifyPayload,
   type ProjectBranches,
   type ProjectRecord,
   type PushSubscriptionView,
@@ -149,6 +150,8 @@ export interface DaemonServerOptions {
   remoteAccess?: boolean;
   /** The interfaces of the second ear. Every one by default; the tests keep it to this machine. */
   remoteHostname?: string;
+  /** The addresses a phone could type to reach this machine; the ones of the network by default. */
+  remoteAddresses?: () => string[];
   /** The engine of the voice. Built on the home of the owner when absent. */
   tts?: TtsEngine;
   /** The local servers of the projects. Built for real when omitted. */
@@ -175,7 +178,15 @@ export interface DaemonServerHandle {
 
 interface WsClientData {
   connectedAt: string;
+  /** The paired phone behind this socket, when the second ear opened it; null for the Mac. */
+  deviceId: string | null;
 }
+
+/** The id of a device as the database writes it: a UUID, read loosely. */
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** The bounds of a message sent to one phone. */
+const NOTIFY_TITLE_MAX = 80;
+const NOTIFY_BODY_MAX = 200;
 
 const VERSION = "0.1.0";
 const BUILD = readBuildStamp();
@@ -497,6 +508,26 @@ export async function createDaemonServer(
     options.assistant ?? new AssistantSupervisor(orchestrator, { memory: options.assistantMemory ?? true, byokKeys });
   const clients = new Set<ServerWebSocket<WsClientData>>();
 
+  /** True while a socket of that paired phone is open on this ear. */
+  const deviceConnected = (deviceId: string): boolean =>
+    Array.from(clients).some((ws) => ws.data.deviceId === deviceId && ws.readyState === 1);
+
+  /** Sends a message to every socket of one paired phone. How many received it. */
+  const sendToDevice = (deviceId: string, payload: NotifyPayload): number => {
+    const frame = JSON.stringify({ type: "notify", payload } satisfies ServerEvent);
+    let sent = 0;
+    for (const ws of clients) {
+      if (ws.data.deviceId !== deviceId || ws.readyState !== 1) continue;
+      try {
+        ws.send(frame);
+        sent += 1;
+      } catch {
+        // A socket closing: the next one.
+      }
+    }
+    return sent;
+  };
+
   const isAuthorized = (req: Request, url: URL): boolean => {
     const authHeader = req.headers.get("authorization") ?? "";
     if (authHeader.startsWith("Bearer ")) {
@@ -603,8 +634,13 @@ export async function createDaemonServer(
         if (!isAuthorized(req, url)) {
           return jsonResponse(req, { error: "Unauthorized" }, 401);
         }
+        // The second ear names the phone it authenticated; anything else reads as the Mac.
+        const rawDevice = url.searchParams.get("device") ?? "";
         const upgraded = srv.upgrade(req, {
-          data: { connectedAt: new Date().toISOString() },
+          data: {
+            connectedAt: new Date().toISOString(),
+            deviceId: DEVICE_ID_PATTERN.test(rawDevice) ? rawDevice : null,
+          },
         });
         if (upgraded) {
           return undefined as unknown as Response;
@@ -748,9 +784,16 @@ export async function createDaemonServer(
   // hands what it receives to the first ear in this process.
   const remote = new RemoteAccess({
     db: orchestrator.db,
-    upstream: { port: boundPort, token, answer: (request) => server.fetch(request) },
+    upstream: {
+      port: boundPort,
+      token,
+      answer: (request) => server.fetch(request),
+      isConnected: deviceConnected,
+      notify: sendToDevice,
+    },
     port: orchestrator.db.getSettings().remoteAccessPort,
     hostname: options.remoteHostname,
+    ...(options.remoteAddresses ? { addresses: options.remoteAddresses } : {}),
   });
   try {
     // `THINNY_REMOTE_ACCESS` has two words. `false` keeps the second ear closed whatever the
@@ -2014,11 +2057,22 @@ async function handleApiRequest(
   }
   const scheduleMatch = pathname.match(/^\/api\/schedules\/([^/]+)(?:\/(run|runs))?$/);
   if (scheduleMatch) {
-    const id = decodeURIComponent(scheduleMatch[1]!);
+    // An escape that does not close is a refusal of the ask, not a fault of the daemon.
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
     const action = scheduleMatch[2];
     if (!action) {
       if (method === "PATCH") {
-        const body = await parseJsonBody(req);
+        let body: Record<string, unknown>;
+        try {
+          body = await parseJsonBody(req);
+        } catch {
+          return jsonResponse(req, { error: "Invalid body" }, 400);
+        }
         try {
           const updated = orchestrator.schedules.update(id, body);
           if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
@@ -2040,6 +2094,35 @@ async function handleApiRequest(
         return jsonResponse(req, { error: "Schedule not found" }, 404);
       }
       return jsonResponse(req, { runs: orchestrator.schedules.runs(id) });
+    }
+  }
+
+  // The switch of a task as a telephone asks it: HttpURLConnection sends no PATCH, so the one
+  // change of the switch comes in by POST. The console keeps its own route above.
+  const scheduleEnabledMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/enabled$/);
+  if (scheduleEnabledMatch && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    if (typeof body.enabled !== "boolean") {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleEnabledMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
+    try {
+      const updated = orchestrator.schedules.update(id, { enabled: body.enabled });
+      if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
+      return jsonResponse(req, { schedule: updated });
+    } catch (err) {
+      // A task that already ran once refuses to wake without a new time: a refusal of the ask.
+      return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid schedule" }, 400);
     }
   }
 
@@ -2811,6 +2894,28 @@ async function handleApiRequest(
   if (remoteDeviceMatch && method === "DELETE") {
     remote.revokeDevice(remoteDeviceMatch[1]!);
     return jsonResponse(req, { remote: remote.overview() });
+  }
+
+  // The test of the notifications of a native application: a message to the sockets of one paired
+  // phone. From this Mac alone, like the rest of /api/remote.
+  const remoteNotifyMatch = pathname.match(/^\/api\/remote\/devices\/([^/]+)\/notify$/);
+  if (remoteNotifyMatch && method === "POST") {
+    // A message that cannot be read is a refusal of the caller, not a fault of the daemon: the
+    // parse alone throws, the rest of the route reads a body it understood.
+    let body: Record<string, unknown>;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return jsonResponse(req, { error: "Invalid body" }, 400);
+    }
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const text = typeof body.body === "string" ? body.body.trim() : "";
+    if (title.length === 0 || title.length > NOTIFY_TITLE_MAX || text.length > NOTIFY_BODY_MAX) {
+      return jsonResponse(req, { error: "The message needs a title of 80 characters at most and a body of 200 at most" }, 400);
+    }
+    const device = orchestrator.db.findRemoteDeviceById(remoteNotifyMatch[1]!);
+    if (!device || device.revokedAt) return jsonResponse(req, { error: "Unknown device" }, 404);
+    return jsonResponse(req, { sent: remote.notifyDevice(device.id, { title, body: text, at: new Date().toISOString() }) });
   }
 
   // The push messages. The key of VAPID goes to a paired phone or to the Mac. A phone keeps,
