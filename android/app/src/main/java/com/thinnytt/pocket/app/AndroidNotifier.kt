@@ -67,6 +67,15 @@ class AndroidNotifier(
     if (inFront() || !kindOn(notice.channel)) {
       return
     }
+    postUnguarded(notice)
+  }
+
+  /**
+   * Posts a notice without the guards of [post]: the answer of an action the owner took from
+   * a notification always gets its words, whatever the front or the kind. The builder
+   * receives the words of the notice alone, as [post] does: never the token of the device.
+   */
+  fun postUnguarded(notice: Notice) {
     val intent = Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     notice.page?.let { intent.putExtra(EXTRA_PAGE, it) }
     notice.sessionId?.let { intent.putExtra(EXTRA_ID, it) }

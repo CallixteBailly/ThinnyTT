@@ -76,6 +76,18 @@ class PocketLinkService : Service() {
       .build()
   }
 
+  override fun onDestroy() {
+    super.onDestroy()
+    // A stop by the system (the task manager of the owner, a low-memory kill) must not
+    // leave a bare link polling without its service. Idempotent on the road of watch(false).
+    // The preference is left as it is: a stop by the system cannot be told there from a stop
+    // by the owner, and the application re-aligns the service on its next onResume.
+    val state = PocketState.of(this)
+    if (!state.resumed) {
+      state.stopLink()
+    }
+  }
+
   companion object {
 
     /** The identifier of the notification of the service: one alone, always the same. */

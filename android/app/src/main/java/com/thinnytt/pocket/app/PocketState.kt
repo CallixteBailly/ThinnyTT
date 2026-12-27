@@ -462,6 +462,12 @@ class PocketState internal constructor(
       refresh()
       startLink()
       startPolling()
+      // The watch re-aligns: a service the system stopped while the application was closed
+      // is started again, from the foreground. A start on a service that runs is harmless,
+      // and "watch on" always means "service there" once the application has been opened.
+      if (prefs.keepLink) {
+        PocketLinkService.start(appContext)
+      }
     }
   }
 
@@ -482,6 +488,11 @@ class PocketState internal constructor(
    * its link while it shows, and [onPause] stops it).
    */
   fun watch(on: Boolean) {
+    // Nothing can be watched: no preference, no service, no link. The tile says "Not
+    // paired" and opens the pairing.
+    if (on && pairedAddress == null) {
+      return
+    }
     prefs.setKeepLink(on)
     if (on) {
       PocketLinkService.start(appContext)

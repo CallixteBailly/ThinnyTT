@@ -58,14 +58,24 @@ class ApprovalActionReceiver : BroadcastReceiver() {
       } else {
         tellFailure(notifier, context, approvalId)
       }
+    } catch (refused: DaemonError.Refused) {
+      // The token no longer opens anything: the device is handed back, like the screens
+      // hand it back. The stale notice goes, and nothing else is said.
+      notifier.cancel(key)
+      state.revoked()
     } catch (failure: DaemonError) {
       tellFailure(notifier, context, approvalId)
     }
   }
 
-  /** Replaces the notification of the approval (same key, same id) by the words of a decision that did not go. */
+  /**
+   * Says a decision that did not go: the stale notice goes first, and the words stand in
+   * its place (same key, same id), whatever the front or the kind: the answer the owner
+   * took from a notification always gets its words. The body of the answer never does.
+   */
   private fun tellFailure(notifier: AndroidNotifier, context: Context, approvalId: String) {
-    notifier.post(
+    notifier.cancel(approvalKey(approvalId))
+    notifier.postUnguarded(
       Notice(
         key = approvalKey(approvalId),
         channel = NoticeChannels.APPROVALS,
