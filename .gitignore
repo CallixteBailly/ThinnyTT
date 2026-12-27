@@ -24,3 +24,6 @@ coverage/
 # The Xcode project of the pocket, written by scripts/apple-generate.sh from
 # apple/project.yml, never committed: generate it again with the script
 apple/ThinnyTT.xcodeproj/
+
+# The tokens and the state of the daemon of rehearsal, written at run time
+android/rehearsal/out/

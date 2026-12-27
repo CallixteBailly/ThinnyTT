@@ -1,0 +1,201 @@
+// @daemon-test loopback
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { startRehearsal, type Rehearsal } from "../../../android/rehearsal/daemon";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Waits for a condition, 20 ms at a time; throws when it never comes. */
+async function until(condition: () => boolean, what: string, limitMs = 20_000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > limitMs) throw new Error(`the rehearsal did not reach: ${what}`);
+    await wait(20);
+  }
+}
+
+let rig: Rehearsal | null = null;
+let phone: { port: number; token: string } | null = null;
+
+/** Calls the routes the phone uses, through the ear, with the token of the paired phone. */
+const call = (method: string, path: string, body?: unknown): Promise<Response> =>
+  fetch(`http://127.0.0.1:${phone!.port}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${phone!.token}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+/** A refusal read as a body would fail later as a confusing diff of shapes: say it at once. */
+const answer = async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
+  const response = await call(method, path, body);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`the daemon refused ${method} ${path}: ${response.status}`);
+  }
+  return (await response.json()) as Record<string, unknown>;
+};
+
+beforeAll(async () => {
+  rig = await startRehearsal({ earPort: 0, mainPort: 0 });
+  const asked = (await (await rig.server.call("POST", "/api/remote")).json()) as {
+    remote: { pairing: { code: string } };
+  };
+  const paired = await fetch(`http://127.0.0.1:${rig.earPort}/pair`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: asked.remote.pairing.code, name: "Telephone de repetition" }),
+  });
+  expect(paired.status).toBe(200);
+  const linked = (await paired.json()) as { deviceToken: string };
+  phone = { port: rig.earPort, token: linked.deviceToken };
+});
+
+afterAll(async () => {
+  if (rig) {
+    await rig.stop();
+    rig = null;
+  }
+  phone = null;
+});
+
+describe("the daemon of rehearsal", () => {
+  test("the ear refuses a stranger, the seeds hold two projects, two tasks and three sessions", async () => {
+    expect(rig).not.toBeNull();
+    // The ear without a token is refused, as the manual run checks with curl.
+    const stranger = await fetch(`http://127.0.0.1:${rig!.earPort}/api/sessions`);
+    expect(stranger.status).toBe(401);
+
+    const projects = (await answer("GET", "/api/projects")).projects as Array<{ id: string; name: string }>;
+    expect(projects.map((project) => project.name).sort()).toEqual(["Atelier", "Jardin"]);
+
+    const schedules = (await answer("GET", "/api/schedules")).schedules as Array<{
+      title: string;
+      enabled: boolean;
+      timing: Record<string, unknown>;
+    }>;
+    expect(schedules).toHaveLength(2);
+    const morning = schedules.find((schedule) => schedule.title === "Veille du matin")!;
+    const news = schedules.find((schedule) => schedule.title === "Nouveautes du projet")!;
+    expect(morning.enabled).toBe(true);
+    expect(morning.timing).toEqual({ kind: "daily", time: "08:00" });
+    expect(news.enabled).toBe(false);
+    expect(news.timing).toEqual({ kind: "every", everyMinutes: 30 });
+
+    const sessions = (await answer("GET", "/api/sessions")).sessions as Array<{
+      id: string;
+      status: string;
+    }>;
+    expect(sessions).toHaveLength(3);
+    expect(sessions.map((session) => session.status).sort()).toEqual(["completed", "running", "waiting_approval"]);
+    // The completed seed holds a transcript of every kind: a reasoning, a tool call with its
+    // result merged into it, and a line of answer.
+    const done = sessions.find((session) => session.status === "completed")!;
+    const detail = (await answer("GET", `/api/sessions/${done.id}`)) as {
+      session: { projectId: string };
+      messages: Array<{ kind?: string; role: string; content: string; toolStatus?: string | null; toolOutput?: string | null }>;
+    };
+    expect(projects.some((project) => project.id === detail.session.projectId)).toBe(true);
+    const kinds = detail.messages.map((message) => message.kind ?? "text");
+    expect(kinds).toContain("thinking");
+    expect(kinds).toContain("tool_call");
+    expect(detail.messages.some((message) => (message.kind ?? "text") === "text" && message.role === "assistant")).toBe(true);
+    const call = detail.messages.find((message) => message.kind === "tool_call")!;
+    expect(call.toolStatus).toBe("success");
+    expect(call.toolOutput).toContain("niveau.txt: 12 cm");
+
+    // The state written at start holds the two ports the daemon really holds.
+    const state = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "..", "android", "rehearsal", "out", "state.json"), "utf8"),
+    ) as { ear: { port: number }; main: { port: number } };
+    expect(state.ear.port).toBe(rig!.earPort);
+    expect(state.main.port).toBe(rig!.mainPort);
+  });
+
+  test("an order that waits holds an approval; allowed through the ear, the session completes", async () => {
+    const projects = (await answer("GET", "/api/projects")).projects as Array<{ id: string; name: string }>;
+    const jardin = projects.find((project) => project.name === "Jardin")!;
+    const created = (await answer("POST", "/api/sessions", {
+      projectId: jardin.id,
+      agentType: "claude",
+      title: "Essai d'attente",
+      prompt: "Attends mon accord avant de continuer",
+    })) as { session: { id: string } };
+    const sessionId = created.session.id;
+
+    await until(
+      () => rig!.server.db.listApprovals("pending").some((approval) => approval.sessionId === sessionId),
+      "the approval of the order that waits",
+    );
+    const approval = rig!.server.db.listApprovals("pending").find((entry) => entry.sessionId === sessionId)!;
+    const resolved = await call("POST", `/api/approvals/${approval.id}/resolve`, { decision: "allow" });
+    expect(resolved.status).toBe(200);
+
+    await until(() => rig!.server.db.getSession(sessionId)?.status === "completed", "the end of the allowed turn");
+    const detail = (await answer("GET", `/api/sessions/${sessionId}`)) as {
+      session: { status: string };
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(detail.session.status).toBe("completed");
+    expect(detail.messages.some((message) => message.content === "Releve fait : 12 cm.")).toBe(true);
+  });
+
+  test("an order that fails ends the session in error", async () => {
+    const projects = (await answer("GET", "/api/projects")).projects as Array<{ id: string; name: string }>;
+    const atelier = projects.find((project) => project.name === "Atelier")!;
+    const created = (await answer("POST", "/api/sessions", {
+      projectId: atelier.id,
+      agentType: "claude",
+      title: "Essai d'echec",
+      prompt: "Echoue sur demande",
+    })) as { session: { id: string } };
+    const sessionId = created.session.id;
+
+    await until(() => rig!.server.db.getSession(sessionId)?.status === "error", "the turn that fails");
+    const detail = (await answer("GET", `/api/sessions/${sessionId}`)) as {
+      session: { status: string; lastSummary: string | null };
+    };
+    expect(detail.session.status).toBe("error");
+    expect(detail.session.lastSummary).toContain("echoue");
+  });
+
+  test("the assistant answers the words of the rehearsal, with a text to read aloud", async () => {
+    // The daemon says one line of routing on the standard output for each turn of its assistant;
+    // the suite keeps its own output clean, so the line is held back for the call alone.
+    const said = console.log;
+    console.log = () => undefined;
+    let reply: { replyText: string; speechText: string | null };
+    try {
+      reply = (await answer("POST", "/api/assistant/message", {
+        text: "Donne-moi la phrase de la repetition",
+        language: "fr",
+      })) as { replyText: string; speechText: string | null };
+    } finally {
+      console.log = said;
+    }
+    expect(reply.replyText).toBe("Voici la reponse de la repetition");
+    expect(typeof reply.speechText).toBe("string");
+    expect((reply.speechText ?? "").length).toBeGreaterThan(0);
+  });
+
+  test("stop() ends everything and frees the ports", async () => {
+    const earPort = rig!.earPort;
+    const mainPort = rig!.mainPort;
+    await rig!.stop();
+    rig = null;
+
+    // The ear answers nothing anymore.
+    let refused = false;
+    try {
+      await fetch(`http://127.0.0.1:${earPort}/api/sessions`);
+    } catch {
+      refused = true;
+    }
+    expect(refused).toBe(true);
+
+    // The two ports are free: a listener takes each one and lets it go at once.
+    const first = Bun.serve({ port: earPort, fetch: () => new Response("ok") });
+    first.stop(true);
+    const second = Bun.serve({ port: mainPort, fetch: () => new Response("ok") });
+    second.stop(true);
+  });
+});
