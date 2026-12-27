@@ -95,3 +95,11 @@ order that fails, the answer of the assistant, then the stop that frees the port
 ```sh
 bun run test:daemon loopback rehearsal-scenario.test.ts
 ```
+
+## The script of the rehearsal
+
+`android/rehearsal/run.sh phone|wear` boots the emulator, starts the daemon, runs the
+instrumented tests and stops everything at the exit. With `--attached`, the script uses an
+emulator already running and leaves it as it is: the locale is not applied there and stays
+the one its owner set, the reversed ports are removed at the exit, and the suite gives back
+the screen-on setting it holds during the run.

@@ -262,6 +262,9 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
     }
     await wait(50);
     restoreModel();
+    // The ear takes its own handler back: the wrapper of the door does not outlive the
+    // rehearsal, and the ear object is left as it was found.
+    earHandle.handle = originalHandle;
     await server.stop();
     control.stop(true);
     for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });

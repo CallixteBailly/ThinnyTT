@@ -51,10 +51,14 @@ class WidgetRenderTest {
       // The intent of the tap: the page the widget opens.
       onNode(hasStartActivityClickAction(intent)).assertExists()
     }
-    // The counts, for the tile evidence of the script that runs after the tests.
+    // The counts, for the tile evidence of the script that runs after the tests. They
+    // travel through the door at once: the gradle run uninstalls the application at its
+    // end and the uninstall takes the external files with it.
     val folder = context.getExternalFilesDir(null)
     if (folder != null) {
-      File(folder, "tile-counts.txt").writeText(counts)
+      val file = File(folder, "tile-counts.txt")
+      file.writeText(counts)
+      Rehearsal.postCapture(file)
     }
   }
 }

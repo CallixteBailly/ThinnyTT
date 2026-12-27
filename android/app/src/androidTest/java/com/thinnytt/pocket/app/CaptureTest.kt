@@ -36,8 +36,11 @@ class CaptureTest {
    * a new window (a window the rule sees; a window kept across the tests goes dim to it). */
   private var scenario: ActivityScenario<MainActivity>? = null
 
-  /** A text stands on the screen of the application. */
-  private fun exists(text: String): Boolean = Rehearsal.exists(rule, text)
+  /** A text stands on the screen of the application. The registry of the rule may answer
+   * nothing while a window of the launch before is replaced: the race is held like the
+   * journey test holds it, and the wait of the caller retries. */
+  private fun exists(text: String): Boolean =
+    runCatching { Rehearsal.exists(rule, text) }.getOrDefault(false)
 
   /** Waits with the helper of the rehearsal. */
   private fun until(what: String, condition: () -> Boolean) {
@@ -49,6 +52,10 @@ class CaptureTest {
     val folder = File(Rehearsal.targetContext.getExternalFilesDir(null), "captures")
     folder.mkdirs()
     val file = File(folder, name)
+    // The tree of the rule and the pixels of the display move at different rhythms: the
+    // state can hold the texts whole while the frame that draws them has not been
+    // presented yet, so the capture gives the renderer a beat before it reads the screen.
+    SystemClock.sleep(500)
     Rehearsal.device.takeScreenshot(file)
     // The PNG travels to the host at once: the gradle run that holds the tests uninstalls
     // the applications at its end and the uninstall takes the files with it.
@@ -86,6 +93,9 @@ class CaptureTest {
     until("the completed seed in the list") { exists("Tour de l'atelier") }
     rule.onNodeWithText("Tour de l'atelier").performClick()
     until("the transcript of the session") { exists("Le relevé du jardin est là.") }
+    // The capture is for the README: it shows the transcript whole, not the placeholder
+    // that stands while the detail of the session is on its way.
+    until("the placeholder of the transcript gone") { !exists(Rehearsal.str(R.string.session_no_messages)) }
     capture("03-session.png")
     rule.onNodeWithContentDescription(Rehearsal.str(R.string.page_back)).performClick()
     until("back on the sessions") {

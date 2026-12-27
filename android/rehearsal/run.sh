@@ -48,6 +48,13 @@ cleanup() {
   if [ "$DAEMON_PID" -ne 0 ]; then
     kill "$DAEMON_PID" 2>/dev/null || true
   fi
+  # The reverses are removed by their names: an emulator the script booted takes them
+  # away with it, an emulator given with --attached would keep them pointed at dead ports.
+  if [ -n "${SERIAL:-}" ]; then
+    "$ADB" -s "$SERIAL" reverse --remove tcp:47423 >/dev/null 2>&1 || true
+    "$ADB" -s "$SERIAL" reverse --remove tcp:47421 >/dev/null 2>&1 || true
+    "$ADB" -s "$SERIAL" reverse --remove tcp:47425 >/dev/null 2>&1 || true
+  fi
   rm -f "$STATE"
 }
 trap cleanup EXIT
@@ -279,7 +286,7 @@ fresh_code() {
 # while it had failed to install anything on the device, and a rehearsal with zero test is
 # worth nothing. The results of the last run alone are read: everything before is removed
 # first, and the XML of the run must hold at least one test.
-verify_tests_ran() {
+clear_test_results() {
   local module="$1" dir results tests
   dir="$REPO_ROOT/android/${module#:}/build/outputs/androidTest-results"
   rm -rf "$dir"
@@ -290,8 +297,10 @@ count_test_results() {
   local module="$1" dir total=0
   dir="$REPO_ROOT/android/${module#:}/build/outputs/androidTest-results"
   if [ -d "$dir" ]; then
-    total="$(find "$dir" -name "TEST-*.xml" -exec cat {} \; 2>/dev/null \
-      | sed -n 's/.*<testsuite[^>]* tests="\([0-9]*\)".*/\1/p' | paste -sd+ - | bc)"
+    # One count per record of test: the XML holds the line of the suite (tests="12")
+    # beside the lines of the classes (1 + 10 + 1), and summing the attributes counts
+    # every test twice.
+    total="$(find "$dir" -name "TEST-*.xml" -exec cat {} \; 2>/dev/null | grep -c "<testcase ")"
   fi
   echo "${total:-0}"
 }
@@ -303,7 +312,11 @@ run_phone_tests() {
   if [ "$captures" = "true" ]; then
     select=(-Pandroid.testInstrumentationRunnerArguments.class=com.thinnytt.pocket.app.CaptureTest)
   fi
-  verify_tests_ran ":app"
+  clear_test_results ":app"
+  # The folder the door writes is emptied before the run: the captures of a run before
+  # would leak into the folder of this one.
+  rm -rf "$OUT_DIR/captures"
+  mkdir -p "$OUT_DIR/captures"
   gradle ":app:connectedDebugAndroidTest" \
     -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
     -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
@@ -318,7 +331,11 @@ run_phone_tests() {
 
 # Step 7 of the watch: the same, on the wear module.
 run_wear_tests() {
-  verify_tests_ran ":wear"
+  clear_test_results ":wear"
+  # The folder the door writes is emptied before the run: the captures of a run before
+  # would leak into the folder of this one.
+  rm -rf "$OUT_DIR/captures"
+  mkdir -p "$OUT_DIR/captures"
   gradle ":wear:connectedDebugAndroidTest" \
     -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
     -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
@@ -357,14 +374,45 @@ service_restart_evidence() {
   local app_id="com.thinnytt.pocket.app"
   local log="$OUT_DIR/service-restart.txt"
   : >"$log"
-  # The application comes up (it was left paired and watching by the tests), then dies.
-  "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
+  # The install that follows the connected run is fresh: nothing is paired, and the
+  # preference of the watch is off, so the service of the link would never start and the
+  # crash would prove nothing. The step pairs the application as an owner does (a link
+  # opened on the device, with a fresh code of the daemon), with the preference of the
+  # watch already written where the application keeps it.
+  local code
+  code="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$MAIN_PORT/api/remote" | jq -r ".remote.pairing.code")"
+  if [ -z "$code" ] || [ "$code" = "null" ]; then
+    die "the daemon gave no fresh code for the proof of the service"
+  fi
+  local prefs="$OUT_DIR/thinnytt.pocket.prefs.xml"
+  cat >"$prefs" <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="keepLink" value="true" />
+</map>
+XML
+  "$ADB" -s "$SERIAL" push "$prefs" /data/local/tmp/thinnytt.pocket.prefs.xml >/dev/null
+  rm -f "$prefs"
+  "$ADB" -s "$SERIAL" shell run-as "$app_id" mkdir -p shared_prefs
+  "$ADB" -s "$SERIAL" shell run-as "$app_id" cp /data/local/tmp/thinnytt.pocket.prefs.xml shared_prefs/thinnytt.pocket.prefs.xml
+  "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW \
+    -d "thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition" "$app_id" >/dev/null
   sleep 3
   local before
   before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
   if [ -z "$before" ]; then
     die "the process of $app_id does not run before the crash: the watch cannot be proven"
   fi
+  # The service of the link must hold before the crash: the resume of the application
+  # with the watch on starts it from the foreground, a moment after the pairing.
+  local services="" service_waits=0
+  while true; do
+    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep "PocketLinkService" | head -2)"
+    [ -n "$services" ] && break
+    service_waits=$((service_waits + 1))
+    [ "$service_waits" -le 10 ] || die "the service of the link never started before the crash (pairing failed?): the watch cannot be proven"
+    sleep 3
+  done
   "$ADB" -s "$SERIAL" shell am crash "$app_id" >/dev/null
   sleep 2
   local after="" waited=0
@@ -409,9 +457,11 @@ service_restart_evidence() {
 tile_fresh_process_evidence() {
   local app_id="com.thinnytt.pocket.app" tile="com.thinnytt.pocket.app/.PocketTileService"
   local counts
-  counts="$(cat "$OUT_DIR/tile-counts.txt" 2>/dev/null || true)"
+  # The render test posts its counts through the door (the uninstall of gradle takes the
+  # external files of the application), so the file travels with the captures.
+  counts="$(cat "$OUT_DIR/captures/tile-counts.txt" 2>/dev/null || true)"
   if [ -z "$counts" ]; then
-    die "no counts of the tile were written by the tests (out/tile-counts.txt is missing)"
+    die "no counts of the tile arrived through the door (out/captures/tile-counts.txt is missing)"
   fi
   # The tile is added to the panel once, like an owner would.
   "$ADB" -s "$SERIAL" shell cmd statusbar add-tile "$tile" >/dev/null
@@ -522,8 +572,10 @@ phone() {
   fi
   wait_boot "thinny_pocket"
   wait_framework_up
-  apply_locale "$locale_tag"
+  # The locale moves only on an emulator the script booted: an emulator given with
+  # --attached keeps the locale its owner set.
   if [ "$attached" = "false" ]; then
+    apply_locale "$locale_tag"
     "$ADB" -s "$SERIAL" shell "cmd uimode night $night_arg"
   fi
   say "step 4: the reverses of adb"
@@ -591,6 +643,15 @@ wear() {
     boot_emulator "thinny_watch" "system-images;android-34;android-wear;$abi" "wearos_small_round"
   fi
   wait_boot "thinny_watch"
+  # The watch stays interactive for the whole suite: the ambient mode pauses the
+  # application, stops the link, drops the injected touches and holds the frames back,
+  # so the suite asks the system not to sleep at all.
+  say "step 3b: the watch kept from the sleep and the ambient"
+  "$ADB" -s "$SERIAL" shell dumpsys battery set ac 1 || true
+  "$ADB" -s "$SERIAL" shell svc power stayon true || true
+  "$ADB" -s "$SERIAL" shell settings put system screen_off_timeout 1800000 || true
+  "$ADB" -s "$SERIAL" shell settings put secure sleep_timeout -1 || true
+  say "sleep_timeout=$("$ADB" -s "$SERIAL" shell settings get secure sleep_timeout | tr -d '\r'), screen_off_timeout=$("$ADB" -s "$SERIAL" shell settings get system screen_off_timeout | tr -d '\r'), stayon=$("$ADB" -s "$SERIAL" shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r')"
   say "step 4: the reverses of adb"
   "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
   "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
@@ -605,8 +666,8 @@ wear() {
   install_apk ":wear"
   say "step 8: the captures of the watch (sent to the host by the tests themselves)"
   mkdir -p "$OUT_DIR/captures-wear"
-  cp -R "$OUT_DIR/captures"/. "$OUT_DIR/captures-wear"/ 2>/dev/null || true
-  find "$OUT_DIR/captures-wear" -name "*.png" -exec sips -Z 900 {} \; 2>/dev/null || true
+  cp -R "$OUT_DIR/captures"/. "$OUT_DIR/captures-wear"/
+  find "$OUT_DIR/captures-wear" -name "*.png" -exec sips -Z 900 {} \;
   say "step 10: everything the script started is stopped on the exit"
 }
 

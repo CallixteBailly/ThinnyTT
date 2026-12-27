@@ -88,16 +88,6 @@ internal object Rehearsal {
     throw AssertionError(what)
   }
 
-  /** Whether the text asked appears within the delay, without throwing. */
-  fun appearsWithin(rule: ComposeTestRule, timeoutMs: Long, label: String): Boolean {
-    val start = SystemClock.elapsedRealtime()
-    while (!exists(rule, label)) {
-      if (SystemClock.elapsedRealtime() - start > timeoutMs) return false
-      SystemClock.sleep(300)
-    }
-    return true
-  }
-
   /** A text stands on the screen of the application. */
   fun exists(rule: ComposeTestRule, text: String): Boolean {
     return rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()

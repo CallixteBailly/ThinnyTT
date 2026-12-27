@@ -59,18 +59,26 @@ internal object WearRehearsal {
 
   /** Waits for a condition of the device or of the daemon, 200 ms at a time, keeping the
    * watch from counting the wait as idle. The screen of the moment is saved beside the
-   * external files before the throw. */
+   * external files before the throw, and travels to the host: the gradle run uninstalls
+   * the application at its end, and the uninstall takes the files with it. */
   fun until(timeoutMs: Long = 20_000, what: String, condition: () -> Boolean) {
     val start = SystemClock.elapsedRealtime()
     while (!condition()) {
       if (SystemClock.elapsedRealtime() - start > timeoutMs) {
-        val folder = java.io.File(targetContext.getExternalFilesDir(null), "failures")
-        folder.mkdirs()
-        device.takeScreenshot(java.io.File(folder, "failure-" + what.replace(" ", "-").take(50) + ".png"))
+        saveFailure(what)
         throw AssertionError("the rehearsal did not reach: $what")
       }
       SystemClock.sleep(200)
     }
+  }
+
+  /** Saves the screen of a failure beside the external files and sends it to the host. */
+  private fun saveFailure(what: String) {
+    val folder = java.io.File(targetContext.getExternalFilesDir(null), "failures")
+    folder.mkdirs()
+    val file = java.io.File(folder, "failure-" + what.replace(" ", "-").take(50) + ".png")
+    device.takeScreenshot(file)
+    runCatching { postCapture(file) }
   }
 
   /** The wake key, to bring the application out of the ambient mode: in ambient the
@@ -80,21 +88,34 @@ internal object WearRehearsal {
     SystemClock.sleep(300)
   }
 
+  /**
+   * A real input event in the dead zone of the round display: the corner of the bounding
+   * square lies outside the circle of the screen, so no node of the application receives
+   * it, and the system counts it as activity of the owner. Without such an event, the
+   * system brings the face of the watch in front after about twenty-five seconds, the
+   * activity stops, the link stops, and the window the rule holds goes blind.
+   */
+  private fun deadZoneTouch() {
+    val x = 6
+    val y = device.displayHeight - 6
+    device.executeShellCommand("input swipe $x $y $x ${y + 1} 50")
+  }
+
   /** Waits for a condition, 200 ms at a time, keeping the watch from counting the wait as
-   * idle (a touch of one pixel every three seconds: the system brings the face of the watch
-   * in front after a few seconds without a touch, the activity pauses, the link stops). */
+   * idle (a wake key, then a real event in the dead zone of the round display, every three
+   * seconds: without an event of the owner, the system brings the face of the watch in
+   * front after a few seconds, the activity pauses, the link stops). */
   fun untilKeepAlive(timeoutMs: Long, what: String, condition: () -> Boolean) {
     val start = SystemClock.elapsedRealtime()
     var lastKeepAlive = SystemClock.elapsedRealtime()
     while (!condition()) {
       if (SystemClock.elapsedRealtime() - start > timeoutMs) {
-        val folder = java.io.File(targetContext.getExternalFilesDir(null), "failures")
-        folder.mkdirs()
-        device.takeScreenshot(java.io.File(folder, "failure-" + what.replace(" ", "-").take(50) + ".png"))
+        saveFailure(what)
         throw AssertionError("the rehearsal did not reach: $what")
       }
       if (SystemClock.elapsedRealtime() - lastKeepAlive > 3_000) {
         keepAlive()
+        deadZoneTouch()
         lastKeepAlive = SystemClock.elapsedRealtime()
       }
       SystemClock.sleep(200)
@@ -217,6 +238,10 @@ internal object WearRehearsal {
   fun capture(rule: ComposeTestRule, name: String) {
     // The frames are driven once, so the capture shows the screen as the state holds it.
     rule.waitForIdle()
+    // The tree of the rule and the pixels of the display move at different rhythms: the
+    // state can hold the texts whole while the frame that draws them has not been
+    // presented yet, so the capture gives the renderer a beat before it reads the screen.
+    SystemClock.sleep(500)
     val folder = File(targetContext.getExternalFilesDir(null), "captures")
     folder.mkdirs()
     val file = File(folder, name)
@@ -301,12 +326,18 @@ class WearJourneyTest {
 
   /** A watch of this size sends the application away after a few seconds without a touch:
    * the system brings the face of the watch in front, the activity pauses, the link stops.
-   * While a wait holds, a touch of one pixel is laid on the screen every three seconds, so
-   * the system never counts the test as idle (a touch of one pixel moves nothing). */
+   * The suite holds the screen on while it runs, and gives the setting back at the end. */
   @org.junit.Before
   fun holdTheScreenOn() {
     WearRehearsal.device.executeShellCommand("svc power stayon true")
     WearRehearsal.device.executeShellCommand("input keyevent WAKEUP")
+  }
+
+  /** The screen-on setting of the Before is given back: an emulator the script did not
+   * boot keeps it otherwise. */
+  @org.junit.After
+  fun giveTheScreenBack() {
+    WearRehearsal.device.executeShellCommand("svc power stayon false")
   }
 
   /** The home is drawn: a session of the seeds, or the muted line of an empty list. */
@@ -396,13 +427,12 @@ class WearJourneyTest {
       "the Deny button is clipped by the round screen"
     }
     // The answer of the wrist: the approval is allowed, and the daemon ends the turn. A
-    // tap that the ambient dropped is laid again through the tree of accessibility.
+    // tap that the ambient dropped is laid again through the tree of accessibility: the
+    // status is read after a short fixed moment, and the tap goes again if it still waits.
     wearTap(WearRehearsal.str(R.string.wear_approval_allow))
     val releve = WearRehearsal.sessionIdByTitle("Relevé à valider")
       ?: throw AssertionError("the seed that waited is not on the daemon")
-    WearRehearsal.until(timeoutMs = 10_000, what = "the turn of the seed ending") {
-      WearRehearsal.sessionStatus(releve) != "waiting_approval"
-    }
+    SystemClock.sleep(3_000)
     if (WearRehearsal.sessionStatus(releve) == "waiting_approval") {
       WearRehearsal.bringToFront()
       WearRehearsal.device
@@ -418,10 +448,16 @@ class WearJourneyTest {
   @Test
   fun capturesTheScreens() {
     ensurePaired()
+    // The capture is published: it shows the home loaded with its sessions, not the
+    // "Starting" line that stands while the first read of the daemon is on its way.
+    until("the home loaded with its sessions") { existsHome() }
     WearRehearsal.capture(rule, "01-home.png")
     // The page of a session, with its transcript.
     openSession("Tour de l'atelier")
     until("the messages of the session") { exists("Le relevé du jardin est là.") }
+    // The capture is published: it shows the transcript whole, not the placeholder that
+    // stands while the detail of the session is on its way.
+    until("the placeholder of the transcript gone") { !exists(WearRehearsal.str(R.string.wear_messages_none)) }
     WearRehearsal.capture(rule, "02-session.png")
     WearRehearsal.device.pressBack()
     until("the home back") { existsHome() }
