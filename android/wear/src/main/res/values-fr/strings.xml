@@ -19,6 +19,7 @@
   <string name="glance_no_next">Rien de prévu</string>
 
   <string name="error_no_network">Aucun réseau sur cette montre</string>
+  <string name="error_rejected">Le démon a répondu %1$d : %2$s</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cette montre ne reconnaît pas le certificat du démon.</string>
   <string name="pairing_error_unexpected">L\'appairage a échoué. Vérifiez l\'adresse et le code, puis réessayez.</string>

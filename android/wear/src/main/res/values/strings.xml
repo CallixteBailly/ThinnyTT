@@ -19,6 +19,7 @@
   <string name="glance_no_next">Nothing planned</string>
 
   <string name="error_no_network">No network on this watch</string>
+  <string name="error_rejected">The daemon answered %1$d: %2$s</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
   <string name="error_untrusted_certificate">This watch does not trust the certificate of the daemon.</string>
   <string name="pairing_error_unexpected">The pairing failed. Check the address and the code, then try again.</string>
