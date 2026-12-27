@@ -79,14 +79,6 @@ class SessionsModel(
   /** The read that wrote each transcript last, by identifier (see [reads]). */
   private val detailWrites = HashMap<String, Long>()
 
-  /**
-   * The reads the events ask for on their own (a turn that ends reads its transcript again,
-   * a tool result too) run on [scope], the lane of the state: one at a time, off the caller
-   * of [apply], like the reads of the transport itself, and cancelled when the state dies.
-   * Each one is quiet: it says nothing in [error], which the user may be reading while it
-   * runs.
-   */
-
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
     val stamp = generation.get()
