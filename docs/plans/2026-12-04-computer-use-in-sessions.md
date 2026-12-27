@@ -114,8 +114,9 @@ Demande : le formulaire des tâches disait « Seul Claude peut recevoir Computer
 
 ### Vérification
 
-- Tests d'abord : `computer-use-zcode-hermes.test.ts` (les adaptateurs conduits par des doublures, les mémos, l'orchestrateur) et `schedule-helpers.test.ts` (l'indication), chacun vu en échec avant le code. `bun run test:daemon all` : 2750 tests, 0 échec ; partagé 303 ; interface 1109. Typecheck des trois paquets : rien. Règles d'interface : rien.
+- Tests d'abord : `computer-use-zcode-hermes.test.ts` (les adaptateurs conduits par des doublures, les mémos, l'orchestrateur) et `schedule-helpers.test.ts` (l'indication), chacun vu en échec avant le code. `bun run test:daemon all` : 2750 tests, 0 échec ; partagé 303 ; interface 1109 avant le rattachement à la branche principale, 1118 après. Typecheck des trois paquets : rien. Règles d'interface : rien.
 - Vrais tours, depuis les adaptateurs de ce dossier, avec le serveur MCP du démon en service. ZCode par son pont a appelé `mcp__thinnytt__computer_status` et recopié la réponse du démon (27 s). Hermes par son pont a cherché l'outil, l'a appelé et recopié la même réponse (13 s). Deux tours Hermes sur sa ligne de commande, avant le passage au pont, n'avaient pas l'outil : c'est ce qui a montré la porte de démarrage.
+- Paquet de répétition construit depuis la branche rattachée (`e45403f`, `THINNY_BUILD_DIR`) : `test:e2e` 114 tests, 0 échec.
 - Fiche avant et après : `docs/sheets/2026-12-27-computer-use-agents/avant-apres.html`.
 
 ### Limites
