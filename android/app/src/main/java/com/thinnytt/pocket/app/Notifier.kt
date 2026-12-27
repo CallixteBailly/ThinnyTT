@@ -19,6 +19,9 @@ interface Notifier {
   /** A message the daemon sent to this phone alone. */
   fun message(title: String, body: String)
 
+  /** An approval was answered (from the page, from the tray, or on the Mac): its notification does not outlive it. */
+  fun approvalAnswered(approvalId: String)
+
   companion object {
 
     /** A notifier that says nothing: the default of the application and of the tests. */
@@ -27,6 +30,7 @@ interface Notifier {
       override fun approvalWaiting(approval: Approval, sessionTitle: String) {}
       override fun taskRunFailed(run: ScheduleRun, title: String) {}
       override fun message(title: String, body: String) {}
+      override fun approvalAnswered(approvalId: String) {}
     }
   }
 }

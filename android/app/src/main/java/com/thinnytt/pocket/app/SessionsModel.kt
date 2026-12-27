@@ -76,6 +76,14 @@ class SessionsModel(
   private val detailWrites = HashMap<String, Long>()
 
   /**
+   * The sessions the owner stopped: the end of a turn he stopped is his doing, not a news
+   * to be told. Neither the answer of the stop nor the event that follows it tells it; the
+   * mark goes when the end was seen or the session left the list, so a turn opened again
+   * after a stop ends its own life.
+   */
+  private val stopped = mutableSetOf<String>()
+
+  /**
    * The reads the events ask for on their own (a turn that ends reads its transcript again,
    * a tool result too): one at a time, off the caller of [apply], like the reads of the
    * transport itself. Each one is quiet: it says nothing in [error], which the user may be
@@ -129,6 +137,9 @@ class SessionsModel(
       }
       is DaemonEvent.ApprovalResolved -> {
         approvals = approvals.filterNot { it.id == event.approval.id }
+        // The approval does not outlive its answer: whatever surface answered it, its
+        // notification leaves the tray.
+        notifier.approvalAnswered(event.approval.id)
         // The tool got its result: a transcript that was read holds it now.
         if (details.containsKey(event.approval.sessionId)) {
           readAgain(event.approval.sessionId)
@@ -151,9 +162,12 @@ class SessionsModel(
     acted(id) { reader -> upsert(reader.retry(id)) }
   }
 
-  /** Stops the turn that runs. */
+  /** Stops the turn that runs. Its end is the doing of the owner: it is not told. */
   suspend fun cancel(id: String) {
-    acted(id) { reader -> upsert(reader.cancel(id)) }
+    acted(id) { reader ->
+      stopped.add(id)
+      upsert(reader.cancel(id))
+    }
   }
 
   /** Opens again a session the owner closed. */
@@ -180,6 +194,8 @@ class SessionsModel(
     acted(approvalId) { reader ->
       reader.resolveApproval(approvalId, decision, note)
       approvals = approvals.filterNot { it.id == approvalId }
+      // The notification of the approval does not outlive the answer given from the page.
+      notifier.approvalAnswered(approvalId)
       open(target.sessionId)
     }
   }
@@ -201,6 +217,7 @@ class SessionsModel(
     details.clear()
     live.clear()
     busy.clear()
+    stopped.clear()
     error = null
     showClosed = false
   }
@@ -275,8 +292,15 @@ class SessionsModel(
     details[session.id]?.let { detail ->
       details[session.id] = detail.copy(session = session)
     }
-    if (!leaves && previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
-      notifier.turnEnded(session)
+    if (leaves) {
+      // A session that left has had its end accounted, whatever the owner did to it.
+      stopped.remove(session.id)
+    } else if (previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
+      // The end of a turn the owner stopped is his doing, not a news to be told: the mark
+      // is consumed there. Any other end is told once.
+      if (!stopped.remove(session.id)) {
+        notifier.turnEnded(session)
+      }
     }
   }
 
@@ -284,6 +308,7 @@ class SessionsModel(
   private fun leave(id: String) {
     sessions = sessions.filterNot { it.id == id }
     details.remove(id)
+    stopped.remove(id)
   }
 
   /** A message the daemon stored: it joins a transcript that was read, once, and the live

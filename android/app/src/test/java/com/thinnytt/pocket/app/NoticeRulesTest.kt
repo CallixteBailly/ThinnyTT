@@ -109,6 +109,18 @@ class NoticeRulesTest {
   }
 
   @Test
+  fun anApprovalWithNoSessionTitleTakesTheFallback() {
+    val rules = NoticeRules(FixedWords())
+    // The session is not in the list yet: the fallback word stands in the body, never a
+    // blank where its title should be.
+    val notice = rules.approvalWaiting(anApproval("a-1", "s-1"), "")!!
+    assertEquals("Bash in Session", notice.body)
+    // A title that is there is kept as it is.
+    val named = rules.approvalWaiting(anApproval("a-2", "s-1"), "Veille du jardin")!!
+    assertEquals("Bash in Veille du jardin", named.body)
+  }
+
+  @Test
   fun aNoticeCarriesOneLineAndNothingOfTheTool() {
     val rules = NoticeRules(FixedWords())
     val approval = anApproval("a-1", "s-1").copy(description = MARKER, payloadJson = MARKER)

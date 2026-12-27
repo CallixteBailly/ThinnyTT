@@ -62,6 +62,10 @@ class AndroidNotifier(
     post(rules.message(title, body))
   }
 
+  override fun approvalAnswered(approvalId: String) {
+    cancel(approvalKey(approvalId))
+  }
+
   /** Posts one notice, unless the application is in front or its kind is off. */
   fun post(notice: Notice) {
     if (inFront() || !kindOn(notice.channel)) {

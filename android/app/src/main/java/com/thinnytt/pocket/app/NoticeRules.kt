@@ -92,7 +92,9 @@ class NoticeRules(private val words: NoticeWords, private val limit: Int = 256) 
 
   /**
    * An approval that waits: told once, with the name of the tool and the title of the
-   * session, and nothing of the description or of the payload of the tool.
+   * session, and nothing of the description or of the payload of the tool. A session that
+   * is not in the list yet carries the fallback word, never a blank where its title should
+   * be.
    */
   fun approvalWaiting(approval: Approval, sessionTitle: String): Notice? {
     val key = approvalKey(approval.id)
@@ -103,7 +105,7 @@ class NoticeRules(private val words: NoticeWords, private val limit: Int = 256) 
       key,
       NoticeChannels.APPROVALS,
       words.approvalTitle(),
-      words.approvalWaiting(approval.toolName, sessionTitle),
+      words.approvalWaiting(approval.toolName, sessionTitle.ifBlank { words.sessionTitleFallback() }),
       page = PAGE_SESSION,
       sessionId = approval.sessionId,
       approvalId = approval.id,

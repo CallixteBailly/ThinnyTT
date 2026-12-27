@@ -3,6 +3,7 @@ package com.thinnytt.pocket.app
 import android.app.Notification
 import android.app.NotificationManager
 import com.thinnytt.pocket.core.Approval
+import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.SessionSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,6 +86,23 @@ class AndroidNotifierTest : PhoneTest() {
     val deny = shadowOf(notification.actions[1].actionIntent).savedIntent
     assertEquals(ApprovalActionReceiver.ACTION_DENY, deny.action)
     assertEquals("a-1", deny.getStringExtra(ApprovalActionReceiver.EXTRA_APPROVAL_ID))
+  }
+
+  @Test
+  fun anApprovalResolvedRemovesItsNotification() {
+    NoticeChannels.create(context)
+    val manager = context.getSystemService(NotificationManager::class.java)
+    closingState({ pairedState(notifier = AndroidNotifier(context, AppPrefs.of(context), inFront = { false })) }) { state ->
+      state.startLink()
+      link.openAll()
+      // The approval that waits is told: one notification stands in the tray.
+      link.push(DaemonEvent.ApprovalCreated(anApproval("a-1", "s-1")))
+      assertEquals(1, shadowOf(manager).allNotifications.size)
+      // The approval is resolved (from the page, from the tray, or on the Mac): its
+      // notification does not outlive it.
+      link.push(DaemonEvent.ApprovalResolved(anApproval("a-1", "s-1").copy(status = "allowed")))
+      assertEquals(0, shadowOf(manager).allNotifications.size)
+    }
   }
 
   @Test
