@@ -108,6 +108,9 @@ internal object WearRehearsal {
       connectTimeout = 8_000
       readTimeout = 20_000
       token?.let { setRequestProperty("Authorization", "Bearer $it") }
+      if (url.startsWith(RehearsalArgs.CONTROL_BASE)) {
+        setRequestProperty("x-rehearsal-token", RehearsalArgs.daemonToken)
+      }
       if (body != null) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -173,6 +176,7 @@ internal object WearRehearsal {
     val body = http(
       "POST",
       "${RehearsalArgs.CONTROL_BASE}/fail500",
+      token = RehearsalArgs.daemonToken,
       body = JSONObject().put("on", on).toString(),
     )
     if (JSONObject(body).optBoolean("failing") != on) {
@@ -203,6 +207,7 @@ internal object WearRehearsal {
     http(
       "POST",
       "${RehearsalArgs.CONTROL_BASE}/captures",
+      token = RehearsalArgs.daemonToken,
       body = body.toString(),
     )
   }

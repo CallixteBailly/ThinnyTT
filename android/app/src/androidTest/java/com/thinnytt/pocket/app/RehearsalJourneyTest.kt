@@ -113,13 +113,17 @@ internal object Rehearsal {
     http("POST", "${RehearsalArgs.CONTROL_BASE}/captures", body = body.toString())
   }
 
-  /** One call on the first ear (or on the door of failure), with its body back. */
+  /** One call on the first ear (or on the door of failure), with its body back. Calls to
+   * the door of failure carry the token of the daemon in its own header. */
   private fun http(method: String, url: String, token: String? = null, body: String? = null): String {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
       requestMethod = method
       connectTimeout = 8_000
       readTimeout = 20_000
       token?.let { setRequestProperty("Authorization", "Bearer $it") }
+      if (url.startsWith(RehearsalArgs.CONTROL_BASE)) {
+        setRequestProperty("x-rehearsal-token", RehearsalArgs.daemonToken)
+      }
       if (body != null) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")

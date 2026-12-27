@@ -42,6 +42,10 @@ While it is on, the ear answers `500 {"error":"La repetition panne sur demande"}
 It exists for the instrumented tests of a failure answered from the wrist, and for nothing
 else: no test of the daemon turns it on and leaves it on.
 
+The routes that write are closed: a POST carries the token of the daemon in a header
+(`x-rehearsal-token`), and a stranger is answered 401. `GET /fail500` stays open (it reads a
+flag alone).
+
 The same door holds one route more: `POST /captures` (a JSON of `{name, base64}`) stores a PNG
 the instrumented tests took under `out/captures/`. The gradle run that holds the tests
 uninstalls the applications at its end and the uninstall takes the files of the applications

@@ -189,6 +189,14 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
     port: options.controlPort ?? CONTROL_PORT,
     fetch: async (req) => {
       const url = new URL(req.url);
+      // The routes that write are closed to everyone but the holder of the token of the
+      // daemon (the tests and the script of the rehearsal hold it); the reading route
+      // answers a flag alone and stays open.
+      if (req.method === "POST") {
+        if (req.headers.get("x-rehearsal-token") !== server.headers.Authorization.replace(/^Bearer /, "")) {
+          return Response.json({ error: "Not found" }, { status: 401 });
+        }
+      }
       if (url.pathname === "/fail500" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as { on?: unknown };
         failure.on = body.on === true;

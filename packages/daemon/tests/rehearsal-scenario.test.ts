@@ -1,6 +1,6 @@
 // @daemon-test loopback
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startRehearsal, type Rehearsal } from "../../../android/rehearsal/daemon";
 
@@ -177,10 +177,45 @@ describe("the daemon of rehearsal", () => {
     expect((reply.speechText ?? "").length).toBeGreaterThan(0);
   });
 
+  test("a write on the door without the token is refused and changes nothing", async () => {
+    const state = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "..", "android", "rehearsal", "out", "state.json"), "utf8"),
+    ) as { control: { port: number } };
+    const door = `http://127.0.0.1:${state.control.port}`;
+
+    // A POST without the header is refused, on both routes that write.
+    const fail = await fetch(`${door}/fail500`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on: true }),
+    });
+    expect(fail.status).toBe(401);
+    const capture = await fetch(`${door}/captures`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "sans jeton.txt", data: Buffer.from("bonjour").toString("base64") }),
+    });
+    expect(capture.status).toBe(401);
+
+    // Nothing changed: the door stays off and no file was written.
+    const seen = await fetch(`${door}/fail500`);
+    expect(seen.status).toBe(200);
+    expect(((await seen.json()) as { failing: boolean }).failing).toBe(false);
+    expect(
+      existsSync(
+        join(import.meta.dir, "..", "..", "..", "android", "rehearsal", "out", "captures", "sans jeton.txt"),
+      ),
+    ).toBe(false);
+  });
+
   test("the door of failure makes the ear answer 500 to an approval, until it is turned off", async () => {
     const state = JSON.parse(
       readFileSync(join(import.meta.dir, "..", "..", "..", "android", "rehearsal", "out", "state.json"), "utf8"),
     ) as { control: { port: number } };
+    const doorHeaders = {
+      "Content-Type": "application/json",
+      "x-rehearsal-token": rig!.server.headers.Authorization.replace(/^Bearer /, ""),
+    };
     const projects = (await answer("GET", "/api/projects")).projects as Array<{ id: string; name: string }>;
     const jardin = projects.find((project) => project.name === "Jardin")!;
     const created = (await answer("POST", "/api/sessions", {
@@ -199,7 +234,7 @@ describe("the daemon of rehearsal", () => {
     // The door on: the ear answers 500 with the words of the rehearsal, and the session still waits.
     const on = await fetch(`http://127.0.0.1:${state.control.port}/fail500`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: doorHeaders,
       body: JSON.stringify({ on: true }),
     });
     expect(on.status).toBe(200);
@@ -212,7 +247,7 @@ describe("the daemon of rehearsal", () => {
     // The door off: the same answer goes through, and the turn completes.
     const off = await fetch(`http://127.0.0.1:${state.control.port}/fail500`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: doorHeaders,
       body: JSON.stringify({ on: false }),
     });
     expect(((await off.json()) as { failing: boolean }).failing).toBe(false);
