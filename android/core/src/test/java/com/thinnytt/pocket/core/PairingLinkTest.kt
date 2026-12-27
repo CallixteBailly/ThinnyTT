@@ -76,6 +76,46 @@ class PairingLinkTest {
     assertEquals(PairingLink.Refusal.BAD_ADDRESS, PairingLink.refusal)
   }
 
+  @Test
+  fun anEmptyOrBlankNameReadsNoName() {
+    val empty = "thinnytt://pair?base=${URLEncoder.encode(BASE, "UTF-8")}&code=$CODE&name="
+    val parts = PairingLink.parse(empty) ?: throw AssertionError("a link with an empty name reads")
+    assertEquals(BASE, parts.base)
+    assertEquals(CODE, parts.code)
+    assertNull("an empty name reads no name", parts.name)
+    val blank = "thinnytt://pair?base=${URLEncoder.encode(BASE, "UTF-8")}&code=$CODE&name=" +
+      URLEncoder.encode("   ", "UTF-8")
+    assertNull("a name of spaces alone reads no name", PairingLink.parse(blank)?.name)
+    assertNull(PairingLink.refusal)
+  }
+
+  @Test
+  fun aMalformedEscapeReadsNotALink() {
+    val link = "thinnytt://pair?base=${URLEncoder.encode(BASE, "UTF-8")}&code=$CODE&name=%zz"
+    assertNull(PairingLink.parse(link))
+    assertEquals(PairingLink.Refusal.NOT_A_LINK, PairingLink.refusal)
+  }
+
+  @Test
+  fun aLongNameIsCutToTheLimitOfTheDaemon() {
+    val longName = "Téléphone ".repeat(12)
+    val link = "thinnytt://pair?base=${URLEncoder.encode(BASE, "UTF-8")}&code=$CODE&name=" +
+      URLEncoder.encode(longName, "UTF-8")
+    val parts = PairingLink.parse(link) ?: throw AssertionError("a long name reads")
+    assertEquals(Pairing.DEVICE_NAME_LIMIT, parts.name?.length ?: -1)
+    assertEquals("Téléphone ".repeat(6), parts.name)
+  }
+
+  @Test
+  fun anUppercaseSchemeAndHostReadAsTheLowercaseOnes() {
+    val link = "THINNYTT://PAIR?base=${URLEncoder.encode(BASE, "UTF-8")}&code=$CODE"
+    val parts = PairingLink.parse(link) ?: throw AssertionError("an uppercase link reads")
+    assertEquals(BASE, parts.base)
+    assertEquals(CODE, parts.code)
+    assertNull(parts.name)
+    assertNull(PairingLink.refusal)
+  }
+
   // MARK: What build refuses
 
   @Test
