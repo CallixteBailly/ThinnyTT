@@ -32,6 +32,9 @@
   <string name="home_link_rest">Reading every fifteen seconds</string>
   <string name="home_link_refused">Link refused</string>
   <string name="home_not_paired">Pair this device to read the daemon</string>
+  <string name="home_approvals_header">Approvals waiting</string>
+  <string name="home_approvals_none">Nothing waits for you</string>
+  <string name="home_approvals_all">See all</string>
   <string name="page_missing_title">Not ready yet</string>
   <string name="page_not_ready">This page comes with a later version.</string>
   <string name="page_back">Back</string>

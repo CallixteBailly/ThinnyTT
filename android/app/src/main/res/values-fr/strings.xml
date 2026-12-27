@@ -32,6 +32,9 @@
   <string name="home_link_rest">Lecture toutes les quinze secondes</string>
   <string name="home_link_refused">Lien refusé</string>
   <string name="home_not_paired">Appairez cet appareil pour lire le démon</string>
+  <string name="home_approvals_header">Approbations en attente</string>
+  <string name="home_approvals_none">Rien ne vous attend</string>
+  <string name="home_approvals_all">Tout voir</string>
   <string name="page_missing_title">Pas encore prête</string>
   <string name="page_not_ready">Cette page arrive avec une version ultérieure.</string>
   <string name="page_back">Retour</string>
