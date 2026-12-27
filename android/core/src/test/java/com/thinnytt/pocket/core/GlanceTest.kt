@@ -168,4 +168,21 @@ class GlanceTest {
     val odd = Glance(null, emptyList(), 0, 0, GlanceLastResult("l", "T", "claude", "stopped", null), null)
     assertEquals("stopped", odd.lastStateText(GlanceLanguage.ENGLISH))
   }
+
+  @Test
+  fun theReaderReadsNumbersAndFlagsLeniently() {
+    val reader = GlanceReader(mapOf("cost" to 0.25, "turns" to 3L, "free" to "0", "ms" to 1200.0, "on" to true, "off" to "false", "nothing" to null, "days" to listOf(1L, 3L), "name" to "Jardin"))
+    assertEquals(0.25, reader.decimal("cost"), 0.0)
+    assertEquals(3L, reader.whole("turns"))
+    assertEquals(0.0, reader.decimal("free"), 0.0)
+    assertEquals(1200L, reader.whole("ms"))
+    assertEquals(true, reader.flag("on"))
+    assertEquals(false, reader.flag("off"))
+    assertEquals(false, reader.flag("nothing"))
+    assertEquals(0L, reader.whole("missing"))
+    assertEquals(listOf(1L, 3L), reader.anyList("days"))
+    assertEquals(emptyList<String>(), reader.strings("days"))
+    assertEquals("Jardin", reader.text("name"))
+    assertEquals(null, reader.text("missing"))
+  }
 }

@@ -21,6 +21,11 @@ dependencies {
   // a dependency that happens to carry them.
   implementation(libs.datastore.preferences)
   implementation(libs.kotlinx.coroutines.core)
+  // The WebSocket of the link alone: the calls of the client stay on HttpURLConnection. The
+  // public OkHttpLinkFactory carries an OkHttp type in its constructor, so the modules that
+  // build on the core need OkHttp on their compile classpath: api, not implementation.
+  api(libs.okhttp)
 
+  testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.junit)
 }
