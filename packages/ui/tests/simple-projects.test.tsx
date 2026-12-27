@@ -1,0 +1,209 @@
+import { describe, expect, test } from "bun:test";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ProjectRecord, SessionStatus } from "@thinnytt/shared";
+import type { UiSession } from "../src/api";
+import { SimpleProjects } from "../src/components/SimpleProjects";
+import { LangProvider } from "../src/i18n";
+import { idleLine, projectActivityMs, projectsByActivity } from "../src/projectUtils";
+
+function render(lang: "fr" | "en", element: ReactElement): string {
+  // The static markup writes the apostrophe as an entity: the words are read back as they are written.
+  return renderToStaticMarkup(createElement(LangProvider, { lang }, element)).replaceAll("&#x27;", "'");
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const AT = "2026-01-01T00:00:00.000Z";
+const noop = () => undefined;
+
+const project = (id: string, name: string, lastActivityAt?: string, updatedAt = AT): ProjectRecord => ({
+  id,
+  name,
+  path: `/Users/you/Projects/${name}`,
+  defaultAgent: "claude",
+  gitBranch: null,
+  instructions: "",
+  createdAt: updatedAt,
+  updatedAt,
+  ...(lastActivityAt === undefined ? {} : { lastActivityAt }),
+});
+
+/** A moment counted back from the real clock, five seconds past each round unit so the floor never falls short. */
+const ago = (ms: number) => new Date(Date.now() - ms - 5_000).toISOString();
+
+const session = (id: string, projectId: string, status: SessionStatus): UiSession =>
+  ({
+    id,
+    projectId,
+    projectName: projectId,
+    agentType: "claude",
+    nativeSessionId: null,
+    cwd: "/tmp",
+    worktreePath: null,
+    title: id,
+    status,
+    origin: "discovered",
+    lastSummary: "",
+    closedAt: null,
+    archivedAt: null,
+    missionId: null,
+    createdAt: AT,
+    updatedAt: AT,
+    lastActivityAt: AT,
+  }) as UiSession;
+
+const list = (lang: "fr" | "en", projects: ProjectRecord[], sessions: UiSession[] = [], actions: Record<string, unknown> = {}) =>
+  render(
+    lang,
+    createElement(SimpleProjects, {
+      lang,
+      projects,
+      sessions,
+      openProjectId: null,
+      refreshKey: 0,
+      journal: null,
+      error: null,
+      onOpenProject: noop,
+      onBack: noop,
+      onSelectSession: noop,
+      ...actions,
+    } as never),
+  );
+
+/** The names of the projects, in the order the list draws them. */
+const names = (html: string) => (html.match(/<b>[^<]+<\/b>/g) ?? []).map((name) => name.slice(3, -4));
+
+/** The markup of the card of one project. */
+const card = (html: string, id: string) => {
+  const start = html.indexOf(`data-project-id="${id}"`);
+  expect(start).toBeGreaterThan(-1);
+  return html.slice(start, html.indexOf("</li>", start));
+};
+
+describe("the last activity of a project", () => {
+  test("is the moment the daemon gives, else the last change of its record, and zero when neither reads", () => {
+    expect(projectActivityMs({ lastActivityAt: "2026-12-20T10:00:00.000Z", updatedAt: AT })).toBe(Date.parse("2026-12-20T10:00:00.000Z"));
+    expect(projectActivityMs({ updatedAt: "2026-06-01T00:00:00.000Z" })).toBe(Date.parse("2026-06-01T00:00:00.000Z"));
+    expect(projectActivityMs({ lastActivityAt: "", updatedAt: "" })).toBe(0);
+  });
+
+  test("puts the most recent first, then two of the same moment by their name, and changes nothing in the list it was given", () => {
+    const old = project("old", "Ancien", "2026-03-01T10:00:00.000Z");
+    const recent = project("recent", "Récent", "2026-12-26T10:00:00.000Z");
+    const middle = project("middle", "Milieu", "2026-08-01T10:00:00.000Z");
+    const unnamed = project("unnamed", "Sans activité", undefined, "2026-02-01T10:00:00.000Z");
+    const zeta = project("zeta", "Zéta", "2026-08-01T10:00:00.000Z");
+    const given = [old, recent, middle, unnamed, zeta];
+    // Without a moment of activity, the project is read by the change of its record: February, older than March.
+    expect(projectsByActivity(given).map((item) => item.id)).toEqual(["recent", "middle", "zeta", "old", "unnamed"]);
+    expect(given.map((item) => item.id)).toEqual(["old", "recent", "middle", "unnamed", "zeta"]);
+  });
+});
+
+describe("how long a project waited", () => {
+  const NOW = Date.parse("2026-12-27T12:00:00.000Z");
+
+  test.each([
+    [30_000, "Inactif depuis moins d'une minute", "Idle for under a minute"],
+    [5 * MINUTE, "Inactif depuis 5 min", "Idle for 5 min"],
+    [3 * HOUR, "Inactif depuis 3 h", "Idle for 3 h"],
+    [1 * DAY, "Inactif depuis 1 jour", "Idle for 1 day"],
+    [3 * DAY, "Inactif depuis 3 jours", "Idle for 3 days"],
+    [2 * 7 * DAY, "Inactif depuis 2 sem.", "Idle for 2 wk"],
+  ])("%i ms of inactivity", (idle, fr, en) => {
+    const at = NOW - idle;
+    expect(idleLine(at, "fr", NOW)).toBe(fr);
+    expect(idleLine(at, "en", NOW)).toBe(en);
+  });
+
+  test("past six weeks, says the date of the last activity", () => {
+    const at = Date.parse("2026-10-05T08:00:00.000Z");
+    expect(idleLine(at, "fr", NOW)).toBe("Inactif depuis le 5 octobre 2026");
+    expect(idleLine(at, "en", NOW)).toBe("Idle since 5 October 2026");
+  });
+
+  test("a moment that is not read says nothing, and one to come waits less than a minute", () => {
+    expect(idleLine(0, "fr", NOW)).toBe("");
+    expect(idleLine(NOW + HOUR, "fr", NOW)).toBe("Inactif depuis moins d'une minute");
+  });
+});
+
+describe("the list of the projects of the Simple", () => {
+  test("shows the most recent first, by the last activity the daemon gives, else by the last change of the record", () => {
+    const html = list("fr", [
+      project("old", "Ancien", ago(9 * DAY)),
+      project("recent", "Récent", ago(2 * HOUR)),
+      project("middle", "Milieu", ago(3 * DAY)),
+      project("unnamed", "Sans activité", undefined, ago(40 * DAY)),
+    ]);
+    expect(names(html)).toEqual(["Récent", "Milieu", "Ancien", "Sans activité"]);
+  });
+
+  test("says since when each project is idle, and the moment of its last activity under the pointer", () => {
+    const html = list("fr", [project("a", "Alpha", ago(3 * DAY)), project("b", "Beta", ago(50 * MINUTE))]);
+    expect(card(html, "a")).toContain("Inactif depuis 3 jours");
+    expect(card(html, "b")).toContain("Inactif depuis 50 min");
+    expect(card(html, "a")).toMatch(/title="[^"]*2026/);
+    // A project where nothing runs says so, then since when it waits.
+    expect(card(html, "a")).toMatch(/<span>Rien en cours<\/span><span aria-hidden="true">·<\/span>/);
+  });
+
+  test("says the wait in English as well", () => {
+    const html = list("en", [project("a", "Alpha", ago(6 * HOUR))]);
+    expect(card(html, "a")).toContain("Idle for 6 h");
+  });
+
+  test("a project at work says what runs and is never said idle", () => {
+    const html = list("fr", [project("a", "Alpha", ago(5 * DAY))], [
+      session("s1", "a", "running"),
+      session("s2", "a", "running"),
+      session("s3", "a", "waiting_approval"),
+    ]);
+    const alpha = card(html, "a");
+    expect(alpha).toContain("2 en cours");
+    expect(alpha).toContain("1 en attente");
+    expect(alpha).not.toContain("Inactif depuis");
+  });
+
+  test("a project that only waits for its owner says it, then how long it waited", () => {
+    const html = list("fr", [project("a", "Alpha", ago(20 * MINUTE))], [session("s1", "a", "waiting_approval"), session("s2", "a", "completed")]);
+    const alpha = card(html, "a");
+    expect(alpha).toContain("1 en attente");
+    expect(alpha).toContain("Inactif depuis 20 min");
+  });
+
+  test("carries its four actions at rest, the one that destroys apart from the others", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY))], [], {
+      onDeleteProject: async () => undefined,
+      onRevealProject: async () => undefined,
+    });
+    const alpha = card(html, "a");
+    expect(alpha).toContain("Ouvrir le journal");
+    expect(alpha).toContain(">Finder<");
+    expect(alpha).toContain("Copier le lien");
+    expect(alpha).toMatch(/class="mini-btn is-destructive"[^>]*>Supprimer</);
+    expect(alpha).not.toContain("Son dossier reste sur le Mac");
+  });
+
+  test("names its actions in English too", () => {
+    const html = list("en", [project("a", "Alpha", ago(DAY))], [], {
+      onDeleteProject: async () => undefined,
+      onRevealProject: async () => undefined,
+    });
+    const alpha = card(html, "a");
+    expect(alpha).toContain("Open the journal");
+    expect(alpha).toContain("Copy link");
+    expect(alpha).toMatch(/class="mini-btn is-destructive"[^>]*>Delete</);
+  });
+
+  test("offers no way to delete nor to show a folder when the shell gives none", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY))]);
+    const alpha = card(html, "a");
+    expect(alpha).toContain("Ouvrir le journal");
+    expect(alpha).toContain("Copier le lien");
+    expect(alpha).not.toContain(">Finder<");
+    expect(alpha).not.toContain(">Supprimer<");
+  });
+});

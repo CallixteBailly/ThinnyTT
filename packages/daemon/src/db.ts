@@ -435,7 +435,13 @@ export function getDefaultDbPath(): string {
   return join(homedir(), ".thinnytt", "thinnytt.sqlite");
 }
 
-function mapProjectRow(row: ProjectRow): ProjectRecord {
+/** The later of two moments written as ISO dates: the first when it parses and comes after the second. */
+function laterIso(first: string | null, second: string): string {
+  const a = first ? Date.parse(first) : Number.NaN;
+  return !Number.isNaN(a) && a > Date.parse(second) ? first! : second;
+}
+
+function mapProjectRow(row: ProjectRow, lastSessionActivity: string | null): ProjectRecord {
   const stageModels = normalizeStageModels(row.stage_models_json);
   return {
     id: row.id,
@@ -452,6 +458,8 @@ function mapProjectRow(row: ProjectRow): ProjectRecord {
     ...(row.data_schema ? { dataSchema: row.data_schema } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    // What happened last in the project: its last session that moved, else the last change of its record.
+    lastActivityAt: laterIso(lastSessionActivity, row.updated_at),
   };
 }
 
@@ -1808,6 +1816,9 @@ export class ThinnyDatabase {
       )
       .run();
     this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)").run();
+    // The last activity of a project is read from its sessions each time one of its records is read:
+    // the index keeps that read to the sessions of the project alone, never the whole table.
+    this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id)").run();
   }
 
   // Projects
@@ -1816,21 +1827,40 @@ export class ThinnyDatabase {
     const rows = this.db
       .query<ProjectRow, []>("SELECT * FROM projects ORDER BY updated_at DESC, name ASC")
       .all();
-    return rows.map(mapProjectRow);
+    // The last move of the sessions of each project that has some, read in one round for the list:
+    // the moment a session last moved when it is known, else the last change of that session.
+    const last = new Map<string, string>();
+    const activity = this.db
+      .query<{ project_id: string; last_at: string }, []>(
+        "SELECT project_id, MAX(COALESCE(last_activity_at, updated_at, created_at)) AS last_at FROM sessions WHERE project_id IS NOT NULL GROUP BY project_id",
+      )
+      .all();
+    for (const hit of activity) last.set(hit.project_id, hit.last_at);
+    return rows.map((row) => mapProjectRow(row, last.get(row.id) ?? null));
+  }
+
+  /** The last move of the sessions of one project. Null when it has none. */
+  private lastSessionActivity(projectId: string): string | null {
+    const hit = this.db
+      .query<{ last_at: string | null }, [string]>(
+        "SELECT MAX(COALESCE(last_activity_at, updated_at, created_at)) AS last_at FROM sessions WHERE project_id = ?",
+      )
+      .get(projectId);
+    return hit?.last_at ?? null;
   }
 
   public getProject(id: string): ProjectRecord | null {
     const row = this.db
       .query<ProjectRow, [string]>("SELECT * FROM projects WHERE id = ?")
       .get(id);
-    return row ? mapProjectRow(row) : null;
+    return row ? mapProjectRow(row, this.lastSessionActivity(row.id)) : null;
   }
 
   public getProjectByPath(projectPath: string): ProjectRecord | null {
     const row = this.db
       .query<ProjectRow, [string]>("SELECT * FROM projects WHERE path = ?")
       .get(projectPath);
-    return row ? mapProjectRow(row) : null;
+    return row ? mapProjectRow(row, this.lastSessionActivity(row.id)) : null;
   }
 
   public findProjectByNameOrPath(query: string): ProjectRecord | null {

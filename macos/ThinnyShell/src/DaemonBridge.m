@@ -565,18 +565,30 @@ didOpenWithProtocol:(nullable NSString *)protocol {
 #pragma mark - URL Helpers
 
 - (nullable NSURL *)dashboardURLWithSessionId:(nullable NSString *)sessionId {
+    NSMutableDictionary<NSString *, NSString *> *query = [NSMutableDictionary dictionary];
+    if (sessionId.length > 0) {
+        query[@"session"] = sessionId;
+    }
+    return [self dashboardURLWithQuery:query];
+}
+
+// The address of the console with the page its query names. Each value is encoded as a query
+// component by NSURLComponents: an id never brings a second key with it.
+- (nullable NSURL *)dashboardURLWithQuery:(nullable NSDictionary<NSString *, NSString *> *)query {
     if (!self.daemonToken || self.daemonToken.length == 0) {
         [self loadDaemonConfig];
     }
-    NSMutableString *urlStr = [NSMutableString stringWithFormat:@"http://%@:%ld/",
-                               kThinnyDefaultHost, (long)self.daemonPort];
-    if (sessionId.length > 0) {
-        NSString *encodedSid = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-        if (encodedSid.length > 0) {
-            [urlStr appendFormat:@"?session=%@", encodedSid];
+    NSURLComponents *components = [NSURLComponents componentsWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"http://%@:%ld/", kThinnyDefaultHost, (long)self.daemonPort]]
+                                          resolvingAgainstBaseURL:NO];
+    NSMutableArray<NSURLQueryItem *> *items = [NSMutableArray array];
+    [query enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
+        if (key.length > 0 && value.length > 0) {
+            [items addObject:[NSURLQueryItem queryItemWithName:key value:value]];
         }
-    }
-    return [NSURL URLWithString:urlStr];
+    }];
+    // An empty query leaves no "?" at the end of the address: the console is asked as it always was.
+    components.queryItems = items.count > 0 ? items : nil;
+    return components.URL;
 }
 
 // One payload over the socket, dropped without an error when it is not connected.

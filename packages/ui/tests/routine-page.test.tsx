@@ -332,21 +332,27 @@ describe("The page of a scheduled task in the console", () => {
     expect(html).toContain("/Users/me/.thinnytt/routines/sch-job/index.html");
     expect(html).toMatch(/<button type="button" class="mini-btn"[^>]*>Afficher dans le Finder<\/button>/);
     expect(html).toMatch(/<button type="button" class="mini-btn"[^>]*>Ouvrir dans le navigateur<\/button>/);
+    // The link of the page: a link of the app, which opens it in ThinnyTT, launched or not.
+    expect(html).toMatch(
+      /<button type="button" class="mini-btn" title="Le lien ouvre cette page dans ThinnyTT, même si l'app n'est pas lancée\."[^>]*>Copier le lien<\/button>/
+    );
     // The runs share the session the page is read from: no link opens it again.
     expect(html).not.toContain("Ouvrir la session");
   });
 
-  test("leaves the two ways to show the file off while the file is not written", () => {
+  test("leaves the two ways to show the file off while the file is not written, and the link of the page on", () => {
     const html = render(
       "fr",
       createElement(RoutinePage, { host: host(), model: model({ file: { path: "/tmp/page.html", written: false } }) })
     );
     expect(html).toMatch(
-      /<button type="button" class="mini-btn" disabled="" title="Le fichier de la page n'est pas encore écrit."[^>]*>Afficher dans le Finder<\/button>/
+      /<button type="button" class="mini-btn" disabled="" title="Le fichier de la page n'est pas encore écrit\."[^>]*>Afficher dans le Finder<\/button>/
     );
     expect(html).toMatch(
-      /<button type="button" class="mini-btn" disabled="" title="Le fichier de la page n'est pas encore écrit."[^>]*>Ouvrir dans le navigateur<\/button>/
+      /<button type="button" class="mini-btn" disabled="" title="Le fichier de la page n'est pas encore écrit\."[^>]*>Ouvrir dans le navigateur<\/button>/
     );
+    // The link opens the page in the console, which stands whether or not its file is written.
+    expect(html).toMatch(/<button type="button" class="mini-btn" title="[^"]*ThinnyTT[^"]*"[^>]*>Copier le lien<\/button>/);
   });
 
   test("offers to validate or to refuse a proposal that waits, with what it changes, and says the ones decided", () => {

@@ -4459,6 +4459,17 @@ details[open] > summary .disclosure-chevron {
   flex: none;
 }
 
+/* The link of a project just copied, under its name: the mono type on its own line, wrapped, so a
+   narrow column never cuts it. Not a chip: the whole link is read and picked as one. */
+.nod-item-main .nod-project-link {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--console-text-muted);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .nod-chip {
   display: inline-flex;
   align-items: center;
