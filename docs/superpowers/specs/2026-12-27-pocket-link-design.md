@@ -329,7 +329,7 @@ README says how to install it.
 | Delete | `DELETE /api/sessions/:id` | `{ ok, id }`; 409 while it runs |
 | An approval | `POST /api/approvals/:id/resolve` `{ decision: "allow" or "deny", note? }` | `{ approval }` |
 | The tasks | `GET /api/schedules` | `{ schedules: ScheduleRecord[] }` |
-| On or off | `PATCH /api/schedules/:id` `{ enabled }` | `{ schedule }` |
+| On or off | `POST /api/schedules/:id/enabled` `{ enabled }` (added on 2026-12-27: `HttpURLConnection` speaks no `PATCH`; the console keeps `PATCH /api/schedules/:id`) | `{ schedule }` |
 | Run now | `POST /api/schedules/:id/run` | `{ run }` |
 | The runs | `GET /api/schedules/:id/runs` | `{ runs: ScheduleRun[] }` |
 | The projects | `GET /api/projects` | `{ projects: ProjectRecord[] }` |

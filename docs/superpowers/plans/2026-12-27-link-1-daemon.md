@@ -927,6 +927,7 @@ describe("the contract between the daemon and the Kotlin core", () => {
       ["POST", "/api/approvals/a-1/resolve"],
       ["GET", "/api/schedules"],
       ["PATCH", "/api/schedules/t-1"],
+      ["POST", "/api/schedules/t-1/enabled"],
       ["POST", "/api/schedules/t-1/run"],
       ["GET", "/api/schedules/t-1/runs"],
       ["GET", "/api/projects"],
@@ -1252,6 +1253,8 @@ git commit -m "feat(ui): le code de liaison se scanne, le lien se copie, un tele
 
 ### Task 5: The whole check and the pull request
 
+It runs once task 6 is committed too.
+
 - [ ] **Step 1: Every suite**
 
 Run: `bun run typecheck`, then `bun run test:daemon all` in four parts (list the files with `ls packages/daemon/tests/*.test.ts | sed 's|packages/daemon/tests/||'`, cut the list in four), then `bun test --cwd packages/shared --timeout 20000 tests` and `bun test --cwd packages/ui --timeout 20000 tests`.
@@ -1281,3 +1284,41 @@ EOF
 ```
 
 Read `gh run list --branch feat/link-daemon` until the run is green (`gh run view <id> --log-failed` otherwise). Then `gh pr merge --merge --delete-branch`. Leave local `main` of the primary checkout alone if another session sits there; say in the report that `origin/main` moved.
+
+---
+
+### Task 6: A route the telephone can call to turn a task on and off
+
+Added on 2026-12-27, before the pull request, and done before the whole check of task 5.
+`HttpURLConnection`, the HTTP client of the JDK and of Android, sends no `PATCH`: the telephone
+cannot call `PATCH /api/schedules/:id`. The daemon gets a second way in for that one change. The
+console keeps its own route. The telephone already calls this one (`DaemonClient.setScheduleEnabled`,
+plan 2, task 3).
+
+- [ ] **Step 1: Write the tests**
+
+In `packages/daemon/tests/link-daemon.test.ts`, a second `describe("the on and off of a task from a phone")` on the rig of the file (`build()`, `linkedPhone(server, name)`, the token of a phone in the header `Authorization` on the port of the second ear). Create the task on the first ear: `POST /api/schedules` with the token of the owner and `{ title: "Veille du matin", prompt: "Lis le journal du jardin.", agentType: "claude", timing: { every: { everyMinutes: 60 } } }`, status 201, keep `schedule.id`. Then on the second ear:
+
+- `POST /api/schedules/<id>/enabled` with `{ "enabled": false }` answers 200 and `{ schedule }` whose `enabled` is `false`; `GET /api/schedules` on the first ear shows the task off;
+- with `{ "enabled": true }` it answers 200 and the task is on again;
+- a body that carries no boolean (`{}`, `{ "enabled": "false" }`, a body that is not JSON) answers 400 and changes nothing;
+- an unknown id answers 404;
+- a request without the token of a phone answers 401.
+
+In `packages/daemon/tests/pocket-contract.test.ts`, add `["POST", "/api/schedules/t-1/enabled"],` under the line of the `PATCH` (step 3 of task 3).
+
+Run: `bun run test:daemon all link-daemon.test.ts`. Expected: the new tests FAIL (404 from the daemon, which knows no such route).
+
+- [ ] **Step 2: The route**
+
+In `packages/daemon/src/server.ts`, right after the block of `scheduleMatch` (the one that serves `PATCH`), a block for `method === "POST"` and `/^\/api\/schedules\/([^/]+)\/enabled$/`: read the body with `parseJsonBody`; answer 400 `{ error: "\"enabled\" must be a boolean" }` when the body is not an object or when `enabled` is not a boolean; call `orchestrator.schedules.update(id, { enabled })`; answer 404 `{ error: "Schedule not found" }` when it returns null, else 200 `{ schedule }`. The second ear lets the route through by itself: `isRemotePathAllowed` holds refusals, and this route is not one of them.
+
+Run: `bun run test:daemon all link-daemon.test.ts pocket-contract.test.ts`. Expected: PASS.
+Run: `bun run typecheck`. Expected: PASS.
+
+- [ ] **Step 3: Commit**
+
+```sh
+git add packages/daemon/src/server.ts packages/daemon/tests/link-daemon.test.ts packages/daemon/tests/pocket-contract.test.ts
+git commit -m "feat(daemon): une route de mise en marche et d arret qu un telephone sait parler"
+```
