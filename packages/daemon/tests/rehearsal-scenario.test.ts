@@ -43,7 +43,7 @@ beforeAll(async () => {
   const paired = await fetch(`http://127.0.0.1:${rig.earPort}/pair`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: asked.remote.pairing.code, name: "Telephone de repetition" }),
+    body: JSON.stringify({ code: asked.remote.pairing.code, name: "Téléphone de répétition" }),
   });
   expect(paired.status).toBe(200);
   const linked = (await paired.json()) as { deviceToken: string };
@@ -75,7 +75,7 @@ describe("the daemon of rehearsal", () => {
     }>;
     expect(schedules).toHaveLength(2);
     const morning = schedules.find((schedule) => schedule.title === "Veille du matin")!;
-    const news = schedules.find((schedule) => schedule.title === "Nouveautes du projet")!;
+    const news = schedules.find((schedule) => schedule.title === "Nouveautés du projet")!;
     expect(morning.enabled).toBe(true);
     expect(morning.timing).toEqual({ kind: "daily", time: "08:00" });
     expect(news.enabled).toBe(false);
@@ -136,7 +136,7 @@ describe("the daemon of rehearsal", () => {
       messages: Array<{ role: string; content: string }>;
     };
     expect(detail.session.status).toBe("completed");
-    expect(detail.messages.some((message) => message.content === "Releve fait : 12 cm.")).toBe(true);
+    expect(detail.messages.some((message) => message.content === "Relevé fait : 12 cm.")).toBe(true);
   });
 
   test("an order that fails ends the session in error", async () => {
@@ -145,8 +145,8 @@ describe("the daemon of rehearsal", () => {
     const created = (await answer("POST", "/api/sessions", {
       projectId: atelier.id,
       agentType: "claude",
-      title: "Essai d'echec",
-      prompt: "Echoue sur demande",
+      title: "Essai d'échec",
+      prompt: "Échoue sur demande",
     })) as { session: { id: string } };
     const sessionId = created.session.id;
 
@@ -155,7 +155,7 @@ describe("the daemon of rehearsal", () => {
       session: { status: string; lastSummary: string | null };
     };
     expect(detail.session.status).toBe("error");
-    expect(detail.session.lastSummary).toContain("echoue");
+    expect(detail.session.lastSummary).toContain("échoué");
   });
 
   test("the assistant answers the words of the rehearsal, with a text to read aloud", async () => {
@@ -166,13 +166,13 @@ describe("the daemon of rehearsal", () => {
     let reply: { replyText: string; speechText: string | null };
     try {
       reply = (await answer("POST", "/api/assistant/message", {
-        text: "Donne-moi la phrase de la repetition",
+        text: "Donne-moi la phrase de la répétition",
         language: "fr",
       })) as { replyText: string; speechText: string | null };
     } finally {
       console.log = said;
     }
-    expect(reply.replyText).toBe("Voici la reponse de la repetition");
+    expect(reply.replyText).toBe("Voici la réponse de la répétition");
     expect(typeof reply.speechText).toBe("string");
     expect((reply.speechText ?? "").length).toBeGreaterThan(0);
   });

@@ -388,9 +388,9 @@ class RehearsalJourneyTest {
     }
     until("the completed seed in the list") { exists("Tour de l'atelier") }
     rule.onNodeWithText("Tour de l'atelier").performClick()
-    until("the transcript of the completed seed") { exists("Le releve du jardin est la.") }
+    until("the transcript of the completed seed") { exists("Le relevé du jardin est là.") }
     // The order of the brief typed in the field: Send, a card of approval waits.
-    rule.onNodeWithText(Rehearsal.str(R.string.session_order_hint)).performTextInput("attends ma decision")
+    rule.onNodeWithText(Rehearsal.str(R.string.session_order_hint)).performTextInput("attends ma décision")
     rule.onNodeWithText(Rehearsal.str(R.string.action_send)).performClick()
     until("the card of the approval on the session") { exists(Rehearsal.str(R.string.approval_allow)) }
     Rehearsal.setFail(true)
@@ -445,7 +445,7 @@ class RehearsalJourneyTest {
     if (exists(Rehearsal.str(R.string.sessions_show_closed))) {
       rule.onNodeWithText(Rehearsal.str(R.string.sessions_show_closed)).performClick()
     }
-    val waiting = Rehearsal.sessionIdByTitle("Releve a valider")
+    val waiting = Rehearsal.sessionIdByTitle("Relevé à valider")
       ?: Rehearsal.fail("the seed that waits is not on the daemon")
     until("the seed that waits in a state of the daemon") {
       Rehearsal.sessionStatus(waiting).let { it == "waiting_approval" || it == "completed" }
@@ -464,7 +464,7 @@ class RehearsalJourneyTest {
       swipes += 1
     }
     check(orderSeen) { "the order of the seed never showed in its transcript" }
-    until("the answer of the scenario in the transcript") { exists("Le releve du jardin est la.") }
+    until("the answer of the scenario in the transcript") { exists("Le relevé du jardin est là.") }
     // The line of its tool: the name and the input, as the console of the Mac writes them.
     until("the line of the tool in the transcript") {
       rule.onAllNodesWithText("search", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -500,7 +500,7 @@ class RehearsalJourneyTest {
     // A turn ends behind the closed screen: a session the test starts on the first ear,
     // whose turn fails at once (the word of the scenario), so the news is told.
     val jardin = Rehearsal.projectIdByName("Jardin")
-    val id = Rehearsal.createSession(jardin, "Repetition de la notification", "Echoue sur demande")
+    val id = Rehearsal.createSession(jardin, "Répétition de la notification", "Échoue sur demande")
     Rehearsal.untilSessionStatus(id, "error")
     until("the notification of the ended session on the channel sessions") {
       manager.activeNotifications.any { Rehearsal.channelOf(it) == NoticeChannels.SESSIONS }
@@ -508,13 +508,13 @@ class RehearsalJourneyTest {
     // The shade opened by UiDevice, the notification tapped.
     Rehearsal.device.openNotification()
     until("the notification in the shade") {
-      Rehearsal.device.hasObject(By.textContains("Repetition de la notification"))
+      Rehearsal.device.hasObject(By.textContains("Répétition de la notification"))
     }
-    Rehearsal.device.findObject(By.textContains("Repetition de la notification")).click()
+    Rehearsal.device.findObject(By.textContains("Répétition de la notification")).click()
     until("the application back in front") {
       Rehearsal.device.currentPackageName == TARGET_PACKAGE
     }
-    until("the page of the session open after the tap") { exists("Repetition de la notification") }
+    until("the page of the session open after the tap") { exists("Répétition de la notification") }
   }
 
   /** The tab Tasks, "Veille du matin", Run now: one run more in its list. */
@@ -556,10 +556,10 @@ class RehearsalJourneyTest {
     until("the menu of the projects open") { exists("Jardin") }
     rule.onNodeWithText("Jardin").performClick()
     until("the garden chosen in the field") { !exists("Atelier") }
-    rule.onNodeWithText(Rehearsal.str(R.string.new_order_hint)).performTextInput("Releve les nouveautes")
+    rule.onNodeWithText(Rehearsal.str(R.string.new_order_hint)).performTextInput("Relève les nouveautés")
     rule.onNodeWithText(Rehearsal.str(R.string.new_order_start)).performClick()
-    until("the page of the session the order opened") { exists("Releve les nouveautes") }
-    until("the answer of the scenario in the new session") { exists("Le releve du jardin est la.") }
+    until("the page of the session the order opened") { exists("Relève les nouveautés") }
+    until("the answer of the scenario in the new session") { exists("Le relevé du jardin est là.") }
   }
 
   /** The session that runs long: Stop, and its state leaves Running. A turn that ended
@@ -604,6 +604,6 @@ class RehearsalJourneyTest {
     goToTab(R.string.tab_assistant)
     rule.onNodeWithText(Rehearsal.str(R.string.assistant_hint)).performTextInput("Quelle heure est-il")
     rule.onNodeWithText(Rehearsal.str(R.string.action_send)).performClick()
-    until("the reply of the rehearsal") { exists("Voici la reponse de la repetition") }
+    until("the reply of the rehearsal") { exists("Voici la réponse de la répétition") }
   }
 }

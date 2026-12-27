@@ -37,7 +37,7 @@ device through the third `adb reverse` the script asks):
 curl -X POST -d '{"on":true}' http://127.0.0.1:47425/fail500
 ```
 
-While it is on, the ear answers `500 {"error":"La repetition panne sur demande"}` to every
+While it is on, the ear answers `500 {"error":"La répétition panne sur demande"}` to every
 `POST /api/approvals/<id>/resolve`, and nothing else; turned off, everything answers as before.
 It exists for the instrumented tests of a failure answered from the wrist, and for nothing
 else: no test of the daemon turns it on and leaves it on.
@@ -73,7 +73,7 @@ of being answered by the daemon itself.
 At the start, through the routes of the daemon:
 
 - Two projects, "Jardin" and "Atelier", each in a folder made for the run and removed at the stop.
-- Two scheduled tasks: "Veille du matin", every day at 08:00, on; "Nouveautes du projet", every
+- Two scheduled tasks: "Veille du matin", every day at 08:00, on; "Nouveautés du projet", every
   30 minutes, off.
 - Three sessions: one `long` that runs, one that waits for its approval (an order `attends`), one
   completed with a transcript of every kind (a reasoning, a tool call and its result, a text).
@@ -81,7 +81,7 @@ At the start, through the routes of the daemon:
 ## The assistant
 
 The assistant answers the words of the rehearsal: `POST /api/assistant/message` answers
-"Voici la reponse de la repetition", with a `speechText` beside it. The rehearsal does what the
+"Voici la réponse de la répétition", with a `speechText` beside it. The rehearsal does what the
 tests of the assistant do: it stands in for the provider by replacing `fetch` for the endpoint of
 the model, it gives the process an invented key built at run time, and it chooses the provider
 Anthropic in the settings. Every other request keeps going where it was going.

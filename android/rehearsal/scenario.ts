@@ -16,7 +16,7 @@ import type {
 /** The words of an order that asks the agent to hold an approval. */
 const WAIT_WORDS = ["attends", "wait"];
 /** The words of an order that asks the agent to fail. */
-const FAIL_WORDS = ["echoue", "fail"];
+const FAIL_WORDS = ["echoue", "échoue", "fail"];
 /** The word of an order that asks the agent to stream for a long while. */
 const LONG_WORD = "long";
 /** The word of an order that streams for half a minute: a natural end a test can wait for. */
@@ -37,7 +37,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * The agent of the rehearsal: an adapter of the type `claude`, written after the `ScenarioAdapter`
  * of the contract, with one more rule: the order decides. An order that contains `attends` (or
- * `wait`) holds an approval; `echoue` (or `fail`) ends in error; `long` streams for about three
+ * `wait`) holds an approval; `echoue` or `échoue` (or `fail`) ends in error; `long` streams for about three
  * minutes; anything else runs a plain turn: a reasoning, a tool call and its result, a text.
  */
 export class RehearsalAdapter implements AgentAdapter {
@@ -57,14 +57,14 @@ export class RehearsalAdapter implements AgentAdapter {
     const callbacks: TurnCallbacks | undefined = opts.callbacks;
     const order = opts.prompt.toLowerCase();
     if (WAIT_WORDS.some((word) => order.includes(word))) {
-      this.reason(callbacks, "Je prepare le releve et je demande ton accord.");
+      this.reason(callbacks, "Je prépare le relevé et je demande ton accord.");
       this.toolCallAndResult(callbacks);
       this.line(callbacks, "Je lis le capteur du jardin, j'ai besoin de ton accord.");
       return this.endWithApproval(callbacks);
     }
     if (FAIL_WORDS.some((word) => order.includes(word))) {
-      this.reason(callbacks, "Je detaille le plan avant de le suivre.");
-      const failure = "La repetition a echoue sur demande.";
+      this.reason(callbacks, "Je détaille le plan avant de le suivre.");
+      const failure = "La répétition a échoué sur demande.";
       return {
         handle: { cancel: async () => undefined },
         resultPromise: Promise.resolve({ ok: false, nativeSessionId: NATIVE_SESSION_ID, outputText: "", summary: failure, error: failure }),
@@ -78,7 +78,7 @@ export class RehearsalAdapter implements AgentAdapter {
     }
     this.reason(callbacks, "Je pose le contexte du tour.");
     this.toolCallAndResult(callbacks);
-    const answer = "Le releve du jardin est la.";
+    const answer = "Le relevé du jardin est là.";
     this.line(callbacks, answer);
     return {
       handle: { cancel: async () => undefined },
@@ -131,7 +131,7 @@ export class RehearsalAdapter implements AgentAdapter {
           description: "Lire le capteur du jardin",
           payload: { command: "cat niveau.txt" },
         });
-        const answer = decision === "deny" ? "Releve refuse." : "Releve fait : 12 cm.";
+        const answer = decision === "deny" ? "Relevé refusé." : "Relevé fait : 12 cm.";
         this.line(callbacks, answer);
         return { ok: true, nativeSessionId: NATIVE_SESSION_ID, outputText: answer, summary: answer };
       })(),

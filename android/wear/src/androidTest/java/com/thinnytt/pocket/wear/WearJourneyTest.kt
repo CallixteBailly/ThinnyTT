@@ -312,7 +312,7 @@ class WearJourneyTest {
   /** The home is drawn: a session of the seeds, or the muted line of an empty list. */
   private fun existsHome(): Boolean {
     return exists("Surveillance du jardin") ||
-      exists("Releve a valider") ||
+      exists("Relevé à valider") ||
       exists("Tour de l'atelier") ||
       exists(WearRehearsal.str(R.string.wear_no_sessions))
   }
@@ -368,7 +368,7 @@ class WearJourneyTest {
   @Test
   fun allowsTheApprovalFromTheWrist() {
     ensurePaired()
-    val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Releve a valider")
+    val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Relevé à valider")
     // The approval of the seed session stands first in the list of the home, before the
     // sessions.
     until("the row of the approval on the home") { exists(approvalRow) }
@@ -398,7 +398,7 @@ class WearJourneyTest {
     // The answer of the wrist: the approval is allowed, and the daemon ends the turn. A
     // tap that the ambient dropped is laid again through the tree of accessibility.
     wearTap(WearRehearsal.str(R.string.wear_approval_allow))
-    val releve = WearRehearsal.sessionIdByTitle("Releve a valider")
+    val releve = WearRehearsal.sessionIdByTitle("Relevé à valider")
       ?: throw AssertionError("the seed that waited is not on the daemon")
     WearRehearsal.until(timeoutMs = 10_000, what = "the turn of the seed ending") {
       WearRehearsal.sessionStatus(releve) != "waiting_approval"
@@ -421,13 +421,13 @@ class WearJourneyTest {
     WearRehearsal.capture(rule, "01-home.png")
     // The page of a session, with its transcript.
     openSession("Tour de l'atelier")
-    until("the messages of the session") { exists("Le releve du jardin est la.") }
+    until("the messages of the session") { exists("Le relevé du jardin est là.") }
     WearRehearsal.capture(rule, "02-session.png")
     WearRehearsal.device.pressBack()
     until("the home back") { existsHome() }
     // The page of an approval: the test asks the daemon for one first.
     val completed = WearRehearsal.sessionIdByTitle("Tour de l'atelier") ?: throw AssertionError("no completed seed")
-    WearRehearsal.sendMessage(completed, "attends ma decision")
+    WearRehearsal.sendMessage(completed, "attends ma décision")
     val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Tour de l'atelier")
     WearRehearsal.bringToFront()
     scrollTo(approvalRow)
@@ -449,7 +449,7 @@ class WearJourneyTest {
   fun failsFromTheWrist() {
     ensurePaired()
     val completed = WearRehearsal.sessionIdByTitle("Tour de l'atelier") ?: throw AssertionError("no completed seed")
-    WearRehearsal.sendMessage(completed, "attends ma decision")
+    WearRehearsal.sendMessage(completed, "attends ma décision")
     val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Tour de l'atelier")
     WearRehearsal.bringToFront()
     scrollTo(approvalRow)
@@ -482,7 +482,7 @@ class WearJourneyTest {
     ensurePaired()
     openSession("Tour de l'atelier")
     until("the order in the transcript") { exists("Fais le tour de l'atelier") }
-    until("the answer in the transcript") { exists("Le releve du jardin est la.") }
+    until("the answer in the transcript") { exists("Le relevé du jardin est là.") }
     until("the line of the tool in the transcript") {
       exists(WearRehearsal.str(R.string.wear_tool_item, "search"))
     }
@@ -543,7 +543,7 @@ class WearJourneyTest {
   fun swipesAndBackReturnHome() {
     ensurePaired()
     openSession("Tour de l'atelier")
-    until("the messages of the session") { exists("Le releve du jardin est la.") }
+    until("the messages of the session") { exists("Le relevé du jardin est là.") }
     rule.onRoot().performTouchInput { swipeRight() }
     until("the home back after the swipe") { existsHome() }
     // Open a page again: the system back returns to the home.
@@ -551,7 +551,7 @@ class WearJourneyTest {
     scrollTo("Tour de l'atelier")
     until("the row of the session again on the home") { exists("Tour de l'atelier") }
     rule.onNodeWithText("Tour de l'atelier").performClick()
-    until("the messages of the session again") { exists("Le releve du jardin est la.") }
+    until("the messages of the session again") { exists("Le relevé du jardin est là.") }
     WearRehearsal.device.pressBack()
     until("the home back after the system back") { existsHome() }
   }
