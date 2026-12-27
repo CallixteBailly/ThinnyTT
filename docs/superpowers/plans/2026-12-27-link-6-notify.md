@@ -5,6 +5,28 @@
 **Depends on:** plans 3 and 4 (`Notifier`, `AppPrefs`, `SessionsModel`, `PairingLink`, `GlanceWidget`)
 **Tech Stack:** Kotlin, Compose Material 3, Robolectric, the framework of Android: channels of notification, a foreground service, a tile of the quick settings, static shortcuts
 
+> Corrections written on 2026-12-27, after the execution and the final review (merged by PR #69).
+> The code on `main` is the truth; the listing below stays as it was written.
+> - The branch carries plans 5 and 7; `main` was merged into it twice.
+> - A session the owner stops from the telephone is not announced as ended: the model of the
+>   sessions keeps a mark `stopped`, removed when the call of the stop fails, when the end is
+>   seen, or when the session leaves the list. An approval answered retires its notification
+>   from any surface (`SessionListener.approvalAnswered`, in the common module since plan 7).
+> - The receiver of the actions of a notification decides through the client of the daemon on
+>   the scope of the state, not through the model, which turns every error into words and
+>   cannot keep a 404 or a 409 silent. It finishes its pending result only when the system
+>   gave one (`goAsync()` is null on a direct call).
+> - A refusal (401 or 403) hands the device back to the pairing. A service the system stopped
+>   is opened again on resume when the watch is on; its destruction leaves the preference as
+>   it is; turning the watch on an unpaired device does nothing; `init` opens the link and the
+>   polling when the watch is on, application resumed or not.
+> - The tile says "Not paired" only when no address is paired. Paired and nothing read, its
+>   line is empty and the name of the tile stays whole under Android 10. A read on demand that
+>   failed is not asked again for fifteen seconds (`PocketState.glanceReadWanted`): its failure
+>   redraws the tile, which would read again without end while the daemon is down.
+> - The first snapshot after a connection notifies nothing, and a read never notifies, as
+>   written; a message of the daemon to this phone alone is notified too (`Notifier.message`).
+
 ## Goal
 
 The notifications when the screen is off, by a service that holds the link (L12). The surfaces
