@@ -9,10 +9,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
+import com.thinnytt.pocket.core.Approval
+import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Glance
+import com.thinnytt.pocket.core.Json
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,10 +38,14 @@ class ShellTest : PhoneTest() {
   /** The application this test opened, closed when the test ends. */
   private var scenario: ActivityScenario<MainActivity>? = null
 
+  /** The state the tests read, built by [openPairedApp]. */
+  private var state: PocketState? = null
+
   @After
   fun closeScenario() {
     scenario?.close()
     scenario = null
+    state = null
   }
 
   /**
@@ -55,10 +64,62 @@ class ShellTest : PhoneTest() {
   private fun openPairedApp() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     sessionsReply()
-    pairedState()
+    state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
     compose.settle()
+  }
+
+  @Test
+  fun theHomeShowsTheApprovalsThatWait() {
+    // The read of the transcript that follows a decision (see SessionsModel.resolve) is
+    // planned before the list: the route of the detail carries the same prefix as the list.
+    transport.reply("GET", "/api/sessions/%3Cid%3E", 200, Specimens.sessionDetail())
+    transport.reply(
+      "POST",
+      "/api/approvals/a-home-1/resolve",
+      200,
+      """{"approval":{"id":"a-home-1","sessionId":"<id>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"denied"}}""",
+    )
+    openPairedApp()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-home-1", "edit")))
+    compose.settle()
+    compose.onNodeWithText("edit").assertIsDisplayed()
+    compose.onNodeWithText(context.getString(R.string.approval_deny)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/approvals/a-home-1/resolve", 1)
+    val body = Json.parse(transport.callsTo("POST", "/api/approvals/a-home-1/resolve").single().body)
+    assertEquals("deny", (body as Map<*, *>)["decision"])
+  }
+
+  @Test
+  fun aFailedResolveFromTheHomeIsSaid() {
+    transport.reply("POST", "/api/approvals/a-home-1/resolve", 500, "{\"error\":\"boom\"}")
+    openPairedApp()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-home-1", "edit")))
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.approval_deny)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/approvals/a-home-1/resolve", 1)
+    compose.waitUntil(5_000) { state?.sessions?.error != null }
+    compose.settle()
+    // The refusal of the decision is said where the owner stands, under the block of the
+    // approvals, and never silent.
+    compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertIsDisplayed()
+  }
+
+  /** One approval that waits, for the session of the specimens, as the home receives it. */
+  private fun anApproval(id: String, tool: String): Approval {
+    return Approval(
+      id = id,
+      sessionId = "<id>",
+      agent = "claude",
+      toolName = tool,
+      description = "Edit le fichier du niveau",
+      payloadJson = "{}",
+      status = "pending",
+      createdAt = null,
+    )
   }
 
   @Test

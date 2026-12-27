@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.thinnytt.pocket.core.NewOrder
-import com.thinnytt.pocket.core.Project
 
 /**
  * The page of a new order: the project of the Mac, the agent that comes with it, the order
@@ -38,12 +37,16 @@ import com.thinnytt.pocket.core.Project
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewOrderScreen(state: PocketState) {
-  var projects by remember { mutableStateOf(emptyList<Project>()) }
   var selected by remember { mutableStateOf<String?>(null) }
   var expanded by remember { mutableStateOf(false) }
   var hint by remember { mutableStateOf("") }
+  // The projects are read through the model of the sessions: a failure of the daemon is
+  // said in the words of the model, and the page stands.
   LaunchedEffect(Unit) {
-    projects = state.client()?.projects() ?: emptyList()
+    state.onSessions { readProjects() }
+  }
+  val projects = state.sessions.projects
+  LaunchedEffect(projects) {
     if (selected == null) {
       selected = projects.firstOrNull()?.id
     }
@@ -65,6 +68,7 @@ fun NewOrderScreen(state: PocketState) {
         style = MaterialTheme.typography.headlineSmall,
       )
     }
+    SessionsErrorLine(state.sessions.error, Modifier.padding(horizontal = 16.dp))
     Column(
       modifier = Modifier
         .fillMaxSize()

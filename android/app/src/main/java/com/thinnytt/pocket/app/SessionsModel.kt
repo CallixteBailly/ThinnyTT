@@ -14,14 +14,13 @@ import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.NewOrder
+import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** The text and the reasoning a session at work streams, until done or reset. */
@@ -30,13 +29,17 @@ data class LiveText(val text: String = "", val thinking: String = "")
 /**
  * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole with
  * their stream. The events of the link keep everything fresh without a read; the screens
- * read the lists and the actions here, and nothing is written on disk.
+ * read the lists and the actions here, and nothing is written on disk. The scope is the one
+ * of the state, taken from outside: the reads the model asks on its own live and die with
+ * the state, they do not survive it on a pool of their own.
  */
 class SessionsModel(
   private val access: DaemonAccess,
   private val notifier: Notifier,
   /** The words of an error of the daemon, as the state writes them. */
   private val words: (DaemonError) -> String,
+  /** The scope of the state: the lane every event, read and action of this model runs on. */
+  private val scope: CoroutineScope,
 ) {
 
   /** The main sessions, without their subagents, in the order of the daemon. */
@@ -45,6 +48,10 @@ class SessionsModel(
 
   /** The approvals that wait for the owner, the oldest first. */
   var approvals: List<Approval> by mutableStateOf(emptyList())
+    private set
+
+  /** The projects of the Mac, as the page of a new order reads them. */
+  var projects: List<Project> by mutableStateOf(emptyList())
     private set
 
   /** What was read whole, by identifier. Nothing is written on disk. */
@@ -85,11 +92,11 @@ class SessionsModel(
 
   /**
    * The reads the events ask for on their own (a turn that ends reads its transcript again,
-   * a tool result too): one at a time, off the caller of [apply], like the reads of the
-   * transport itself. Each one is quiet: it says nothing in [error], which the user may be
-   * reading while it runs.
+   * a tool result too) run on [scope], the lane of the state: one at a time, off the caller
+   * of [apply], like the reads of the transport itself, and cancelled when the state dies.
+   * Each one is quiet: it says nothing in [error], which the user may be reading while it
+   * runs.
    */
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
@@ -104,6 +111,20 @@ class SessionsModel(
   /** Reads one session whole, with its transcript, into [details]. */
   suspend fun open(id: String) {
     readDetail(id, generation.get(), quiet = false)
+  }
+
+  /**
+   * Reads the projects of the daemon, for the page of a new order: the read is stamped
+   * like the others, and the words of a failure land in [error], never a crash of the
+   * screen that asked for them.
+   */
+  suspend fun readProjects() {
+    val stamp = generation.get()
+    asked(stamp) { reader -> reader.projects() }?.let { list ->
+      if (current(stamp)) {
+        projects = list
+      }
+    }
   }
 
   /** A session of the list, or the one its detail holds when the list no longer carries it. */
@@ -149,54 +170,98 @@ class SessionsModel(
     }
   }
 
-  /** Sends an order to a session at rest, then reads its transcript again. */
-  suspend fun send(id: String, prompt: String) {
-    acted(id) { reader ->
+  /**
+   * Sends an order to a session at rest, then reads its transcript again. True when the
+   * daemon took the order: the composer of the screen empties its field only then, and a
+   * failure (a daemon away, a refusal, a session that runs) leaves the text under the
+   * words of the error, ready to be sent again.
+   */
+  suspend fun send(id: String, prompt: String): Boolean {
+    val stamp = generation.get()
+    var taken = false
+    acted(stamp, id) { reader ->
       reader.sendMessage(id, prompt)
+      taken = true
+    }
+    if (taken && current(stamp)) {
       open(id)
     }
+    return taken
   }
 
   /** Runs the last order again. */
   suspend fun retry(id: String) {
-    acted(id) { reader -> upsert(reader.retry(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.retry(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
   /** Stops the turn that runs. Its end is the doing of the owner: it is not told. */
   suspend fun cancel(id: String) {
-    acted(id) { reader ->
-      stopped.add(id)
-      upsert(reader.cancel(id))
+    val stamp = generation.get()
+    // The mark goes on before the call: an event that ends the session while the stop runs
+    // is the end of a turn the owner stopped all the same.
+    stopped.add(id)
+    val session = acted(stamp, id) { reader -> reader.cancel(id) }
+    if (session == null) {
+      // The stop did not go: the daemon did not stop the turn, its end stays a news.
+      stopped.remove(id)
+    } else if (current(stamp)) {
+      upsert(session)
     }
   }
 
   /** Opens again a session the owner closed. */
   suspend fun reopen(id: String) {
-    acted(id) { reader -> upsert(reader.reopen(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.reopen(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
-  /** Closes a session. */
-  suspend fun archive(id: String) {
-    acted(id) { reader -> upsert(reader.archive(id)) }
+  /**
+   * Closes a session. True when the daemon took the call: the page of the session comes
+   * back to the list only then, and a failure leaves the page on its words of error.
+   */
+  suspend fun archive(id: String): Boolean {
+    val stamp = generation.get()
+    val session = acted(stamp, id) { reader -> reader.archive(id) }
+    if (session != null && current(stamp)) {
+      upsert(session)
+    }
+    return session != null
   }
 
-  /** Deletes a session: its row and its detail go. */
-  suspend fun delete(id: String) {
-    acted(id) { reader ->
-      reader.deleteSession(id)
+  /**
+   * Deletes a session: its row and its detail go. True when the daemon took the call: the
+   * page of the session comes back to the list only then, and a failure leaves the page on
+   * its words of error.
+   */
+  suspend fun delete(id: String): Boolean {
+    val stamp = generation.get()
+    val taken = acted(stamp, id) { reader -> reader.deleteSession(id) } != null
+    if (taken && current(stamp)) {
       leave(id)
     }
+    return taken
   }
 
   /** Answers an approval, then reads the transcript of its session again. */
   suspend fun resolve(approvalId: String, decision: ApprovalDecision, note: String? = null) {
     val target = approvals.firstOrNull { it.id == approvalId } ?: return
-    acted(approvalId) { reader ->
-      reader.resolveApproval(approvalId, decision, note)
-      approvals = approvals.filterNot { it.id == approvalId }
-      // The notification of the approval does not outlive the answer given from the page.
+    val stamp = generation.get()
+    acted(stamp, approvalId) { reader -> reader.resolveApproval(approvalId, decision, note) }?.let { _ ->
+      if (current(stamp)) {
+        approvals = approvals.filterNot { it.id == approvalId }
+        open(target.sessionId)
+      }
+      // The answer went: the notification does not outlive it, whatever road answered.
       notifier.approvalAnswered(approvalId)
-      open(target.sessionId)
     }
   }
 
@@ -213,6 +278,7 @@ class SessionsModel(
     generation.incrementAndGet()
     sessions = emptyList()
     approvals = emptyList()
+    projects = emptyList()
     synchronized(detailWrites) { detailWrites.clear() }
     details.clear()
     live.clear()
@@ -260,15 +326,18 @@ class SessionsModel(
   }
 
   /**
-   * One action on a session or an approval: [busy] holds its identifier while it runs, so a
-   * second tap on the same one does nothing.
+   * One action on a session or an approval: [busy] holds its identifier while it runs, so
+   * a second tap on the same one does nothing. The action carries the stamp of the
+   * generation it started in, and the caller writes nothing back when that generation is
+   * over: an answer of an archive or of a retry that lands after a [clear] (an unpairing,
+   * a token the daemon refused) stays behind, like the answer of a read.
    */
-  private suspend fun acted(id: String, block: suspend (DaemonClient) -> Unit) {
+  private suspend fun <T> acted(stamp: Long, id: String, block: suspend (DaemonClient) -> T): T? {
     if (!busy.add(id)) {
-      return
+      return null
     }
     try {
-      asked { reader -> block(reader) }
+      return asked(stamp) { reader -> block(reader) }
     } finally {
       busy.remove(id)
     }

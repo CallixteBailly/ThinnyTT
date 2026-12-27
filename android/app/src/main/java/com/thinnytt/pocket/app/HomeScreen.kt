@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -98,6 +101,7 @@ fun HomeScreen(state: PocketState) {
         style = MaterialTheme.typography.bodyMedium,
       )
     }
+    HomeApprovals(state)
     state.glanceError?.let { message ->
       Text(text = message, color = MaterialTheme.colorScheme.error)
     }
@@ -144,10 +148,17 @@ fun HomeScreen(state: PocketState) {
           style = MaterialTheme.typography.bodyMedium,
         )
       } else {
-        Text(
-          text = "${nextRun.title} - ${moment(nextRun.at)}",
-          style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = { state.open(Page.TaskPage(nextRun.id)) })
+            .padding(vertical = 16.dp),
+        ) {
+          Text(
+            text = "${nextRun.title} - ${moment(nextRun.at)}",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+        }
       }
     } else if (state.pairedAddress == null) {
       Text(
@@ -181,4 +192,40 @@ fun HomeScreen(state: PocketState) {
 /** The moment of a date in the zone and the language of the device. Null reads a dash. */
 private fun moment(at: java.time.Instant?): String {
   return Moments.text(at, ZoneId.systemDefault(), Locale.getDefault()) ?: "-"
+}
+
+/**
+ * The approvals that wait, under the line of the link: the three that waited first, each as
+ * a card of the sessions, and the button that opens the sessions tab when more wait. Without
+ * any: the muted line that says nothing waits. The rule of the words of the link above is
+ * left as it is.
+ */
+@Composable
+private fun HomeApprovals(state: PocketState) {
+  Text(
+    text = stringResource(R.string.home_approvals_header),
+    style = MaterialTheme.typography.titleSmall,
+  )
+  val waiting = state.sessions.approvals
+  if (waiting.isEmpty()) {
+    Text(
+      text = stringResource(R.string.home_approvals_none),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  } else {
+    for (approval in waiting.take(3)) {
+      key(approval.id) {
+        ApprovalCard(approval) { decision, note ->
+          state.onSessions { resolve(approval.id, decision, note) }
+        }
+      }
+    }
+    if (waiting.size > 3) {
+      TextButton(onClick = { state.selectTab(PocketTab.SESSIONS) }) {
+        Text(text = stringResource(R.string.home_approvals_all))
+      }
+    }
+  }
+  SessionsErrorLine(state.sessions.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }

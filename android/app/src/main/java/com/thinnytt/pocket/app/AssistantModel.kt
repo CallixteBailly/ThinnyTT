@@ -51,13 +51,23 @@ class AssistantModel(
   var hearing: Boolean by mutableStateOf(false)
 
   /**
+   * True while the voice of the device reads a reply aloud. The model sets it when it hands
+   * the text to the voice; the engine says nothing when a reading ends, so the next order
+   * that leaves, or a forgotten pairing, clears it.
+   */
+  var speaking: Boolean by mutableStateOf(false)
+
+  /**
    * The generation of the model: [clear] bumps it, and a read that started in a generation
    * that is over writes nothing back, neither the state nor the words of an error (see
    * [SessionsModel]).
    */
   private val generation = AtomicLong(0L)
 
-  /** Whether the last order was spoken: the replies that follow may then be read aloud. */
+  /** Whether the last order was spoken: the replies that follow may then be read aloud.
+   * [send] writes it on the scope of the state and [apply] reads it on the thread of the
+   * events, so the flag is volatile. */
+  @Volatile
   private var lastSpoken = false
 
   /** The speak identifiers already read, in the order they were read (see [SPOKEN_MAX]). */
@@ -70,6 +80,7 @@ class AssistantModel(
       return
     }
     lastSpoken = spoken
+    speaking = false
     val stamp = generation.get()
     sending = true
     try {
@@ -115,6 +126,7 @@ class AssistantModel(
     error = null
     sending = false
     hearing = false
+    speaking = false
     lastSpoken = false
     synchronized(spoken) { spoken.clear() }
   }
@@ -170,7 +182,11 @@ class AssistantModel(
 
   /**
    * Reads the text aloud, once per speak identifier: the ones read are kept, bounded. A
-   * device without a voice says so in [error] instead, and never crashes.
+   * device without a voice says so in [error] instead, and never crashes. The mark is
+   * taken under the lock before the text goes through: the send on the scope of the state
+   * and the speak event on the thread of the events both land here, and the two roads must
+   * end in one read. An engine that throws gives the mark back, so a broken engine never
+   * burns its slot, and is said the same way a missing voice is.
    */
   private fun speak(speakId: String, speechText: String) {
     if (speechText.isEmpty()) {
@@ -180,18 +196,21 @@ class AssistantModel(
       error = noVoice()
       return
     }
-    val notReadYet = synchronized(spoken) {
-      val notRead = speakId !in spoken
-      if (notRead) {
-        spoken.add(speakId)
-        while (spoken.size > SPOKEN_MAX) {
-          spoken.remove(spoken.first())
-        }
+    synchronized(spoken) {
+      if (speakId in spoken) {
+        return
       }
-      notRead
+      spoken.add(speakId)
+      while (spoken.size > SPOKEN_MAX) {
+        spoken.remove(spoken.first())
+      }
     }
-    if (notReadYet) {
+    try {
       speaker.speak(speechText)
+      speaking = true
+    } catch (failure: Exception) {
+      synchronized(spoken) { spoken.remove(speakId) }
+      error = noVoice()
     }
   }
 }

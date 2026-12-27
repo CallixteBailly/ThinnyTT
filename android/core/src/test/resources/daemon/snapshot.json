@@ -2,11 +2,11 @@
   "sessions": [
     {
       "id": "<id>",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
-      "nativeSessionId": "<id>",
+      "nativeSessionId": "<id-3>",
       "cwd": "<path>",
       "worktreePath": null,
       "title": "Veille du matin",
@@ -24,7 +24,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-4>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -36,12 +36,12 @@
       "subagentCount": 0
     },
     {
-      "id": "<id>",
-      "projectId": "<id>",
+      "id": "<id-5>",
+      "projectId": "<id-2>",
       "projectName": "Jardin",
       "agentType": "claude",
       "model": null,
-      "nativeSessionId": "<id>",
+      "nativeSessionId": "<id-3>",
       "cwd": "<path>",
       "worktreePath": null,
       "title": "Veille du jardin",
@@ -59,7 +59,7 @@
       "closedAt": null,
       "archivedAt": null,
       "pinnedSkills": [],
-      "specialistId": "<id>",
+      "specialistId": "<id-6>",
       "parentNativeId": null,
       "parentSessionId": null,
       "hookDepth": 0,
@@ -73,7 +73,7 @@
   ],
   "approvals": [
     {
-      "id": "<id>",
+      "id": "<id-7>",
       "sessionId": "<id>",
       "agentType": "claude",
       "toolName": "Bash",
@@ -84,8 +84,8 @@
       "resolvedAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
-      "sessionId": "<id>",
+      "id": "<id-8>",
+      "sessionId": "<id-5>",
       "agentType": "claude",
       "toolName": "Bash",
       "description": "Lire le capteur du jardin",
@@ -97,7 +97,7 @@
   ],
   "assistantMessages": [
     {
-      "id": "<id>",
+      "id": "<id-9>",
       "role": "user",
       "source": "text",
       "language": "fr",
@@ -108,7 +108,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-10>",
       "role": "assistant",
       "source": "text",
       "language": "fr",
@@ -127,7 +127,7 @@
   ],
   "projects": [
     {
-      "id": "<id>",
+      "id": "<id-2>",
       "name": "Jardin",
       "path": "<path>",
       "defaultAgent": "claude",
@@ -139,16 +139,17 @@
       "productionBranch": null,
       "instructions": "",
       "createdAt": "2026-01-01T00:00:00.000Z",
-      "updatedAt": "2026-01-01T00:00:00.000Z"
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "lastActivityAt": "2026-01-01T00:00:00.000Z"
     }
   ],
   "schedules": [
     {
-      "id": "<id>",
+      "id": "<id-11>",
       "title": "Veille du matin",
       "prompt": "Releve les nouveautes du projet",
       "agentType": "claude",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "cwd": "<path>",
       "timing": {
         "kind": "daily",
@@ -156,7 +157,7 @@
       },
       "target": "reuse",
       "enabled": true,
-      "lastOutputHash": "<id>",
+      "lastOutputHash": "<id-12>",
       "sessionId": "<id>",
       "lastRunAt": "2026-01-01T00:00:00.000Z",
       "nextRunAt": "2026-01-01T00:00:00.000Z",

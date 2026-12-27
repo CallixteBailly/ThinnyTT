@@ -6,7 +6,11 @@ import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.GlanceReader
 import com.thinnytt.pocket.core.Json
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -169,4 +173,126 @@ class AssistantModelTest : PhoneTest() {
     assertTrue(mute.said.isEmpty())
     assertNotNull(model.error)
   }
+
+  @Test
+  fun anEngineThatThrowsIsCaughtAndItsSlotIsNotBurned() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val breaking = BreakingOnceSpeaker()
+    val model = theModel(voice = breaking)
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    val (speakId, speech) = theSpeech()
+    // The engine threw while reading: the model catches it and says what it says to a
+    // device without a voice, and nothing escaped into the caller.
+    assertEquals("no voice on this device", model.error)
+    assertTrue(breaking.said.isEmpty())
+    // The identifier was not marked as read: the same speak event asked again once the
+    // engine is back reads the text.
+    model.apply(DaemonEvent.AssistantSpeak(speakId, speech))
+    assertEquals(listOf(speech), breaking.said)
+  }
+
+  @Test
+  fun theLastSpokenFlagIsReadOnAnotherThreadThanItsWrite() {
+    // `send` writes the flag on the scope of the state and `apply` reads it on the thread
+    // of the events: the field is volatile, or a reader may never see the write.
+    val field = AssistantModel::class.java.getDeclaredField("lastSpoken")
+    assertTrue(java.lang.reflect.Modifier.isVolatile(field.modifiers))
+  }
+
+  @Test
+  fun aRefusalOfTheAssistantIsHandedToTheApplication() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 401, "{\"error\":\"token revoked\"}")
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    // The token is gone: the model hands the device back to the pairing, no words of a
+    // failure stand in the line of the error, and the sender stands at rest again.
+    assertTrue(access.revoked)
+    assertNull(model.error)
+    assertFalse(model.sending)
+    assertTrue(model.messages.isEmpty())
+  }
+
+  @Test
+  fun twoRoadsToOneSpeakIdentifierReadItOnce() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val gated = GatedSpeaker()
+    val model = theModel(voice = gated)
+    val (speakId, speech) = theSpeech()
+    // The read of the reply comes back while the send runs: the voice of the send holds
+    // behind the gate.
+    val sending = launch { model.send("Quelle heure est-il", spoken = true) }
+    awaitCalls("POST", "/api/assistant/message", 1)
+    assertTrue(gated.awaitArrival())
+    // The speak event of the same reply arrives on the thread of the events while the
+    // first read is still in flight: one identifier, one call to the voice.
+    model.apply(DaemonEvent.AssistantSpeak(speakId, speech))
+    assertEquals(1, gated.enteredCount())
+    gated.release()
+    sending.join()
+    assertEquals(listOf(speech), gated.saidOnce())
+  }
+}
+
+/** A voice whose engine fails on its first read and works after. */
+private class BreakingOnceSpeaker : Speaker {
+  override val available = true
+  val said = ArrayList<String>()
+  private var failed = false
+
+  override fun speak(text: String) {
+    if (!failed) {
+      failed = true
+      throw IllegalStateException("the engine of the voice is down")
+    }
+    said.add(text)
+  }
+
+  override fun stop() {}
+}
+
+/**
+ * A voice that holds every read behind a gate, so two callers can stand in speak at once:
+ * the test lets the send in, then asks the speak event of the same reply while the first
+ * read is held.
+ */
+private class GatedSpeaker : Speaker {
+  override val available = true
+  private val entered = AtomicInteger(0)
+  private val said = ArrayList<String>()
+  private val arrived = CountDownLatch(1)
+  private val gate = CountDownLatch(1)
+
+  /** How many reads entered speak, the ones behind the gate included. */
+  fun enteredCount(): Int {
+    return entered.get()
+  }
+
+  /** The texts read, once the gate let them through. */
+  fun saidOnce(): List<String> {
+    return synchronized(said) { said.toList() }
+  }
+
+  /** Waits until a read entered speak. */
+  fun awaitArrival(): Boolean {
+    return arrived.await(5, TimeUnit.SECONDS)
+  }
+
+  /** Lets the reads behind the gate come back. */
+  fun release() {
+    gate.countDown()
+  }
+
+  override fun speak(text: String) {
+    entered.incrementAndGet()
+    arrived.countDown()
+    // Bounded: a test that never releases fails on its own assertions instead of hanging.
+    gate.await(5, TimeUnit.SECONDS)
+    synchronized(said) { said.add(text) }
+  }
+
+  override fun stop() {}
 }

@@ -38,8 +38,9 @@
   <string name="home_link_rest">Reading every fifteen seconds</string>
   <string name="home_link_refused">Link refused</string>
   <string name="home_not_paired">Pair this device to read the daemon</string>
-  <string name="page_missing_title">Not ready yet</string>
-  <string name="page_not_ready">This page comes with a later version.</string>
+  <string name="home_approvals_header">Approvals waiting</string>
+  <string name="home_approvals_none">Nothing waits for you</string>
+  <string name="home_approvals_all">See all</string>
   <string name="page_back">Back</string>
 
   <string name="settings_title">Settings</string>
@@ -124,6 +125,36 @@
   <string name="notice_action_failed">The decision could not reach the daemon. Open the application to answer.</string>
   <string name="service_watching">Watching the daemon</string>
   <string name="service_stop">Stop watching</string>
+  <string name="tasks_empty">No scheduled task</string>
+  <!-- The four timing words below mirror the ones ScheduleWords.timing builds in Kotlin
+       (the plain JVM tests of those words cannot read resources): change both together. -->
+  <string name="task_timing_once">Once, %1$s</string>
+  <string name="task_timing_every">Every %1$d min</string>
+  <string name="task_timing_daily">Every day at %1$s</string>
+  <string name="task_timing_weekly">%1$s at %2$s</string>
+  <string name="task_next_run">Next run: %1$s</string>
+  <string name="task_no_next_run">No next run</string>
+  <string name="task_last_run">Last run: %1$s</string>
+  <string name="task_runs_count">%1$d runs</string>
+  <string name="task_folder_missing">The folder of the project is missing</string>
+  <string name="task_enabled">Enabled</string>
+  <string name="task_runs_header">Last runs</string>
+  <string name="task_no_runs">No run yet</string>
+  <string name="action_run_now">Run now</string>
+  <string name="run_status_completed">Completed</string>
+  <string name="run_status_failed">Failed</string>
+  <string name="run_status_skipped">Skipped</string>
+
+  <string name="assistant_hint">Write or speak to the assistant</string>
+  <string name="assistant_empty">Nothing said yet</string>
+  <string name="assistant_link_down">The thread comes with the live link. Wait for it, or watch continuously.</string>
+  <string name="assistant_listening">Listening</string>
+  <string name="assistant_speaking">Reading the reply</string>
+  <string name="action_summary">%1$s: %2$s</string>
+  <string name="voice_no_recognizer">This device has no speech recognizer.</string>
+  <string name="voice_no_speaker">This device has no voice to read aloud.</string>
+  <string name="voice_nothing_heard">Nothing was heard</string>
+  <string name="voice_error">The voice was not understood</string>
 
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
@@ -139,5 +170,4 @@
   <string name="error_rejected">The daemon answered %1$d: %2$s</string>
   <string name="error_store_unavailable">The secure store of this device is unavailable. Restart the device, then pair again.</string>
   <string name="error_store_write">The secure store of this device refused the write. Pair again.</string>
-  <string name="voice_no_speaker">No voice on this device to read the replies</string>
 </resources>

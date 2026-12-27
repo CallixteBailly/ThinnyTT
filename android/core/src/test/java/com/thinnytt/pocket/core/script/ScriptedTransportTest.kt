@@ -47,6 +47,45 @@ class ScriptedTransportTest {
     assertTrue("the message names the path", thrown?.message?.contains("/api/sessions/s-1") == true)
   }
 
+  @Test
+  fun aReplyPlannedOnTheDecodedPathTakesAnEncodedCall() {
+    val transport = ScriptedTransport()
+      .reply("GET", "/api/sessions/<id-5>", 200, """{"read":"detail"}""")
+      .reply("GET", "/api/sessions", 200, """{"read":"sessions"}""")
+    // The client sends the identifier percent-encoded; the reply planned as a test takes
+    // the call all the same, and `callsTo` reads the path decoded, so a test can never
+    // wait for a call that was received.
+    val read = transport.execute("GET", URL("$BASE/api/sessions/%3Cid-5%3E"), emptyMap(), null)
+    assertEquals(200, read.status)
+    assertEquals("""{"read":"detail"}""", read.body.decodeToString())
+    assertEquals(1, transport.callsTo("GET", "/api/sessions/<id-5>").size)
+    // And the route of the list beside it still takes its own calls.
+    val list = transport.execute("GET", URL("$BASE/api/sessions?activeOnly=true"), emptyMap(), null)
+    assertEquals("""{"read":"sessions"}""", list.body.decodeToString())
+  }
+
+  @Test
+  fun aReplyPlannedFirstTakesTheCallBeforeTheOnesPlannedAfterIt() {
+    // A shared setup plans a route; a test that fails the same route on purpose says it in
+    // front, and the first call takes the answer planned first.
+    val transport = ScriptedTransport()
+      .reply("GET", "/api/projects", 200, """{"read":"projects"}""")
+      .replyFirst("GET", "/api/projects", 500, """{"error":"boom"}""")
+    val failed = transport.execute("GET", URL("$BASE/api/projects"), emptyMap(), null)
+    assertEquals(500, failed.status)
+    assertEquals("""{"error":"boom"}""", failed.body.decodeToString())
+    // The routes planned after still take their own calls, and the one placed first keeps
+    // its place for the calls that follow.
+    val other = ScriptedTransport()
+      .reply("GET", "/api/glance", 200, """{"read":"glance"}""")
+      .replyFirst("GET", "/api/projects", 500, """{"error":"boom"}""")
+      .reply("GET", "/api/projects", 200, """{"read":"projects"}""")
+    val glance = other.execute("GET", URL("$BASE/api/glance"), emptyMap(), null)
+    assertEquals(200, glance.status)
+    val again = other.execute("GET", URL("$BASE/api/projects"), emptyMap(), null)
+    assertEquals(500, again.status)
+  }
+
   // MARK: What a call keeps of what was sent
 
   @Test

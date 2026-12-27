@@ -30,6 +30,16 @@ class ScriptedTransport : HttpTransport {
     return this
   }
 
+  /**
+   * Plans one answer placed before the ones [reply] planned, so it takes the first call that
+   * matches: a test that fails a route on purpose says so in front of the same routes a
+   * shared setup planned before.
+   */
+  fun replyFirst(method: String, path: String, status: Int, body: String): ScriptedTransport {
+    replies.add(0, Reply(method, path, status, body))
+    return this
+  }
+
   /** Plans the answer of every call nothing else takes. */
   fun answerAll(status: Int, body: String): ScriptedTransport {
     defaultReply = Reply("", "", status, body)
@@ -54,9 +64,16 @@ class ScriptedTransport : HttpTransport {
   override fun execute(method: String, url: URL, headers: Map<String, String>, body: ByteArray?): HttpPayload {
     val call = Call(method, url.toString(), LinkedHashMap(headers), body?.decodeToString() ?: "")
     synchronized(received) { received.add(call) }
-    val reply = replies.firstOrNull { planned -> planned.method == method && url.path.startsWith(planned.path) }
+    // The match runs on the raw path of the URL and on the one decoded, so a reply planned
+    // as a test counts it (the path of a call reads decoded, see callsTo) cannot be missed
+    // because an identifier inside it was percent-encoded.
+    val raw = url.path
+    val decoded = pathOf(url.toString())
+    val reply = replies.firstOrNull { planned ->
+      planned.method == method && (raw.startsWith(planned.path) || decoded.startsWith(planned.path))
+    }
       ?: defaultReply
-      ?: throw IllegalStateException("no reply planned for $method ${url.path}")
+      ?: throw IllegalStateException("no reply planned for $method $raw")
     return HttpPayload(reply.status, reply.body.toByteArray(Charsets.UTF_8))
   }
 

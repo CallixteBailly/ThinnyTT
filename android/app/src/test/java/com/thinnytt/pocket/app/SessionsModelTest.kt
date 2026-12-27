@@ -11,6 +11,7 @@ import com.thinnytt.pocket.core.HttpPayload
 import com.thinnytt.pocket.core.HttpTransport
 import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.NewOrder
+import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.net.URL
@@ -18,7 +19,11 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
@@ -42,6 +47,13 @@ class SessionsModelTest : PhoneTest() {
 
   private val notifier = RecordingNotifier()
 
+  /**
+   * The lane the models of this test run on: one lane on the pool of IO, the shape of the
+   * state's own dispatcher on the device. One instance per test method, never cancelled:
+   * a `limitedParallelism(1)` view holds no thread of its own.
+   */
+  private val modelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
   /** The access of the test: the client built on the scripted transport, a refusal said by a flag. */
   private val access = object : DaemonAccess {
     var revoked = false
@@ -60,7 +72,18 @@ class SessionsModelTest : PhoneTest() {
   /** The model of the test, built on the access given: the store holds the throwaway token. */
   private fun theModelOver(over: DaemonAccess): SessionsModel {
     runBlocking { store.write(TOKEN, BASE) }
-    model = SessionsModel(over, notifier, ::wordsOf)
+    model = SessionsModel(over, notifier, ::wordsOf, modelScope)
+    return model
+  }
+
+  /** The model of the test, built on the scope given and the transport given. */
+  private fun theModelOn(scope: CoroutineScope, transport: HttpTransport): SessionsModel {
+    runBlocking { store.write(TOKEN, BASE) }
+    val over = object : DaemonAccess {
+      override fun client(): DaemonClient = DaemonClient(BASE, store, transport)
+      override suspend fun revoked() {}
+    }
+    model = SessionsModel(over, notifier, ::wordsOf, scope)
     return model
   }
 
@@ -293,13 +316,66 @@ class SessionsModelTest : PhoneTest() {
     model.open("s-1")
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
-    model.send("s-1", "Va jusqu au bout")
+    assertTrue(model.send("s-1", "Va jusqu au bout"))
     awaitCalls("POST", "/api/sessions/s-1/messages", 1)
     awaitCalls("GET", "/api/sessions/s-1", 2)
     runCurrent()
     assertEquals("""{"prompt":"Va jusqu au bout"}""", transport.callsTo("POST", "/api/sessions/s-1/messages").single().body)
     assertEquals(2, transport.callsTo("GET", "/api/sessions/s-1").size)
     assertFalse(model.busy.contains("s-1"))
+  }
+
+  @Test
+  fun anOrderTheDaemonDidNotTakeSaysSo() = runTest(dispatcher) {
+    transport.reply("POST", "/api/sessions/s-1/messages", 409, "{\"error\":\"the session runs\"}")
+    val model = theModel()
+    // The daemon refused the order: the sender is told, the words of the failure stand in
+    // the line of the error, and the transcript was not read again.
+    assertFalse(model.send("s-1", "Arrose le jardin"))
+    awaitCalls("POST", "/api/sessions/s-1/messages", 1)
+    runCurrent()
+    assertNotNull(model.error)
+    assertEquals(0, transport.callsTo("GET", "/api/sessions/s-1").size)
+    assertFalse(model.busy.contains("s-1"))
+  }
+
+  @Test
+  fun theProjectsAreReadThroughTheModel() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    val expected = GlanceReader(Json.parse(Specimens.projects()) as Map<String, Any?>)
+      .list("projects").map { Project.decode(it) }
+    assertEquals(expected, model.projects)
+    assertNull(model.error)
+  }
+
+  @Test
+  fun aFailureOfTheProjectsIsSaidInWords() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    // A failure of the read stands in the line of the error, and nothing crashed.
+    assertEquals("the daemon failed with 500", model.error)
+    assertTrue(model.projects.isEmpty())
+  }
+
+  @Test
+  fun aRefusalOfTheProjectsIsHandedToTheApplication() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    // The refusal goes to the application like the other reads: the pairing is forgotten,
+    // and the line of the error says nothing.
+    assertTrue(access.revoked)
+    assertTrue(model.projects.isEmpty())
+    assertNull(model.error)
   }
 
   @Test
@@ -454,6 +530,59 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    // ByCallTransport records every call in the scripted transport behind it, which throws
+    // on a call nobody planned: the route of the archive is planned for that record alone,
+    // the answer comes from the by-call list, and the default answer of the wave takes any
+    // call nothing planned.
+    transport.reply("POST", "/api/sessions/s-1/archive", 200, "{}")
+    transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
+    // The archive holds behind the gate: its answer comes back late, after the model was
+    // cleared, and must not write a row back into the emptied list.
+    val byCall = ByCallTransport(
+      transport,
+      listOf(
+        ByCallTransport.Answer(200, Specimens.sessionDetail()),
+        ByCallTransport.Answer(
+          200,
+          """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""",
+          held = true,
+        ),
+      ),
+    )
+    val model = theModelOver(
+      object : DaemonAccess {
+        override fun client(): DaemonClient = DaemonClient(BASE, store, byCall)
+        override suspend fun revoked() {}
+      },
+    )
+    // The list holds one row and its transcript was read: an archive that lands late
+    // would write over both.
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    model.open("s-1")
+    awaitCalls("GET", "/api/sessions/s-1", 1)
+    runCurrent()
+    // The action runs beside the test, the way the screens run it: on a real dispatcher.
+    val action = launch(Dispatchers.IO) { model.archive("s-1") }
+    awaitCalls("POST", "/api/sessions/s-1/archive", 1)
+    runCurrent()
+    // Everything is forgotten while the archive is still held behind the gate.
+    model.clear()
+    byCall.release()
+    assertTrue(byCall.awaitAll())
+    // One breath for the late answer to land where it may.
+    Thread.sleep(200)
+    runCurrent()
+    action.join()
+    // Nothing of the action that answered after the clear was written back.
+    assertTrue(model.sessions.isEmpty())
+    assertTrue(model.details.isEmpty())
+    assertTrue(model.busy.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
   fun aBackgroundReadThatFailsSaysNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
     val byCall = ByCallTransport(
@@ -481,6 +610,30 @@ class SessionsModelTest : PhoneTest() {
     assertNull(model.error)
     // The transcript that was read stands as it was.
     assertNotNull(model.details["s-1"])
+  }
+
+  @Test
+  fun anActionOfTheSessionsDiesWithTheScopeOfTheState() {
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    // The read of the list is held: the scope dies while it runs, and the answer that
+    // comes back after the release has nowhere to land.
+    val held = HeldTransport(transport, 200, Specimens.sessions())
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    try {
+      val model = theModelOn(scope, held)
+      val job = scope.launch { model.refresh() }
+      assertTrue(held.entered.await(5, TimeUnit.SECONDS))
+      scope.cancel()
+      held.releaseHeld()
+      assertTrue(held.finished.await(5, TimeUnit.SECONDS))
+      // One breath for the cancelled continuation to die on the pool.
+      Thread.sleep(100)
+      assertTrue(model.sessions.isEmpty())
+      assertTrue(model.details.isEmpty())
+      assertTrue(notifier.told.isEmpty())
+    } finally {
+      scope.cancel()
+    }
   }
 
   @Test

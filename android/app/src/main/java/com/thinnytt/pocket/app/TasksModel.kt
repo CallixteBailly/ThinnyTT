@@ -105,6 +105,19 @@ class TasksModel(
       is DaemonEvent.Snapshot -> {
         schedules = event.schedules
         projects = event.projects
+        // The snapshot is the state of the moment: the runs and the marks of the tasks it
+        // no longer carries leave with it.
+        val kept = event.schedules.map { it.id }.toHashSet()
+        for (id in runs.keys.toList()) {
+          if (id !in kept) {
+            runs.remove(id)
+          }
+        }
+        for (id in busy.toList()) {
+          if (id !in kept) {
+            busy.remove(id)
+          }
+        }
       }
       is DaemonEvent.ScheduleUpdated -> upsert(event.schedule)
       is DaemonEvent.ScheduleDeleted -> leave(event.id)

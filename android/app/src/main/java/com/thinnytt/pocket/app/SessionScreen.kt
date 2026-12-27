@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,9 +44,9 @@ import com.thinnytt.pocket.core.SessionSummary
 @Composable
 fun SessionScreen(state: PocketState, id: String) {
   val model = state.sessions
-  // The summary the page read is the one the page shows: the lists may hold rows the
-  // identifiers of which the daemon serves twice, and the detail is what the page stands on.
-  val session = model.details[id]?.session ?: model.session(id)
+  // The plan reads the list first, and the detail stands behind it, for a session that is
+  // no longer in the list (a row the owner just deleted, say).
+  val session = model.session(id)
   var confirmDelete by remember { mutableStateOf(false) }
   var order by remember { mutableStateOf("") }
   LaunchedEffect(id) {
@@ -67,20 +68,15 @@ fun SessionScreen(state: PocketState, id: String) {
         StateLine(session)
       }
     }
-    model.error?.let { message ->
-      Text(
-        text = message,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp),
-      )
-    }
+    SessionsErrorLine(model.error, Modifier.padding(horizontal = 16.dp))
     if (session != null) {
       Facts(session)
     }
     for (approval in model.approvalsOf(id)) {
-      ApprovalCard(approval) { decision, note ->
-        state.onSessions { resolve(approval.id, decision, note) }
+      key(approval.id) {
+        ApprovalCard(approval) { decision, note ->
+          state.onSessions { resolve(approval.id, decision, note) }
+        }
       }
     }
     val turnRunning = session?.isRunning == true || session?.isWaiting == true
@@ -118,8 +114,13 @@ fun SessionScreen(state: PocketState, id: String) {
       Button(
         onClick = {
           val text = order
-          order = ""
-          state.onSessions { send(id, text) }
+          state.onSessions {
+            // The field empties only when the daemon took the order: on a failure the
+            // text stays, under the words of the error, ready to be sent again.
+            if (send(id, text)) {
+              order = ""
+            }
+          }
         },
         enabled = !turnRunning && order.isNotBlank(),
       ) {
@@ -147,8 +148,11 @@ fun SessionScreen(state: PocketState, id: String) {
       if (session?.isOpen == true) {
         ActionButton(R.string.action_archive, PocketIcons.Archive) {
           state.onSessions {
-            archive(id)
-            state.back()
+            // The page comes back to the list only when the daemon took the archive: on a
+            // failure the page stays, with the words of the error.
+            if (archive(id)) {
+              state.back()
+            }
           }
         }
       }
@@ -164,8 +168,11 @@ fun SessionScreen(state: PocketState, id: String) {
         TextButton(onClick = {
           confirmDelete = false
           state.onSessions {
-            delete(id)
-            state.back()
+            // The page comes back to the list only when the daemon took the deletion: on a
+            // failure the page stays, with the words of the error.
+            if (delete(id)) {
+              state.back()
+            }
           }
         }) {
           Text(stringResource(R.string.action_delete))

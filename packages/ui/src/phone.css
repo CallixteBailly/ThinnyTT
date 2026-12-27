@@ -629,10 +629,16 @@
     min-width: 44px;
   }
 
-  /* The send and stop buttons of a composer: a square of the bar, in the corner of the field */
+  /* The composer is the round field of Discuter. Under the phone its send and stop are thumbs of
+     44 px, round as on the Mac, and its text keeps the height of one, centred like a line. */
   .phone-shell .composer-btn {
     width: 44px;
     height: 44px;
+  }
+
+  .phone-shell .composer-input {
+    min-height: 44px;
+    padding-block: calc((44px - 1lh) / 2);
   }
 
   /* Allow and Deny of a waiting row: words of the body size, a row of the bar */

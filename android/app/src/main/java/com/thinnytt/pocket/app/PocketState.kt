@@ -146,9 +146,10 @@ class PocketState internal constructor(
   /**
    * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole
    * with their stream. The events of the link are handed to it, the reads of [refresh]
-   * carry its list, and a refusal or an unpairing forgets everything it holds.
+   * carry its list, and a refusal or an unpairing forgets everything it holds. Its scope is
+   * the one of the state: everything the model asks on its own dies with the state.
    */
-  val sessions: SessionsModel = SessionsModel(this, deps.notifier, this::messageOf)
+  val sessions: SessionsModel = SessionsModel(this, deps.notifier, this::messageOf, scope)
 
   /**
    * The scheduled tasks of the Mac and their runs: the events of the link keep them fresh,
@@ -242,7 +243,9 @@ class PocketState internal constructor(
     stopPolling()
   }
 
-  /** The link to the daemon, when it runs. */
+  /** The link to the daemon, when it runs. Volatile: the handler of a frame reads it from
+   * the thread of the socket, the writes happen under [startLink] and [stopLink]. */
+  @Volatile
   private var link: DaemonLink? = null
 
   init {
@@ -570,8 +573,15 @@ class PocketState internal constructor(
     opened.onEvent = { event ->
       // Every event keeps the sessions, the tasks and the thread of the assistant fresh,
       // and any of them may change what the glance shows: the models and the words of the
-      // consumer hop on the scope of the state, never on the thread of the socket.
+      // consumer hop on the scope of the state, never on the thread of the socket. The
+      // link at work is captured when the frame arrives: an event of a link that is no
+      // longer the one at work when its coroutine runs (an unpairing, a refused token, a
+      // new pairing) writes nothing.
+      val mine = link
       scope.launch {
+        if (link != mine) {
+          return@launch
+        }
         sessions.apply(event)
         tasks.apply(event)
         assistant.apply(event)
@@ -652,6 +662,24 @@ class PocketState internal constructor(
    */
   fun onSessions(action: suspend SessionsModel.() -> Unit) {
     scope.launch { sessions.action() }
+  }
+
+  /**
+   * One action of the tasks, run on the scope of the state: the screens stay out of
+   * coroutines. A refusal or a failure of the daemon lands in the words of the model
+   * ([TasksModel.error]), which the screens show where they stand.
+   */
+  fun onTasks(action: suspend TasksModel.() -> Unit) {
+    scope.launch { tasks.action() }
+  }
+
+  /**
+   * One action of the assistant, run on the scope of the state: the same road as the
+   * sessions and the tasks. A refusal or a failure of the daemon lands in the words of the
+   * model ([AssistantModel.error]), which the screen shows where it stands.
+   */
+  fun onAssistant(action: suspend AssistantModel.() -> Unit) {
+    scope.launch { assistant.action() }
   }
 
   /** The words of an error of the daemon, through DaemonWords. */

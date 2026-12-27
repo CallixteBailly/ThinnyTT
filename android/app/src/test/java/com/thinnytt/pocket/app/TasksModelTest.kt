@@ -275,4 +275,18 @@ class TasksModelTest : PhoneTest() {
     // The refusal goes to the application, not to the line of the error.
     assertNull(model.error)
   }
+
+  @Test
+  fun aSnapshotKeepsOnlyTheRunsAndTheActionsOfItsOwnTasks() = runTest(dispatcher) {
+    val model = theModel()
+    model.apply(DaemonEvent.ScheduleUpdated(aSchedule("t-1")))
+    model.runs["t-1"] = listOf(aRun("r-1", "t-1"))
+    model.runs["t-2"] = listOf(aRun("r-2", "t-2"))
+    model.busy.add("t-2")
+    // The snapshot no longer carries t-2: the runs it held and the mark of its action
+    // leave with it, the ones of t-1 stay.
+    model.apply(aSnapshot(schedules = listOf(aSchedule("t-1"))))
+    assertEquals(listOf("t-1"), model.runs.keys.toList())
+    assertTrue(model.busy.isEmpty())
+  }
 }

@@ -16,6 +16,12 @@
        too: the service of the watch is of type specialUse. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+  <!-- The microphone hears the orders spoken to the assistant. The permission is asked at
+       the first tap on the microphone of the assistant tab, never at the start of the
+       application; the words heard fill the field of the composer and leave only when the
+       user sends them. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
   <application
     android:name=".PocketApplication"
     android:allowBackup="true"
