@@ -393,10 +393,23 @@ service_restart_evidence() {
 XML
   "$ADB" -s "$SERIAL" push "$prefs" /data/local/tmp/thinnytt.pocket.prefs.xml >/dev/null
   rm -f "$prefs"
-  "$ADB" -s "$SERIAL" shell run-as "$app_id" mkdir -p shared_prefs
-  "$ADB" -s "$SERIAL" shell run-as "$app_id" cp /data/local/tmp/thinnytt.pocket.prefs.xml shared_prefs/thinnytt.pocket.prefs.xml
-  "$ADB" -s "$SERIAL" shell am start -a android.intent.action.VIEW \
-    -d "thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition" "$app_id" >/dev/null
+  # The preference is laid in the folder the application keeps: run-as first, and if the
+  # shell of the device refuses it, the proof asks adbd for its root and copies as root.
+  if ! "$ADB" -s "$SERIAL" shell "run-as $app_id mkdir -p shared_prefs"; then
+    say "run-as refused the folder of the application: the proof tries as root"
+    "$ADB" -s "$SERIAL" root >/dev/null
+    "$ADB" -s "$SERIAL" wait-for-device
+    "$ADB" -s "$SERIAL" shell "mkdir -p /data/data/$app_id/shared_prefs && cp /data/local/tmp/thinnytt.pocket.prefs.xml /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml && chown -R \$(stat -c %u /data/data/$app_id):\$(stat -c %g /data/data/$app_id) /data/data/$app_id/shared_prefs && chmod 660 /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml && restorecon -R /data/data/$app_id/shared_prefs"
+  fi
+  if ! "$ADB" -s "$SERIAL" shell "run-as $app_id cp /data/local/tmp/thinnytt.pocket.prefs.xml shared_prefs/thinnytt.pocket.prefs.xml"; then
+    if ! "$ADB" -s "$SERIAL" shell "test -f /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml"; then
+      die "the preference of the watch could not be laid: the watch cannot be proven"
+    fi
+  fi
+  # The command travels as one string, with the link quoted on the device: the arguments
+  # of adb shell are joined without their quotes on the device, and the two & of the link
+  # would otherwise cut the command in three.
+  "$ADB" -s "$SERIAL" shell "am start -a android.intent.action.VIEW -d 'thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition' -p $app_id" >/dev/null
   sleep 3
   local before
   before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
