@@ -893,6 +893,33 @@ details[open] > summary .ptab-chevron,
   resize: none;
 }
 
+/* The configuration of a project by its folder: two lines of facts, the skills the folder holds,
+   the way to read it again. A fact is a term and its text, in two columns as the facts of a context. */
+.skfc-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-body);
+}
+
+.skfc-facts dt { color: var(--console-text-muted); }
+.skfc-facts dd { margin: 0; min-width: 0; }
+
+.skfc-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skfc-skills li { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
+.skfc-skills .skse-state { font-size: var(--fs-small); }
+
+.skfc-folders { margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--console-text-muted); }
+
 .skread-body { font-size: var(--fs-body); }
 
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); flex: 1 1 240px; }
@@ -1047,6 +1074,12 @@ details[open] > summary .ptab-chevron,
 }
 
 .pav-note { white-space: normal; }
+
+/* The file an address found in the folder comes from, said beside it in the kind of type a path reads in */
+.pav-source {
+  color: var(--console-text-muted);
+  font-size: var(--fs-small);
+}
 
 .pav-refusal { color: var(--signal-red-text); }
 

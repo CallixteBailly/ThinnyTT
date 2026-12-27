@@ -5,6 +5,28 @@
 **Depends on:** plan 3 (`PocketState`, `PocketDeps`, `Notifier`, `DaemonAccess`, `PocketIcons`, `PhoneTest`)
 **Tech Stack:** Kotlin, Compose Material 3, Robolectric, `kotlinx-coroutines-test`
 
+> Corrections written on 2026-12-27, after the execution and the final review (merged by PR #62,
+> `c5fe08c`). The code on `main` is the truth; the listing below stays as it was written.
+> - The scope of the state runs on one lane (`Dispatchers.IO.limitedParallelism(1)`, given by
+>   `PocketDeps.device()`): every model takes that scope as a constructor parameter and opens
+>   none of its own; there is no `Mutex` around a write.
+> - An event of a link that is no longer the link at work is dropped inside the coroutine its
+>   handler launches (the handler captures the link at arrival).
+> - The cards of approval are keyed on `approval.id`: two approvals of the same tool no longer
+>   share a key.
+> - `SessionsErrorLine` stands on the list, the page of a session, the home and the page of a new
+>   order, eight lines at most; `archive` and `delete` answer a Boolean and the page stays on a
+>   failure.
+> - On the page of a session, the field of a new order empties only when the daemon took the
+>   order; on a failure the text stays under the words of the error.
+> - The specimens of the contract give a distinct placeholder to every distinct identifier of one
+>   document (`<id>`, `<id-2>`, ...), so the rows of the telephone are keyed on real identities.
+> - `PhoneTest` gained `closingState` (closes a state in `finally`), `settlePool`, `HeldTransport`
+>   and two `awaitCalls`; its builders take the transport; every test that lets a paired state
+>   read plans the answers of `/api/glance` and `/api/sessions` before it closes its state.
+> - Two residuals left for the final audit: a stale answer of `GET /api/sessions` can replace the
+>   list after a newer event; `create()` carries no stamp into its follow-up `open`.
+
 ## Goal
 
 The sessions of the Mac on the phone, by state, live (L5); a session whole: transcript,

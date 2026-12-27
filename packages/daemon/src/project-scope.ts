@@ -79,6 +79,8 @@ export function normalizeProjectSkills(raw: unknown): ProjectSkillScope {
     skills: cleanNames(record.skills, PROJECT_SKILLS_MAX),
     ...(excluded.length > 0 ? { excluded } : {}),
     ...(notes ? { notes } : {}),
+    // Only the mark of the folder is kept: absent means the owner set the scope, now or before the mark existed.
+    ...(record.setBy === "folder" ? { setBy: "folder" as const } : {}),
   };
 }
 

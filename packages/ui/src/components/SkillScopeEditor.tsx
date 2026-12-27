@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { BaseSkill, ProjectRecord, ProjectSkillScope, SkillSourceInfo } from "@thinnytt/shared";
 import { api } from "../api";
-import { labelColon, useLang, useT } from "../i18n";
+import { labelColon, tr, useLang, useT } from "../i18n";
 import { capSkills } from "../skillTools";
+import { SkillFolderCard } from "./SkillFolderCard";
 
 const SEARCH_RESULTS = 12;
 const SEARCH_DEBOUNCE_MS = 200;
@@ -149,10 +150,12 @@ export interface SkillScopeEditorProps {
   onRead?: (skill: BaseSkill) => void;
   /** The level of the section heads: 3 under a heading of the settings, 2 alone. */
   headingLevel?: 2 | 3;
+  /** Shows first what the folder of the project says and holds for its skills. On unless a test asks otherwise. */
+  folder?: boolean;
 }
 
 /** What a project calls on in the skill base: its sources, its pinned skills, those set aside, and the whole base to search. */
-export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, scope, scopeUpdatedAt, sources, baseSkills, onSearchSkills, onSaved, onRead, headingLevel = 2 }) => {
+export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, scope, scopeUpdatedAt, sources, baseSkills, onSearchSkills, onSaved, onRead, headingLevel = 2, folder = true }) => {
   const t = useT();
   const lang = useLang();
   const uid = useId();
@@ -174,7 +177,9 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
   const sequence = useRef(0);
   const shown: ProjectSkillScope = scopeShown(sent, projectId, scopeUpdatedAt, scope);
 
-  // The search of the base: one request per pause in the word, not one per letter.
+  // The search of the base: one request per pause in the word, not one per letter. The language is
+  // a dependency, not the translator, which is built anew at each render: with it, each answer
+  // would ask again.
   useEffect(() => {
     const text = skillQuery.trim();
     let live = true;
@@ -196,7 +201,7 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
           // The base was not read: the editor says so, and does not call that an empty search.
           if (live) {
             setResults(null);
-            setFailure(t("memoryFailed"));
+            setFailure(tr(lang, "memoryFailed"));
           }
         },
       );
@@ -205,7 +210,7 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
       live = false;
       clearTimeout(timer);
     };
-  }, [skillQuery, onSearchSkills, t]);
+  }, [skillQuery, onSearchSkills, lang]);
 
   const save = (change: Partial<ProjectSkillScope>) => {
     const next: ProjectSkillScope = { sources: shown.sources, skills: shown.skills, ...(shown.excluded ? { excluded: shown.excluded } : {}), ...(shown.notes ? { notes: shown.notes } : {}), ...change };
@@ -254,6 +259,7 @@ export const SkillScopeEditor: React.FC<SkillScopeEditorProps> = ({ projectId, s
   return (
     <div className="skse">
       {failure ? <p className="journal-empty t-error">{failure}</p> : null}
+      {folder ? <SkillFolderCard projectId={projectId} scope={shown} scopeUpdatedAt={scopeUpdatedAt} onSaved={onSaved} headingLevel={headingLevel} /> : null}
       <section className="journal-section" aria-labelledby={head("sources")}>
         <Head id={head("sources")} className="journal-head">{t("inspectSourcesHead")}</Head>
         <ul className="skse-list is-sources">

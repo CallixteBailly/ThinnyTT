@@ -308,7 +308,7 @@ export function readReportSignatureOnDisk(projectPath: string): string {
  * dependencies say what the project is written with, and the name of their manifest is what an
  * import from another package of the project says. Empty outside a monorepo.
  */
-function workspaceManifests(projectPath: string): Array<{ module: string; manifest: string }> {
+export function workspaceManifests(projectPath: string): Array<{ module: string; manifest: string }> {
   const found: Array<{ module: string; manifest: string }> = [];
   for (const container of WORKSPACE_CONTAINERS) {
     const dir = join(projectPath, container);

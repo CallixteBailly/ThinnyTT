@@ -7,6 +7,7 @@ import type { ReadinessReport } from "./readiness";
 import type { LocalCommandKind } from "./local-commands";
 import type { CraftOperation, PendingArtCraftCall } from "./artcraft";
 import type { ProjectLink } from "./projectLinks";
+import type { ProjectFoundAddress } from "./projectFoundAddresses";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
@@ -49,6 +50,7 @@ export * from "./links";
 // The addresses a project is reached at besides its folder (its production, a staging): each one
 // opens in the browser.
 export * from "./projectLinks";
+export * from "./projectFoundAddresses";
 
 export * from "./changelog";
 
@@ -1308,6 +1310,63 @@ export interface ProjectSkillScope {
   excluded?: string[];
   /** A note by skill name, briefed with the skill for this project. */
   notes?: Record<string, string>;
+  /**
+   * Who set the scope: "folder" when ThinnyTT read it from the folder of the project and may read it
+   * again, "owner" when the owner chose it by hand and it is never touched. Absent: a scope set
+   * before the field existed, which is the owner's.
+   */
+  setBy?: "folder" | "owner";
+}
+
+/** What writing the links of a project's skills into its folder did, as the daemon answers it. */
+export interface ProjectSkillLinksOutcome {
+  /** Skills linked now, by name. */
+  linked: string[];
+  /** Skills whose link was already there. */
+  kept: string[];
+  /** Links of ThinnyTT removed: out of the scope, or the setting switched off. */
+  removed: string[];
+  /** Names of the folder held by something else: a real folder, or a link elsewhere. Never replaced. */
+  held: string[];
+}
+
+/** What the folder of a project holds for the skills of its scope. */
+export interface ProjectSkillLinks {
+  /** Whether the setting asks for the skills to be linked into the folder. */
+  enabled: boolean;
+  /** Whether the link to the base, in the folder of ThinnyTT, stands. */
+  store: boolean;
+  /** The skills of the scope, each with whether its link stands in the folder. */
+  skills: Array<{ name: string; linked: boolean }>;
+  /** Names of the folder held by something else: a real folder, or a link elsewhere. Never replaced. */
+  held: string[];
+}
+
+/** The frameworks the folder of a project names, as far as the skill base teaches them. */
+export interface ProjectSkillStack {
+  /** Every framework its manifests and its markers name. */
+  tools: string[];
+  /** The major version of Prisma one of its manifests declares; null when none does or it does not read. */
+  prismaMajor: number | null;
+  /** The frameworks that choose a source in the base (Prisma with its version): the ones a line names. */
+  taught: string[];
+}
+
+/** What the folder of a project says it works with, and what it holds for its skills. */
+export interface ProjectSkillFolderReading {
+  /** Whether the folder of the project is still there. */
+  exists: boolean;
+  links: ProjectSkillLinks;
+  stack: ProjectSkillStack;
+  /** The scope the folder calls for; null when it names no framework the base teaches. */
+  scope: ProjectSkillScope | null;
+}
+
+/** The answer of a reading of the folder asked by hand: the scope is set, and the links follow. */
+export interface ProjectSkillConfigureAnswer extends ProjectSkillFolderReading {
+  project: ProjectRecord;
+  /** What writing the links did; null when nothing was written. */
+  outcome: ProjectSkillLinksOutcome | null;
 }
 
 /** How much a project used one skill. */
@@ -2523,6 +2582,11 @@ export interface ThinnySettings {
    * a model, or when it fails, the order of that preselection stands.
    */
   skillModelChoice: boolean;
+  /**
+   * When true, the skills a closed scope lets a project call on are linked into its folder
+   * (`.agents/skills` and `.claude/skills`), so the agents launched outside ThinnyTT read them too.
+   */
+  projectSkillsInFolder: boolean;
   /**
    * When true, every order goes to a specialist of its line of work: one is written on the spot
    * the first time an order needs it, then invoked for every later order of that line.
@@ -4143,6 +4207,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   deciderMode: "model",
   skillAutoSelect: true,
   skillModelChoice: true,
+  projectSkillsInFolder: true,
   specialistAgents: true,
   specialistModelChoice: true,
   remoteAccessEnabled: false,
@@ -4279,6 +4344,11 @@ export interface ProjectServersView {
 export interface ProjectListenings {
   /** By id of the project: every project read is there, with an empty list when nothing of it listens. */
   servers: Record<string, ProjectLocalServer[]>;
+  /**
+   * By id of the project: the addresses its folder declares (its production, a staging), when it
+   * declares any. Read alone. Absent from a daemon older than this field.
+   */
+  found?: Record<string, ProjectFoundAddress[]>;
 }
 
 /** Where a browser opens a local server: on localhost when it listens on every interface or on the loopback. */

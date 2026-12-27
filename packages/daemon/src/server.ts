@@ -31,6 +31,8 @@ import {
   type NotifyPayload,
   type ProjectBranches,
   type ProjectRecord,
+  type ProjectSkillConfigureAnswer,
+  type ProjectSkillFolderReading,
   type PushSubscriptionView,
   type ResolvedLanguage,
   type ServerEvent,
@@ -94,6 +96,7 @@ import {
   type PushTestPayload,
   type VapidKeyStore,
 } from "./push-notifier";
+import { ProjectFoundAddresses } from "./project-found-addresses";
 import { ProjectServers, ProjectServerError } from "./project-servers";
 import type { VapidKeys } from "./web-push";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
@@ -156,6 +159,8 @@ export interface DaemonServerOptions {
   tts?: TtsEngine;
   /** The local servers of the projects. Built for real when omitted. */
   projectServers?: ProjectServers;
+  /** The addresses the folders of the projects declare. Built for real when omitted. */
+  projectFound?: ProjectFoundAddresses;
 }
 
 export interface DaemonServerHandle {
@@ -450,6 +455,10 @@ export async function createDaemonServer(
       discoverIntervalMs: 30_000,
       scheduler: true,
       skillBaseDir: options.skillBaseDir ?? resolveSkillBaseDir(),
+      // The skills of a project are linked from the base of ThinnyTT, under its own folder: only
+      // a daemon built here holds that path, so that an orchestrator handed over (a test) never
+      // writes the home of the owner.
+      baseSkillsLink: join(process.env.HOME || homedir(), ".thinnytt", "base-skills"),
       // The glance the widget of the Mac reads: written under the home the daemon holds, at
       // most two seconds after a change. Only a daemon built here carries a writer; an
       // orchestrator handed over (a test) keeps the behavior it was built with.
@@ -676,7 +685,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers, push);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers, projectFound, push);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -865,6 +874,8 @@ export async function createDaemonServer(
   connectors.start();
   // What listens from the folders of the projects, and what the daemon launches there.
   const projectServers = options.projectServers ?? new ProjectServers();
+  // What the folders of the projects declare: their production, a staging.
+  const projectFound = options.projectFound ?? new ProjectFoundAddresses();
 
   const unsubscribeEvents = orchestrator.onEvent((event: ServerEvent) => {
     if (clients.size === 0) return;
@@ -1146,6 +1157,7 @@ async function handleApiRequest(
   remote: RemoteAccess,
   tts: TtsEngine,
   projectServers: ProjectServers,
+  projectFound: ProjectFoundAddresses,
   push: PushNotifier,
 ): Promise<Response> {
   // Keys BYOK: one per provider, in the Keychain of the machine. The daemon says which are there,
@@ -1436,12 +1448,15 @@ async function handleApiRequest(
     return jsonResponse(req, { project: outcome.project });
   }
 
-  // What listens from the folder of every project, read in one round: the list of the projects
-  // opens a server of a project without opening the project. Read alone.
+  // What the folder of every project tells, read in one round for their list: what listens from it
+  // (the list opens a server of a project without opening the project) and the addresses it
+  // declares. Read alone.
   const projectListeningsMatch = pathname.match(/^\/api\/projects\/servers$/);
   if (method === "GET" && projectListeningsMatch) {
+    const projects = orchestrator.db.listProjects();
     try {
-      return jsonResponse(req, { listenings: await projectServers.listenings(orchestrator.db.listProjects()) });
+      const listenings = await projectServers.listenings(projects);
+      return jsonResponse(req, { listenings: { ...listenings, found: await projectFound.found(projects) } });
     } catch (err) {
       if (err instanceof ProjectServerError && err.code === "unreadable") {
         return jsonResponse(req, { error: err.message, code: err.code }, 503);
@@ -1652,8 +1667,44 @@ async function handleApiRequest(
     if (!project) {
       return jsonResponse(req, { error: "Project not found" }, 404);
     }
+    // The scope is the owner's from now on (the mark of the folder is gone with the merge), and the
+    // links of the folder follow it.
+    orchestrator.reconcileProjectSkillLinksQuietly(project);
     orchestrator.emit({ type: "project.updated", payload: project });
     return jsonResponse(req, { project });
+  }
+
+  // The configuration of a project by its folder: what the folder says it works with, and the
+  // links that make it readable by the agents launched outside ThinnyTT.
+  const skillFolderMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/(folder|configure)$/);
+  if (skillFolderMatch) {
+    const id = decodeURIComponent(skillFolderMatch[1]!);
+    if (method === "GET" && skillFolderMatch[2] === "folder") {
+      const project = orchestrator.db.getProject(id);
+      const links = orchestrator.projectSkillLinksOf(id);
+      if (!links || !project) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      const answer = { exists: existsSync(project.path), links, ...orchestrator.folderScopeOf(project.path) } satisfies ProjectSkillFolderReading;
+      return jsonResponse(req, answer);
+    }
+    if (method === "POST" && skillFolderMatch[2] === "configure") {
+      // By hand, whatever the scope is: the owner asked for the folder, and the links follow.
+      const configured = orchestrator.configureProjectSkills(id, { byHand: true });
+      const after = configured ? orchestrator.projectSkillLinksOf(id) : null;
+      if (!configured || !after) {
+        return jsonResponse(req, { error: "Project not found" }, 404);
+      }
+      const answer = {
+        exists: existsSync(configured.project.path),
+        links: after,
+        stack: configured.stack,
+        scope: configured.scope,
+        project: configured.project,
+        outcome: configured.links,
+      } satisfies ProjectSkillConfigureAnswer;
+      return jsonResponse(req, answer);
+    }
   }
 
   // An order as the agent will read it: computed, never sent
@@ -3080,6 +3131,11 @@ async function handleApiRequest(
       return jsonResponse(req, { error: "Both files of the certificate are needed, or neither" }, 400);
     }
     const updated = orchestrator.updateSettings(body);
+    // The links of the skills follow their switch at once: written into every project, or removed from all.
+    if (body.projectSkillsInFolder !== undefined) {
+      orchestrator.writeBaseStoreLink();
+      orchestrator.reconcileAllProjectSkillLinks();
+    }
     // A path, a folder or a switch of ArtCraft is read at once by what the assistant is lent.
     if (Object.keys(body).some((key) => key.startsWith("artcraft"))) connectors.refreshCraft();
     // Push off forgets every subscription at once: nothing is sent and nothing is kept while it
