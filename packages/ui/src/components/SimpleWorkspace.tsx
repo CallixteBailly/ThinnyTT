@@ -551,7 +551,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                         <Chibi mood={slimeState.mood} listening={listening} live size={48} />
                       </div>
                       <h1>{ntr(lang, "welcomeTitle")}</h1>
-                      <p className="nod-welcome-hint">{ntr(lang, "welcomeHint")}</p>
+                      <p className="nod-welcome-hint">
+                        {ntr(lang, settings.agentApprovals === "ask" ? "welcomeHintAsk" : "welcomeHintFull")}
+                      </p>
 
                       <div className="nod-starter-block">
                         <span className="nod-starter-heading">

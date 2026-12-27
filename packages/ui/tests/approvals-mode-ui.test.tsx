@@ -141,9 +141,14 @@ describe("the control of the mode of authorization", () => {
     expect(pressed(full, "Me demander")).toBe(false);
     // The control stands under the field of the order, inside the dock of the composer.
     expect(full.indexOf("nod-composer-foot")).toBeGreaterThan(full.indexOf('class="nod-composer"'));
+    // The welcome says what the mode does: nothing is asked under "full".
+    expect(full).toContain("j'agis sans te demander.");
+    expect(full).not.toContain("je demande toujours avant une action sensible");
 
     const ask = render("ask");
     expect(pressed(ask, "Me demander")).toBe(true);
     expect(pressed(ask, "Tout autoriser")).toBe(false);
+    expect(ask).toContain("je demande toujours avant une action sensible");
+    expect(ask).not.toContain("j'agis sans te demander.");
   });
 });
