@@ -29,6 +29,8 @@ export interface RehearsalOptions {
    * output.
    */
   mainPort?: number;
+  /** The port of the door of failure. 47425 when omitted. */
+  controlPort?: number;
 }
 
 export interface Rehearsal {
@@ -40,9 +42,16 @@ export interface Rehearsal {
   earPort: number;
   /** The port the first ear really holds. */
   mainPort: number;
+  /** The port the door of failure really holds. */
+  controlPort: number;
   /** Settles the seeds, stops the server, gives the ports back. */
   stop(): Promise<void>;
 }
+
+/** The port the door of failure holds when none is asked. */
+const CONTROL_PORT = 47425;
+/** The words the ear answers, as the reason of its 500, while the door is on. */
+const FAILURE_REASON = "La repetition panne sur demande";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -101,12 +110,16 @@ async function seed(server: QuietServer, folders: string[]): Promise<void> {
     folders.push(folder);
     return folder;
   };
-  const jardin = (await must(server, "POST", "/api/projects", { name: "Jardin", path: folderFor("jardin") })) as {
-    project: { id: string };
-  };
-  const atelier = (await must(server, "POST", "/api/projects", { name: "Atelier", path: folderFor("atelier") })) as {
-    project: { id: string };
-  };
+  const jardin = (await must(server, "POST", "/api/projects", {
+    name: "Jardin",
+    path: folderFor("jardin"),
+    defaultAgent: "claude",
+  })) as { project: { id: string } };
+  const atelier = (await must(server, "POST", "/api/projects", {
+    name: "Atelier",
+    path: folderFor("atelier"),
+    defaultAgent: "claude",
+  })) as { project: { id: string } };
 
   await must(server, "POST", "/api/schedules", {
     title: "Veille du matin",
@@ -151,6 +164,43 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
   // contract reads it. The default of the daemon answers by itself and waits for no one. The
   // assistant takes the scripted provider and keeps no memory: the reply is always the same.
   server.db.saveSettingsPatch({ agentApprovals: "ask", assistantProvider: "anthropic", assistantMemory: false });
+  // The door of failure: a rehearsal-only control that makes the ear answer 500 to the answers
+  // of an approval, so an instrumented test can walk a failure from the wrist. The handle of
+  // the ear is wrapped in place (the server reads it on each request), and the door itself is
+  // a tiny server of its own, on the loopback, with one route.
+  const failure = { on: false };
+  const earHandle = server.ear as unknown as {
+    handle: (req: Request, srv: unknown) => Promise<Response>;
+  };
+  const originalHandle = earHandle.handle.bind(server.ear);
+  earHandle.handle = async (req: Request, srv: unknown) => {
+    if (failure.on) {
+      const url = new URL(req.url);
+      if (req.method === "POST" && /^\/api\/approvals\/[^/]+\/resolve$/.test(url.pathname)) {
+        return new Response(JSON.stringify({ error: FAILURE_REASON }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      }
+    }
+    return originalHandle(req, srv);
+  };
+  const control = Bun.serve({
+    port: options.controlPort ?? CONTROL_PORT,
+    fetch: async (req) => {
+      const url = new URL(req.url);
+      if (url.pathname === "/fail500" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { on?: unknown };
+        failure.on = body.on === true;
+        return Response.json({ failing: failure.on });
+      }
+      if (url.pathname === "/fail500" && req.method === "GET") {
+        return Response.json({ failing: failure.on });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+  const controlPort = control.port;
   const earPort = await server.ear.start(options.earPort ?? EAR_PORT);
   const folders: string[] = [];
   await seed(server, folders);
@@ -161,10 +211,13 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
     writtenAt: new Date().toISOString(),
     ear: { port: earPort, url: `http://127.0.0.1:${earPort}` },
     main: { port: mainPort, url: `http://127.0.0.1:${mainPort}` },
+    control: { port: controlPort, url: `http://127.0.0.1:${controlPort}` },
     token: server.headers.Authorization.replace(/^Bearer /, ""),
   };
   writeFileSync(join(OUT_DIR, "state.json"), `${JSON.stringify(state, null, 2)}\n`);
-  console.log(`rehearsal: ear http://127.0.0.1:${earPort}, main http://127.0.0.1:${mainPort}`);
+  console.log(
+    `rehearsal: ear http://127.0.0.1:${earPort}, main http://127.0.0.1:${mainPort}, door http://127.0.0.1:${controlPort}`,
+  );
 
   let stopped = false;
   const stop = async (): Promise<void> => {
@@ -185,9 +238,10 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
     await wait(50);
     restoreModel();
     await server.stop();
+    control.stop(true);
     for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
   };
-  return { server, ear: server.ear, earPort, mainPort, stop };
+  return { server, ear: server.ear, earPort, mainPort, controlPort, stop };
 }
 
 /** Run as a script: the rehearsal stays up until SIGTERM or SIGINT, then stops the server. */

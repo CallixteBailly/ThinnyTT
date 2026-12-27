@@ -158,8 +158,12 @@ object WidgetTarget {
   }
 }
 
+/**
+ * The surface of the widget, drawn for a read of the glance. Internal so the unit test of
+ * the render (glance-appwidget-testing) draws the same composable as [provideGlance] does.
+ */
 @Composable
-private fun WidgetSurface(context: Context, data: WidgetGlance) {
+internal fun WidgetSurface(context: Context, data: WidgetGlance) {
   Column(
     modifier = GlanceModifier
       .fillMaxSize()

@@ -36,7 +36,7 @@ const answer = async (method: string, path: string, body?: unknown): Promise<Rec
 };
 
 beforeAll(async () => {
-  rig = await startRehearsal({ earPort: 0, mainPort: 0 });
+  rig = await startRehearsal({ earPort: 0, mainPort: 0, controlPort: 0 });
   const asked = (await (await rig.server.call("POST", "/api/remote")).json()) as {
     remote: { pairing: { code: string } };
   };
@@ -175,6 +175,50 @@ describe("the daemon of rehearsal", () => {
     expect(reply.replyText).toBe("Voici la reponse de la repetition");
     expect(typeof reply.speechText).toBe("string");
     expect((reply.speechText ?? "").length).toBeGreaterThan(0);
+  });
+
+  test("the door of failure makes the ear answer 500 to an approval, until it is turned off", async () => {
+    const state = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "..", "android", "rehearsal", "out", "state.json"), "utf8"),
+    ) as { control: { port: number } };
+    const projects = (await answer("GET", "/api/projects")).projects as Array<{ id: string; name: string }>;
+    const jardin = projects.find((project) => project.name === "Jardin")!;
+    const created = (await answer("POST", "/api/sessions", {
+      projectId: jardin.id,
+      agentType: "claude",
+      title: "Essai de panne",
+      prompt: "Attends mon accord avant de continuer",
+    })) as { session: { id: string } };
+    const sessionId = created.session.id;
+    await until(
+      () => rig!.server.db.listApprovals("pending").some((entry) => entry.sessionId === sessionId),
+      "the approval of the session that fails",
+    );
+    const approval = rig!.server.db.listApprovals("pending").find((entry) => entry.sessionId === sessionId)!;
+
+    // The door on: the ear answers 500 with the words of the rehearsal, and the session still waits.
+    const on = await fetch(`http://127.0.0.1:${state.control.port}/fail500`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on: true }),
+    });
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { failing: boolean }).failing).toBe(true);
+    const refused = await call("POST", `/api/approvals/${approval.id}/resolve`, { decision: "allow" });
+    expect(refused.status).toBe(500);
+    expect((((await refused.json()) as { error: string }).error) ?? "").toContain("panne");
+    expect(rig!.server.db.getSession(sessionId)?.status).toBe("waiting_approval");
+
+    // The door off: the same answer goes through, and the turn completes.
+    const off = await fetch(`http://127.0.0.1:${state.control.port}/fail500`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on: false }),
+    });
+    expect(((await off.json()) as { failing: boolean }).failing).toBe(false);
+    const allowed = await call("POST", `/api/approvals/${approval.id}/resolve`, { decision: "allow" });
+    expect(allowed.status).toBe(200);
+    await until(() => rig!.server.db.getSession(sessionId)?.status === "completed", "the end of the allowed turn");
   });
 
   test("stop() ends everything and frees the ports", async () => {

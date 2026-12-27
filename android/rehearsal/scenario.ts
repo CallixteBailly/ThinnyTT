@@ -19,6 +19,8 @@ const WAIT_WORDS = ["attends", "wait"];
 const FAIL_WORDS = ["echoue", "fail"];
 /** The word of an order that asks the agent to stream for a long while. */
 const LONG_WORD = "long";
+/** The word of an order that streams for half a minute: a natural end a test can wait for. */
+const SHORT_WORD = "trente";
 
 /** How long the long order streams: about three minutes, the session to watch and to stop. */
 const LONG_MS = 180_000;
@@ -70,6 +72,9 @@ export class RehearsalAdapter implements AgentAdapter {
     }
     if (order.includes(LONG_WORD)) {
       return this.endLong(callbacks);
+    }
+    if (order.includes(SHORT_WORD)) {
+      return this.endLong(callbacks, 30_000);
     }
     this.reason(callbacks, "Je pose le contexte du tour.");
     this.toolCallAndResult(callbacks);
@@ -139,13 +144,16 @@ export class RehearsalAdapter implements AgentAdapter {
    * and the cancel of the handle waits for the whole turn, result included, so the last pieces
    * and the final line are written before the daemon closes its base.
    */
-  private endLong(callbacks: TurnCallbacks | undefined): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
+  private endLong(
+    callbacks: TurnCallbacks | undefined,
+    holdMs: number = LONG_MS,
+  ): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
     let cancelled = false;
     const resultPromise = (async () => {
       this.reason(callbacks, "Je surveille le jardin et je raconte ce que je vois.");
       const start = Date.now();
       let piece = 0;
-      while (!cancelled && Date.now() - start < LONG_MS) {
+      while (!cancelled && Date.now() - start < holdMs) {
         piece += 1;
         callbacks?.onDelta?.(`Les nouvelles du jardin arrivent, la veille continue (${piece}). `);
         for (let waited = 0; waited < LONG_STEP_MS && !cancelled; waited += LONG_TICK_MS) {

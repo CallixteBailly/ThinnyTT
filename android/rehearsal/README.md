@@ -27,6 +27,21 @@ rehearsal: ear http://127.0.0.1:47423, main http://127.0.0.1:47421
 `out/state.json` holds the two ports, the two addresses and the token of the daemon, so a script
 can pair a phone without asking anything of the machine.
 
+## The door of failure
+
+Beside its two ears, the rehearsal holds a control of its own, on the loopback, fixed at
+`http://127.0.0.1:47425` (also written in `out/state.json` under `control`, and reached from a
+device through the third `adb reverse` the script asks):
+
+```sh
+curl -X POST -d '{"on":true}' http://127.0.0.1:47425/fail500
+```
+
+While it is on, the ear answers `500 {"error":"La repetition panne sur demande"}` to every
+`POST /api/approvals/<id>/resolve`, and nothing else; turned off, everything answers as before.
+It exists for the instrumented tests of a failure answered from the wrist, and for nothing
+else: no test of the daemon turns it on and leaves it on.
+
 ## The scenario
 
 `scenario.ts` holds the agent: an adapter of the type `claude`, written after the
@@ -37,6 +52,7 @@ can pair a phone without asking anything of the machine.
 | `attends` (or `wait`) | a reasoning, a tool call and its result, a text, then an approval is asked; allowed, the turn ends completed; denied, it ends completed with one line |
 | `echoue` (or `fail`) | a reasoning, then the turn ends in error |
 | `long` | a reasoning, then text streamed for about three minutes (one delta every two seconds), then completed: the session to watch and to stop |
+| `trente` | the same stream held for thirty seconds: a turn that ends by itself inside an instrumented test |
 | anything else | a reasoning, a tool call and its result, a text, completed |
 
 The daemon starts under the mode of approvals `ask`, so an approval waits for a decision instead

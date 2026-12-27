@@ -31,6 +31,7 @@ EMULATOR_PID=0
 STOP_EMULATOR=false
 EAR_PORT=""
 MAIN_PORT=""
+CONTROL_PORT=""
 TOKEN=""
 CODE=""
 
@@ -85,13 +86,15 @@ start_daemon() {
   done
 }
 
-# The two ports really held by the daemon and its token, out of out/state.json. The main port
-# is chosen by the system: the support of the rehearsal cannot hold a fixed one.
+# The two ports really held by the daemon, the door of failure, and the token, out of
+# out/state.json. The main port is chosen by the system: the support of the rehearsal cannot
+# hold a fixed one.
 read_state() {
   EAR_PORT="$(jq -r ".ear.port" "$STATE")"
   MAIN_PORT="$(jq -r ".main.port" "$STATE")"
+  CONTROL_PORT="$(jq -r ".control.port" "$STATE")"
   TOKEN="$(jq -r ".token" "$STATE")"
-  if [ -z "$EAR_PORT" ] || [ "$EAR_PORT" = "null" ] || [ -z "$MAIN_PORT" ] || [ "$MAIN_PORT" = "null" ] || [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+  if [ -z "$EAR_PORT" ] || [ "$EAR_PORT" = "null" ] || [ -z "$MAIN_PORT" ] || [ "$MAIN_PORT" = "null" ] || [ -z "$CONTROL_PORT" ] || [ "$CONTROL_PORT" = "null" ] || [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
     die "out/state.json holds no port or no token"
   fi
 }
@@ -133,24 +136,61 @@ install_image_when_missing() {
 
 # Step 3: the AVD, created only when missing (asked to avdmanager, so ANDROID_AVD_HOME is
 # honored, and the AVD of another session is never touched), then the emulator, headless and
-# cold, with the locale asked through the flag of this emulator.
+# cold. The locale is NOT asked here: the flag of the emulator (-change-locale) restarts the
+# whole framework about a minute after the boot, at a moment nobody controls, and that hidden
+# restart cut an install of the tests in two ("Can't find service: package"). The locale is
+# set after the boot, by hand, in apply_locale, where the one restart it asks is waited for.
 boot_emulator() {
-  local avd="$1" image="$2" profile="$3" locale_tag="$4"
+  local avd="$1" image="$2" profile="$3"
   if ! "$AVDMANAGER" list avd 2>/dev/null | grep -qE "Name: ${avd}\$"; then
     say "the AVD $avd is missing, avdmanager creates it"
     echo no | "$AVDMANAGER" create avd -n "$avd" -k "$image" -d "$profile"
   fi
-  local -a locale_args=()
-  if [ -n "$locale_tag" ]; then
-    # The emulator of this machine takes no -locale flag and refuses every -prop but qemu.*:
-    # -change-locale is its way to set the locale of the system at the start.
-    locale_args=(-change-locale "$locale_tag")
-  fi
-  # The locale arguments are split by the shell on purpose: none holds a space.
   "$EMULATOR" -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot \
-    -gpu swiftshader_indirect -memory 1536 ${locale_args[@]+"${locale_args[@]}"} &
+    -gpu swiftshader_indirect -memory 1536 &
   EMULATOR_PID=$!
   STOP_EMULATOR=true
+}
+
+# The locale of the system, applied after the boot. When the device already carries it,
+# nothing happens: no restart, no race. When it does not, the property is set and zygote is
+# restarted here, and the script waits for the framework to go down and to come back before
+# anything is written to the device.
+apply_locale() {
+  local locale_tag="$1" current waited=0
+  current="$("$ADB" -s "$SERIAL" shell getprop persist.sys.locale 2>/dev/null | tr -d "\r")"
+  [ "$current" = "$locale_tag" ] && return 0
+  say "the locale of the device is $current, it becomes $locale_tag (a restart of the framework, waited for)"
+  "$ADB" -s "$SERIAL" shell setprop persist.sys.locale "$locale_tag" >/dev/null
+  "$ADB" -s "$SERIAL" shell setprop ctl.restart zygote >/dev/null
+  # The framework goes down first (the system server dies with zygote), then comes back.
+  waited=0
+  until ! "$ADB" -s "$SERIAL" shell cmd package list packages >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    [ "$waited" -le 20 ] || die "the framework never went down for the change of locale"
+    sleep 1
+  done
+  waited=0
+  until "$ADB" -s "$SERIAL" shell cmd package list packages >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    [ "$waited" -le 90 ] || die "the framework never came back after the change of locale"
+    sleep 2
+  done
+  # Alive again: one breath, then one more proof, before anything is installed.
+  sleep 3
+  "$ADB" -s "$SERIAL" shell cmd package list packages >/dev/null 2>&1 \
+    || die "the framework is not stable after the change of locale"
+}
+
+# The framework of a freshly booted emulator must answer before the first install: a boot
+# that just ended can still be settling its services.
+wait_framework_up() {
+  local waited=0
+  until "$ADB" -s "$SERIAL" shell cmd package list packages >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    [ "$waited" -le 60 ] || die "the framework of $SERIAL never answered after the boot"
+    sleep 2
+  done
 }
 
 # The identity of the emulator is proven before anything is written to it: the name of its
@@ -185,10 +225,12 @@ wait_boot() {
   check_avd "$expected"
 }
 
-# Step 5: the APK of debug, built first when absent.
+# Step 5: the APK of debug, built first when absent. The APK of a module carries the name
+# of the module (app-debug.apk, wear-debug.apk).
 install_apk() {
   local module="$1"
-  local apk="$REPO_ROOT/android/${module#:}/build/outputs/apk/debug/app-debug.apk"
+  local name="${module#:}"
+  local apk="$REPO_ROOT/android/$name/build/outputs/apk/debug/$name-debug.apk"
   if [ ! -f "$apk" ]; then
     say "the APK is absent, gradle builds it"
     gradle "$module:assembleDebug"
@@ -233,6 +275,27 @@ fresh_code() {
   fi
 }
 
+# The instrumented tests must really have run: the engine of AGP once answered "success"
+# while it had failed to install anything on the device, and a rehearsal with zero test is
+# worth nothing. The results of the last run alone are read: everything before is removed
+# first, and the XML of the run must hold at least one test.
+verify_tests_ran() {
+  local module="$1" dir results tests
+  dir="$REPO_ROOT/android/${module#:}/build/outputs/androidTest-results"
+  rm -rf "$dir"
+}
+
+# The count of tests the results of the last run hold; zero when none is readable.
+count_test_results() {
+  local module="$1" dir total=0
+  dir="$REPO_ROOT/android/${module#:}/build/outputs/androidTest-results"
+  if [ -d "$dir" ]; then
+    total="$(find "$dir" -name "TEST-*.xml" -exec cat {} \; 2>/dev/null \
+      | sed -n 's/.*<testsuite[^>]* tests="\([0-9]*\)".*/\1/p' | paste -sd+ - | bc)"
+  fi
+  echo "${total:-0}"
+}
+
 # Step 7 of the phone: the instrumented tests, run against a build already up to date.
 run_phone_tests() {
   local captures="$1"
@@ -240,37 +303,141 @@ run_phone_tests() {
   if [ "$captures" = "true" ]; then
     select=(-Pandroid.testInstrumentationRunnerArguments.class=com.thinnytt.pocket.app.CaptureTest)
   fi
+  verify_tests_ran ":app"
   gradle ":app:connectedDebugAndroidTest" \
     -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
     -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
     -Pandroid.testInstrumentationRunnerArguments.mainBase=http://127.0.0.1:47421 \
     -Pandroid.testInstrumentationRunnerArguments.daemonToken="$TOKEN" \
     ${select[@]+"${select[@]}"}
+  local count
+  count="$(count_test_results ":app")"
+  [ "$count" -gt 0 ] || die "no instrumented test ran on the phone (the results hold 0 test): the run said nothing"
+  say "$count instrumented tests ran on the phone"
 }
 
 # Step 7 of the watch: the same, on the wear module.
 run_wear_tests() {
+  verify_tests_ran ":wear"
   gradle ":wear:connectedDebugAndroidTest" \
     -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
     -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
     -Pandroid.testInstrumentationRunnerArguments.mainBase=http://127.0.0.1:47421 \
     -Pandroid.testInstrumentationRunnerArguments.daemonToken="$TOKEN"
+  local count
+  count="$(count_test_results ":wear")"
+  [ "$count" -gt 0 ] || die "no instrumented test ran on the watch (the results hold 0 test): the run said nothing"
+  say "$count instrumented tests ran on the watch"
 }
 
 # Step 8: the captures the tests saved on the device, pulled, downscaled on macOS, and copied
 # under docs/screenshots/android/<locale>-<day|night>/.
 pull_captures() {
-  local locale="$1" mode="$2"
-  local pulled="$OUT_DIR/captures-$locale-$mode"
+  local locale="$1" mode="$2" app_id="$3" pulled="$4" docs_dir="$5"
   rm -rf "$pulled"
   mkdir -p "$pulled"
-  "$ADB" -s "$SERIAL" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/captures "$pulled"
+  if ! "$ADB" -s "$SERIAL" pull "/sdcard/Android/data/$app_id/files/captures" "$pulled" 2>/dev/null; then
+    say "no captures on the device for $app_id (the tests wrote none)"
+    return 0
+  fi
   if [ "$(uname)" = "Darwin" ]; then
     find "$pulled" -name "*.png" -exec sips -Z 900 {} \;
   fi
-  local docs="$REPO_ROOT/docs/screenshots/android/$locale-$mode"
-  mkdir -p "$docs"
-  cp -R "$pulled"/. "$docs"/
+  if [ -n "$docs_dir" ]; then
+    mkdir -p "$docs_dir"
+    cp -R "$pulled"/. "$docs_dir"/
+  fi
+}
+
+# The evidence of the watch restarted by the system, after the tests: the process of the
+# application dies (a crash, like the task manager of an owner could one), and the service of
+# the link, which is START_STICKY, comes back by itself. The instrumented tests cannot host
+# this one: a crash of the process would kill the runner of the tests with it. The evidence
+# lands in out/service-restart.txt.
+service_restart_evidence() {
+  local app_id="com.thinnytt.pocket.app"
+  local log="$OUT_DIR/service-restart.txt"
+  : >"$log"
+  # The application comes up (it was left paired and watching by the tests), then dies.
+  "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
+  sleep 3
+  local before
+  before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
+  if [ -z "$before" ]; then
+    die "the process of $app_id does not run before the crash: the watch cannot be proven"
+  fi
+  "$ADB" -s "$SERIAL" shell am crash "$app_id" >/dev/null
+  sleep 2
+  local after="" waited=0
+  while [ -z "$after" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -le 30 ] || die "the service of the link never came back after the crash"
+    after="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
+    [ -n "$after" ] || sleep 2
+  done
+  {
+    echo "process before the crash: $before"
+    echo "process after the restart: $after"
+    "$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" | grep -E "PocketLinkService|ServiceRecord" | head -8
+  } >"$log"
+  if ! grep -q "PocketLinkService" "$log"; then
+    die "the process came back but the service of the link is not there: read $log"
+  fi
+  if [ "$after" = "$before" ]; then
+    die "the process kept its pid through the crash: nothing was proven, read $log"
+  fi
+  say "the service of the link came back by itself after the crash (out/service-restart.txt)"
+}
+
+# The evidence of the tile of the quick settings after a fresh process: paired and nothing
+# read, its line is empty and the name of the tile stands alone; then paired and read, the
+# counts are drawn. The counts themselves are the ones the tests wrote on the device at the
+# end of their run (files/tile-counts.txt, pulled by the step before). The two dumps of the
+# opened quick settings land in out/tile-empty.xml and out/tile-counts.xml.
+tile_fresh_process_evidence() {
+  local app_id="com.thinnytt.pocket.app" tile="com.thinnytt.pocket.app/.PocketTileService"
+  local counts
+  counts="$(cat "$OUT_DIR/tile-counts.txt" 2>/dev/null || true)"
+  if [ -z "$counts" ]; then
+    die "no counts of the tile were written by the tests (out/tile-counts.txt is missing)"
+  fi
+  # The tile is added to the panel once, like an owner would.
+  "$ADB" -s "$SERIAL" shell cmd statusbar add-tile "$tile" >/dev/null
+  # A fresh process that cannot reach the daemon: the reverses are cut for a moment, so the
+  # first read of the glance fails and the tile keeps its empty line. The pairing survives it.
+  "$ADB" -s "$SERIAL" shell am force-stop "$app_id" >/dev/null
+  "$ADB" -s "$SERIAL" reverse --remove tcp:47423 >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" reverse --remove tcp:47421 >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null
+  sleep 3
+  "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-empty.xml >/dev/null
+  "$ADB" -s "$SERIAL" pull /sdcard/tile-empty.xml "$OUT_DIR/tile-empty.xml" >/dev/null
+  "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null
+  if ! grep -q "ThinnyTT" "$OUT_DIR/tile-empty.xml"; then
+    die "the tile of the quick settings does not show its name on the empty state (out/tile-empty.xml)"
+  fi
+  if grep -q "$counts" "$OUT_DIR/tile-empty.xml"; then
+    die "the tile drew the counts while nothing was read yet (out/tile-empty.xml)"
+  fi
+  # Paired and read: the reverses come back, the application reads, and the tile follows.
+  "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
+  local waited=0
+  while true; do
+    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null
+    sleep 2
+    "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-counts.xml >/dev/null
+    "$ADB" -s "$SERIAL" pull /sdcard/tile-counts.xml "$OUT_DIR/tile-counts.xml" >/dev/null
+    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null
+    if grep -q "$counts" "$OUT_DIR/tile-counts.xml"; then
+      break
+    fi
+    waited=$((waited + 1))
+    [ "$waited" -le 10 ] || die "the tile never drew the counts ($counts): read out/tile-counts.xml"
+    sleep 2
+  done
+  say "the tile kept its name on the empty state and drew the counts after the read"
 }
 
 # Step 9: the evidence of the surfaces on the emulator, after the tests. The tile of the
@@ -339,29 +506,23 @@ phone() {
       die "an emulator already runs on this machine: stop it, or run again with --attached"
     fi
     install_image_when_missing "system-images;android-34;default;$abi" "android-34/default/$abi"
-    boot_emulator "thinny_pocket" "system-images;android-34;default;$abi" "pixel_6" "$locale_tag"
+    boot_emulator "thinny_pocket" "system-images;android-34;default;$abi" "pixel_6"
   fi
   wait_boot "thinny_pocket"
-  if [ "$attached" = "false" ] && [ -n "$locale_tag" ]; then
-    # The locale is applied by a restart of the framework, which comes after the end of the
-    # boot itself: wait for it, two minutes at most.
-    local waited_locale=0
-    until [ "$("$ADB" -s "$SERIAL" shell getprop persist.sys.locale 2>/dev/null | tr -d "\r")" = "$locale_tag" ]; do
-      waited_locale=$((waited_locale + 1))
-      [ "$waited_locale" -le 24 ] || die "the emulator never took the locale $locale_tag"
-      sleep 5
-    done
-  fi
+  wait_framework_up
+  apply_locale "$locale_tag"
   if [ "$attached" = "false" ]; then
     "$ADB" -s "$SERIAL" shell "cmd uimode night $night_arg"
   fi
   say "step 4: the reverses of adb"
-  # The application on the device always talks to 127.0.0.1:47423 (the ear of pairing) and
-  # 127.0.0.1:47421 (the main ear). The reversal sends these two device ports to the two ports
-  # the daemon really holds, read from out/state.json, because the main port cannot be fixed:
-  # the support of the rehearsal opens it on a port chosen by the system.
+  # The application on the device always talks to 127.0.0.1:47423 (the ear of pairing),
+  # 127.0.0.1:47421 (the main ear) and 127.0.0.1:47425 (the door of failure of the
+  # rehearsal). The reversal sends these three device ports to the three ports the daemon
+  # really holds, read from out/state.json, because the main port cannot be fixed: the
+  # support of the rehearsal opens it on a port chosen by the system.
   "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
   "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47425 "tcp:$CONTROL_PORT"
   say "step 5: the APK of debug"
   install_apk ":app"
   say "step 6: the build of the tests, then the fresh code of pairing"
@@ -370,10 +531,19 @@ phone() {
   say "step 7: the instrumented tests"
   run_phone_tests "$captures"
   say "step 8: the captures of the tests"
-  pull_captures "$locale" "$mode"
+  pull_captures "$locale" "$mode" "com.thinnytt.pocket.app" "$OUT_DIR/captures-$locale-$mode" "$REPO_ROOT/docs/screenshots/android/$locale-$mode"
+  "$ADB" -s "$SERIAL" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/tile-counts.txt "$OUT_DIR/tile-counts.txt" >/dev/null 2>&1 || true
   if [ "$attached" = "false" ]; then
     say "step 9: the evidence of the surfaces"
     surface_evidence
+    say "step 9b: the watch the system restarted"
+    service_restart_evidence
+    if [ "$captures" = "true" ]; then
+      say "step 9c: the tile after a fresh process is left out of a --captures run (the plain run proves it)"
+    else
+      say "step 9c: the tile after a fresh process"
+      tile_fresh_process_evidence
+    fi
   fi
   say "step 10: everything the script started is stopped on the exit"
 }
@@ -403,12 +573,13 @@ wear() {
       die "an emulator already runs on this machine: stop it, or run again with --attached"
     fi
     install_image_when_missing "system-images;android-34;android-wear;$abi" "android-34/android-wear/$abi"
-    boot_emulator "thinny_watch" "system-images;android-34;android-wear;$abi" "wearos_small_round" ""
+    boot_emulator "thinny_watch" "system-images;android-34;android-wear;$abi" "wearos_small_round"
   fi
   wait_boot "thinny_watch"
   say "step 4: the reverses of adb"
   "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
   "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47425 "tcp:$CONTROL_PORT"
   say "step 5: the APK of debug of the watch"
   install_apk ":wear"
   say "step 6: the build of the tests, then the fresh code of pairing"
@@ -416,6 +587,8 @@ wear() {
   fresh_code "com.thinnytt.pocket.wear"
   say "step 7: the instrumented tests of the watch"
   run_wear_tests
+  say "step 8: the captures of the watch, pulled under out/"
+  pull_captures "wear" "round" "com.thinnytt.pocket.wear" "$OUT_DIR/captures-wear" ""
   say "step 10: everything the script started is stopped on the exit"
 }
 
@@ -426,7 +599,7 @@ apk() {
   gradle ":app:assembleDebug" ":wear:assembleDebug"
   mkdir -p "$REPO_ROOT/dist/android"
   cp "$REPO_ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$REPO_ROOT/dist/android/thinnytt-phone-debug.apk"
-  cp "$REPO_ROOT/android/wear/build/outputs/apk/debug/app-debug.apk" "$REPO_ROOT/dist/android/thinnytt-watch-debug.apk"
+  cp "$REPO_ROOT/android/wear/build/outputs/apk/debug/wear-debug.apk" "$REPO_ROOT/dist/android/thinnytt-watch-debug.apk"
   say "to install: adb install -r dist/android/thinnytt-phone-debug.apk (phone) and adb install -r dist/android/thinnytt-watch-debug.apk (watch)"
 }
 
