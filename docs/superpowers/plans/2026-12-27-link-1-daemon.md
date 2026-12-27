@@ -959,7 +959,7 @@ git commit -m "test(link): les reponses du demon au telephone deviennent le cont
 ### Task 4: The console shows the QR code, the link, the live device and the test message
 
 **Files:**
-- Modify: `packages/ui/package.json` (`qrcode-generator` in dependencies; `@types/qrcode-generator` and `jsqr` in devDependencies), `bun.lock` at the root
+- Modify: `packages/ui/package.json` (`qrcode-generator` in dependencies; `jsqr` in devDependencies), `bun.lock` at the root
 - Create: `packages/ui/src/components/settings/QrCode.tsx`
 - Modify: `packages/ui/src/api.ts` (one method on `api`, near `revokeRemoteDevice`, about line 1501)
 - Modify: `packages/ui/src/components/settings/PhoneGroup.tsx`
@@ -1068,7 +1068,9 @@ Expected: FAIL (module not found; strings absent).
 
 - [ ] **Step 3: The library and the component**
 
-In the worktree: `bun add --cwd packages/ui qrcode-generator` and `bun add --cwd packages/ui -d @types/qrcode-generator jsqr`.
+In the worktree: `bun add --cwd packages/ui qrcode-generator` and `bun add --cwd packages/ui -d jsqr`.
+
+`qrcode-generator` 2.0.4 ships its own types (`dist/qrcode.d.ts`, listed in its `exports`), so `@types/qrcode-generator` is not installed. If `tsc` rejects the default import below, keep the named one (`import { qrcode } from "qrcode-generator";`) and say so in the report.
 
 `packages/ui/src/components/settings/QrCode.tsx`:
 
