@@ -1,31 +1,49 @@
 package com.thinnytt.pocket.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.thinnytt.pocket.core.LinkState
 import com.thinnytt.pocket.core.Moments
 import java.time.ZoneId
 import java.util.Locale
 
+/** The words of the state of the link, as the home and the settings draw them. */
+internal fun linkWords(state: PocketState): Int {
+  return when (state.linkState) {
+    LinkState.CONNECTED -> R.string.home_link_live
+    LinkState.CONNECTING -> R.string.home_link_connecting
+    LinkState.OFF -> R.string.home_link_rest
+    LinkState.REFUSED -> R.string.home_link_refused
+  }
+}
+
 /**
- * The screen of the glance: the sessions at work, the counts, the last result, the next
- * task, and a control to read again. The words come from the core, the labels from the
- * resources of the device language.
+ * The home: the glance of the daemon, the line of the link, and a control to read again.
+ * The words come from the core, the labels from the resources of the device language. The
+ * icon of the header opens the settings.
  */
 @Composable
-fun GlanceScreen(state: PocketState) {
+fun HomeScreen(state: PocketState) {
   LaunchedEffect(Unit) {
     if (state.glance == null) {
       state.refresh()
@@ -38,10 +56,48 @@ fun GlanceScreen(state: PocketState) {
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Text(
-      text = stringResource(R.string.glance_title),
-      style = MaterialTheme.typography.headlineSmall,
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.glance_title),
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = Modifier.weight(1f),
+      )
+      IconButton(onClick = { state.open(Page.SettingsPage) }) {
+        Icon(
+          PocketIcons.Settings,
+          contentDescription = stringResource(R.string.settings_title),
+        )
+      }
+    }
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(8.dp)
+          .background(
+            if (state.linkState == LinkState.CONNECTED) {
+              MaterialTheme.colorScheme.primary
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            }
+          )
+      )
+      Text(
+        text = stringResource(linkWords(state)),
+        color = if (state.linkState == LinkState.REFUSED) {
+          MaterialTheme.colorScheme.error
+        } else {
+          MaterialTheme.colorScheme.onSurface
+        },
+        style = MaterialTheme.typography.bodyMedium,
+      )
+    }
     state.glanceError?.let { message ->
       Text(text = message, color = MaterialTheme.colorScheme.error)
     }
@@ -93,6 +149,11 @@ fun GlanceScreen(state: PocketState) {
           style = MaterialTheme.typography.bodyMedium,
         )
       }
+    } else if (state.glanceError == null) {
+      Text(
+        text = stringResource(R.string.home_not_paired),
+        style = MaterialTheme.typography.bodyMedium,
+      )
     }
     Button(
       onClick = { state.refresh() },

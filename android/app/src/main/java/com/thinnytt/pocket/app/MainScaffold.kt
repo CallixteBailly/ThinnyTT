@@ -14,11 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathBuilder
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -54,11 +50,11 @@ fun MainScaffold(state: PocketState) {
           is Page.SessionPage -> MissingPage(state)
           Page.NewOrderPage -> MissingPage(state)
           is Page.TaskPage -> MissingPage(state)
-          Page.SettingsPage -> MissingPage(state)
+          Page.SettingsPage -> SettingsScreen(state)
         }
       } else {
         when (state.tab) {
-          PocketTab.HOME -> GlanceScreen(state)
+          PocketTab.HOME -> HomeScreen(state)
           PocketTab.SESSIONS -> MissingTab(state.tab)
           PocketTab.TASKS -> MissingTab(state.tab)
           PocketTab.ASSISTANT -> MissingTab(state.tab)
@@ -119,134 +115,3 @@ private fun iconOf(tab: PocketTab): ImageVector = when (tab) {
   PocketTab.ASSISTANT -> PocketIcons.Assistant
 }
 
-/** The icons of the application: minimal vectors kept with the screens that use them. */
-internal object PocketIcons {
-
-  /** The arrow of a page that comes back. */
-  val Back: ImageVector = icon("Back") {
-    moveTo(20f, 11f)
-    horizontalLineTo(7.83f)
-    lineToRelative(5.59f, -5.59f)
-    lineTo(12f, 4f)
-    lineToRelative(-8f, 8f)
-    lineToRelative(8f, 8f)
-    lineToRelative(1.41f, -1.41f)
-    lineTo(7.83f, 13f)
-    horizontalLineTo(20f)
-    verticalLineToRelative(-2f)
-    close()
-  }
-
-  val Home: ImageVector = icon("Home") {
-    moveTo(12f, 5.69f)
-    lineToRelative(5f, 4.5f)
-    verticalLineTo(18f)
-    horizontalLineToRelative(-2f)
-    verticalLineToRelative(-6f)
-    horizontalLineTo(9f)
-    verticalLineToRelative(6f)
-    horizontalLineTo(7f)
-    verticalLineToRelative(-7.81f)
-    lineToRelative(5f, -4.5f)
-    moveTo(12f, 3f)
-    lineTo(2f, 12f)
-    horizontalLineToRelative(3f)
-    verticalLineToRelative(8f)
-    horizontalLineToRelative(6f)
-    verticalLineToRelative(-6f)
-    horizontalLineToRelative(2f)
-    verticalLineToRelative(6f)
-    horizontalLineToRelative(6f)
-    verticalLineToRelative(-8f)
-    horizontalLineToRelative(3f)
-    lineTo(12f, 3f)
-    close()
-  }
-
-  val Sessions: ImageVector = icon("Sessions") {
-    moveTo(3f, 13f)
-    horizontalLineToRelative(2f)
-    verticalLineToRelative(-2f)
-    horizontalLineTo(3f)
-    verticalLineToRelative(2f)
-    close()
-    moveTo(3f, 17f)
-    horizontalLineToRelative(2f)
-    verticalLineToRelative(-2f)
-    horizontalLineTo(3f)
-    verticalLineToRelative(2f)
-    close()
-    moveTo(3f, 9f)
-    horizontalLineToRelative(2f)
-    verticalLineTo(7f)
-    horizontalLineTo(3f)
-    verticalLineToRelative(2f)
-    close()
-    moveTo(7f, 13f)
-    horizontalLineToRelative(14f)
-    verticalLineToRelative(-2f)
-    horizontalLineTo(7f)
-    verticalLineToRelative(2f)
-    close()
-    moveTo(7f, 17f)
-    horizontalLineToRelative(14f)
-    verticalLineToRelative(-2f)
-    horizontalLineTo(7f)
-    verticalLineToRelative(2f)
-    close()
-    moveTo(7f, 9f)
-    horizontalLineToRelative(14f)
-    verticalLineTo(7f)
-    horizontalLineTo(7f)
-    verticalLineToRelative(2f)
-    close()
-  }
-
-  val Tasks: ImageVector = icon("Tasks") {
-    moveTo(11.99f, 2f)
-    curveTo(6.47f, 2f, 2f, 6.48f, 2f, 12f)
-    curveToRelative(4.47f, 10f, 9.99f, 10f, 9.99f, 10f)
-    curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
-    reflectiveCurveTo(17.52f, 2f, 11.99f, 2f)
-    close()
-    moveTo(12f, 20f)
-    curveToRelative(-4.42f, 0f, -8f, -3.58f, -8f, -8f)
-    reflectiveCurveToRelative(3.58f, -8f, 8f, -8f)
-    reflectiveCurveToRelative(8f, 3.58f, 8f, 8f)
-    reflectiveCurveToRelative(-3.58f, 8f, -8f, 8f)
-    close()
-    moveToRelative(0.5f, -13f)
-    horizontalLineTo(11f)
-    verticalLineToRelative(6f)
-    lineToRelative(5.25f, 3.15f)
-    lineToRelative(0.75f, -1.23f)
-    lineToRelative(-4.5f, -2.67f)
-    close()
-  }
-
-  val Assistant: ImageVector = icon("Assistant") {
-    moveTo(20f, 2f)
-    horizontalLineTo(4f)
-    curveToRelative(-1.1f, 0f, -1.99f, 0.9f, -1.99f, 2f)
-    lineTo(2f, 22f)
-    lineToRelative(4f, -4f)
-    horizontalLineToRelative(14f)
-    curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
-    verticalLineTo(4f)
-    curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
-    close()
-  }
-
-  /** One icon of the project: a square of 24, drawn in black, tinted by the one who shows it. */
-  private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector {
-    return ImageVector.Builder(
-      name = name,
-      defaultWidth = 24.dp,
-      defaultHeight = 24.dp,
-      viewportWidth = 24f,
-      viewportHeight = 24f,
-    )
-      .path(fill = SolidColor(Color.Black), pathBuilder = block)
-      .build()
-  }
-}
