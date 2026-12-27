@@ -94,6 +94,7 @@ import {
   type PushTestPayload,
   type VapidKeyStore,
 } from "./push-notifier";
+import { ProjectFoundAddresses } from "./project-found-addresses";
 import { ProjectServers, ProjectServerError } from "./project-servers";
 import type { VapidKeys } from "./web-push";
 import { isValidSecretValue, loadSavedKey, MemorySecretStore, type SecretStore } from "./secrets";
@@ -156,6 +157,8 @@ export interface DaemonServerOptions {
   tts?: TtsEngine;
   /** The local servers of the projects. Built for real when omitted. */
   projectServers?: ProjectServers;
+  /** The addresses the folders of the projects declare. Built for real when omitted. */
+  projectFound?: ProjectFoundAddresses;
 }
 
 export interface DaemonServerHandle {
@@ -676,7 +679,7 @@ export async function createDaemonServer(
         }
 
         try {
-          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers, push);
+          return await handleApiRequest(req, url, method, pathname, orchestrator, assistant, secrets, byokKeys, connectors, remote, tts, projectServers, projectFound, push);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal server error";
           return jsonResponse(req, { error: message }, 500);
@@ -865,6 +868,8 @@ export async function createDaemonServer(
   connectors.start();
   // What listens from the folders of the projects, and what the daemon launches there.
   const projectServers = options.projectServers ?? new ProjectServers();
+  // What the folders of the projects declare: their production, a staging.
+  const projectFound = options.projectFound ?? new ProjectFoundAddresses();
 
   const unsubscribeEvents = orchestrator.onEvent((event: ServerEvent) => {
     if (clients.size === 0) return;
@@ -1146,6 +1151,7 @@ async function handleApiRequest(
   remote: RemoteAccess,
   tts: TtsEngine,
   projectServers: ProjectServers,
+  projectFound: ProjectFoundAddresses,
   push: PushNotifier,
 ): Promise<Response> {
   // Keys BYOK: one per provider, in the Keychain of the machine. The daemon says which are there,
@@ -1436,12 +1442,15 @@ async function handleApiRequest(
     return jsonResponse(req, { project: outcome.project });
   }
 
-  // What listens from the folder of every project, read in one round: the list of the projects
-  // opens a server of a project without opening the project. Read alone.
+  // What the folder of every project tells, read in one round for their list: what listens from it
+  // (the list opens a server of a project without opening the project) and the addresses it
+  // declares. Read alone.
   const projectListeningsMatch = pathname.match(/^\/api\/projects\/servers$/);
   if (method === "GET" && projectListeningsMatch) {
+    const projects = orchestrator.db.listProjects();
     try {
-      return jsonResponse(req, { listenings: await projectServers.listenings(orchestrator.db.listProjects()) });
+      const listenings = await projectServers.listenings(projects);
+      return jsonResponse(req, { listenings: { ...listenings, found: await projectFound.found(projects) } });
     } catch (err) {
       if (err instanceof ProjectServerError && err.code === "unreadable") {
         return jsonResponse(req, { error: err.message, code: err.code }, 503);

@@ -7,6 +7,7 @@ import type { ReadinessReport } from "./readiness";
 import type { LocalCommandKind } from "./local-commands";
 import type { CraftOperation, PendingArtCraftCall } from "./artcraft";
 import type { ProjectLink } from "./projectLinks";
+import type { ProjectFoundAddress } from "./projectFoundAddresses";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
@@ -49,6 +50,7 @@ export * from "./links";
 // The addresses a project is reached at besides its folder (its production, a staging): each one
 // opens in the browser.
 export * from "./projectLinks";
+export * from "./projectFoundAddresses";
 
 export * from "./changelog";
 
@@ -4279,6 +4281,11 @@ export interface ProjectServersView {
 export interface ProjectListenings {
   /** By id of the project: every project read is there, with an empty list when nothing of it listens. */
   servers: Record<string, ProjectLocalServer[]>;
+  /**
+   * By id of the project: the addresses its folder declares (its production, a staging), when it
+   * declares any. Read alone. Absent from a daemon older than this field.
+   */
+  found?: Record<string, ProjectFoundAddress[]>;
 }
 
 /** Where a browser opens a local server: on localhost when it listens on every interface or on the loopback. */

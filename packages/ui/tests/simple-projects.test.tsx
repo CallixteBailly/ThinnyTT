@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ProjectLink, ProjectLocalServer, ProjectRecord, ScheduleRecord, SessionStatus } from "@thinnytt/shared";
+import type { ProjectFoundAddress, ProjectLink, ProjectLocalServer, ProjectRecord, ScheduleRecord, SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../src/api";
 import { SimpleProjects } from "../src/components/SimpleProjects";
 import { LangProvider } from "../src/i18n";
@@ -68,8 +68,8 @@ const schedule = (id: string, projectId: string | null, title: string, ran = tru
     updatedAt: "2026-12-20T08:00:00.000Z",
   }) as ScheduleRecord;
 
-/** What the daemon answered of what listens on the machine, by project. */
-const listenings = (servers: Record<string, ProjectLocalServer[]>) => ({ servers, error: null });
+/** What the daemon answered of what the folders of the projects tell: who listens on the machine, and the addresses they declare, by project. */
+const listenings = (servers: Record<string, ProjectLocalServer[]>, found: Record<string, ProjectFoundAddress[]> = {}) => ({ servers, found, error: null });
 
 const list = (lang: "fr" | "en", projects: ProjectRecord[], sessions: UiSession[] = [], actions: Record<string, unknown> = {}) =>
   render(
@@ -251,7 +251,7 @@ describe("what one click opens on the card of a project", () => {
     expect(card(html, "b")).not.toContain("nod-dest");
   });
 
-  test("names the addresses kept on the project after its servers", () => {
+  test("names the addresses kept on the project before its servers", () => {
     const html = list(
       "fr",
       [withLinks([
@@ -267,8 +267,31 @@ describe("what one click opens on the card of a project", () => {
     );
     expect(alpha).toMatch(/data-dest="address" data-url="https:\/\/demo\.example\.com\/app"[^>]*>Démo<\/button>/);
     expect(alpha.match(/data-dests="3"/)).not.toBeNull();
-    // The servers first, then the addresses.
-    expect(alpha.indexOf(">localhost:5173<")).toBeLessThan(alpha.indexOf(">Production<"));
+    // The addresses first, then the servers.
+    expect(alpha.indexOf(">Production<")).toBeLessThan(alpha.indexOf(">localhost:5173<"));
+  });
+
+  test("names, after the ones kept and before its server, the addresses its folder declares: a found one where one is kept is left out", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY)), project("b", "Beta", ago(DAY))], [], {
+      listenings: listenings(
+        { a: [server(5173)] },
+        {
+          a: [
+            { url: "https://www.alpha.example.com", label: "production", source: ".env.production" },
+            { url: "https://alpha.vercel.app", label: "vercel", source: ".vercel/project.json" },
+          ],
+          b: [{ url: "https://beta.example.com", label: "site", source: "CNAME" }],
+        },
+      ),
+    });
+    const alpha = card(html, "a");
+    expect(alpha).toMatch(
+      /<div class="nod-item-dests" data-dests="3"><button type="button" class="nod-dest" data-dest="found" data-url="https:\/\/www\.alpha\.example\.com" data-found="\.env\.production" aria-label="Production www\.alpha\.example\.com" title="Ouvre https:\/\/www\.alpha\.example\.com dans le navigateur"><span class="nod-dest-kind">Production<\/span>www\.alpha\.example\.com<\/button>/
+    );
+    expect(alpha).toMatch(/data-dest="found" data-url="https:\/\/alpha\.vercel\.app"[^>]*><span class="nod-dest-kind">Vercel<\/span>alpha\.vercel\.app<\/button>/);
+    expect(alpha).toMatch(/<button type="button" class="nod-dest is-code" data-dest="server" data-url="http:\/\/localhost:5173"[^>]*>localhost:5173<\/button><\/div>/);
+    // Each project is given what its own folder declares.
+    expect(card(html, "b")).toMatch(/data-dest="found" data-url="https:\/\/beta\.example\.com" data-found="CNAME"[^>]*><span class="nod-dest-kind">Site<\/span>beta\.example\.com<\/button>/);
   });
 
   test("names the report of each task of the project that ran, and no other", () => {
