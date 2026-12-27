@@ -105,7 +105,12 @@ class AssistantModel(
    */
   fun apply(event: DaemonEvent) {
     when (event) {
-      is DaemonEvent.Snapshot -> messages = event.assistantMessages
+      is DaemonEvent.Snapshot -> {
+        messages = event.assistantMessages
+        // A snapshot is the thread as it stands: the reply of a stream the old link left
+        // unfinished has no reason to stay on screen.
+        draft = null
+      }
       is DaemonEvent.AssistantMessageArrived -> upsert(event.message)
       is DaemonEvent.AssistantReplyDelta -> draft = if (event.reset) event.delta else (draft ?: "") + event.delta
       is DaemonEvent.AssistantSpeak -> {
@@ -205,10 +210,18 @@ class AssistantModel(
         spoken.remove(spoken.first())
       }
     }
+    // The state of reading shows before the text goes through: the completion of an engine
+    // that answers at once would otherwise be overwritten by it. The end of the reading
+    // clears it straight away: the flag is a snapshot state, a write from the thread the
+    // completion answers on is immediate and visible, and an engine that throws never
+    // leaves the state standing.
+    speaking = true
     try {
-      speaker.speak(speechText)
-      speaking = true
+      speaker.speak(speechText) {
+        speaking = false
+      }
     } catch (failure: Exception) {
+      speaking = false
       synchronized(spoken) { spoken.remove(speakId) }
       error = noVoice()
     }

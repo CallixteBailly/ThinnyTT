@@ -117,6 +117,46 @@ class AssistantModelTest : PhoneTest() {
   }
 
   @Test
+  fun aSnapshotClearsTheGhostDraftOfAStreamThatWasCut() {
+    val model = theModel()
+    // A reply was streaming when the link was cut.
+    model.apply(DaemonEvent.AssistantReplyDelta("Bon", reset = true))
+    assertEquals("Bon", model.draft)
+    // The new link answers with a snapshot of the thread: the ghost of the cut stream has
+    // no reason to stay on screen.
+    model.apply(DaemonEvent.Snapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+    assertNull(model.draft)
+    assertTrue(model.messages.isEmpty())
+  }
+
+  @Test
+  fun theReadingEndsWhenTheEngineIsDone() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    // The reply was read aloud at once and the engine answered its end: the state of
+    // reading is over (the end is cleared on the scope, a task of the test scheduler).
+    awaitCalls("POST", "/api/assistant/message", 1) { !model.speaking }
+    assertFalse(model.speaking)
+  }
+
+  @Test
+  fun theReadingShowsWhileAHeldEngineReads() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val held = HeldSpeaker()
+    val model = theModel(voice = held)
+    model.send("Quelle heure est-il", spoken = true)
+    // The engine holds the reading: the state of reading shows.
+    awaitCalls("POST", "/api/assistant/message", 1) { model.speaking }
+    assertTrue(model.speaking)
+    // The engine answers the end of the reading: the state goes, on the scope of the state.
+    held.finish()
+    runCurrent()
+    assertFalse(model.speaking)
+    assertEquals(listOf(theSpeech().second), held.said)
+  }
+
+  @Test
   fun aReplyToASpokenOrderIsReadOnce() = runTest(dispatcher) {
     transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
     val model = theModel()
@@ -202,6 +242,15 @@ class AssistantModelTest : PhoneTest() {
   }
 
   @Test
+  fun theAvailableFlagOfTheAndroidVoiceIsVolatile() {
+    // The init of the engine writes the flag of availability on the main thread and the
+    // lane of the state reads it inside the model: the field is volatile, or a lane read
+    // may stay stale at false and every spoken reply says no voice on a working device.
+    val field = AndroidSpeaker::class.java.getDeclaredField("available")
+    assertTrue(java.lang.reflect.Modifier.isVolatile(field.modifiers))
+  }
+
+  @Test
   fun aRefusalOfTheAssistantIsHandedToTheApplication() = runTest(dispatcher) {
     transport.reply("POST", "/api/assistant/message", 401, "{\"error\":\"token revoked\"}")
     val model = theModel()
@@ -243,12 +292,13 @@ private class BreakingOnceSpeaker : Speaker {
   val said = ArrayList<String>()
   private var failed = false
 
-  override fun speak(text: String) {
+  override fun speak(text: String, onDone: (() -> Unit)?) {
     if (!failed) {
       failed = true
       throw IllegalStateException("the engine of the voice is down")
     }
     said.add(text)
+    onDone?.invoke()
   }
 
   override fun stop() {}
@@ -286,12 +336,32 @@ private class GatedSpeaker : Speaker {
     gate.countDown()
   }
 
-  override fun speak(text: String) {
+  override fun speak(text: String, onDone: (() -> Unit)?) {
     entered.incrementAndGet()
     arrived.countDown()
     // Bounded: a test that never releases fails on its own assertions instead of hanging.
     gate.await(5, TimeUnit.SECONDS)
     synchronized(said) { said.add(text) }
+    onDone?.invoke()
+  }
+
+  override fun stop() {}
+}
+
+/** A voice whose engine holds its read until the test answers the end of it. */
+private class HeldSpeaker : Speaker {
+  override val available = true
+  val said = ArrayList<String>()
+  private var ending: (() -> Unit)? = null
+
+  /** The engine answered the end of the reading. */
+  fun finish() {
+    ending?.invoke()
+  }
+
+  override fun speak(text: String, onDone: (() -> Unit)?) {
+    said.add(text)
+    ending = onDone
   }
 
   override fun stop() {}
