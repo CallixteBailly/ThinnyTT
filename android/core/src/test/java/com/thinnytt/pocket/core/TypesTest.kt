@@ -108,6 +108,10 @@ class TypesTest {
     val delta = events.filterIsInstance<DaemonEvent.StreamDelta>().first()
     assertEquals("Le capteur repond par le fichier du matin.", delta.delta)
     assertFalse(delta.done)
+    assertTrue(delta.thinking)
+    // The specimen carries the resets of the buffer too: a piece marked reset starts the
+    // text of the stream over.
+    assertTrue(events.filterIsInstance<DaemonEvent.StreamDelta>().any { it.reset })
     // The link carries the order of the owner and the reply of the assistant: the last one is
     // the reply, with one action the assistant took.
     val told = events.filterIsInstance<DaemonEvent.AssistantMessageArrived>().last()
