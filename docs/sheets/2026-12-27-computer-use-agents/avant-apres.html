@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer Use pour ZCode et Hermes, avant et après la ronde du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Computer Use pour ZCode et Hermes, avant et après la ronde du 27 décembre 2026</h1>
+  <p class="lead">Avant : le formulaire d'une tâche planifiée dit que seul Claude peut recevoir Computer Use, et qu'avec ZCode la tâche ne peut pas agir sur l'écran ni dans Chrome. Après : ZCode et Hermes reçoivent les outils de Computer Use par leur pont ACP, et le formulaire ne prévient que pour un agent qui ne peut vraiment pas les recevoir.</p>
+
+  <div class="meta">
+    <p><b>Ce que montrent les captures.</b> Des démons d'essai isolés (maison et base temporaires, rien de la base réelle), la console dans la langue française. Le formulaire « avant » vient du paquet qui était en service. La matrice « avant » vient d'un démon lancé depuis la branche principale seule, pour que seules les cases de la ronde changent. Fenêtre de 1240 × 820 points, captures à l'échelle 2.</p>
+    <p><b>Ce qu'elles ne montrent pas.</b> Le comportement des agents. Il est vérifié autrement : les tests des adaptateurs, puis de vrais tours lancés depuis les sources de la ronde, où ZCode et Hermes ont appelé l'outil d'état de Computer Use par leur pont et recopié sa réponse.</p>
+  </div>
+
+  <section>
+    <h2>Le formulaire d'une tâche planifiée</h2>
+    <p class="note">Avant, dès que l'agent choisi n'est pas Claude, une ligne sous le sélecteur dit <b>Seul Claude peut recevoir Computer Use. Avec ZCode, la tâche ne peut pas agir sur l'écran ni dans votre Chrome.</b> La ligne décidait sur le nom de l'agent. Après, le formulaire lit ce que le démon déclare de l'agent : aucun avertissement sous ZCode ni sous Hermes.</p>
+    <div class="grid">
+      <figure>
+        <figcaption>Avant : ZCode choisi, l'avertissement sous le sélecteur</figcaption>
+        <img src="avant-formulaire.png" alt="Le formulaire d'une tâche avant la ronde, avec l'avertissement qui ne nomme que Claude">
+      </figure>
+      <figure>
+        <figcaption class="apres">Après : ZCode choisi, sans avertissement</figcaption>
+        <img src="apres-formulaire.png" alt="Le formulaire d'une tâche après la ronde, sans avertissement sous le sélecteur de l'agent">
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Réglages &gt; Agents, ce que fait chaque agent</h2>
+    <p class="note">Quatre cases changent. <b>Prend les outils de ThinnyTT</b> passe du tiret à la marque pour ZCode et pour Hermes. Pour Hermes seul, <b>Demande avant une action sensible</b> et <b>Dit l'usage de son contexte</b> passent aussi à la marque : un tour qui porte des serveurs MCP passe par son pont, qui demande l'accord et dit l'usage du contexte. <b>Respecte les outils refusés</b> reste au tiret pour ZCode et Hermes : ces deux outils ne refusent un outil que par son nom.</p>
+    <div class="grid">
+      <figure>
+        <figcaption>Avant : la matrice des agents</figcaption>
+        <img src="avant-agents.png" alt="La matrice des agents avant la ronde, avec un tiret pour ZCode et Hermes sur la ligne Prend les outils de ThinnyTT">
+      </figure>
+      <figure>
+        <figcaption class="apres">Après : la matrice des agents</figcaption>
+        <img src="apres-agents.png" alt="La matrice des agents après la ronde, avec la marque pour ZCode et Hermes sur la ligne Prend les outils de ThinnyTT">
+      </figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>
