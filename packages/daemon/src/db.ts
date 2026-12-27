@@ -1145,6 +1145,9 @@ export class ThinnyDatabase {
     this.db = new Database(dbPath, { create: true });
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA synchronous = NORMAL;");
+    // Sixty-four megabytes of pages kept in memory. The two of the default hold a fraction of a
+    // base that already weighs dozens: every listing read its pages back from the disk.
+    this.db.exec("PRAGMA cache_size = -65536;");
     this.marketplace = new MarketplaceDatabase(this.db);
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.renameLegacyAssistantMessages();
@@ -2319,6 +2322,24 @@ export class ThinnyDatabase {
           ? readFailure(nextSummary)
           : (existing.diagnosis ?? null);
 
+    // A reading that brings nothing new writes nothing. Twice a minute over thousands of sessions,
+    // rewriting every row held the loop of the daemon for the best part of a second: the row is
+    // left as it is when every value the UPDATE would write is already there. The link of a child
+    // is the one value the write looks for by itself: the mother is read here to compare it.
+    if (this.rereadIsQuiet(existing, input, nextDiagnosis, {
+      title: nextTitle,
+      titleSource: nextTitleSource,
+      status: nextStatus,
+      statusSince: nextStatusSince,
+      lastSummary: nextSummary,
+      lastActivityAt: nextLastActivityAt,
+      closedAt: nextClosedAt,
+      archivedAt: nextArchivedAt,
+      updatedAt: nextUpdatedAt,
+    })) {
+      return existing;
+    }
+
     this.db
       .query(
         `UPDATE sessions
@@ -2371,6 +2392,61 @@ export class ThinnyDatabase {
       this.relinkedMothers.add(linkedTo);
     }
     return updated;
+  }
+
+  /**
+   * Whether the write of a reading would leave a session the base already holds as it is. Each
+   * test mirrors a line of the UPDATE of `upsertDiscoveredSession`, with the values that write
+   * would bind: a field the reading leaves out binds NULL there, so it is read as null here.
+   */
+  private rereadIsQuiet(
+    existing: SessionRecord,
+    input: UpsertDiscoveredSessionInput,
+    diagnosis: SessionDiagnosis | null,
+    next: {
+      title: string;
+      titleSource: SessionTitleSource;
+      status: SessionStatus;
+      statusSince: string | null;
+      lastSummary: string;
+      lastActivityAt: string | null;
+      closedAt: string | null;
+      archivedAt: string | null;
+      updatedAt: string;
+    },
+  ): boolean {
+    const parentNativeId = input.parentNativeId ?? existing.parentNativeId ?? null;
+    // The write links a child to the session that holds the native id of its mother, when the
+    // base has her: a session without a mother to look for keeps the link it has.
+    const mother =
+      parentNativeId === null
+        ? null
+        : (this.db
+            .query<{ id: string }, [string, string]>(
+              "SELECT id FROM sessions WHERE agent_type = ? AND native_session_id = ? LIMIT 1",
+            )
+            .get(input.agentType, parentNativeId) ?? null);
+    const heldDiagnosis = existing.diagnosis ? JSON.stringify(existing.diagnosis) : null;
+    const writtenDiagnosis = diagnosis ? JSON.stringify(diagnosis) : null;
+    const projectName = input.projectName ?? existing.projectName;
+    return (
+      (existing.projectId ?? input.projectId ?? null) === existing.projectId &&
+      ((existing.projectId !== null && existing.projectName !== "") || existing.projectName === projectName) &&
+      existing.title === next.title &&
+      existing.titleSource === next.titleSource &&
+      existing.status === next.status &&
+      (existing.statusSince ?? null) === next.statusSince &&
+      existing.lastSummary === next.lastSummary &&
+      (existing.lastActivityAt ?? null) === next.lastActivityAt &&
+      existing.closedAt === next.closedAt &&
+      existing.archivedAt === next.archivedAt &&
+      heldDiagnosis === writtenDiagnosis &&
+      parentNativeId === (existing.parentNativeId ?? null) &&
+      (mother ? mother.id : null) === (existing.parentSessionId ?? null) &&
+      (input.subagentType ?? existing.subagentType ?? null) === (existing.subagentType ?? null) &&
+      (input.subagentTask ?? existing.subagentTask ?? null) === (existing.subagentTask ?? null) &&
+      existing.updatedAt === next.updatedAt
+    );
   }
 
   /**

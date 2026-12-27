@@ -3670,6 +3670,17 @@ details[open] > summary .disclosure-chevron {
   flex: none;
 }
 
+/* The mode of authorization of the agents under the composer: a caption and its two segments */
+.nod-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--h-control-sm);
+  padding: 0 var(--sp-2);
+  color: var(--console-text-muted);
+  font-size: var(--fs-small);
+}
+
 /* A small chip that stops or cancels wears the danger tones, as Deny does */
 .mini-btn.btn-danger {
   background: var(--signal-red-dim);

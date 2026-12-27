@@ -364,6 +364,8 @@ describe("the push of an approval that waits", () => {
     const agent = silentAgent();
     const { sender, events } = recordingSender();
     const mounted = await rig({ sender, pushOn: true, withSubscription: true, adapters: { claude: agent.adapter } });
+    // The card waits only under "ask": the agents are allowed everything by default.
+    mounted.db.updateSettings({ agentApprovals: "ask" });
     const { session, turnPromise } = await mounted.orchestrator.createSession({
       cwd: mounted.folder,
       agentType: "claude",

@@ -18,6 +18,7 @@ import {
   type ThinnySettings,
   type UsageReport,
   withoutEmojiMarkdown,
+  type AgentApprovals,
 } from "@thinnytt/shared";
 import {
   speakViaShellOrBrowser,
@@ -31,6 +32,7 @@ import { AGENT_LABELS, statusLabel, formatRelativeTime, sessionSummaryLine } fro
 import { failureLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { Chibi } from "./Chibi";
+import { ApprovalsModeSwitch } from "./ApprovalsModeSwitch";
 import { batchStillRunning } from "../stoppedRun";
 import { useDotPulse } from "../elementMotion";
 import { buildStarterCards, chatSlashCommands, ntr } from "../nodStrings";
@@ -88,6 +90,8 @@ export interface SimpleWorkspaceProps {
   /** Whether the Expert is open. While it is closed, the Simple draws neither its switch nor its Expert button. */
   expertModeAvailable?: boolean;
   onToggleLanguage: (lang: UiLang) => void;
+  /** Changes the mode of authorization of the agents: one setting, read at the start of each turn. */
+  onChangeApprovals: (mode: AgentApprovals) => void;
   onSendAssistant: (text: string, source: "voice" | "text") => Promise<void>;
   onDecideProposal: (id: string, accepted: boolean) => Promise<void>;
   onResolveApproval: (id: string, decision: "allow" | "deny") => Promise<void>;
@@ -133,6 +137,7 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
   onOpenSettingsTab,
   expertModeAvailable = EXPERT_MODE_AVAILABLE,
   onToggleLanguage,
+  onChangeApprovals,
   onSendAssistant,
   onDecideProposal,
   onResolveApproval,
@@ -546,7 +551,9 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                         <Chibi mood={slimeState.mood} listening={listening} live size={48} />
                       </div>
                       <h1>{ntr(lang, "welcomeTitle")}</h1>
-                      <p className="nod-welcome-hint">{ntr(lang, "welcomeHint")}</p>
+                      <p className="nod-welcome-hint">
+                        {ntr(lang, settings.agentApprovals === "ask" ? "welcomeHintAsk" : "welcomeHintFull")}
+                      </p>
 
                       <div className="nod-starter-block">
                         <span className="nod-starter-heading">
@@ -788,6 +795,12 @@ export const SimpleWorkspace: React.FC<SimpleWorkspaceProps> = ({
                       <span>{ntr(lang, "composerSend")}</span>
                     </button>
                   </form>
+
+                  {/* The mode of authorization of the agents: the next turns run in the one chosen here */}
+                  <div className="nod-composer-foot">
+                    <span>{ntr(lang, "approvalsLabel")}</span>
+                    <ApprovalsModeSwitch lang={lang} value={settings.agentApprovals} onChange={onChangeApprovals} />
+                  </div>
                 </div>
               </div>
             </div>

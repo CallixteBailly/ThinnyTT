@@ -63,9 +63,9 @@ export function withProgram(
 
 /**
  * The page Agents: the agent a new session starts with, the model each agent starts with, the
- * command of the ACP agent, the programs that launch them, what the daemon found, how the
- * sessions run, what each agent declares (with one line when an agent waits for the model of the
- * assistant), the built-in agent (its approvals and its model), and the specialists.
+ * command of the ACP agent, the programs that launch them, what the daemon found, the mode of
+ * authorization of every agent, what each agent declares (with one line when an agent waits for
+ * the model of the assistant), the built-in agent and its model, and the specialists.
  */
 export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenProviders }) => {
   const t = useT();
@@ -320,6 +320,21 @@ export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenP
         </SettingBlock>
       </SettingGroup>
 
+      {/* The mode of every agent comes before what each one declares: it is the first choice of the page */}
+      <SettingGroup title={s("approvalsModeSection")}>
+        <SelectRow
+          id="set-agent-approvals"
+          label={s("approvalsModeLabel")}
+          description={s("approvalsModeDesc")}
+          value={settings.agentApprovals}
+          options={[
+            { value: "full", label: s("approvalsModeFull") },
+            { value: "ask", label: s("approvalsModeAsk") },
+          ]}
+          onChange={(value) => void change({ agentApprovals: value as ThinnySettings["agentApprovals"] })}
+        />
+      </SettingGroup>
+
       <SettingGroup title={s("agentMatrixSection")} hint={s("agentMatrixDesc")}>
         {matrixUnavailable ? (
           // The daemon did not answer: the line takes the place of the table, so the group is
@@ -349,17 +364,6 @@ export const AgentsPane: React.FC<{ onOpenProviders?: () => void }> = ({ onOpenP
       </SettingGroup>
 
       <SettingGroup title={s("builtinSection")}>
-        <SelectRow
-          id="set-thinny-approvals"
-          label={s("builtinApprovalsLabel")}
-          description={s("builtinApprovalsDesc")}
-          value={settings.thinnyApprovals}
-          options={[
-            { value: "ask", label: s("builtinApprovalsAsk") },
-            { value: "never", label: s("builtinApprovalsNever") },
-          ]}
-          onChange={(value) => void change({ thinnyApprovals: value as ThinnySettings["thinnyApprovals"] })}
-        />
         <TextField
           id="set-thinny-model"
           label={s("builtinModelLabel")}

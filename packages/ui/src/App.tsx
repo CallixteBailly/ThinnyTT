@@ -1804,6 +1804,7 @@ export const App: React.FC = () => {
           onChangeMode={handleChangeExperienceMode}
           onOpenSettingsTab={openSettingsOn}
           onToggleLanguage={(nextLang) => void handleUpdateSettings({ language: nextLang })}
+          onChangeApprovals={(nextApprovals) => void handleUpdateSettings({ agentApprovals: nextApprovals })}
           onSendAssistant={handleSendAssistantMessage}
           onDecideProposal={handleDecideProposal}
           onResolveApproval={handleResolveApproval}

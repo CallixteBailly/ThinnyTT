@@ -404,13 +404,14 @@ export const SETTINGS_STRINGS = {
     noModelMatrixNote:
       "Aucun modèle n'est configuré pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil installé.",
     noModelMatrixGo: "Ouvre Fournisseurs dans la colonne à gauche",
-    // Agents : l'agent intégré de ThinnyTT, ses demandes d'accord et son modèle
+    // Agents : le mode d'autorisation de tous les agents, puis l'agent intégré et son modèle
+    approvalsModeSection: "Mode d'autorisation",
+    approvalsModeLabel: "Avant une action sensible",
+    approvalsModeFull: "Tout autoriser",
+    approvalsModeAsk: "Me demander",
+    approvalsModeDesc:
+      "Le mode de tous les agents que ThinnyTT lance. « Tout autoriser » : rien n'est demandé, une lecture hors du projet ou une commande tourne sans carte, et une session ZCode roule en yolo. « Me demander » : une carte attend ton accord avant chaque action sensible, et une session ZCode demande avant de modifier. Dans les deux modes un refus reste un refus, et l'agent intégré ne lit jamais la clé d'un autre outil.",
     builtinSection: "L'agent intégré",
-    builtinApprovalsLabel: "Avant de quitter le projet",
-    builtinApprovalsAsk: "Me demander",
-    builtinApprovalsNever: "Ne jamais demander (les refus restent)",
-    builtinApprovalsDesc:
-      "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé. Un script du projet (make, npm test) tourne tel quel.",
     builtinModelLabel: "Modèle de l'agent intégré",
     builtinModelDesc: "Le modèle de l'assistant",
     builtinChannelDesc:
@@ -958,13 +959,14 @@ export const SETTINGS_STRINGS = {
     noModelMatrixNote:
       "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
     noModelMatrixGo: "Open Providers in the column at the left",
-    // Agents: the built-in agent of ThinnyTT, its approvals and its model
+    // Agents: the mode of authorization of every agent, then the built-in agent and its model
+    approvalsModeSection: "Authorization mode",
+    approvalsModeLabel: "Before a sensitive action",
+    approvalsModeFull: "Allow everything",
+    approvalsModeAsk: "Ask me",
+    approvalsModeDesc:
+      "The mode of every agent ThinnyTT launches. 'Allow everything': nothing is asked, a read outside the project or a command runs with no card, and a ZCode session runs in yolo. 'Ask me': a card waits for your agreement before each sensitive action, and a ZCode session asks before it changes. In both modes a refusal stays a refusal, and the built-in agent never reads the key of another tool.",
     builtinSection: "The built-in agent",
-    builtinApprovalsLabel: "Before it leaves the project",
-    builtinApprovalsAsk: "Ask me",
-    builtinApprovalsNever: "Never ask (refusals stay)",
-    builtinApprovalsDesc:
-      "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run. A script of the project (make, npm test) runs as it is.",
     builtinModelLabel: "Model of the built-in agent",
     builtinModelDesc: "The model of the assistant",
     builtinChannelDesc:

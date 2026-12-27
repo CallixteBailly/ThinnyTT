@@ -172,7 +172,7 @@ function runTurn(client: AgentModelClient, options: TurnOptions = {}): { started
   const adapter = new ThinnyAdapter({
     resolveRoute: async () => ROUTE,
     getSettings: () => ({
-      thinnyApprovals: "ask" as const,
+      agentApprovals: "ask" as const,
       thinnyModel: "",
       artcraftMutatingAllowed: options.artcraftMutatingAllowed ?? false,
     }),
