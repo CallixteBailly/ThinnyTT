@@ -5,6 +5,25 @@
 **Depends on:** plans 3 and 4 (`PocketState`, `PocketDeps`, `Notifier`, `DaemonAccess`, the icons, `PhoneTest`, `NewOrderScreen` whose selector of a project is reused)
 **Tech Stack:** Kotlin, Compose Material 3, Robolectric, `kotlinx-coroutines-test`, `SpeechRecognizer` and `TextToSpeech` of Android behind two interfaces
 
+> Corrections written on 2026-12-27, after the execution and the final review (merged by PR #66).
+> The code on `main` is the truth; the listing below stays as it was written.
+> - The branch carries the final wave of plan 4 and `main` up to `663c18d` (the watch).
+> - The models of the tasks and of the assistant take the scope of the state as a constructor
+>   parameter and open none of their own (the one lane of plan 4). `PocketDeps.device()` gives
+>   the two voices, `AndroidSpeaker` and `AndroidListener`, whose `available` says whether the
+>   device has an engine; the companions `Speaker.NONE` and `Listener.NONE` do not exist.
+> - The guard of the voice is atomic: the identifier is marked under the lock before the
+>   reading, and the mark goes if the reading throws. The engine of a task that throws does not
+>   burn its slot, and the runs of the tasks that left are removed from a snapshot.
+> - `Speaker.speak(text, onDone)` answers when the reading ends (`AndroidSpeaker` through an
+>   `UtteranceProgressListener` posted on the main thread); the model shows `speaking` before
+>   the text and clears it in the completion; a `Snapshot` clears the draft.
+> - The microphone fills the field and never sends by itself; its button is disabled while it
+>   hears, and described by `assistant_speak` ("Speak" / "Parlez") at rest.
+> - `ScriptedTransport.replyFirst` plans the first answer of a route (the POST of a new order
+>   answered with the identifier of the specimen).
+> - The shadow based tests of the two device voices were not written: not cheap, by ruling.
+
 ## Goal
 
 The scheduled tasks on the phone: the list, the runs, run now, on and off (L9). The assistant
