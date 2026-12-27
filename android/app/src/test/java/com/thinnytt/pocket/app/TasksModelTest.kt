@@ -221,6 +221,46 @@ class TasksModelTest : PhoneTest() {
   }
 
   @Test
+  fun theRunNowAnswerAndItsEventStayOneRun() = runTest(dispatcher) {
+    // The daemon answers the run now and tells the same run on the link, in no fixed order:
+    // whatever lands first, one run is shown once.
+    val run = aRun("r-1", ID)
+    transport.reply(
+      "POST",
+      RUN_ROUTE,
+      200,
+      """{"run":{"id":"r-1","scheduleId":"<id>","sessionId":"s-1","status":"completed",""" +
+        """"createdAt":"2026-01-01T00:00:00.000Z","endedAt":"2026-01-01T00:00:00.000Z"}}""",
+    )
+    val model = theModel()
+    // The event landed first: the answer of the run now adds no second row.
+    model.apply(DaemonEvent.ScheduleRunRecorded(run))
+    model.runNow(ID)
+    awaitCalls("POST", RUN_PATH, 1)
+    runCurrent()
+    assertEquals(listOf(run), model.runs[ID])
+    // The answer landed first: the event replaces the row instead of doubling it, and a
+    // recorded update of the same run (a status that moved) takes the place of the old one.
+    val failed = aRun("r-2", ID, status = "failed")
+    // The transport takes the first answer planned for a route: this one stands in front.
+    transport.replyFirst(
+      "POST",
+      RUN_ROUTE,
+      200,
+      """{"run":{"id":"r-2","scheduleId":"<id>","sessionId":"s-1","status":"running",""" +
+        """"createdAt":"2026-01-01T00:00:00.000Z","endedAt":"2026-01-01T00:00:00.000Z"}}""",
+    )
+    model.runNow(ID)
+    awaitCalls("POST", RUN_PATH, 2)
+    runCurrent()
+    assertEquals(listOf("r-2", "r-1"), model.runs[ID]!!.map { it.id })
+    model.apply(DaemonEvent.ScheduleRunRecorded(failed))
+    assertEquals(listOf("r-2", "r-1"), model.runs[ID]!!.map { it.id })
+    assertEquals("failed", model.runs[ID]!!.first().status)
+    assertEquals(listOf("taskRunFailed r-2"), notifier.told)
+  }
+
+  @Test
   fun theEventsUpsertAndRemoveWithoutARead() = runTest(dispatcher) {
     val model = theModel()
     // A task that was never seen joins the list; a second update of the same one replaces

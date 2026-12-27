@@ -79,11 +79,16 @@ class TasksModel(
     acted(id) { reader -> upsert(reader.setScheduleEnabled(id, enabled)) }
   }
 
-  /** Runs a task now, without moving its next run: the run stands first in [runs]. */
+  /** Runs a task now, without moving its next run: the run stands first in [runs]. The event
+   * of the daemon may have landed first (the link and the answer race): a run already held
+   * stays where it is, and one run is never shown twice. */
   suspend fun runNow(id: String) {
     acted(id) { reader ->
       val run = reader.runSchedule(id)
-      runs[id] = listOf(run) + (runs[id] ?: emptyList())
+      val known = runs[id] ?: emptyList()
+      if (known.none { it.id == run.id }) {
+        runs[id] = listOf(run) + known
+      }
     }
   }
 
@@ -203,9 +208,11 @@ class TasksModel(
   }
 
   /** One run the daemon recorded: it stands first in the runs of its task, and a failed one
-   * is told, with the title of the task it belongs to. */
+   * is told, with the title of the task it belongs to. A run the answer of a run now already
+   * inserted replaces its row (an update carries the same identifier), and one run is never
+   * shown twice. */
   private fun recorded(run: ScheduleRun) {
-    runs[run.scheduleId] = listOf(run) + (runs[run.scheduleId] ?: emptyList())
+    runs[run.scheduleId] = listOf(run) + (runs[run.scheduleId] ?: emptyList()).filterNot { it.id == run.id }
     if (run.status == "failed") {
       notifier.taskRunFailed(run, schedule(run.scheduleId)?.title ?: "")
     }
