@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "running": [],
+  "waiting": 0,
+  "failed": 0,
+  "last": {
+    "id": "<id>",
+    "title": "Veille du matin",
+    "agent": "claude",
+    "state": "completed",
+    "at": "2026-01-01T00:00:00.000Z"
+  },
+  "nextRun": {
+    "id": "<id>",
+    "title": "Veille du matin",
+    "at": "2026-01-01T00:00:00.000Z"
+  }
+}

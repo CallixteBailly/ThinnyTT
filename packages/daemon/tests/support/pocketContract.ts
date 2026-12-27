@@ -1,0 +1,221 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  DEFAULT_CAPABILITIES,
+  type AgentAvailability,
+  type AgentCapabilities,
+  type AgentType,
+  type ServerEvent,
+} from "@thinnytt/shared";
+import type { AgentAdapter, DiscoveredSession, StartTurnOptions, TurnCallbacks, TurnHandle, TurnResult } from "../../src/adapters/types";
+import { startQuietServer, type QuietServer } from "./quietServer";
+
+/** The folder of the specimens: the Kotlin tests of the core read it. */
+export const FIXTURES_DIR = join(import.meta.dir, "..", "..", "..", "..", "android", "core", "src", "test", "resources", "daemon");
+
+export const FIXTURE_FILES = [
+  "glance.json",
+  "sessions.json",
+  "session-detail.json",
+  "schedules.json",
+  "schedule-runs.json",
+  "projects.json",
+  "snapshot.json",
+  "ws-events.json",
+  "assistant-reply.json",
+  "assistant-message.json",
+] as const;
+
+/**
+ * An agent that follows the scenario of the contract: a line of answer, a reasoning, a tool call
+ * and its result, a result without its call (such rows are read in the transcripts the daemon
+ * imports), then an approval it waits for, and a last line once it is decided.
+ */
+export class ScenarioAdapter implements AgentAdapter {
+  public readonly agentType: AgentType = "claude";
+  /** The task runs it without its owner, and the scenario needs the approval and the reasoning. */
+  public readonly capabilities: AgentCapabilities = { ...DEFAULT_CAPABILITIES, unattended: true, approvals: true, thinking: true };
+
+  public async detect(): Promise<AgentAvailability> {
+    return { agentType: "claude", installed: true, binaryPath: "/mock/claude", acpAvailable: false, version: "1.0.0" };
+  }
+
+  public async discoverSessions(): Promise<DiscoveredSession[]> {
+    return [];
+  }
+
+  public startOrContinueTurn(opts: StartTurnOptions): { handle: TurnHandle; resultPromise: Promise<TurnResult> } {
+    const callbacks: TurnCallbacks | undefined = opts.callbacks;
+    callbacks?.onMessage?.({ role: "assistant", content: "Je releve les niveaux du jardin.", kind: "text" });
+    callbacks?.onThinkingDelta?.("Le capteur repond par le fichier du matin.");
+    callbacks?.onMessage?.({ role: "assistant", content: "", kind: "tool_call", toolName: "search", toolInput: "{\"pattern\":\"niveau\"}", toolStatus: "running", toolCallId: "call-1" });
+    callbacks?.onMessage?.({ role: "tool", content: "niveau.txt: 12 cm", kind: "tool_result", toolName: "search", toolStatus: "success", toolCallId: "call-1", toolOutput: "niveau.txt: 12 cm" });
+    callbacks?.onMessage?.({ role: "tool", content: "recherche terminee", kind: "tool_result", toolName: "search", toolStatus: "success", toolCallId: "call-2", toolOutput: "rien d'autre a lire" });
+    return {
+      handle: { cancel: async () => undefined },
+      resultPromise: (async () => {
+        const decision = await callbacks?.onApprovalRequest?.({
+          toolName: "Bash",
+          description: "Lire le capteur du jardin",
+          payload: { command: "cat niveau.txt" },
+        });
+        callbacks?.onMessage?.({ role: "assistant", content: decision === "allow" ? "Releve fait : 12 cm." : "Releve refuse.", kind: "text" });
+        return { ok: true, nativeSessionId: "native-scenario", outputText: "Releve fait : 12 cm.", summary: "Releve fait : 12 cm." };
+      })(),
+    };
+  }
+}
+
+/** A paired phone on the second ear of a daemon of test, after the scenario ran. */
+export interface PocketRig {
+  server: QuietServer;
+  port: number;
+  sessionId: string;
+  scheduleId: string;
+  /** The answer of the order to the assistant the scenario made, route shape with its `message`. */
+  assistantReply: Record<string, unknown>;
+  frames: ServerEvent[];
+  socket: WebSocket;
+  call(method: string, path: string, body?: unknown): Promise<Response>;
+  answer(method: string, path: string, body?: unknown): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Waits for a condition, 20 ms at a time; throws when it never comes. */
+async function until(condition: () => boolean, what: string, limitMs = 5000): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > limitMs) throw new Error(`the scenario did not reach: ${what}`);
+    await wait(20);
+  }
+}
+
+/**
+ * The scenario: one project, one session that runs, waits for an approval and is allowed, one task
+ * run once by hand (its run asks an approval too, allowed the same way), a message the Mac sends to
+ * the phone alone, and one order to the assistant answered by the deterministic command `/status`
+ * (the quiet agents launch no model, and this order is served without one).
+ */
+export async function pocketScenario(): Promise<PocketRig> {
+  const server = await startQuietServer({ adapters: { claude: new ScenarioAdapter() }, remoteHostname: "127.0.0.1" });
+  const garden = server.project("Jardin");
+  const port = await server.ear.start(0);
+  const asked = (await (await server.call("POST", "/api/remote")).json()) as { remote: { pairing: { code: string } } };
+  const paired = await fetch(`http://127.0.0.1:${port}/pair`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: asked.remote.pairing.code, name: "Telephone de test" }),
+  });
+  if (paired.status !== 200) throw new Error(`the pairing of the scenario was refused: ${paired.status}`);
+  const linked = (await paired.json()) as { deviceToken: string; device: { id: string } };
+  const token = linked.deviceToken;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const call = (method: string, path: string, body?: unknown): Promise<Response> =>
+    fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const answer = async (method: string, path: string, body?: unknown): Promise<unknown> => (await call(method, path, body)).json();
+  const frames: ServerEvent[] = [];
+  // Bun reads the headers of the options; the DOM type of the lib knows the array of protocols alone.
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Authorization: `Bearer ${token}` } } as never);
+  socket.addEventListener("message", (event) => {
+    frames.push(JSON.parse(typeof event.data === "string" ? event.data : String(event.data)) as ServerEvent);
+  });
+  await until(() => frames.some((frame) => frame.type === "snapshot"), "the first snapshot of the link");
+  const created = (await answer("POST", "/api/sessions", { projectId: garden.record.id, agentType: "claude", title: "Veille du jardin", prompt: "Releve les niveaux du jardin" })) as { session: { id: string } };
+  const sessionId = created.session.id;
+  const allowPending = async (): Promise<void> => {
+    await until(() => server.db.listApprovals("pending").length > 0, "an approval that waits");
+    for (const approval of server.db.listApprovals("pending")) {
+      await call("POST", `/api/approvals/${approval.id}/resolve`, { decision: "allow" });
+    }
+  };
+  await allowPending();
+  // The frames of a turn all leave in the same breath as the change of its status: once the
+  // session is no longer running, the link holds everything the turn said.
+  await until(() => server.db.getSession(sessionId)?.status !== "running", "the end of the turn of the session");
+  const scheduled = (await answer(
+    "POST",
+    "/api/schedules",
+    { title: "Veille du matin", prompt: "Releve les nouveautes du projet", agentType: "claude", projectId: garden.record.id, timing: { kind: "daily", time: "08:00" } },
+  )) as { schedule: { id: string } };
+  const scheduleId = scheduled.schedule.id;
+  const ran = (await answer("POST", `/api/schedules/${scheduleId}/run`)) as { run: { sessionId: string | null } };
+  const runSessionId = ran.run.sessionId;
+  await allowPending();
+  if (runSessionId) {
+    await until(() => server.db.getSession(runSessionId)?.status !== "running", "the end of the turn of the task");
+  }
+  // A message the Mac sends to this phone alone, from the side of the owner.
+  await server.call("POST", `/api/remote/devices/${linked.device.id}/notify`, { title: "ThinnyTT", body: "Message d'essai" });
+  // One order to the assistant, through the ear: the quiet agents launch no model, so the
+  // deterministic command `/status` answers, and the route builds its real shape without one.
+  const assistantReply = (await answer("POST", "/api/assistant/message", { text: "/status", language: "fr" })) as Record<string, unknown>;
+  await wait(200);
+  return {
+    server,
+    port,
+    sessionId,
+    scheduleId,
+    assistantReply,
+    frames,
+    socket,
+    call,
+    answer,
+    close: async () => {
+      socket.close();
+      await server.stop();
+    },
+  };
+}
+
+const ID_KEYS = /^(id|.*Id|.*Hash)$/;
+const TIME_KEYS = /([Aa]t|Since|scheduledFor)$/;
+const PATH_KEYS = /^(cwd|path|worktreePath)$/;
+const NUMBER_KEYS = /^(lastTurnMs|durationMs)$/;
+
+/** The same answer from one run to the next: ids, times, paths and durations read as fixed values. */
+export function normalized(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) return value.map((entry) => normalized(entry));
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "string") {
+      if (ID_KEYS.test(key)) return "<id>";
+      if (TIME_KEYS.test(key)) return "2026-01-01T00:00:00.000Z";
+      if (PATH_KEYS.test(key)) return "<path>";
+    }
+    if (typeof value === "number" && NUMBER_KEYS.test(key)) return 0;
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
+    out[name] = normalized(entry, name);
+  }
+  return out;
+}
+
+/**
+ * The frames the scenario cannot produce, typed by the daemon itself. The text of the scenario
+ * travels as whole messages (the quiet agent never streams an answer), so the pieces of an answer
+ * in the text channel are told here; a piece of a spoken reply is told too, for it leaves the
+ * model of the assistant alone, which the daemon of a test has not. The thinking deltas, the
+ * assistant messages, the speech of a reply and the message to the phone are live frames of the
+ * scenario.
+ */
+export const TOLD_EVENTS: ServerEvent[] = [
+  { type: "session.stream_delta", payload: { sessionId: "s-specimen", delta: "Rele", done: false } },
+  { type: "session.stream_delta", payload: { sessionId: "s-specimen", delta: "", done: false, reset: true } },
+  { type: "assistant.reply_delta", payload: { delta: "Le jardin", language: "fr" } },
+];
+
+export function readFixture(file: string): unknown {
+  return JSON.parse(readFileSync(join(FIXTURES_DIR, file), "utf8"));
+}
+
+export function writeFixture(file: string, value: unknown): void {
+  mkdirSync(FIXTURES_DIR, { recursive: true });
+  writeFileSync(join(FIXTURES_DIR, file), `${JSON.stringify(normalized(value), null, 2)}\n`);
+}
+
+export function fixtureExists(file: string): boolean {
+  return existsSync(join(FIXTURES_DIR, file));
+}
