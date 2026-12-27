@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.app.widget
 
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -12,11 +13,11 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -30,7 +31,10 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.thinnytt.pocket.app.EXTRA_ID
+import com.thinnytt.pocket.app.EXTRA_PAGE
 import com.thinnytt.pocket.app.MainActivity
+import com.thinnytt.pocket.app.PAGE_SESSION
 import com.thinnytt.pocket.app.PocketState
 import com.thinnytt.pocket.app.R
 import com.thinnytt.pocket.app.WidgetFailure
@@ -137,6 +141,23 @@ class GlanceWidget : GlanceAppWidget() {
   }
 }
 
+/**
+ * The intent of a tap on the widget: the page of the first session at work when the glance
+ * holds one, and no extra at all (the home) when it holds none.
+ */
+object WidgetTarget {
+
+  fun intent(context: Context, data: WidgetGlance): Intent {
+    val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val running = (data as? WidgetGlance.Content)?.glance?.running?.firstOrNull()
+    if (running != null) {
+      intent.putExtra(EXTRA_PAGE, PAGE_SESSION)
+      intent.putExtra(EXTRA_ID, running.id)
+    }
+    return intent
+  }
+}
+
 @Composable
 private fun WidgetSurface(context: Context, data: WidgetGlance) {
   Column(
@@ -144,7 +165,7 @@ private fun WidgetSurface(context: Context, data: WidgetGlance) {
       .fillMaxSize()
       .background(WidgetColors.ground)
       .padding(8.dp)
-      .clickable(actionStartActivity<MainActivity>()),
+      .clickable(actionStartActivity(WidgetTarget.intent(context, data))),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalAlignment = Alignment.CenterVertically,
   ) {

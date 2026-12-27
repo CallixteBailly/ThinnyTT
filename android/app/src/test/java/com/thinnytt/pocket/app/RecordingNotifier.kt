@@ -28,4 +28,8 @@ class RecordingNotifier : Notifier {
   override fun message(title: String, body: String) {
     told.add("message $title")
   }
+
+  override fun approvalAnswered(approvalId: String) {
+    told.add("approvalAnswered $approvalId")
+  }
 }

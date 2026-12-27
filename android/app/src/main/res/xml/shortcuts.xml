@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- The three static shortcuts of the launcher. Each one opens the activity with the
+       extra `page`, which the activity reads like the extras of a notification. -->
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_order"
+    android:shortcutId="new_order"
+    android:shortcutShortLabel="@string/shortcut_new_order_label">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetClass="com.thinnytt.pocket.app.MainActivity"
+      android:targetPackage="com.thinnytt.pocket.app">
+      <extra
+        android:name="page"
+        android:value="new_order" />
+    </intent>
+  </shortcut>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_sessions"
+    android:shortcutId="sessions"
+    android:shortcutShortLabel="@string/shortcut_sessions_label">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetClass="com.thinnytt.pocket.app.MainActivity"
+      android:targetPackage="com.thinnytt.pocket.app">
+      <extra
+        android:name="page"
+        android:value="sessions" />
+    </intent>
+  </shortcut>
+
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_tasks"
+    android:shortcutId="tasks"
+    android:shortcutShortLabel="@string/shortcut_tasks_label">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetClass="com.thinnytt.pocket.app.MainActivity"
+      android:targetPackage="com.thinnytt.pocket.app">
+      <extra
+        android:name="page"
+        android:value="tasks" />
+    </intent>
+  </shortcut>
+</shortcuts>

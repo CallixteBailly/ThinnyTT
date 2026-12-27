@@ -1,6 +1,8 @@
 package com.thinnytt.pocket.app
 
+import android.content.ComponentName
 import android.content.Context
+import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -21,6 +23,7 @@ import com.thinnytt.pocket.core.LinkState
 import com.thinnytt.pocket.core.PairedStore
 import com.thinnytt.pocket.core.Pairing
 import com.thinnytt.pocket.core.PairingError
+import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.PairingResult
 import com.thinnytt.pocket.core.model.DaemonAccess
@@ -88,7 +91,8 @@ fun glanceLanguage(): GlanceLanguage {
  * [PocketApplication]; the tests install theirs with [install].
  */
 class PocketState internal constructor(
-  private val appContext: Context,
+  /** The context of the process, for the words: the tile reads it without a Context of its own. */
+  internal val appContext: Context,
   val deps: PocketDeps,
 ) : DaemonAccess {
 
@@ -106,6 +110,9 @@ class PocketState internal constructor(
           .also { shared -> instance = shared }
       }
     }
+
+    /** How long a read of the glance that failed keeps the tile from asking another one. */
+    private const val GLANCE_RETRY_MS = 15_000L
 
     /**
      * For the tests of the application: puts a state built with fakes in the place of the
@@ -189,6 +196,11 @@ class PocketState internal constructor(
     private set
   var glance: Glance? by mutableStateOf(null)
     private set
+
+  /** When the last read of the glance failed, in milliseconds; null when it succeeded or none ran. */
+  @Volatile
+  var glanceFailedAt: Long? = null
+    private set
   var busy: Boolean by mutableStateOf(false)
     private set
 
@@ -259,6 +271,11 @@ class PocketState internal constructor(
       // widget alone reads nothing: the widget reads by its own way, as before.
       if (resumed) {
         refresh()
+      }
+      // A process restarted for the service of the watch alone (resumed false, the watch
+      // on) opens its link again once the address and the token are back, with its loop of
+      // polling: the notification of the service watches a link that is really up.
+      if (resumed || prefs.keepLink) {
         startLink()
         startPolling()
       }
@@ -270,6 +287,26 @@ class PocketState internal constructor(
     val base = pairedAddress ?: return null
     val deviceStore = store ?: return null
     return DaemonClient(base, deviceStore, deps.transport())
+  }
+
+  /**
+   * Pairs from a link of pairing (`thinnytt://pair`): a good link pairs at once. A refused
+   * one says why in words on the page of pairing, and never crashes: not a link, a bad
+   * address, or a bad code.
+   */
+  fun pairingFromLink(text: String) {
+    val parts = PairingLink.parse(text)
+    if (parts == null) {
+      pairingError = when (PairingLink.refusal) {
+        PairingLink.Refusal.NOT_A_LINK -> appContext.getString(R.string.pairing_link_not_a_link)
+        PairingLink.Refusal.BAD_ADDRESS -> appContext.getString(R.string.error_bad_address)
+        PairingLink.Refusal.BAD_CODE -> appContext.getString(R.string.pairing_error_bad_code)
+        null -> appContext.getString(R.string.pairing_link_not_a_link)
+      }
+      screen = Screen.Pairing
+      return
+    }
+    pairWithLink(parts)
   }
 
   /** Pairs this device and opens the main screen when the daemon answers, with the link. */
@@ -285,6 +322,7 @@ class PocketState internal constructor(
       pairingError = null
       // The reason of a return to the pairing (a token revoked) is old once a new one starts.
       glanceError = null
+      glanceFailedAt = null
       var paired = false
       try {
         val result = Pairing.pair(base, code.trim(), name, deps.transport())
@@ -341,11 +379,12 @@ class PocketState internal constructor(
           deviceStore.eraseActiveBase()
         }
       }
-      prefs.setKeepLink(false)
+      watch(false)
       pairedAddress = null
       deviceName = null
       glance = null
       glanceError = null
+      glanceFailedAt = null
       pairingError = null
       sessions.clear()
       tasks.clear()
@@ -404,6 +443,7 @@ class PocketState internal constructor(
           val read = reader.glance()
           if (generation == readGeneration) {
             glanceError = null
+            glanceFailedAt = null
             glance = read
             changed = true
             // The lists of the sessions and of the tasks follow the glance: a refusal or a
@@ -423,6 +463,7 @@ class PocketState internal constructor(
       } catch (error: DaemonError) {
         if (generation == readGeneration) {
           glanceError = messageOf(error)
+          glanceFailedAt = System.currentTimeMillis()
           changed = true
         }
       } catch (error: CancellationException) {
@@ -432,6 +473,7 @@ class PocketState internal constructor(
         // a crash.
         if (generation == readGeneration) {
           glanceError = appContext.getString(R.string.error_store_unavailable)
+          glanceFailedAt = System.currentTimeMillis()
           changed = true
         }
       } finally {
@@ -441,13 +483,26 @@ class PocketState internal constructor(
           busy = false
           // The read is over: an ask that comes while the widget is waited for below still reads.
           refreshJob = null
-          // The widget of the home screen draws what this read changed.
+          // The widget of the home screen and the tile of the quick settings draw what
+          // this read changed.
           if (changed) {
             requestWidgetUpdate()
+            requestTileUpdate()
           }
         }
       }
     }
+  }
+
+  /**
+   * Whether a read on demand (the tile of the quick settings) may run now. A read that failed
+   * is not asked again at once: the failure draws the tile, which makes the system listen to
+   * it again, and without this gate a daemon that is down would be read without end while the
+   * panel is open. The gate opens again after [GLANCE_RETRY_MS], the period of the polling.
+   */
+  fun glanceReadWanted(): Boolean {
+    val failedAt = glanceFailedAt ?: return true
+    return System.currentTimeMillis() - failedAt >= GLANCE_RETRY_MS
   }
 
   /** Reads again when the activity comes back, and keeps the link while it shows. */
@@ -457,6 +512,12 @@ class PocketState internal constructor(
       refresh()
       startLink()
       startPolling()
+      // The watch re-aligns: a service the system stopped while the application was closed
+      // is started again, from the foreground. A start on a service that runs is harmless,
+      // and "watch on" always means "service there" once the application has been opened.
+      if (prefs.keepLink) {
+        PocketLinkService.start(appContext)
+      }
     }
   }
 
@@ -466,6 +527,52 @@ class PocketState internal constructor(
     stopPolling()
     if (!prefs.keepLink) {
       stopLink()
+    }
+  }
+
+  /**
+   * Turns the watch on or off: the preference, the service and the link move together. On,
+   * the service of the watch is started (from the foreground of the application alone: a
+   * switch of the settings, or the activity the tile opens) and the link opens at once. Off,
+   * the service stops, and the link stops too unless the application is in front (it keeps
+   * its link while it shows, and [onPause] stops it).
+   */
+  fun watch(on: Boolean) {
+    // Nothing can be watched: no preference, no service, no link. The tile says "Not
+    // paired" and opens the pairing.
+    if (on && pairedAddress == null) {
+      return
+    }
+    prefs.setKeepLink(on)
+    if (on) {
+      PocketLinkService.start(appContext)
+      startLink()
+    } else {
+      PocketLinkService.stop(appContext)
+      if (!resumed) {
+        stopLink()
+      }
+    }
+  }
+
+  /**
+   * Opens what the extras of an intent name: the tap of a notification, and, later, a
+   * shortcut or the widget. An absent or unknown page opens nothing, and the call is safe
+   * before the first read of the glance: it moves the tabs and the pages alone, and reads
+   * nothing from the daemon.
+   */
+  fun openFromExtras(page: String?, id: String?) {
+    when (page) {
+      PAGE_SESSION -> {
+        selectTab(PocketTab.SESSIONS)
+        if (id != null) {
+          open(Page.SessionPage(id))
+        }
+      }
+      PAGE_NEW_ORDER -> open(Page.NewOrderPage)
+      PAGE_SESSIONS -> selectTab(PocketTab.SESSIONS)
+      PAGE_TASKS -> selectTab(PocketTab.TASKS)
+      else -> Unit
     }
   }
 
@@ -672,6 +779,21 @@ class PocketState internal constructor(
     runCatching { GlanceWidget.update(appContext) }.onFailure { error ->
       // Said in the log, never a crash: the widget is not why the application runs.
       Log.w("PocketState", "the widget could not be asked to update", error)
+      if (error is CancellationException) throw error
+    }
+  }
+
+  /**
+   * Asks the system to listen to the tile of the quick settings again, so it draws what
+   * this read brought. A request that cannot be asked is said in the log, never a crash:
+   * like the widget, the tile is not why the application runs.
+   */
+  private suspend fun requestTileUpdate() {
+    runCatching {
+      TileService.requestListeningState(appContext, ComponentName(appContext, PocketTileService::class.java))
+    }.onFailure { error ->
+      // Said in the log, never a crash: the tile is not why the application runs.
+      Log.w("PocketState", "the tile could not be asked to redraw", error)
       if (error is CancellationException) throw error
     }
   }

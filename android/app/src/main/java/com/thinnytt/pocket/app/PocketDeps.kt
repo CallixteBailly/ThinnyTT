@@ -45,7 +45,7 @@ class PocketDeps(
         transport = { HttpURLConnectionTransport() },
         linkFactory = OkHttpLinkFactory(),
         dispatcher = Dispatchers.IO.limitedParallelism(1),
-        notifier = Notifier.NONE,
+        notifier = AndroidNotifier(appContext, AppPrefs.of(appContext)) { PocketState.of(appContext).resumed },
         speaker = AndroidSpeaker(appContext),
         listener = AndroidListener(appContext),
       )

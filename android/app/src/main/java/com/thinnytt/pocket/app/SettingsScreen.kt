@@ -48,6 +48,9 @@ fun SettingsScreen(state: PocketState) {
   var voiceReplies by remember { mutableStateOf(state.prefs.voiceReplies) }
   var confirmUnpair by remember { mutableStateOf(false) }
   val context = LocalContext.current
+  // The permission of the notifications, asked when a switch turns on (Android 13 and
+  // later), never before and never at the launch.
+  val askNotifications = rememberNotificationPermission()
   // Read at each composition: once the user grants the permission in the system settings
   // and comes back, the row must leave without the page leaving the composition.
   val notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -95,7 +98,8 @@ fun SettingsScreen(state: PocketState) {
         title = stringResource(R.string.settings_link_keep),
         desc = stringResource(R.string.settings_link_keep_desc),
         checked = keepLink,
-        onChecked = { keepLink = it; state.prefs.setKeepLink(it) },
+        // The watch moves the preference, the service and the link together (PocketState.watch).
+        onChecked = { on -> keepLink = on; state.watch(on); if (on) askNotifications() },
       )
       BlockHeader(R.string.settings_notifications_header)
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,19 +107,19 @@ fun SettingsScreen(state: PocketState) {
           title = stringResource(R.string.settings_notify_sessions),
           desc = stringResource(R.string.settings_notify_sessions_desc),
           checked = notifySessions,
-          onChecked = { notifySessions = it; state.prefs.setNotifySessions(it) },
+          onChecked = { on -> notifySessions = on; state.prefs.setNotifySessions(on); if (on) askNotifications() },
         )
         SwitchLine(
           title = stringResource(R.string.settings_notify_approvals),
           desc = stringResource(R.string.settings_notify_approvals_desc),
           checked = notifyApprovals,
-          onChecked = { notifyApprovals = it; state.prefs.setNotifyApprovals(it) },
+          onChecked = { on -> notifyApprovals = on; state.prefs.setNotifyApprovals(on); if (on) askNotifications() },
         )
         SwitchLine(
           title = stringResource(R.string.settings_notify_tasks),
           desc = stringResource(R.string.settings_notify_tasks_desc),
           checked = notifyTasks,
-          onChecked = { notifyTasks = it; state.prefs.setNotifyTasks(it) },
+          onChecked = { on -> notifyTasks = on; state.prefs.setNotifyTasks(on); if (on) askNotifications() },
         )
         // The row stands only while the system refuses the notifications of the application.
         if (!notificationsAllowed) {

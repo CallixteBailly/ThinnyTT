@@ -79,6 +79,14 @@ class SessionsModel(
   /** The read that wrote each transcript last, by identifier (see [reads]). */
   private val detailWrites = HashMap<String, Long>()
 
+  /**
+   * The sessions the owner stopped: the end of a turn he stopped is his doing, not a news
+   * to be told. Neither the answer of the stop nor the event that follows it tells it; the
+   * mark goes when the end was seen or the session left the list, so a turn opened again
+   * after a stop ends its own life.
+   */
+  private val stopped = mutableSetOf<String>()
+
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
     val stamp = generation.get()
@@ -118,8 +126,13 @@ class SessionsModel(
     return approvals.filter { it.sessionId == sessionId }
   }
 
-  /** The rules of the link, one event at a time. Nothing here calls the daemon, but a
-   * transcript that was read and must be read again is asked on [scope]. */
+  /**
+   * The rules of the link, one event at a time. Nothing here calls the daemon, but a
+   * transcript that was read and must be read again (a turn that ends, a tool result too) is
+   * asked on [scope], the lane of the state: one at a time, off the caller of this method,
+   * and cancelled when the state dies. Each of these reads is quiet: it says nothing in
+   * [error], which the owner may be reading while it runs.
+   */
   fun apply(event: DaemonEvent) {
     when (event) {
       is DaemonEvent.Snapshot -> {
@@ -139,6 +152,9 @@ class SessionsModel(
       }
       is DaemonEvent.ApprovalResolved -> {
         approvals = approvals.filterNot { it.id == event.approval.id }
+        // The approval does not outlive its answer: whatever surface answered it, its
+        // notification leaves the tray.
+        listener.approvalAnswered(event.approval.id)
         // The tool got its result: a transcript that was read holds it now.
         if (details.containsKey(event.approval.sessionId)) {
           readAgain(event.approval.sessionId)
@@ -177,13 +193,18 @@ class SessionsModel(
     }
   }
 
-  /** Stops the turn that runs. */
+  /** Stops the turn that runs. Its end is the doing of the owner: it is not told. */
   suspend fun cancel(id: String) {
     val stamp = generation.get()
-    acted(stamp, id) { reader -> reader.cancel(id) }?.let { session ->
-      if (current(stamp)) {
-        upsert(session)
-      }
+    // The mark goes on before the call: an event that ends the session while the stop runs
+    // is the end of a turn the owner stopped all the same.
+    stopped.add(id)
+    val session = acted(stamp, id) { reader -> reader.cancel(id) }
+    if (session == null) {
+      // The stop did not go: the daemon did not stop the turn, its end stays a news.
+      stopped.remove(id)
+    } else if (current(stamp)) {
+      upsert(session)
     }
   }
 
@@ -233,6 +254,8 @@ class SessionsModel(
         approvals = approvals.filterNot { it.id == approvalId }
         open(target.sessionId)
       }
+      // The answer went: the notification does not outlive it, whatever road answered.
+      listener.approvalAnswered(approvalId)
     }
   }
 
@@ -254,6 +277,7 @@ class SessionsModel(
     details.clear()
     live.clear()
     busy.clear()
+    stopped.clear()
     error = null
     showClosed = false
   }
@@ -331,8 +355,15 @@ class SessionsModel(
     details[session.id]?.let { detail ->
       details[session.id] = detail.copy(session = session)
     }
-    if (!leaves && previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
-      listener.turnEnded(session)
+    if (leaves) {
+      // A session that left has had its end accounted, whatever the owner did to it.
+      stopped.remove(session.id)
+    } else if (previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
+      // The end of a turn the owner stopped is his doing, not a news to be told: the mark
+      // is consumed there. Any other end is told once.
+      if (!stopped.remove(session.id)) {
+        listener.turnEnded(session)
+      }
     }
   }
 
@@ -340,6 +371,7 @@ class SessionsModel(
   private fun leave(id: String) {
     sessions = sessions.filterNot { it.id == id }
     details.remove(id)
+    stopped.remove(id)
   }
 
   /** A message the daemon stored: it joins a transcript that was read, once, and the live
