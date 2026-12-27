@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.thinnytt.pocket.app.widget.GlanceWidget
 import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
+import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.DaemonLink
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.GlanceClient
@@ -140,6 +141,14 @@ class PocketState internal constructor(
 
   val prefs: AppPrefs = AppPrefs.of(appContext)
 
+  /**
+   * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole
+   * with their stream. The events of the link are handed to it, the reads of [refresh]
+   * carry its list, and a refusal or an unpairing forgets everything it holds. Its scope is
+   * the one of the state: everything the model asks on its own dies with the state.
+   */
+  val sessions: SessionsModel = SessionsModel(this, deps.notifier, this::messageOf, scope)
+
   /** The pages open over the tabs; the last is the page on display. */
   val stack: SnapshotStateList<Page> = mutableStateListOf()
 
@@ -213,7 +222,9 @@ class PocketState internal constructor(
     stopPolling()
   }
 
-  /** The link to the daemon, when it runs. */
+  /** The link to the daemon, when it runs. Volatile: the handler of a frame reads it from
+   * the thread of the socket, the writes happen under [startLink] and [stopLink]. */
+  @Volatile
   private var link: DaemonLink? = null
 
   init {
@@ -325,6 +336,7 @@ class PocketState internal constructor(
       glance = null
       glanceError = null
       pairingError = null
+      sessions.clear()
       stack.clear()
       screen = Screen.Pairing
       requestWidgetUpdate()
@@ -345,6 +357,7 @@ class PocketState internal constructor(
     pairedAddress = null
     deviceName = null
     glance = null
+    sessions.clear()
     stack.clear()
     screen = Screen.Pairing
     glanceError = appContext.getString(R.string.glance_error_refused)
@@ -378,6 +391,9 @@ class PocketState internal constructor(
             glanceError = null
             glance = read
             changed = true
+            // The list of the sessions follows the glance: a refusal or a failure of it is
+            // handled by the model itself, on its own line of words.
+            sessions.refresh()
           }
         }
       } catch (error: DaemonError.Refused) {
@@ -455,10 +471,20 @@ class PocketState internal constructor(
         scope.launch { revoked() }
       }
     }
-    opened.onEvent = { _ ->
-      // Any event of the daemon may change what the glance shows: the words of the
-      // consumer hop on the scope of the state, never on the thread of the socket.
-      scope.launch { glanceChanged() }
+    opened.onEvent = { event ->
+      // Every event keeps the sessions fresh, and any of them may change what the glance
+      // shows: the model and the words of the consumer hop on the scope of the state,
+      // never on the thread of the socket. The link at work is captured when the frame
+      // arrives: an event of a link that is no longer the one at work when its coroutine
+      // runs (an unpairing, a refused token, a new pairing) writes nothing.
+      val mine = link
+      scope.launch {
+        if (link != mine) {
+          return@launch
+        }
+        sessions.apply(event)
+        glanceChanged()
+      }
     }
     link = opened
     opened.start(scope)
@@ -525,6 +551,15 @@ class PocketState internal constructor(
     }
     stack.removeAt(stack.size - 1)
     return true
+  }
+
+  /**
+   * One action of the sessions, run on the scope of the state: the screens stay out of
+   * coroutines. A refusal or a failure of the daemon lands in the words of the model
+   * ([SessionsModel.error]), which the screens show where they stand.
+   */
+  fun onSessions(action: suspend SessionsModel.() -> Unit) {
+    scope.launch { sessions.action() }
   }
 
   /** The words of an error of the daemon, through DaemonWords. */

@@ -54,9 +54,16 @@ class ScriptedTransport : HttpTransport {
   override fun execute(method: String, url: URL, headers: Map<String, String>, body: ByteArray?): HttpPayload {
     val call = Call(method, url.toString(), LinkedHashMap(headers), body?.decodeToString() ?: "")
     synchronized(received) { received.add(call) }
-    val reply = replies.firstOrNull { planned -> planned.method == method && url.path.startsWith(planned.path) }
+    // The match runs on the raw path of the URL and on the one decoded, so a reply planned
+    // as a test counts it (the path of a call reads decoded, see callsTo) cannot be missed
+    // because an identifier inside it was percent-encoded.
+    val raw = url.path
+    val decoded = pathOf(url.toString())
+    val reply = replies.firstOrNull { planned ->
+      planned.method == method && (raw.startsWith(planned.path) || decoded.startsWith(planned.path))
+    }
       ?: defaultReply
-      ?: throw IllegalStateException("no reply planned for $method ${url.path}")
+      ?: throw IllegalStateException("no reply planned for $method $raw")
     return HttpPayload(reply.status, reply.body.toByteArray(Charsets.UTF_8))
   }
 
