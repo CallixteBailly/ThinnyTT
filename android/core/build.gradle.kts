@@ -25,5 +25,7 @@ dependencies {
   implementation(libs.okhttp)
 
   testImplementation(libs.okhttp.mockwebserver)
+  // The tests of the scripted link run the coroutines of the link on a test scheduler.
+  testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.junit)
 }

@@ -38,6 +38,25 @@ interface TokenStore {
   suspend fun erase(base: String)
 }
 
+/** What the application reads from the store of the device, besides the tokens keyed by address. */
+interface PairedStore : TokenStore {
+
+  /** The address of the daemon the device works with now, or null when none is kept. */
+  suspend fun readActiveBase(): String?
+
+  /** Keeps the address the device works with now. */
+  suspend fun writeActiveBase(base: String)
+
+  /** Forgets the address at work. An address that is not there is not a failure. */
+  suspend fun eraseActiveBase()
+
+  /** The name the daemon gave this device for this address, or null when none is kept. */
+  suspend fun readName(base: String): String?
+
+  /** Keeps the name the daemon gave this device for this address. */
+  suspend fun writeName(base: String, name: String)
+}
+
 /** A store in memory, guarded by a mutex. The tests use it. */
 class MemoryTokenStore : TokenStore {
 
@@ -146,25 +165,25 @@ private val Context.tokenDataStore by preferencesDataStore(name = "thinnytt.pock
 class DeviceTokenStore(
   private val context: Context,
   private val key: SecretKey,
-) : TokenStore {
+) : PairedStore {
 
   private fun sealedKey(base: String) = stringPreferencesKey("sealed.$base")
   private fun nameKey(base: String) = stringPreferencesKey("name.$base")
   private val activeBaseKey = stringPreferencesKey("activeBase")
 
   /** The address of the daemon this device is paired to, kept beside the sealed token. */
-  suspend fun readActiveBase(): String? {
+  override suspend fun readActiveBase(): String? {
     val preferences = context.tokenDataStore.data.first()
     return preferences[activeBaseKey]
   }
 
-  suspend fun writeActiveBase(base: String) {
+  override suspend fun writeActiveBase(base: String) {
     context.tokenDataStore.edit { preferences ->
       preferences[activeBaseKey] = base
     }
   }
 
-  suspend fun eraseActiveBase() {
+  override suspend fun eraseActiveBase() {
     context.tokenDataStore.edit { preferences ->
       preferences.remove(activeBaseKey)
     }
@@ -206,13 +225,13 @@ class DeviceTokenStore(
   }
 
   /** Keeps the name the daemon gave this device, beside its sealed token. */
-  suspend fun writeName(base: String, deviceName: String) {
+  override suspend fun writeName(base: String, name: String) {
     context.tokenDataStore.edit { preferences ->
-      preferences[nameKey(base)] = deviceName
+      preferences[nameKey(base)] = name
     }
   }
 
-  suspend fun readName(base: String): String? {
+  override suspend fun readName(base: String): String? {
     val preferences = context.tokenDataStore.data.first()
     return preferences[nameKey(base)]
   }
