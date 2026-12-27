@@ -13,10 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,9 +24,6 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun PairingScreen(state: PocketState) {
-  var address by rememberSaveable { mutableStateOf("") }
-  var code by rememberSaveable { mutableStateOf("") }
-  var name by rememberSaveable { mutableStateOf("") }
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -43,8 +36,8 @@ fun PairingScreen(state: PocketState) {
       style = MaterialTheme.typography.headlineSmall,
     )
     OutlinedTextField(
-      value = address,
-      onValueChange = { value -> address = value },
+      value = state.pairingAddress,
+      onValueChange = { value -> state.pairingAddress = value },
       label = { Text(stringResource(R.string.pairing_address_label)) },
       placeholder = { Text(stringResource(R.string.pairing_address_placeholder)) },
       singleLine = true,
@@ -52,16 +45,16 @@ fun PairingScreen(state: PocketState) {
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
-      value = code,
-      onValueChange = { value -> code = value },
+      value = state.pairingCode,
+      onValueChange = { value -> state.pairingCode = value },
       label = { Text(stringResource(R.string.pairing_code_label)) },
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
       modifier = Modifier.fillMaxWidth(),
     )
     OutlinedTextField(
-      value = name,
-      onValueChange = { value -> name = value },
+      value = state.pairingName,
+      onValueChange = { value -> state.pairingName = value },
       label = { Text(stringResource(R.string.pairing_name_label)) },
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
@@ -72,7 +65,7 @@ fun PairingScreen(state: PocketState) {
       Text(text = message, color = MaterialTheme.colorScheme.error)
     }
     Button(
-      onClick = { state.pair(address, code, name) },
+      onClick = { state.pair(state.pairingAddress, state.pairingCode, state.pairingName) },
       enabled = !state.busy,
       modifier = Modifier.fillMaxWidth(),
     ) {

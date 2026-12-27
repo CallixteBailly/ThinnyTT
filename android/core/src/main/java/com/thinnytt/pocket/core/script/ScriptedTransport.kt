@@ -9,8 +9,8 @@ import java.net.URL
  * A transport that answers from a script, for the tests of the applications and nothing else.
  * A call takes the first answer whose method and path prefix match, or the default one. It
  * never answers when nothing matches: it throws, so a call nobody planned is a failed test.
- * One instance serves one test on one thread: the planned script and the record of the calls
- * are not guarded against concurrency.
+ * One instance serves one test: the record of the calls is guarded, the planned script alone
+ * is not, so every answer is planned before the calls run.
  */
 class ScriptedTransport : HttpTransport {
 
