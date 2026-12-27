@@ -33,14 +33,18 @@ class SessionsFlowTest : PhoneTest() {
 
   companion object {
 
-    /** The identifier the specimens of the daemon carry, as the URL percent-encodes it. */
-    private const val ID = "<id>"
+    /**
+     * The identifier the specimens give the session of the page: the second row of the
+     * list of sessions.json, whose ids read as distinct placeholders now ("Veille du
+     * matin" holds "<id>", "Veille du jardin" holds this one).
+     */
+    private const val ID = "<id-5>"
 
     /**
      * The route of the detail of the session of the specimens, as the transport plans it:
      * the match of a planned reply runs on the raw path of the URL, still encoded.
      */
-    private const val DETAIL_ROUTE = "/api/sessions/%3Cid%3E"
+    private const val DETAIL_ROUTE = "/api/sessions/%3Cid-5%3E"
 
     /**
      * The same route as the tests count it: the path the transport keeps for a call is the
@@ -120,7 +124,7 @@ class SessionsFlowTest : PhoneTest() {
       "POST",
       "/api/approvals/a-1/resolve",
       200,
-      """{"approval":{"id":"a-1","sessionId":"<id>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"allowed"}}""",
+      """{"approval":{"id":"a-1","sessionId":"<id-5>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"allowed"}}""",
     )
     openList()
     compose.onNodeWithText("Veille du jardin").performClick()
@@ -198,7 +202,8 @@ class SessionsFlowTest : PhoneTest() {
     compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.session_delete_title)).assertIsDisplayed()
-    // Nothing left the daemon while the question stood.
+    // Nothing left the daemon while the question stood: the page of one session shows the
+    // action once, and the question of the dialog shows it a second time.
     settlePool()
     compose.onAllNodesWithText(context.getString(R.string.action_delete)).assertCountEquals(2)
     compose.onAllNodesWithText(context.getString(R.string.action_delete))[1].performClick()
@@ -206,10 +211,10 @@ class SessionsFlowTest : PhoneTest() {
     awaitCalls("DELETE", DETAIL_PATH, 1)
     compose.waitUntil(5_000) { state.sessions.session(ID) == null }
     compose.settle()
-    // The page of the session came back to the list. The identifier the specimens carry is
-    // the same on both of their sessions, so the deletion takes both rows out of the list.
+    // The page of the session came back to the list: the deleted session left it, and the
+    // other one stays, its identifier being its own.
     compose.settle()
-    compose.onNodeWithText(context.getString(R.string.sessions_empty)).assertIsDisplayed()
+    compose.onNodeWithText("Veille du matin").assertIsDisplayed()
     compose.onAllNodesWithText("Veille du jardin").assertCountEquals(0)
   }
 

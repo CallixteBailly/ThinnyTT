@@ -61,9 +61,9 @@ fun Transcript(detail: SessionDetail?, live: LiveText?, modifier: Modifier = Mod
         )
       }
     }
-    // No key on the rows: the identifiers of the messages are not promised unique, and a
-    // duplicate key would break the list where a position keeps it whole.
-    items(messages) { message ->
+    // Each message carries its identifier: the state remembered per row (a folded line)
+    // stays with its message when the transcript moves.
+    items(messages, key = { it.id }) { message ->
       MessageRow(message)
     }
     if (streams) {
