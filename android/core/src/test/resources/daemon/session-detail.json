@@ -1,11 +1,11 @@
 {
   "session": {
     "id": "<id>",
-    "projectId": "<id>",
+    "projectId": "<id-2>",
     "projectName": "Jardin",
     "agentType": "claude",
     "model": null,
-    "nativeSessionId": "<id>",
+    "nativeSessionId": "<id-3>",
     "cwd": "<path>",
     "worktreePath": null,
     "title": "Veille du jardin",
@@ -23,7 +23,7 @@
     "closedAt": null,
     "archivedAt": null,
     "pinnedSkills": [],
-    "specialistId": "<id>",
+    "specialistId": "<id-4>",
     "parentNativeId": null,
     "parentSessionId": null,
     "hookDepth": 0,
@@ -36,7 +36,7 @@
   },
   "messages": [
     {
-      "id": "<id>",
+      "id": "<id-5>",
       "sessionId": "<id>",
       "role": "user",
       "content": "Releve les niveaux du jardin",
@@ -45,7 +45,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-6>",
       "sessionId": "<id>",
       "role": "system",
       "content": "Specialist written for this line of work and invoked: Releve les niveaux du jardin (Releve les niveaux du jardin)",
@@ -54,7 +54,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-7>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Je releve les niveaux du jardin.",
@@ -63,7 +63,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-8>",
       "sessionId": "<id>",
       "role": "assistant",
       "kind": "thinking",
@@ -74,7 +74,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-9>",
       "sessionId": "<id>",
       "role": "assistant",
       "kind": "tool_call",
@@ -83,12 +83,12 @@
       "toolInput": "{\"pattern\":\"niveau\"}",
       "toolStatus": "success",
       "toolOutput": "niveau.txt: 12 cm",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-10>",
       "durationMs": 0,
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-11>",
       "sessionId": "<id>",
       "role": "tool",
       "kind": "tool_result",
@@ -97,11 +97,11 @@
       "toolInput": null,
       "toolStatus": "success",
       "toolOutput": "rien d'autre a lire",
-      "toolCallId": "<id>",
+      "toolCallId": "<id-12>",
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-13>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
@@ -110,7 +110,7 @@
       "createdAt": "2026-01-01T00:00:00.000Z"
     },
     {
-      "id": "<id>",
+      "id": "<id-14>",
       "sessionId": "<id>",
       "role": "assistant",
       "content": "Releve fait : 12 cm.",
