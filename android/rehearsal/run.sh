@@ -8,7 +8,8 @@
 #   run.sh apk
 #
 # --locale defaults to fr (spelled --locale fr or --locale=fr). --attached uses the emulator
-# that already runs and never stops it. The identity of the emulator is proven before
+# that already runs and never stops it, and changes its locale and its night mode only when
+# --locale or --night is written (what is applied there stays after the run). The identity of the emulator is proven before
 # anything is written to it: its AVD must be thinny_pocket (phone) or thinny_watch (wear),
 # never the AVD of another session. The token of the daemon is read from out/state.json and
 # stays in this shell: it is never echoed and never written in a committed file.
@@ -562,17 +563,20 @@ surface_evidence() {
 }
 
 phone() {
-  local attached=false locale="fr" night=false captures=false
+  # locale_asked and night_asked say whether their option was written on the command line:
+  # on an emulator given with --attached they alone decide whether it is changed.
+  local attached=false locale="fr" night=false captures=false locale_asked=false night_asked=false
   while [ $# -gt 0 ]; do
     case "$1" in
       --attached) attached=true ;;
       --locale)
         [ $# -ge 2 ] || die "--locale needs a value, fr or en"
         locale="$2"
+        locale_asked=true
         shift
         ;;
-      --locale=*) locale="${1#--locale=}" ;;
-      --night) night=true ;;
+      --locale=*) locale="${1#--locale=}" locale_asked=true ;;
+      --night) night=true night_asked=true ;;
       --captures) captures=true ;;
       *) die "unknown option for phone: $1" ;;
     esac
@@ -614,10 +618,14 @@ phone() {
   fi
   wait_boot "thinny_pocket"
   wait_framework_up
-  # The locale moves only on an emulator the script booted: an emulator given with
-  # --attached keeps the locale its owner set.
-  if [ "$attached" = "false" ]; then
+  # On an emulator the script booted, the locale and the night mode asked are applied. On an
+  # emulator given with --attached they are applied only when their option was written: that
+  # emulator is the one of its owner (or the one of a runner that asks for a locale), and it
+  # keeps what it holds unless the command asks otherwise.
+  if [ "$attached" = "false" ] || [ "$locale_asked" = "true" ]; then
     apply_locale "$locale_tag"
+  fi
+  if [ "$attached" = "false" ] || [ "$night_asked" = "true" ]; then
     "$ADB" -s "$SERIAL" shell "cmd uimode night $night_arg"
   fi
   say "step 4: the reverses of adb"

@@ -270,10 +270,10 @@ jobs:
           profile: pixel_6
           # The script of the rehearsal proves the identity of the emulator before anything
           # is written to it: its AVD must be the one of the rehearsal, thinny_pocket. The
-          # locale is applied by the script itself, which asks the adbd of the emulator for
-          # root first: the emulator refuses every -prop that is not a qemu one.
+          # locale is asked by the job and applied by the script, which asks the adbd of the
+          # emulator for root first: the emulator refuses every -prop that is not a qemu one.
           avd-name: thinny_pocket
-          script: bash android/rehearsal/run.sh phone --attached
+          script: bash android/rehearsal/run.sh phone --attached --locale fr
       - name: Keep the reports and the results of the failed run as artifacts
         if: failure()
         uses: actions/upload-artifact@v7
