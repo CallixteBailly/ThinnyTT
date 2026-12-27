@@ -175,7 +175,14 @@ class SessionsFlowTest : PhoneTest() {
   @Test
   fun aNewOrderStartsASession() {
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
-    transport.reply("POST", "/api/sessions", 200, Specimens.sessionDetail())
+    // The session the daemon answers with is the one the specimens give the page: its read
+    // whole then takes the route of the detail the setup planned for <id-5>.
+    transport.reply(
+      "POST",
+      "/api/sessions",
+      200,
+      """{"session":{"id":"<id-5>","title":"Veille du jardin","status":"completed"}}""",
+    )
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()
@@ -220,7 +227,9 @@ class SessionsFlowTest : PhoneTest() {
 
   @Test
   fun aFailureOfTheProjectsIsSaidWithoutACrash() {
-    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    // The failure is said in front of the 200 the setup planned: the first planned answer
+    // takes the call.
+    transport.replyFirst("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()

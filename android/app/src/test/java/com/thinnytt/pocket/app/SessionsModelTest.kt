@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -481,6 +482,10 @@ class SessionsModelTest : PhoneTest() {
   @Test
   fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    // ByCallTransport records every call in the scripted transport behind it, which throws
+    // on a call nobody planned: this route is planned for that record alone, the answer
+    // comes from the by-call list.
+    transport.reply("POST", "/api/sessions/s-1/archive", 200, "{}")
     // The archive holds behind the gate: its answer comes back late, after the model was
     // cleared, and must not write a row back into the emptied list.
     val byCall = ByCallTransport(
@@ -506,7 +511,10 @@ class SessionsModelTest : PhoneTest() {
     model.open("s-1")
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
+    // The launch follows the resume of the read of the transcript: it is a nested dispatch
+    // of the eager dispatcher, and it runs when the body yields, not at once.
     val action = launch { model.archive("s-1") }
+    yield()
     awaitCalls("POST", "/api/sessions/s-1/archive", 1)
     runCurrent()
     // Everything is forgotten while the archive is still held behind the gate.

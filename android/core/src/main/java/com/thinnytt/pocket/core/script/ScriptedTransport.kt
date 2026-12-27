@@ -30,6 +30,16 @@ class ScriptedTransport : HttpTransport {
     return this
   }
 
+  /**
+   * Plans one answer placed before the ones [reply] planned, so it takes the first call that
+   * matches: a test that fails a route on purpose says so in front of the same routes a
+   * shared setup planned before.
+   */
+  fun replyFirst(method: String, path: String, status: Int, body: String): ScriptedTransport {
+    replies.add(0, Reply(method, path, status, body))
+    return this
+  }
+
   /** Plans the answer of every call nothing else takes. */
   fun answerAll(status: Int, body: String): ScriptedTransport {
     defaultReply = Reply("", "", status, body)
