@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -214,8 +215,10 @@ private fun HomeApprovals(state: PocketState) {
     )
   } else {
     for (approval in waiting.take(3)) {
-      ApprovalCard(approval) { decision, note ->
-        state.onSessions { resolve(approval.id, decision, note) }
+      key(approval.id) {
+        ApprovalCard(approval) { decision, note ->
+          state.onSessions { resolve(approval.id, decision, note) }
+        }
       }
     }
     if (waiting.size > 3) {
@@ -224,4 +227,5 @@ private fun HomeApprovals(state: PocketState) {
       }
     }
   }
+  SessionsErrorLine(state.sessions.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }

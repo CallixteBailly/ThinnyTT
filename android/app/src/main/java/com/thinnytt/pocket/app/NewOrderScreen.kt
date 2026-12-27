@@ -68,6 +68,7 @@ fun NewOrderScreen(state: PocketState) {
         style = MaterialTheme.typography.headlineSmall,
       )
     }
+    SessionsErrorLine(state.sessions.error, Modifier.padding(horizontal = 16.dp))
     Column(
       modifier = Modifier
         .fillMaxSize()

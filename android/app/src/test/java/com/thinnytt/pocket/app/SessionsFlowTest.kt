@@ -15,9 +15,11 @@ import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -79,6 +81,11 @@ class SessionsFlowTest : PhoneTest() {
     state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
+    // The state reads the tasks right after the glance (plan 5): the setup waits for their
+    // reads too, so a test that plans an answer for one of the routes does it while the
+    // reads of the start are over, never against a call still in flight.
+    awaitCalls("GET", "/api/schedules", 1)
+    awaitCalls("GET", "/api/projects", 1)
     compose.settle()
   }
 
@@ -152,6 +159,49 @@ class SessionsFlowTest : PhoneTest() {
   }
 
   @Test
+  fun theCardsKeepTheirOwnState() {
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-1", "edit")))
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-2", "bash")))
+    compose.settle()
+    // The first card unfolds and takes a note.
+    compose.onAllNodesWithText(context.getString(R.string.approval_details))[0].performClick()
+    compose.settle()
+    compose.onAllNodesWithText(context.getString(R.string.approval_note_hint))[0].performTextInput("ma note")
+    compose.settle()
+    // The first approval is resolved: the second card stays folded and carries no note.
+    link.push(DaemonEvent.ApprovalResolved(anApproval("a-1", "edit").copy(status = "allowed")))
+    compose.settle()
+    compose.onAllNodesWithText("ma note").assertCountEquals(0)
+    compose.onAllNodesWithText(context.getString(R.string.approval_details)).assertCountEquals(1)
+    compose.onAllNodesWithText("{}").assertCountEquals(0)
+  }
+
+  @Test
+  fun theUnfoldedPayloadStaysBounded() {
+    val payload = (1..40).joinToString("\n") { line -> "ligne $line du payload" }
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-1", "bash").copy(payloadJson = payload)))
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.approval_details)).performClick()
+    compose.settle()
+    // Eight lines of small text stand far under the bound a payload of forty unfolded
+    // lines would blow through.
+    val node = compose.onAllNodesWithText(payload).fetchSemanticsNodes()[0]
+    assertTrue("the unfolded payload stays bounded (height ${node.boundsInRoot.height})", node.boundsInRoot.height < 1000.0)
+  }
+
+  @Test
   fun anOrderTypedIsSent() {
     transport.reply("POST", DETAIL_ROUTE + "/messages", 200, Specimens.sessionDetail())
     openList()
@@ -175,20 +225,23 @@ class SessionsFlowTest : PhoneTest() {
   @Test
   fun aNewOrderStartsASession() {
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
-    // The session the daemon answers with is the one the specimens give the page: its read
-    // whole then takes the route of the detail the setup planned for <id-5>.
+    // The daemon answers the order with the session of the row: its detail is the one the
+    // setup planned, and the page opens on the identifier the list carries.
     transport.reply(
       "POST",
       "/api/sessions",
       200,
-      """{"session":{"id":"<id-5>","title":"Veille du jardin","status":"completed"}}""",
+      """{"session":{"id":"<id-5>","title":"Nouvelle releve","agentType":"claude","status":"idle"}}""",
     )
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()
     awaitCalls("GET", "/api/projects", 1)
-    compose.waitUntil(5_000) { compose.onAllNodesWithText("Jardin").fetchSemanticsNodes().isNotEmpty() }
+    // The read of the projects crossed the pool of the core: the state is what the test
+    // waits for, then the composition catches up with the field of the project.
+    compose.waitUntil(5_000) { state.sessions.projects.isNotEmpty() }
     compose.settle()
+    compose.onNodeWithText("Jardin").assertIsDisplayed()
     compose.onNodeWithText(context.getString(R.string.new_order_hint)).performTextInput("Plante des tomates")
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.new_order_start)).performClick()
@@ -239,6 +292,89 @@ class SessionsFlowTest : PhoneTest() {
     // The page stands, and the failure is the words of the model, never a crash.
     compose.onNodeWithText(context.getString(R.string.new_order_title)).assertIsDisplayed()
     assertNotNull(state.sessions.error)
+  }
+
+  @Test
+  fun aFailedCreateIsSaidAndTheTextStays() {
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
+    transport.reply("POST", "/api/sessions", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { state.sessions.projects.isNotEmpty() }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.new_order_hint)).performTextInput("Plante des tomates")
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.new_order_start)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/sessions", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    val words = context.getString(R.string.error_rejected, 500, "boom")
+    compose.onNodeWithText(words).assertIsDisplayed()
+    // The order the daemon did not take is still in the field.
+    compose.onAllNodesWithText("Plante des tomates").assertCountEquals(1)
+  }
+
+  @Test
+  fun anArchiveThatFailsKeepsThePage() {
+    transport.reply("POST", DETAIL_ROUTE + "/archive", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_archive)).performClick()
+    compose.settle()
+    awaitCalls("POST", DETAIL_PATH + "/archive", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The archive was not taken: the page stands, with the words of the failure.
+    compose.onNodeWithContentDescription(context.getString(R.string.page_back)).assertIsDisplayed()
+    compose.onNodeWithText("Veille du jardin").assertIsDisplayed()
+  }
+
+  @Test
+  fun aDeletionThatFailsKeepsThePage() {
+    transport.reply("DELETE", DETAIL_ROUTE, 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
+    compose.settle()
+    compose.onAllNodesWithText(context.getString(R.string.action_delete))[1].performClick()
+    compose.settle()
+    awaitCalls("DELETE", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The deletion was not taken: the page stands, and the session is still known.
+    compose.onNodeWithContentDescription(context.getString(R.string.page_back)).assertIsDisplayed()
+    assertNotNull(state.sessions.session(ID))
+  }
+
+  @Test
+  fun aRefusalOfTheProjectsForgetsThePairingWithoutACrash() {
+    // The refusal is said in front of the 200 the setup keeps for the reads of the tasks
+    // (plan 5): the first planned answer takes the call, and the read of the projects of
+    // the new order is the one refused.
+    transport.replyFirst("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { state.screen == Screen.Pairing }
+    compose.settle()
+    // The device went back to its pairing, the token is forgotten, and nothing crashed.
+    compose.onNodeWithText(context.getString(R.string.pairing_title)).assertIsDisplayed()
+    runBlocking {
+      assertNull(store.readActiveBase())
+      assertNull(store.read(BASE))
+    }
   }
 
   @Test

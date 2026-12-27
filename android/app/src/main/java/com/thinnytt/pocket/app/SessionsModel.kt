@@ -21,8 +21,6 @@ import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** The text and the reasoning a session at work streams, until done or reset. */
@@ -31,13 +29,17 @@ data class LiveText(val text: String = "", val thinking: String = "")
 /**
  * The sessions of the Mac: the lists, the approvals that wait, the sessions read whole with
  * their stream. The events of the link keep everything fresh without a read; the screens
- * read the lists and the actions here, and nothing is written on disk.
+ * read the lists and the actions here, and nothing is written on disk. The scope is the one
+ * of the state, taken from outside: the reads the model asks on its own live and die with
+ * the state, they do not survive it on a pool of their own.
  */
 class SessionsModel(
   private val access: DaemonAccess,
   private val notifier: Notifier,
   /** The words of an error of the daemon, as the state writes them. */
   private val words: (DaemonError) -> String,
+  /** The scope of the state: the lane every event, read and action of this model runs on. */
+  private val scope: CoroutineScope,
 ) {
 
   /** The main sessions, without their subagents, in the order of the daemon. */
@@ -82,11 +84,11 @@ class SessionsModel(
 
   /**
    * The reads the events ask for on their own (a turn that ends reads its transcript again,
-   * a tool result too): one at a time, off the caller of [apply], like the reads of the
-   * transport itself. Each one is quiet: it says nothing in [error], which the user may be
-   * reading while it runs.
+   * a tool result too) run on [scope], the lane of the state: one at a time, off the caller
+   * of [apply], like the reads of the transport itself, and cancelled when the state dies.
+   * Each one is quiet: it says nothing in [error], which the user may be reading while it
+   * runs.
    */
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
@@ -206,23 +208,31 @@ class SessionsModel(
     }
   }
 
-  /** Closes a session. */
-  suspend fun archive(id: String) {
+  /**
+   * Closes a session. True when the daemon took the call: the page of the session comes
+   * back to the list only then, and a failure leaves the page on its words of error.
+   */
+  suspend fun archive(id: String): Boolean {
     val stamp = generation.get()
-    acted(stamp, id) { reader -> reader.archive(id) }?.let { session ->
-      if (current(stamp)) {
-        upsert(session)
-      }
+    val session = acted(stamp, id) { reader -> reader.archive(id) }
+    if (session != null && current(stamp)) {
+      upsert(session)
     }
+    return session != null
   }
 
-  /** Deletes a session: its row and its detail go. */
-  suspend fun delete(id: String) {
+  /**
+   * Deletes a session: its row and its detail go. True when the daemon took the call: the
+   * page of the session comes back to the list only then, and a failure leaves the page on
+   * its words of error.
+   */
+  suspend fun delete(id: String): Boolean {
     val stamp = generation.get()
-    acted(stamp, id) { reader -> reader.deleteSession(id) }
-    if (current(stamp)) {
+    val taken = acted(stamp, id) { reader -> reader.deleteSession(id) } != null
+    if (taken && current(stamp)) {
       leave(id)
     }
+    return taken
   }
 
   /** Answers an approval, then reads the transcript of its session again. */

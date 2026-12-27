@@ -41,7 +41,7 @@ import com.thinnytt.pocket.core.SessionDetail
 @Composable
 fun Transcript(detail: SessionDetail?, live: LiveText?, modifier: Modifier = Modifier) {
   val messages = detail?.messages ?: emptyList()
-  val list = androidx.compose.foundation.lazy.rememberLazyListState()
+  val list = rememberLazyListState()
   // The end of the content: one row per message, plus the block of the stream when it lives.
   val streams = live != null && (live.text.isNotEmpty() || live.thinking.isNotEmpty())
   val last = messages.size + if (streams) 1 else 0
