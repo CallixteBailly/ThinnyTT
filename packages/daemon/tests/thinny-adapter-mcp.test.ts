@@ -101,7 +101,7 @@ function runTurn(
     mcpServers?: McpServerSpec[];
     deniedTools?: string[];
     callbacks?: TurnCallbacks;
-    settings?: { computerUseRequireApproval?: boolean; thinnyApprovals?: "ask" | "never" };
+    settings?: { computerUseRequireApproval?: boolean; agentApprovals?: "ask" | "full" };
   } = {},
 ): { started: ReturnType<ThinnyAdapter["startOrContinueTurn"]>; hooks: TurnCallbacks & Recorded } {
   const events: TurnMessageEvent[] = [];
@@ -122,7 +122,7 @@ function runTurn(
   const adapter = new ThinnyAdapter({
     resolveRoute: async () => ROUTE,
     getSettings: () => ({
-      thinnyApprovals: options.settings?.thinnyApprovals ?? ("ask" as const),
+      agentApprovals: options.settings?.agentApprovals ?? ("ask" as const),
       thinnyModel: "",
       ...(options.settings ?? {}),
     }),
@@ -347,7 +347,7 @@ describe("the server of Computer Use and the approval of the owner", () => {
   });
 
   test("the setting turned on between two turns of the same adapter is read", async () => {
-    const settings = { thinnyApprovals: "ask" as const, thinnyModel: "", computerUseRequireApproval: false };
+    const settings = { agentApprovals: "ask" as const, thinnyModel: "", computerUseRequireApproval: false };
     const sessions = mkdtempSync(join(tmpdir(), "thinny-adapter-mcp-toggle-"));
     tempParents.push(sessions);
     // The client of the turn: each turn of this test gives the adapter its own.
@@ -476,7 +476,7 @@ describe("the server of Computer Use and the approval of the owner", () => {
     const approvals: TurnApprovalRequest[] = [];
     const { started } = runTurn(client, {
       mcpServers: [computerUseSpec(marker, [`record:${recordingPath}`])],
-      settings: { computerUseRequireApproval: true, thinnyApprovals: "never" },
+      settings: { computerUseRequireApproval: true, agentApprovals: "full" },
       callbacks: {
         onApprovalRequest: (request) => {
           approvals.push(request);
@@ -511,7 +511,7 @@ describe("the server of Computer Use and the approval of the owner", () => {
     ]);
     const { started } = runTurn(client, {
       mcpServers: [computerUseSpec(marker, [`record:${recordingPath}`])],
-      settings: { computerUseRequireApproval: true, thinnyApprovals: "never" },
+      settings: { computerUseRequireApproval: true, agentApprovals: "full" },
       callbacks: {
         onApprovalRequest: async () => "deny",
       },
@@ -536,7 +536,7 @@ describe("the server of Computer Use and the approval of the owner", () => {
     const approvals: TurnApprovalRequest[] = [];
     const { started } = runTurn(client, {
       mcpServers: [computerUseSpec(marker, [`record:${recordingPath}`])],
-      settings: { computerUseRequireApproval: false, thinnyApprovals: "never" },
+      settings: { computerUseRequireApproval: false, agentApprovals: "full" },
       callbacks: {
         onApprovalRequest: async (request) => {
           approvals.push(request);

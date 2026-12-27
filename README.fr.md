@@ -66,7 +66,7 @@ La voix d'Apple est utilisée par défaut. Un moteur local Qwen3-TTS ou un fourn
 
 - **La vue Tâches** liste les sessions au travail, les récentes et les routines planifiées, avec une action par ligne.
 - **La page d'une session** montre l'ordre, le raisonnement de l'agent, et chaque appel d'outil avec son entrée, sa sortie et sa durée, plus les onglets Tâches, Diff et Contexte. Un ordre de suivi peut s'envoyer avec des compétences épinglées.
-- **Les accords.** Quand un agent demande avant une action sensible, une carte nomme l'outil et la commande. Autoriser, refuser ou ouvrir la session.
+- **Les accords.** Un seul mode d'autorisation pour tous les agents, choisi dans Réglages > Agents ou sous le compositeur. « Tout autoriser », par défaut, ne demande rien. Sous « Me demander », une carte nomme l'outil et la commande avant une action sensible. Autoriser, refuser ou ouvrir la session.
 - **Les sous-agents.** Les sous-agents d'une session sont listés sous elle, avec leur type et leur état.
 - **La reprise.** Un tour n'est annulé que lorsque son agent n'écrit rien pendant un silence que vous réglez (15 minutes par défaut). Un ordre coupé par la mise en veille, un réseau tombé ou la limite de l'offre repart une fois quand la cause est passée. Une session en échec dit sa cause en mots simples, et Réessayer rejoue son dernier ordre.
 - **Les sessions ouvertes ailleurs.** Une session que vous ouvrez dans ZCode ou Codex apparaît dans la console. Une session ZCode au travail montre son relevé, relu toutes les quatre secondes.

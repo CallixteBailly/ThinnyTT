@@ -67,7 +67,7 @@ const ROUTE: AgentModelRoute = {
 };
 
 interface SettingsStub {
-  thinnyApprovals: "ask" | "never";
+  agentApprovals: "ask" | "full";
   thinnyModel: string;
 }
 
@@ -127,14 +127,14 @@ const NINE_TOOLS = ["read_file", "write_file", "edit_file", "list_files", "grep"
 
 describe("ThinnyAdapter", () => {
   test("detect answers not installed when no route exists", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { route: null });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { route: null });
     const found = await adapter.detect();
     expect(found.installed).toBe(false);
     expect(found.agentType).toBe("thinny");
   });
 
   test("detect answers installed with the version when a route exists", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" });
     const found = await adapter.detect();
     expect(found.installed).toBe(true);
     expect(found.version).toBe("1.0.0");
@@ -143,14 +143,14 @@ describe("ThinnyAdapter", () => {
   });
 
   test("unavailableReason says no-model without a route and null with one", async () => {
-    const without = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { route: null });
-    const withRoute = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" });
+    const without = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { route: null });
+    const withRoute = makeAdapter({ agentApprovals: "ask", thinnyModel: "" });
     expect(await without.unavailableReason()).toBe("no-model");
     expect(await withRoute.unavailableReason()).toBeNull();
   });
 
   test("capabilities carry the flags of the built-in agent", () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" });
     expect(adapter.capabilities).toEqual({
       ...DEFAULT_CAPABILITIES,
       resume: true,
@@ -166,12 +166,12 @@ describe("ThinnyAdapter", () => {
   });
 
   test("discoverSessions answers nothing: the agent keeps no session outside the daemon", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" });
     expect(await adapter.discoverSessions()).toEqual([]);
   });
 
   test("a turn runs on the scripted model, names a fresh session and continues it", async () => {
-    const settings: SettingsStub = { thinnyApprovals: "ask", thinnyModel: "" };
+    const settings: SettingsStub = { agentApprovals: "ask", thinnyModel: "" };
     const adapter = makeAdapter(settings, { client: new ScriptedModel([{ content: "Done." }, { content: "More." }]) });
     const hooks = callbacks();
     const dir = adapter.sessionsDir;
@@ -205,7 +205,7 @@ describe("ThinnyAdapter", () => {
   });
 
   test("a turn with no route answers ok false and says no model is configured", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { route: null });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { route: null });
     const started = adapter.startOrContinueTurn({
       sessionId: "row-session",
       nativeSessionId: null,
@@ -221,7 +221,7 @@ describe("ThinnyAdapter", () => {
   });
 
   test("handle.cancel ends the turn as cancelled, and resolves after the result", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client: new HangingModel() });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client: new HangingModel() });
     const hooks = callbacks();
     const started = adapter.startOrContinueTurn({
       sessionId: "row-session",
@@ -243,7 +243,7 @@ describe("ThinnyAdapter", () => {
   });
 
   test("readSessionOpening reads the first order, and answers null for an unknown id", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client: new ScriptedModel([{ content: "Done." }]) });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client: new ScriptedModel([{ content: "Done." }]) });
     const started = adapter.startOrContinueTurn({
       sessionId: "row-session",
       nativeSessionId: null,
@@ -266,7 +266,7 @@ describe("ThinnyAdapter", () => {
     const sessions = join(parent, "sessions");
     const adapter = new ThinnyAdapter({
       resolveRoute: async () => ROUTE,
-      getSettings: () => ({ thinnyApprovals: "ask", thinnyModel: "" }),
+      getSettings: () => ({ agentApprovals: "ask", thinnyModel: "" }),
       sessionsDir: sessions,
     });
     writeFileSync(join(parent, "escape.jsonl"), "not a session of this folder");
@@ -278,7 +278,7 @@ describe("ThinnyAdapter", () => {
   });
 
   test("the parents of its sessions are none: the agent keeps no subagents", async () => {
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" });
     const parents = await adapter.readSessionParents!(["a", "b"]);
     expect(parents.get("a")).toBeNull();
     expect(parents.get("b")).toBeNull();
@@ -291,19 +291,19 @@ describe("ThinnyAdapter", () => {
     const neither = new ScriptedModel([{ content: "Done." }]);
 
     // The session asks for "b": the setting "a" gives way.
-    const withSetting = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "a" }, { client: asksB });
+    const withSetting = makeAdapter({ agentApprovals: "ask", thinnyModel: "a" }, { client: asksB });
     await (
       await withSetting.startOrContinueTurn({ sessionId: "s", nativeSessionId: null, cwd, prompt: "p", model: "b", callbacks: {} })
     ).resultPromise;
 
     // The session asks for nothing: the setting "a" holds.
-    const onlySetting = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "a" }, { client: asksNothing });
+    const onlySetting = makeAdapter({ agentApprovals: "ask", thinnyModel: "a" }, { client: asksNothing });
     await (
       await onlySetting.startOrContinueTurn({ sessionId: "s", nativeSessionId: null, cwd, prompt: "p", model: "", callbacks: {} })
     ).resultPromise;
 
     // Neither asks: the strong model of the provider of the route.
-    const noSetting = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client: neither });
+    const noSetting = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client: neither });
     await (
       await noSetting.startOrContinueTurn({ sessionId: "s", nativeSessionId: null, cwd, prompt: "p", model: "", callbacks: {} })
     ).resultPromise;
@@ -315,14 +315,14 @@ describe("ThinnyAdapter", () => {
 
   test("the tools of a turn are the nine of the agent, less the denied ones", async () => {
     const client = new ScriptedModel([{ content: "Done." }]);
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client });
     await (
       await adapter.startOrContinueTurn({ sessionId: "s", nativeSessionId: null, cwd: tempDir("thinny-adapter-cwd-"), prompt: "p", callbacks: {} })
     ).resultPromise;
     expect(client.requests[0]!.tools?.map((tool) => tool.name)).toEqual(NINE_TOOLS);
 
     const denied = new ScriptedModel([{ content: "Done." }]);
-    const deniedAdapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client: denied });
+    const deniedAdapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client: denied });
     await (
       await deniedAdapter.startOrContinueTurn({
         sessionId: "s",
@@ -345,7 +345,7 @@ describe("ThinnyAdapter", () => {
     writeFileSync(blocker, "not a folder");
     const adapter = new ThinnyAdapter({
       resolveRoute: async () => ROUTE,
-      getSettings: () => ({ thinnyApprovals: "ask", thinnyModel: "" }),
+      getSettings: () => ({ agentApprovals: "ask", thinnyModel: "" }),
       createClient: () => new ScriptedModel([{ content: "Done." }]),
       sessionsDir: blocker,
     });
@@ -368,7 +368,7 @@ describe("ThinnyAdapter", () => {
       { toolCalls: [toolCall("read_file", { path: "a.txt" })] },
       { error: new Error("Request failed (401) the provider refused") },
     ]);
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client });
     const hooks = callbacks();
     const dir = adapter.sessionsDir;
     const started = adapter.startOrContinueTurn({
@@ -390,7 +390,7 @@ describe("ThinnyAdapter", () => {
 
   test("a running command dies when the turn is cancelled", async () => {
     const client = new ScriptedModel([{ toolCalls: [toolCall("bash", { command: "sleep 30" })] }]);
-    const adapter = makeAdapter({ thinnyApprovals: "ask", thinnyModel: "" }, { client });
+    const adapter = makeAdapter({ agentApprovals: "ask", thinnyModel: "" }, { client });
     const hooks = callbacks();
     const startedAt = Date.now();
     const started = adapter.startOrContinueTurn({

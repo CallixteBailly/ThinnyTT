@@ -66,7 +66,7 @@ Apple Speech is used by default. A local Qwen3-TTS engine or a cloud provider (G
 
 - **The Tasks view** lists the sessions at work, the recent ones and the scheduled routines, with one action per line.
 - **The page of a session** shows the order, the reasoning of the agent, and each tool call with its input, its output and its duration, plus Tasks, Diff and Context tabs. A follow-up order can be sent with pinned skills.
-- **Approvals.** When an agent asks before a sensitive action, a card names the tool and the command. Allow, deny or open the session.
+- **Approvals.** One mode of authorization for every agent, chosen in Settings > Agents or under the composer. "Allow everything", the default, asks nothing. Under "Ask me", a card names the tool and the command before a sensitive action. Allow, deny or open the session.
 - **Subagents.** The subagents of a session are listed under it, with their type and their state.
 - **Recovery.** A turn is cancelled only when its agent writes nothing for a silence you set (15 minutes by default). An order cut by sleep, a network failure or the limit of the plan is run again once when the cause is gone. A failed session says its cause in plain words, and Retry runs its last order.
 - **Sessions started elsewhere.** A session you open in ZCode or Codex appears in the console. A ZCode session at work shows its transcript, read again every four seconds.

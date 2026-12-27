@@ -725,6 +725,8 @@ export class ThinnyOrchestrator {
         resolveRoute: async () => (this.assistantRoute ? await this.assistantRoute() : null),
         getSettings: () => this.db.getSettings(),
         credentialFiles: () => this.credentialFilesOfAgents(),
+        // The base of skills ThinnyTT briefs the orders from is the agent's to read without asking.
+        readRoots: () => (this.skillBase.dir ? [this.skillBase.dir] : []),
         ...(options.thinnySessionsDir ? { sessionsDir: options.thinnySessionsDir } : {}),
       }),
     };
@@ -3136,6 +3138,9 @@ export class ThinnyOrchestrator {
         pluginDirs: adapter.acceptsPluginDirs?.() ? this.marketplace.pluginDirs() : undefined,
         // The agents that take it compact the context of the session at this share of its window.
         autoCompactPercent: settings.autoCompactPercent,
+        // The mode of authorization of the settings rides the turn: an adapter with modes of its
+        // own tells its agent, and every request of an agent comes back to the callback below.
+        approvals: settings.agentApprovals,
         callbacks: withTurnActivity({
           onNativeSessionId: (nativeSessionId) => {
             // The CLI repeats its session id on every output line (including hundreds of
@@ -3258,6 +3263,10 @@ export class ThinnyOrchestrator {
             this.addSessionNote(sessionId, compactionNote(report));
           },
           onApprovalRequest: async (req) => {
+            // The mode "full" asks nothing: the request of the agent is allowed at once, no card
+            // is made and the session never waits. What the agent then does stays in its
+            // transcript, as every tool call of the turn.
+            if (settings.agentApprovals === "full") return "allow";
             // An agent that waits for its owner is not silent: the clock of the silence starts
             // again once the owner answered.
             approvalsWaiting += 1;

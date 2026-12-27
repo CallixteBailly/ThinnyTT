@@ -8,6 +8,7 @@ import {
   consoleThemeMode,
   normalizeAssistantName,
   normalizeAutoCompactPercent,
+  normalizeAgentApprovals,
   normalizeAvatarId,
   normalizeByokCustomProviders,
   normalizeClockTime,
@@ -24,7 +25,6 @@ import {
   normalizeOpenConnectorOriginSetting,
   normalizePortSetting,
   normalizeRouteSlotBinding,
-  normalizeThinnyApprovals,
   normalizeThinnyMcpServers,
   normalizeTurnIdleTimeoutMinutes,
   sanitizeWritingStyle,
@@ -111,7 +111,8 @@ export function normalizeSettings(raw: unknown): ThinnySettings {
     // On unless the owner switched it off.
     projectMemory: input.projectMemory !== false,
     autoCompactPercent: normalizeAutoCompactPercent(input.autoCompactPercent),
-    thinnyApprovals: normalizeThinnyApprovals(input.thinnyApprovals),
+    // A row written before the mode covered every agent keeps its word under its old name.
+    agentApprovals: normalizeAgentApprovals(input.agentApprovals ?? input.thinnyApprovals),
     thinnyModel: typeof input.thinnyModel === "string" ? input.thinnyModel : "",
     thinnyMcpServers: normalizeThinnyMcpServers(input.thinnyMcpServers),
     turnIdleTimeoutMinutes: normalizeTurnIdleTimeoutMinutes(input.turnIdleTimeoutMinutes),
@@ -269,7 +270,7 @@ const SETTING_KINDS: Readonly<Record<string, "boolean" | "number" | "string" | "
   assistantMemory: "boolean",
   projectMemory: "boolean",
   autoCompactPercent: "number",
-  thinnyApprovals: "string",
+  agentApprovals: "string",
   thinnyModel: "string",
   thinnyMcpServers: "list",
   turnIdleTimeoutMinutes: "number",
@@ -319,6 +320,7 @@ const NULLABLE_SETTINGS = new Set(["monthlyBudgetUsd", "taskCheckInUsd"]);
 const ENUM_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   voiceMode: ["local", "qwen", "cloud"],
   subagentContextMode: ["all", "delegated"],
+  agentApprovals: ["full", "ask"],
 };
 
 function kindAllows(key: string, value: unknown): boolean {

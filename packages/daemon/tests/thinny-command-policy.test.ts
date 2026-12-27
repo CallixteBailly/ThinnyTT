@@ -1295,6 +1295,93 @@ describe("the minor of the reviewer of plan 4: the classifier names a file of th
   });
 });
 
+describe("the mark agentKey: the question a file of credentials of another tool raises", () => {
+  // The mode `agentApprovals: "full"` turns away every question but this one. The mark is
+  // what the loop reads: it refuses the command instead of approving it.
+  const list = [
+    ...new ClaudeAdapter({ home }).credentialFiles!(home),
+    ...new ZCodeAdapter({ home }).credentialFiles!(home),
+  ];
+  const key = join(home, ".zcode", "v2", "config.json");
+  const settings = join(home, ".claude", "settings.json");
+
+  test("a word that names the file marks the ask, in the everyday shapes", () => {
+    for (const command of [
+      `cat ${key}`,
+      "cat ~/.zcode/v2/config.json",
+      "cd ~/.zcode/v2 && cat config.json",
+      `cd ${home} ; cat .zcode/v2/config.json`,
+      `echo "$(cat ${key})"`,
+      `cat ${key} | grep apiKey`,
+      `cat ${settings}`,
+    ]) {
+      const verdict = classifyCommand(command, project, home, list);
+      expect([command, verdict.decision]).toEqual([command, "ask"]);
+      expect([command, verdict.agentKey]).toEqual([command, true]);
+    }
+  });
+
+  test("a file of secrets of the project asks without the mark", () => {
+    for (const command of ["cat .env", "cat ~/.ssh/id_rsa", `cat ${join(project, "credentials.json")}`]) {
+      const verdict = classifyCommand(command, project, home, list);
+      expect([command, verdict.decision]).toEqual([command, "ask"]);
+      expect([command, verdict.agentKey]).toEqual([command, undefined]);
+    }
+  });
+
+  test("the mark survives the merge with another question of the same class, in both orders", () => {
+    // Same class: the later piece gives the reason, the earlier keeps its mark.
+    const keyFirst = classifyCommand(`cat ${key} && bun install left-pad`, project, home, list);
+    expect(keyFirst.decision).toBe("ask");
+    expect(keyFirst.reason).toContain("bun install");
+    expect(keyFirst.agentKey).toBe(true);
+    const keyLast = classifyCommand(`bun install left-pad && cat ${key}`, project, home, list);
+    expect(keyLast.agentKey).toBe(true);
+  });
+
+  test("the target of a redirect onto the file is marked, after a change of directory too", () => {
+    // After a "cd" that left the project the write asks for the place: the file is judged
+    // first, so the question names the file. A redirect says "a file of secrets" whatever
+    // the kind: the hit itself carries the mark.
+    const outside = classifyCommand(`cd ${home} && echo x > .zcode/v2/config.json`, project, home, list);
+    expect(outside.decision).toBe("ask");
+    expect(outside.reason).toBe("Asks: the command touches a file of secrets: config.json.");
+    expect(outside.agentKey).toBe(true);
+    // A write onto a file of the home that is not on the list asks for the place as
+    // before, without the mark.
+    const generic = classifyCommand(`cd ${home} && echo x > notes.txt`, project, home, list);
+    expect(generic.decision).toBe("ask");
+    expect(generic.reason).toBe("Asks: the command writes outside the project.");
+    expect(generic.agentKey).toBeUndefined();
+  });
+
+  test("a redirect that reads the file is marked", () => {
+    const verdict = classifyCommand(`wc -c < ${key}`, project, home, list);
+    expect(verdict.decision).toBe("ask");
+    expect(verdict.agentKey).toBe(true);
+  });
+
+  test("the value of an assignment that names the file is marked", () => {
+    for (const command of [`CFG=${key}`, `CFG=${settings}`]) {
+      const verdict = classifyCommand(command, project, home, list);
+      expect([command, verdict.decision]).toEqual([command, "ask"]);
+      expect([command, verdict.agentKey]).toEqual([command, true]);
+    }
+  });
+
+  test("a refusal stays a refusal, without the mark", () => {
+    const verdict = classifyCommand(`cat ${key} && sudo ls`, project, home, list);
+    expect(verdict.decision).toBe("deny");
+    expect(verdict.agentKey).toBeUndefined();
+  });
+
+  test("isSecretPath says which kind of file it met", () => {
+    expect(isSecretPath(key, home, list)).toEqual({ secret: true, reason: "A file of agent credentials: config.json.", agent: true });
+    expect(isSecretPath(join(project, ".env"), home, list)).toEqual({ secret: true, reason: "A file of secrets: .env." });
+    expect(isSecretPath(key, home, [])).toEqual({ secret: false, reason: "" });
+  });
+});
+
 // -------------------------------------------------------------------------
 // Fix round 5, part B.
 // -------------------------------------------------------------------------

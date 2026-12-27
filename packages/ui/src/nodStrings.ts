@@ -404,6 +404,13 @@ const NOD_DICT = {
     composerCommands: "Commandes",
     msgReplay: "Réécouter",
     langSwitchLabel: "Langue de l'interface",
+    // Le mode d'autorisation des agents, sous le compositeur
+    approvalsGroup: "Mode d'autorisation",
+    approvalsLabel: "Autorisations",
+    approvalsFull: "Tout autoriser",
+    approvalsAsk: "Me demander",
+    approvalsFullHint: "Les agents agissent sans demander ton accord.",
+    approvalsAskHint: "Une carte attend ton accord avant chaque action sensible.",
   },
   en: {
     modeSimple: "Simple",
@@ -670,6 +677,13 @@ const NOD_DICT = {
     composerCommands: "Commands",
     msgReplay: "Replay",
     langSwitchLabel: "Interface language",
+    // The mode of authorization of the agents, under the composer
+    approvalsGroup: "Authorization mode",
+    approvalsLabel: "Permissions",
+    approvalsFull: "Allow everything",
+    approvalsAsk: "Ask me",
+    approvalsFullHint: "The agents act without asking for your agreement.",
+    approvalsAskHint: "A card waits for your agreement before each sensitive action.",
   },
 } as const;
 
