@@ -57,7 +57,10 @@ class AssistantModel(
    */
   private val generation = AtomicLong(0L)
 
-  /** Whether the last order was spoken: the replies that follow may then be read aloud. */
+  /** Whether the last order was spoken: the replies that follow may then be read aloud.
+   * [send] writes it on the scope of the state and [apply] reads it on the thread of the
+   * events, so the flag is volatile. */
+  @Volatile
   private var lastSpoken = false
 
   /** The speak identifiers already read, in the order they were read (see [SPOKEN_MAX]). */
@@ -170,7 +173,9 @@ class AssistantModel(
 
   /**
    * Reads the text aloud, once per speak identifier: the ones read are kept, bounded. A
-   * device without a voice says so in [error] instead, and never crashes.
+   * device without a voice says so in [error] instead, and never crashes. An engine that
+   * throws while reading is caught there too, said the same way: the identifier is marked
+   * as read only once the text went through, so a broken engine never burns its slot.
    */
   private fun speak(speakId: String, speechText: String) {
     if (speechText.isEmpty()) {
@@ -180,18 +185,22 @@ class AssistantModel(
       error = noVoice()
       return
     }
-    val notReadYet = synchronized(spoken) {
-      val notRead = speakId !in spoken
-      if (notRead) {
-        spoken.add(speakId)
-        while (spoken.size > SPOKEN_MAX) {
-          spoken.remove(spoken.first())
-        }
-      }
-      notRead
+    if (synchronized(spoken) { speakId in spoken }) {
+      return
     }
-    if (notReadYet) {
+    try {
       speaker.speak(speechText)
+    } catch (failure: Exception) {
+      // A voice that breaks is said like a voice that is missing, and the identifier stays
+      // unread: the next event that carries it reads again.
+      error = noVoice()
+      return
+    }
+    synchronized(spoken) {
+      spoken.add(speakId)
+      while (spoken.size > SPOKEN_MAX) {
+        spoken.remove(spoken.first())
+      }
     }
   }
 }

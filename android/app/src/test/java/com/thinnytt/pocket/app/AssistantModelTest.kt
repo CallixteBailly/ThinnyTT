@@ -169,4 +169,63 @@ class AssistantModelTest : PhoneTest() {
     assertTrue(mute.said.isEmpty())
     assertNotNull(model.error)
   }
+
+  @Test
+  fun anEngineThatThrowsIsCaughtAndItsSlotIsNotBurned() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val breaking = BreakingOnceSpeaker()
+    val model = theModel(voice = breaking)
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    val (speakId, speech) = theSpeech()
+    // The engine threw while reading: the model catches it and says what it says to a
+    // device without a voice, and nothing escaped into the caller.
+    assertEquals("no voice on this device", model.error)
+    assertTrue(breaking.said.isEmpty())
+    // The identifier was not marked as read: the same speak event asked again once the
+    // engine is back reads the text.
+    model.apply(DaemonEvent.AssistantSpeak(speakId, speech))
+    assertEquals(listOf(speech), breaking.said)
+  }
+
+  @Test
+  fun theLastSpokenFlagIsReadOnAnotherThreadThanItsWrite() {
+    // `send` writes the flag on the scope of the state and `apply` reads it on the thread
+    // of the events: the field is volatile, or a reader may never see the write.
+    val field = AssistantModel::class.java.getDeclaredField("lastSpoken")
+    assertTrue(java.lang.reflect.Modifier.isVolatile(field.modifiers))
+  }
+
+  @Test
+  fun aRefusalOfTheAssistantIsHandedToTheApplication() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 401, "{\"error\":\"token revoked\"}")
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    // The token is gone: the model hands the device back to the pairing, no words of a
+    // failure stand in the line of the error, and the sender stands at rest again.
+    assertTrue(access.revoked)
+    assertNull(model.error)
+    assertFalse(model.sending)
+    assertTrue(model.messages.isEmpty())
+  }
+}
+
+/** A voice whose engine fails on its first read and works after. */
+private class BreakingOnceSpeaker : Speaker {
+  override val available = true
+  val said = ArrayList<String>()
+  private var failed = false
+
+  override fun speak(text: String) {
+    if (!failed) {
+      failed = true
+      throw IllegalStateException("the engine of the voice is down")
+    }
+    said.add(text)
+  }
+
+  override fun stop() {}
 }
