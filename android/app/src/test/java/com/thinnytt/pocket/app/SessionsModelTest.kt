@@ -479,6 +479,52 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    // The archive holds behind the gate: its answer comes back late, after the model was
+    // cleared, and must not write a row back into the emptied list.
+    val byCall = ByCallTransport(
+      transport,
+      listOf(
+        ByCallTransport.Answer(200, Specimens.sessionDetail()),
+        ByCallTransport.Answer(
+          200,
+          """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""",
+          held = true,
+        ),
+      ),
+    )
+    val model = theModelOver(
+      object : DaemonAccess {
+        override fun client(): DaemonClient = DaemonClient(BASE, store, byCall)
+        override suspend fun revoked() {}
+      },
+    )
+    // The list holds one row and its transcript was read: an archive that lands late
+    // would write over both.
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    model.open("s-1")
+    awaitCalls("GET", "/api/sessions/s-1", 1)
+    runCurrent()
+    val action = launch { model.archive("s-1") }
+    awaitCalls("POST", "/api/sessions/s-1/archive", 1)
+    runCurrent()
+    // Everything is forgotten while the archive is still held behind the gate.
+    model.clear()
+    byCall.release()
+    assertTrue(byCall.awaitAll())
+    // One breath for the late answer to land where it may.
+    Thread.sleep(200)
+    runCurrent()
+    action.join()
+    // Nothing of the action that answered after the clear was written back.
+    assertTrue(model.sessions.isEmpty())
+    assertTrue(model.details.isEmpty())
+    assertTrue(model.busy.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
   fun aBackgroundReadThatFailsSaysNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
     val byCall = ByCallTransport(
