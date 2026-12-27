@@ -1,0 +1,276 @@
+package com.thinnytt.pocket.app
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import com.thinnytt.pocket.core.Approval
+import com.thinnytt.pocket.core.DaemonEvent
+import com.thinnytt.pocket.core.Json
+import com.thinnytt.pocket.core.SessionSummary
+import java.time.Instant
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The sessions on screen: the list of the tab with its filters, the page of a session with
+ * its transcript, its composer and its actions, the approval answered from the page, the
+ * new order that starts a session, the deletion that asks first, and the stream that draws
+ * as it comes. The activity is launched in [openSessionsApp], on the fakes of [PhoneTest],
+ * with the routes of the specimens planned before the reads of the activity.
+ */
+class SessionsFlowTest : PhoneTest() {
+
+  companion object {
+
+    /** The identifier the specimens of the daemon carry, as the URL percent-encodes it. */
+    private const val ID = "<id>"
+
+    /**
+     * The route of the detail of the session of the specimens, as the transport plans it:
+     * the match of a planned reply runs on the raw path of the URL, still encoded.
+     */
+    private const val DETAIL_ROUTE = "/api/sessions/%3Cid%3E"
+
+    /**
+     * The same route as the tests count it: the path the transport keeps for a call is the
+     * one `URI` returns, and `URI` reads it decoded.
+     */
+    private val DETAIL_PATH = "/api/sessions/" + ID
+  }
+
+  @get:Rule
+  val compose: ComposeTestRule = createEmptyComposeRule()
+
+  /** The application this test opened, closed when the test ends. */
+  private var scenario: ActivityScenario<MainActivity>? = null
+
+  /** The state of the application under test, built in [openSessionsApp]. */
+  private lateinit var state: PocketState
+
+  @Before
+  fun openSessionsApp() {
+    // The order matters: the transport takes the first planned prefix that matches, and the
+    // route of the detail carries the same prefix as the route of the list.
+    transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    transport.reply("GET", DETAIL_ROUTE, 200, Specimens.sessionDetail())
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
+    state = pairedState()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    awaitCalls("GET", "/api/glance", 1)
+    compose.settle()
+  }
+
+  @After
+  fun closeScenario() {
+    scenario?.close()
+    scenario = null
+  }
+
+  @Test
+  fun theSessionsTabListsTheSessions() {
+    openList()
+    compose.onNodeWithText("Veille du matin").assertIsDisplayed()
+    compose.onNodeWithText("Veille du jardin").assertIsDisplayed()
+    // A session at work arrives by the link; the chip of the running ones keeps it alone.
+    link.push(DaemonEvent.SessionUpdated(aSession("s-3", "Nouveautes du projet", "running", "Atelier")))
+    compose.settle()
+    val running = context.getString(R.string.sessions_filter_running)
+    // The chip and the state word of the row carry the same words: the chip is composed first.
+    compose.onAllNodesWithText(running)[0].performClick()
+    compose.settle()
+    compose.onNodeWithText("Nouveautes du projet").assertIsDisplayed()
+    compose.onAllNodesWithText("Veille du matin").assertCountEquals(0)
+  }
+
+  @Test
+  fun aSessionOpensWholeWithItsTranscript() {
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    // The page of the session is composed before anything else is said about it.
+    compose.onNodeWithContentDescription(context.getString(R.string.page_back)).assertIsDisplayed()
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.settle()
+    compose.onNodeWithText("Veille du jardin").assertIsDisplayed()
+    compose.onNodeWithText("Releve les niveaux du jardin").assertIsDisplayed()
+    compose.onNodeWithText("Je releve les niveaux du jardin.").assertIsDisplayed()
+    // The line of the tool call names the tool beside its input.
+    compose.onNodeWithText("search", substring = true).assertIsDisplayed()
+    scenario!!.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+    compose.settle()
+    compose.onNodeWithText("Veille du matin").assertIsDisplayed()
+  }
+
+  @Test
+  fun anApprovalIsAllowedFromThePage() {
+    transport.reply(
+      "POST",
+      "/api/approvals/a-1/resolve",
+      200,
+      """{"approval":{"id":"a-1","sessionId":"<id>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"allowed"}}""",
+    )
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-1", "edit")))
+    compose.settle()
+    compose.onNodeWithText("edit").assertIsDisplayed()
+    compose.onNodeWithText(context.getString(R.string.approval_allow)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/approvals/a-1/resolve", 1)
+    compose.waitUntil(5_000) { state.sessions.approvals.isEmpty() }
+    compose.settle()
+    val body = Json.parse(transport.callsTo("POST", "/api/approvals/a-1/resolve").single().body)
+    assertEquals("allow", (body as Map<*, *>)["decision"])
+    assertTrue(state.sessions.approvals.isEmpty())
+  }
+
+  @Test
+  fun anOrderTypedIsSent() {
+    transport.reply("POST", DETAIL_ROUTE + "/messages", 200, Specimens.sessionDetail())
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.session_order_hint)).performTextInput("Arrose le jardin")
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_send)).performClick()
+    compose.settle()
+    awaitCalls("POST", DETAIL_PATH + "/messages", 1)
+    compose.settle()
+    val body = Json.parse(transport.callsTo("POST", DETAIL_PATH + "/messages").single().body)
+    assertEquals("Arrose le jardin", (body as Map<*, *>)["prompt"])
+    // The composer is empty again once the order left.
+    compose.onAllNodesWithText("Arrose le jardin").assertCountEquals(0)
+  }
+
+  @Test
+  fun aNewOrderStartsASession() {
+    transport.reply("POST", "/api/sessions", 200, Specimens.sessionDetail())
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { compose.onAllNodesWithText("Jardin").fetchSemanticsNodes().isNotEmpty() }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.new_order_hint)).performTextInput("Plante des tomates")
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.new_order_start)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/sessions", 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    val body = Json.parse(transport.callsTo("POST", "/api/sessions").single().body)
+    assertEquals("<id>", (body as Map<*, *>)["projectId"])
+    assertEquals("Plante des tomates", (body as Map<*, *>)["prompt"])
+    // The page of the new session is open over the tab of the sessions.
+    compose.settle()
+    compose.onNodeWithText("Veille du jardin").assertIsDisplayed()
+  }
+
+  @Test
+  fun deleteAsksBeforeItActs() {
+    transport.reply("DELETE", DETAIL_ROUTE, 200, "{}")
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.session_delete_title)).assertIsDisplayed()
+    // Nothing left the daemon while the question stood.
+    settlePool()
+    compose.onAllNodesWithText(context.getString(R.string.action_delete)).assertCountEquals(2)
+    compose.onAllNodesWithText(context.getString(R.string.action_delete))[1].performClick()
+    compose.settle()
+    awaitCalls("DELETE", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.session(ID) == null }
+    compose.settle()
+    // The page of the session came back to the list. The identifier the specimens carry is
+    // the same on both of their sessions, so the deletion takes both rows out of the list.
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.sessions_empty)).assertIsDisplayed()
+    compose.onAllNodesWithText("Veille du jardin").assertCountEquals(0)
+  }
+
+  @Test
+  fun theStreamDrawsAsItComes() {
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    link.push(DaemonEvent.StreamDelta(sessionId = ID, delta = "Bon", done = false, thinking = false, reset = true))
+    compose.settle()
+    link.push(DaemonEvent.StreamDelta(sessionId = ID, delta = "jour", done = false, thinking = false, reset = false))
+    compose.waitUntil(5_000) { compose.onAllNodesWithText("Bonjour").fetchSemanticsNodes().isNotEmpty() }
+    compose.settle()
+    compose.onNodeWithText("Bonjour").assertIsDisplayed()
+  }
+
+  /** The sessions tab on screen, with the list of the daemon read. */
+  private fun openList() {
+    compose.onNodeWithText(context.getString(R.string.tab_sessions)).performClick()
+    awaitCalls("GET", "/api/sessions", 1)
+    compose.waitUntil(5_000) { state.sessions.sessions.isNotEmpty() }
+    compose.settle()
+  }
+
+  /** One session of the link, as the tests of the state build them. */
+  private fun aSession(id: String, title: String, status: String, project: String): SessionSummary {
+    return SessionSummary(
+      id = id,
+      title = title,
+      agent = "claude",
+      projectId = "p-" + project.lowercase(),
+      projectName = project,
+      status = status,
+      summary = "",
+      progress = "",
+      model = "",
+      origin = "managed",
+      parentSessionId = "",
+      closedAt = null,
+      lastActivityAt = Instant.parse("2026-01-01T00:00:00Z"),
+      statusSince = null,
+      createdAt = null,
+      costUsd = 0.0,
+      lastTurnMs = 0,
+    )
+  }
+
+  /** One approval that waits, for the session of the specimens. */
+  private fun anApproval(id: String, tool: String): Approval {
+    return Approval(
+      id = id,
+      sessionId = ID,
+      agent = "claude",
+      toolName = tool,
+      description = "Edit le fichier du niveau",
+      payloadJson = "{}",
+      status = "pending",
+      createdAt = null,
+    )
+  }
+}

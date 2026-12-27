@@ -495,6 +495,15 @@ class PocketState internal constructor(
     return true
   }
 
+  /**
+   * One action of the sessions, run on the scope of the state: the screens stay out of
+   * coroutines. A refusal or a failure of the daemon lands in the words of the model
+   * ([SessionsModel.error]), which the screens show where they stand.
+   */
+  fun onSessions(action: suspend SessionsModel.() -> Unit) {
+    scope.launch { sessions.action() }
+  }
+
   /** The words of an error of the daemon, through DaemonWords. */
   fun messageOf(error: DaemonError): String {
     return when (error) {
