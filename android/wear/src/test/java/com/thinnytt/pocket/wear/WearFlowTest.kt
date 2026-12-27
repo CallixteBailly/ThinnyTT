@@ -93,11 +93,11 @@ class WearFlowTest : WearTest() {
     )
   }
 
-  /** One approval that waits, for the session of the tests. */
-  private fun anApproval(): Approval {
+  /** One approval that waits, for the session of the tests by default. */
+  private fun anApproval(id: String = "watch-approval", sessionId: String = "watch-session"): Approval {
     return Approval(
-      id = "watch-approval",
-      sessionId = "watch-session",
+      id = id,
+      sessionId = sessionId,
       agent = "claude",
       toolName = "Bash",
       description = "Le portail demande un ordre",
@@ -108,17 +108,21 @@ class WearFlowTest : WearTest() {
   }
 
   /**
-   * One transcript of the tests: the order of the user, the reasoning of the assistant
-   * (never drawn on a watch), the answer of the assistant, and one tool call reduced to
-   * its line.
+   * The messages of the transcript of the tests: the order of the user, the reasoning of
+   * the assistant (never drawn on a watch), the answer of the assistant, and one tool
+   * call reduced to its line.
    */
-  private fun aDetailBody(): String {
-    return """{"session":{"id":"watch-session","title":"Arrosage du jardin",""" +
-      """"agentType":"claude","status":"running","origin":"managed"},"messages":[""" +
-      """{"id":"m-1","role":"user","content":"Ouvre le portail du jardin"},""" +
+  private val someMessages =
+    """{"id":"m-1","role":"user","content":"Ouvre le portail du jardin"},""" +
       """{"id":"m-2","role":"assistant","kind":"thinking","content":"Le capteur est pres du portail"},""" +
       """{"id":"m-3","role":"assistant","content":"Le portail est ouvert"},""" +
-      """{"id":"m-4","role":"assistant","kind":"tool_call","toolName":"Bash","toolStatus":"success"}]}"""
+      """{"id":"m-4","role":"assistant","kind":"tool_call","toolName":"Bash","toolStatus":"success"}"""
+
+  /** One transcript of the tests, with the messages of [someMessages] by default. */
+  private fun aDetailBody(messages: String = someMessages): String {
+    val head = """{"session":{"id":"watch-session","title":"Arrosage du jardin",""" +
+      """"agentType":"claude","status":"running","origin":"managed"},"messages":["""
+    return head + messages + "]}"
   }
 
   @Test
@@ -263,6 +267,47 @@ class WearFlowTest : WearTest() {
     compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertExists()
     // The session still runs: the stop stands, and the words are not a false success.
     compose.onNodeWithText(context.getString(R.string.wear_stop)).assertExists()
+  }
+
+  @Test
+  fun anApprovalWithoutItsSessionNamesTheSessionById() {
+    glanceReply()
+    sessionsReply()
+    openPairedApp()
+    // The session of the approval is no longer in the list: the row names the session by
+    // its identifier, never by nothing.
+    link.push(DaemonEvent.ApprovalCreated(anApproval(sessionId = "watch-gone")))
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.wear_approval_item, "Bash", "watch-gone")).assertExists()
+  }
+
+  @Test
+  fun aReadWithNoMessageSaysSoOnThePageOfTheSession() {
+    transport.reply("GET", "/api/sessions/watch-session", 200, aDetailBody(messages = "[]"))
+    glanceReply()
+    sessionsReply()
+    openPairedApp()
+    link.push(DaemonEvent.SessionUpdated(aRunningSession()))
+    compose.settle()
+    compose.onNodeWithText("Arrosage du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/sessions/watch-session", 1)
+    compose.settle()
+    // A transcript read and empty draws the same word as a transcript never read.
+    compose.onNodeWithText(context.getString(R.string.wear_messages_none)).assertExists()
+  }
+
+  @Test
+  fun aFailedReadOfTheGlanceSaysSoOnTheHome() {
+    // The read of the glance fails: the words of the failure stand on the home, beside
+    // the sessions the model holds.
+    transport.reply("GET", "/api/glance", 500, "{\"error\":\"boom\"}")
+    openPairedApp()
+    compose.waitUntil(5_000) { state?.glanceError != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertExists()
+    // Nothing was read: the home says it holds no session.
+    compose.onNodeWithText(context.getString(R.string.wear_no_sessions)).assertExists()
   }
 
   /** The height of the top edge of a drawn text in the window: the row drawn above another has the smaller one. */

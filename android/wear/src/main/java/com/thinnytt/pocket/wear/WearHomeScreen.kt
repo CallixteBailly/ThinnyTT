@@ -48,6 +48,19 @@ fun WearHomeScreen(state: WearState) {
         )
       }
     }
+    // The words of a failed read of the glance: said in a muted line, as the line of the
+    // link, so stale counts never stand without their reason.
+    state.glanceError?.let { message ->
+      item(key = "glance-error") {
+        Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
     state.sessions.approvals.forEach { approval ->
       item(key = approval.id) {
         ApprovalItem(state, approval)
@@ -98,7 +111,8 @@ private fun ApprovalItem(state: WearState, approval: Approval) {
       text = stringResource(
         R.string.wear_approval_item,
         approval.toolName,
-        state.sessions.session(approval.sessionId)?.title ?: "",
+        // The session left the list: the identifier names it, the row never trails empty.
+        state.sessions.session(approval.sessionId)?.title ?: approval.sessionId,
       ),
       style = MaterialTheme.typography.bodyLarge,
       maxLines = 1,

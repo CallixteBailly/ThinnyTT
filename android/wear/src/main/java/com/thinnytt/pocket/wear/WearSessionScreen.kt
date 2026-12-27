@@ -1,10 +1,8 @@
 package com.thinnytt.pocket.wear
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -14,6 +12,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.thinnytt.pocket.core.ChatMessage
 import kotlinx.coroutines.launch
@@ -33,8 +32,20 @@ fun WearSessionScreen(state: WearState, id: String) {
   val session = state.sessions.session(id)
   val detail = state.sessions.details[id]
   val live = state.sessions.live[id]
-  Box(modifier = Modifier.fillMaxSize()) {
-    val listState = rememberScalingLazyListState()
+  val listState = rememberScalingLazyListState()
+  // The scaffold places the stop at the foot of the screen and keeps the list clear of
+  // it: the last messages and the stream scroll above the button (its names scrollState
+  // and edgeButton were read from the artifact of material3 1.7.2).
+  ScreenScaffold(
+    scrollState = listState,
+    edgeButton = {
+      if (session != null && (session.isRunning || session.isWaiting)) {
+        EdgeButton(onClick = { state.scope.launch { state.sessions.cancel(id) } }) {
+          Text(text = stringResource(R.string.wear_stop))
+        }
+      }
+    },
+  ) {
     ScalingLazyColumn(modifier = Modifier.fillMaxSize(), state = listState) {
       session?.title?.let { title ->
         item { ListHeader { Text(text = title) } }
@@ -62,7 +73,7 @@ fun WearSessionScreen(state: WearState, id: String) {
         }
       }
       val messages = detail?.messages.orEmpty().takeLast(30)
-      if (detail == null) {
+      if (detail == null || messages.isEmpty()) {
         item {
           Text(
             text = stringResource(R.string.wear_messages_none),
@@ -74,19 +85,11 @@ fun WearSessionScreen(state: WearState, id: String) {
         items(messages, key = { message -> message.id }) { message ->
           MessageLine(message)
         }
-        if (live != null && live.text.isNotEmpty()) {
-          item(key = "live") {
-            Text(text = live.text, style = MaterialTheme.typography.bodyLarge)
-          }
-        }
       }
-    }
-    if (session != null && (session.isRunning || session.isWaiting)) {
-      EdgeButton(
-        onClick = { state.scope.launch { state.sessions.cancel(id) } },
-        modifier = Modifier.align(Alignment.BottomCenter),
-      ) {
-        Text(text = stringResource(R.string.wear_stop))
+      if (live != null && live.text.isNotEmpty()) {
+        item(key = "live") {
+          Text(text = live.text, style = MaterialTheme.typography.bodyLarge)
+        }
       }
     }
   }
