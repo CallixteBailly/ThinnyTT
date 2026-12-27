@@ -66,9 +66,15 @@ class GlanceTileService : Material3TileService() {
     }
   }
 
-  /** The line under the headline: the first session at work, or the last result. */
+  /**
+   * The line under the headline: the word of the approvals when one waits, else the first
+   * session at work, or the last result.
+   */
   private fun detailText(read: GlanceRead): String {
     val content = read as? GlanceRead.Content ?: return ""
+    if (content.glance.waiting > 0) {
+      return applicationContext.getString(R.string.tile_approvals, content.glance.waiting)
+    }
     val language = glanceLanguage()
     val running = content.glance.running.firstOrNull()?.line
     if (running != null) {

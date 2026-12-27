@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.wear
 
 import android.content.Context
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ApplicationProvider
 import com.thinnytt.pocket.core.HttpTransport
 import com.thinnytt.pocket.core.LinkFactory
@@ -53,8 +54,9 @@ abstract class WearTest {
 
   val context: Context = ApplicationProvider.getApplicationContext()
 
-  /** Cold: the coroutines of the state run when the test steps the clock. */
-  val dispatcher = StandardTestDispatcher()
+  /** Cold: the coroutines of the state run when the test steps the clock. A test of screens
+   * overrides it with the eager one, the way the base of the telephone does. */
+  open val dispatcher = StandardTestDispatcher()
 
   val store = MemoryPairedStore()
   val transport = ScriptedTransport()
@@ -153,6 +155,11 @@ abstract class WearTest {
    */
   fun settlePool() {
     Thread.sleep(POOL_WINDOW_MILLIS)
+  }
+
+  /** After an action of a Compose test: the state has run, then the composition is idle. */
+  fun ComposeTestRule.settle() {
+    waitForIdle()
   }
 
   /**

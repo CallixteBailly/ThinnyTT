@@ -2,7 +2,9 @@ package com.thinnytt.pocket.wear
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.wear.compose.material3.SwipeToDismissBox
 
 class MainActivity : ComponentActivity() {
 
@@ -12,16 +14,42 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // A start by the tile may ask for a page: the word of the approvals opens the first
-    // approval that waits, and anything else opens the home.
+    // approval that waits, once the state knows what waits (see WearState.openFromExtras).
     state.openFromExtras(intent?.getStringExtra(EXTRA_PAGE))
+    // The button of the system comes back one page over the home, and closes the
+    // application from the home.
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          if (!state.back()) {
+            finish()
+          }
+        }
+      },
+    )
     setContent {
       WearTheme {
-        // Reading state.screen inside the composition subscribes to it: the screens
-        // switch without any transition animation.
+        // Reading state.screen and the top of the stack inside the composition subscribes
+        // to them: the screens switch without any transition animation.
         when (state.screen) {
           Screen.Loading -> {}
           Screen.Pairing -> PairingScreen(state)
-          Screen.Main -> GlanceScreen(state)
+          Screen.Main -> {
+            val page = state.top
+            if (page == null) {
+              WearHomeScreen(state)
+            } else {
+              // A page opens whole over the home, and comes back by a swipe from the left
+              // edge, or by the button of the system.
+              SwipeToDismissBox(onDismissed = { state.back() }) { _ ->
+                when (page) {
+                  is WearPage.ApprovalPage -> WearApprovalScreen(state, page.approvalId)
+                  is WearPage.SessionPage -> WearSessionScreen(state, page.id)
+                }
+              }
+            }
+          }
         }
       }
     }
