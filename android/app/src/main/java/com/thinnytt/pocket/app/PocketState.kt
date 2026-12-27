@@ -1,6 +1,8 @@
 package com.thinnytt.pocket.app
 
+import android.content.ComponentName
 import android.content.Context
+import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -269,6 +271,11 @@ class PocketState internal constructor(
       // widget alone reads nothing: the widget reads by its own way, as before.
       if (resumed) {
         refresh()
+      }
+      // A process restarted for the service of the watch alone (resumed false, the watch
+      // on) opens its link again once the address and the token are back, with its loop of
+      // polling: the notification of the service watches a link that is really up.
+      if (resumed || prefs.keepLink) {
         startLink()
         startPolling()
       }
@@ -471,9 +478,11 @@ class PocketState internal constructor(
           busy = false
           // The read is over: an ask that comes while the widget is waited for below still reads.
           refreshJob = null
-          // The widget of the home screen draws what this read changed.
+          // The widget of the home screen and the tile of the quick settings draw what
+          // this read changed.
           if (changed) {
             requestWidgetUpdate()
+            requestTileUpdate()
           }
         }
       }
@@ -754,6 +763,21 @@ class PocketState internal constructor(
     runCatching { GlanceWidget.update(appContext) }.onFailure { error ->
       // Said in the log, never a crash: the widget is not why the application runs.
       Log.w("PocketState", "the widget could not be asked to update", error)
+      if (error is CancellationException) throw error
+    }
+  }
+
+  /**
+   * Asks the system to listen to the tile of the quick settings again, so it draws what
+   * this read brought. A request that cannot be asked is said in the log, never a crash:
+   * like the widget, the tile is not why the application runs.
+   */
+  private suspend fun requestTileUpdate() {
+    runCatching {
+      TileService.requestListeningState(appContext, ComponentName(appContext, PocketTileService::class.java))
+    }.onFailure { error ->
+      // Said in the log, never a crash: the tile is not why the application runs.
+      Log.w("PocketState", "the tile could not be asked to redraw", error)
       if (error is CancellationException) throw error
     }
   }

@@ -2,6 +2,7 @@ package com.thinnytt.pocket.app
 
 import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.DaemonEvent
+import com.thinnytt.pocket.core.LinkState
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
@@ -137,6 +138,22 @@ class PocketStateTest : PhoneTest() {
       assertEquals(Screen.Pairing, state.screen)
       assertNotNull(state.glanceError)
       assertTrue(link.sockets.all { socket -> socket.closed })
+    }
+  }
+
+  @Test
+  fun aProcessOfTheWatchAloneReopensItsLink() = runTest {
+    // The process of the service alone: the watch on, no activity resumed. The preference
+    // is set before the state is built, as the disk holds it.
+    AppPrefs.of(context).setKeepLink(true)
+    closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
+      runCurrent()
+      assertEquals(Screen.Main, state.screen)
+      // The address and the token are restored: the link opens on its own, with its loop
+      // of polling, and the notification of the service watches a link that is really up.
+      assertFalse(state.resumed)
+      link.openAll()
+      assertEquals(LinkState.CONNECTED, state.linkState)
     }
   }
 

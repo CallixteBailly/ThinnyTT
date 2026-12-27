@@ -444,6 +444,20 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun aStopThatFailsLeavesTheEndANews() = runTest(dispatcher) {
+    transport.reply("POST", "/api/sessions/s-1/cancel", 500, "{\"error\":\"boom\"}")
+    val model = theModel()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    model.cancel("s-1")
+    awaitCalls("POST", "/api/sessions/s-1/cancel", 1)
+    runCurrent()
+    // The stop did not go: the daemon did not stop the turn, and its end is a news as any
+    // other.
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "completed")))
+    assertEquals(listOf("turnEnded s-1"), notifier.told)
+  }
+
+  @Test
   fun createSendsWhatWasPicked() = runTest(dispatcher) {
     transport.reply(
       "POST",

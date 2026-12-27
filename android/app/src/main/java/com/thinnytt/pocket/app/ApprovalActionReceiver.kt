@@ -38,6 +38,9 @@ class ApprovalActionReceiver : BroadcastReceiver() {
 
   /** The decision itself: one call to the daemon, then the notification is cancelled or the failure is told in words. */
   private suspend fun decide(state: PocketState, context: Context, approvalId: String, decision: ApprovalDecision) {
+    // The receiver posts without the rules of the decisions: it retires its own notice and
+    // says one failure in its own words. A decision the owner just took is a news of its
+    // own, and the dedupe of the keys never applies to it.
     val notifier = AndroidNotifier(context, AppPrefs.of(context)) { state.resumed }
     val key = approvalKey(approvalId)
     val client = state.client()
