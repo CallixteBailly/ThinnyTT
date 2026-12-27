@@ -9,8 +9,11 @@ import com.thinnytt.pocket.core.script.ScriptedLink
 import com.thinnytt.pocket.core.script.ScriptedTransport
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
@@ -24,6 +27,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@OptIn(ExperimentalCoroutinesApi::class)
 abstract class PhoneTest {
 
   companion object {
@@ -37,11 +41,11 @@ abstract class PhoneTest {
     /** The name the daemon of the tests gave this device. */
     const val DEVICE_NAME = "Téléphone de test"
 
-    /** How long [awaitCalls] waits for a call before the test says so. */
+    /** How long [awaitCalls] waits before the test says so. */
     private const val AWAIT_MILLIS = 5_000L
 
-    /** How long a test lets the pool of the core come back to the scheduler after a call. */
-    private const val SETTLE_MILLIS = 20L
+    /** How long the pool of the core is given, in [settlePool], to land a read it holds. */
+    private const val POOL_WINDOW_MILLIS = 100L
   }
 
   val context: Context = ApplicationProvider.getApplicationContext()
@@ -106,22 +110,30 @@ abstract class PhoneTest {
 
   /**
    * Waits, in real time, until the transport of the tests has received [count] calls of
-   * [method] on [path]. The reads of the device run on the pool of the core (`withContext`
-   * on the dispatcher of IO, see `HttpTransport.call`), off the scheduler of the test: this
-   * wait makes the next step of the clock see the read whole, never half of it.
+   * [method] on [path] and [done] holds on the state. The reads of the device run on the
+   * pool of the core (`withContext` on the dispatcher of IO, see `HttpTransport.call`),
+   * off the scheduler of the test: the wait polls on the observable the assertions read,
+   * stepping the clock of the test as the resumptions come back, and the deadline is a
+   * failure, never a hang.
    */
-  fun awaitCalls(method: String, path: String, count: Int) {
+  fun TestScope.awaitCalls(method: String, path: String, count: Int, done: () -> Boolean) {
     val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_MILLIS)
-    while (transport.callsTo(method, path).size < count) {
+    while (transport.callsTo(method, path).size < count || !done()) {
       assertTrue(
-        "the transport received only ${transport.callsTo(method, path).size} call(s) of $method $path, $count wanted",
+        "the transport received ${transport.callsTo(method, path).size} call(s) of $method $path ($count wanted) and the mark of the state was not reached in ${AWAIT_MILLIS} ms",
         System.nanoTime() < until,
       )
       Thread.sleep(5)
+      runCurrent()
     }
-    // The resumption of a read lands on the scheduler of the test right after its call
-    // returns: one breath, in real time, before the next step of the clock.
-    Thread.sleep(SETTLE_MILLIS)
+  }
+
+  /**
+   * Gives the pool of the core a short window in real time to land the reads it holds: a
+   * test that says no call must come waits this window before it counts them.
+   */
+  fun settlePool() {
+    Thread.sleep(POOL_WINDOW_MILLIS)
   }
 
   /** After an action of a Compose test: the state has run, then the composition is idle. */

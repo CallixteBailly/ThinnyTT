@@ -3,8 +3,8 @@ package com.thinnytt.pocket.app
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.PairingLink
+import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.SessionSummary
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -19,27 +19,41 @@ import org.junit.Test
 /**
  * The state of the phone: what it opens on, the reads of the glance, the link, the pages
  * over the tabs, and what a refusal or an unpairing forgets. Each test steps the clock of
- * `runTest` on a cold dispatcher; [PhoneTest.awaitCalls] keeps the reads of the pool of the
- * core inside the steps. The state is closed at the end of every body: `runTest` waits for
- * its scheduler to go idle before it returns, and a polling loop that only the @After would
- * cancel keeps feeding it tasks forever.
+ * `runTest` on a cold dispatcher; [PhoneTest.awaitCalls] polls, on the observable the
+ * assertions read, the reads that run on the pool of the core. The state is closed at the
+ * end of every body: `runTest` waits for its scheduler to go idle before it returns, and a
+ * polling loop that only the @After would cancel keeps feeding it tasks forever.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class PocketStateTest : PhoneTest() {
 
   private fun glanceReply() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
   }
 
+  private fun pairReply(name: String) {
+    transport.reply("POST", "/pair", 200, "{\"deviceToken\":\"$TOKEN\",\"device\":{\"name\":\"$name\"}}")
+  }
+
+  private fun linkOfKitchen(): PairingLinkParts {
+    val parts = PairingLink.parse("thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47322&code=123456&name=Kitchen")
+    assertNotNull(parts)
+    return parts!!
+  }
+
   @Test
-  fun aPairedDeviceOpensOnTheHomeAndReadsTheGlance() = runTest {
+  fun aPairedDeviceOpensOnTheHomeAndReadsOnlyWhenResumed() = runTest {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
     assertEquals(Screen.Main, state.screen)
     assertEquals(PocketTab.HOME, state.tab)
+    // A start by the widget alone reads nothing: the pool of the core is given its
+    // window, and no call comes.
+    settlePool()
+    assertNull(state.glance)
+    assertEquals(0, transport.callsTo("GET", "/api/glance").size)
+    state.onResume()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
     assertEquals(Glance.decode(Specimens.glance()), state.glance)
     assertEquals(1, transport.callsTo("GET", "/api/glance").size)
     state.close()
@@ -50,14 +64,11 @@ class PocketStateTest : PhoneTest() {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     state.onResume()
-    runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
     assertEquals(1, transport.callsTo("GET", "/api/glance").size)
     advanceTimeBy(15_000)
     runCurrent()
-    awaitCalls("GET", "/api/glance", 2)
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 2, done = { !state.busy })
     assertEquals(2, transport.callsTo("GET", "/api/glance").size)
     link.openAll()
     advanceTimeBy(30_000)
@@ -71,16 +82,13 @@ class PocketStateTest : PhoneTest() {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     state.onResume()
-    runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
     link.openAll()
     repeat(3) { link.push(DaemonEvent.SessionUpdated(aSession())) }
     runCurrent()
     advanceTimeBy(3_000)
     runCurrent()
-    awaitCalls("GET", "/api/glance", 2)
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 2, done = { !state.busy })
     assertEquals(2, transport.callsTo("GET", "/api/glance").size)
     state.close()
   }
@@ -90,10 +98,10 @@ class PocketStateTest : PhoneTest() {
     transport.reply("GET", "/api/glance", 401, "{\"error\":\"token revoked\"}")
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     // The link opens before the read, so the test sees its socket closed by the refusal.
+    // The read itself needs the activity resumed (a start by the widget reads nothing).
     state.startLink()
-    runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
+    state.onResume()
+    awaitCalls("GET", "/api/glance", 1, done = { state.screen == Screen.Pairing })
     assertNull(store.readActiveBase())
     assertNull(store.read(BASE))
     assertEquals(Screen.Pairing, state.screen)
@@ -104,7 +112,6 @@ class PocketStateTest : PhoneTest() {
 
   @Test
   fun pagesOpenOverTheTabsAndComeBackStacked() = runTest {
-    glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     runCurrent()
     state.open(Page.SessionPage("a"))
@@ -127,11 +134,9 @@ class PocketStateTest : PhoneTest() {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
     state.prefs.setKeepLink(true)
     state.onResume()
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
     link.openAll()
     state.onPause()
     assertFalse(link.sockets.all { socket -> socket.closed })
@@ -148,8 +153,6 @@ class PocketStateTest : PhoneTest() {
   fun unpairForgetsEverythingAndReturnsToThePairing() = runTest {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
-    runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
     runCurrent()
     state.prefs.setKeepLink(true)
     state.onResume()
@@ -168,23 +171,51 @@ class PocketStateTest : PhoneTest() {
 
   @Test
   fun aPairingLinkPairsTheDevice() = runTest {
-    transport.reply(
-      "POST",
-      "/pair",
-      200,
-      "{\"deviceToken\":\"$TOKEN\",\"device\":{\"name\":\"Kitchen\"}}",
-    )
+    pairReply("Kitchen")
     glanceReply()
     val state = unpairedState(dispatcher = StandardTestDispatcher(testScheduler))
     runCurrent()
-    val parts = PairingLink.parse("thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47322&code=123456&name=Kitchen")
-    assertNotNull(parts)
-    state.pairWithLink(parts!!)
-    runCurrent()
-    awaitCalls("POST", "/pair", 1)
-    runCurrent()
+    state.pairWithLink(linkOfKitchen())
+    awaitCalls("POST", "/pair", 1, done = { !state.busy })
     assertEquals(Screen.Main, state.screen)
     assertEquals("Kitchen", state.deviceName)
+    assertEquals(BASE, state.pairingAddress)
+    assertEquals("123456", state.pairingCode)
+    assertEquals("Kitchen", state.pairingName)
+    state.close()
+  }
+
+  @Test
+  fun aPairingLinkFillsTheFormWhenThePairingFails() = runTest {
+    transport.reply("POST", "/pair", 401, "{\"error\":\"wrong code\"}")
+    val state = unpairedState(dispatcher = StandardTestDispatcher(testScheduler))
+    runCurrent()
+    state.pairWithLink(linkOfKitchen())
+    awaitCalls("POST", "/pair", 1, done = { !state.busy })
+    assertEquals(Screen.Pairing, state.screen)
+    assertEquals(BASE, state.pairingAddress)
+    assertEquals("123456", state.pairingCode)
+    assertEquals("Kitchen", state.pairingName)
+    assertNotNull(state.pairingError)
+    state.close()
+  }
+
+  @Test
+  fun aPairingWhileResumedPollsWhenTheLinkIsDown() = runTest {
+    pairReply("Kitchen")
+    glanceReply()
+    val state = unpairedState(dispatcher = StandardTestDispatcher(testScheduler))
+    runCurrent()
+    state.onResume()
+    state.pairWithLink(linkOfKitchen())
+    awaitCalls("POST", "/pair", 1, done = { !state.busy })
+    awaitCalls("GET", "/api/glance", 1, done = { !state.busy && state.glance != null })
+    link.drop()
+    runCurrent()
+    advanceTimeBy(15_000)
+    runCurrent()
+    awaitCalls("GET", "/api/glance", 2, done = { !state.busy })
+    assertEquals(2, transport.callsTo("GET", "/api/glance").size)
     state.close()
   }
 
@@ -193,14 +224,38 @@ class PocketStateTest : PhoneTest() {
     glanceReply()
     val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
     state.onResume()
-    runCurrent()
-    awaitCalls("GET", "/api/glance", 1)
-    runCurrent()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
     link.refuse(401)
     runCurrent()
     assertEquals(Screen.Pairing, state.screen)
     assertNull(store.readActiveBase())
     assertNull(store.read(BASE))
+    state.close()
+  }
+
+  @Test
+  fun unpairCancelsTheReadAskedByTheEvents() = runTest {
+    pairReply("Kitchen")
+    glanceReply()
+    val state = pairedState(dispatcher = StandardTestDispatcher(testScheduler))
+    state.onResume()
+    runCurrent()
+    awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
+    link.openAll()
+    link.push(DaemonEvent.SessionUpdated(aSession()))
+    state.unpair()
+    runCurrent()
+    // A new pairing inside the three seconds of the debounce: the read asked by the
+    // events of the link before the unpair must not fire over the new pairing.
+    state.pairWithLink(linkOfKitchen())
+    awaitCalls("POST", "/pair", 1, done = { !state.busy })
+    awaitCalls("GET", "/api/glance", 2, done = { !state.busy && state.glance != null })
+    advanceTimeBy(3_000)
+    runCurrent()
+    // The read asked by the events before the unpair had three seconds to fire: the pool
+    // of the core is given its window, and no third call comes.
+    settlePool()
+    assertEquals(2, transport.callsTo("GET", "/api/glance").size)
     state.close()
   }
 

@@ -159,6 +159,12 @@ class PocketState internal constructor(
     private set
   var pairingError: String? by mutableStateOf(null)
     private set
+
+  /** The pairing form, as the screen of pairing shows it and the user edits it. */
+  var pairingAddress: String by mutableStateOf("")
+  var pairingCode: String by mutableStateOf("")
+  var pairingName: String by mutableStateOf("")
+
   var glanceError: String? by mutableStateOf(null)
     private set
   var glance: Glance? by mutableStateOf(null)
@@ -176,6 +182,18 @@ class PocketState internal constructor(
 
   /** The loop that reads again while the link is down. */
   private var pollingJob: Job? = null
+
+  /**
+   * Cancels the reads that run beside the pairing: the re-read asked by the events of the
+   * link and the loop that reads while the link is down. Nothing of them has a reason once
+   * the token is gone, and a re-read asked by events must not fire over a new pairing.
+   */
+  private fun forgetInFlightReads() {
+    glanceJob?.cancel()
+    glanceJob = null
+    pollingJob?.cancel()
+    pollingJob = null
+  }
 
   /** The link to the daemon, when it runs. */
   private var link: DaemonLink? = null
@@ -196,10 +214,11 @@ class PocketState internal constructor(
       pairedAddress = base
       deviceName = guarded { deviceStore.readName(base) }.getOrNull()
       screen = Screen.Main
-      refresh()
       // The activity may already be on the screen (a start by the launcher): the entry
-      // actions of the screen run the same way as onResume runs them.
+      // actions of the screen run the same way as onResume runs them. A start by the
+      // widget alone reads nothing: the widget reads by its own way, as before.
       if (resumed) {
+        refresh()
         startLink()
         startPolling()
       }
@@ -254,12 +273,19 @@ class PocketState internal constructor(
         // [GlanceWidget.update]), and the pairing must not wait for it.
         scope.launch { requestWidgetUpdate() }
         startLink()
+        startPolling()
       }
     }
   }
 
-  /** Fills the pairing with the parts of a pairing link, then pairs. */
+  /**
+   * Fills the pairing form with the parts of a pairing link, then pairs: a pairing the
+   * daemon refuses leaves a form the user can correct and send again.
+   */
   fun pairWithLink(parts: PairingLinkParts) {
+    pairingAddress = parts.base
+    pairingCode = parts.code
+    pairingName = parts.name ?: ""
     pair(parts.base, parts.code, parts.name ?: "")
   }
 
@@ -267,6 +293,7 @@ class PocketState internal constructor(
   fun unpair() {
     scope.launch {
       stopLink()
+      forgetInFlightReads()
       val deviceStore = store
       if (deviceStore != null) {
         guarded {
@@ -289,6 +316,7 @@ class PocketState internal constructor(
   /** The daemon refused the token of the device: it is forgotten, the pairing is next. */
   override suspend fun revoked() {
     stopLink()
+    forgetInFlightReads()
     val deviceStore = store
     if (deviceStore != null) {
       guarded {
@@ -371,7 +399,12 @@ class PocketState internal constructor(
     }
   }
 
-  /** Opens the link to the daemon. Nothing happens when no address is paired or a link already runs. */
+  /**
+   * Opens the link to the daemon. Nothing happens when no address is paired or a link
+   * already runs. Guarded: it is entered from the main thread (onResume) and from the
+   * coroutines of the scope (pair, init), and two entries must not open two links.
+   */
+  @Synchronized
   fun startLink() {
     if (link != null) {
       return
@@ -394,7 +427,8 @@ class PocketState internal constructor(
     opened.start(scope)
   }
 
-  /** Closes the link and the socket it holds. */
+  /** Closes the link and the socket it holds. Guarded against [startLink] on another thread. */
+  @Synchronized
   fun stopLink() {
     link?.stop()
     link = null
