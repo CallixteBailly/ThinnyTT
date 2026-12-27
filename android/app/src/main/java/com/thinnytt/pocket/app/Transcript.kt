@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.thinnytt.pocket.core.ChatMessage
 import com.thinnytt.pocket.core.SessionDetail
+import com.thinnytt.pocket.core.model.LiveText
 
 /**
  * The transcript of a session: the messages the daemon stored, then the text and the

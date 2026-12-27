@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ProjectRecord, SessionStatus } from "@thinnytt/shared";
+import type { ProjectLink, ProjectLocalServer, ProjectRecord, ScheduleRecord, SessionStatus } from "@thinnytt/shared";
 import type { UiSession } from "../src/api";
 import { SimpleProjects } from "../src/components/SimpleProjects";
 import { LangProvider } from "../src/i18n";
@@ -53,6 +53,23 @@ const session = (id: string, projectId: string, status: SessionStatus): UiSessio
     updatedAt: AT,
     lastActivityAt: AT,
   }) as UiSession;
+
+const server = (port: number, pid = 4242): ProjectLocalServer => ({ port, address: "127.0.0.1", pid, process: "node", managed: false });
+
+/** A task of a project. One that ran reached a session, and has a report to open. */
+const schedule = (id: string, projectId: string | null, title: string, ran = true): ScheduleRecord =>
+  ({
+    id,
+    projectId,
+    title,
+    sessionId: ran ? `session-${id}` : null,
+    lastSessionId: ran ? `session-${id}` : null,
+    lastRunAt: ran ? "2026-12-27T08:00:00.000Z" : null,
+    updatedAt: "2026-12-20T08:00:00.000Z",
+  }) as ScheduleRecord;
+
+/** What the daemon answered of what listens on the machine, by project. */
+const listenings = (servers: Record<string, ProjectLocalServer[]>) => ({ servers, error: null });
 
 const list = (lang: "fr" | "en", projects: ProjectRecord[], sessions: UiSession[] = [], actions: Record<string, unknown> = {}) =>
   render(
@@ -174,7 +191,7 @@ describe("the list of the projects of the Simple", () => {
     expect(alpha).toContain("Inactif depuis 20 min");
   });
 
-  test("carries its four actions at rest, the one that destroys apart from the others", () => {
+  test("carries its actions at rest, the one that destroys apart from the others, and no link to copy", () => {
     const html = list("fr", [project("a", "Alpha", ago(DAY))], [], {
       onDeleteProject: async () => undefined,
       onRevealProject: async () => undefined,
@@ -182,7 +199,9 @@ describe("the list of the projects of the Simple", () => {
     const alpha = card(html, "a");
     expect(alpha).toContain("Ouvrir le journal");
     expect(alpha).toContain(">Finder<");
-    expect(alpha).toContain("Copier le lien");
+    // Nothing is copied any more: what the project exposes opens in one click, on the line under its path.
+    expect(alpha).not.toContain("Copier le lien");
+    expect(alpha).not.toContain("thinnytt://");
     expect(alpha).toMatch(/class="mini-btn is-destructive"[^>]*>Supprimer</);
     expect(alpha).not.toContain("Son dossier reste sur le Mac");
   });
@@ -194,7 +213,7 @@ describe("the list of the projects of the Simple", () => {
     });
     const alpha = card(html, "a");
     expect(alpha).toContain("Open the journal");
-    expect(alpha).toContain("Copy link");
+    expect(alpha).not.toContain("Copy link");
     expect(alpha).toMatch(/class="mini-btn is-destructive"[^>]*>Delete</);
   });
 
@@ -202,8 +221,86 @@ describe("the list of the projects of the Simple", () => {
     const html = list("fr", [project("a", "Alpha", ago(DAY))]);
     const alpha = card(html, "a");
     expect(alpha).toContain("Ouvrir le journal");
-    expect(alpha).toContain("Copier le lien");
     expect(alpha).not.toContain(">Finder<");
     expect(alpha).not.toContain(">Supprimer<");
+  });
+});
+
+describe("what one click opens on the card of a project", () => {
+  const withLinks = (links: ProjectLink[]): ProjectRecord => ({ ...project("a", "Alpha", ago(DAY)), links });
+
+  test("draws no line while nothing listens from the folder, no address is kept and no task ran", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY))], [], {
+      listenings: listenings({}),
+      schedules: [schedule("s1", "a", "Veille du matin", false)],
+      onOpenSchedulePage: noop,
+    });
+    expect(card(html, "a")).not.toContain("nod-item-dests");
+  });
+
+  test("names each server that listens from the folder, and none of another project", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY)), project("b", "Beta", ago(DAY))], [], {
+      listenings: listenings({ a: [server(5173), server(3000, 5151)] }),
+    });
+    const alpha = card(html, "a");
+    expect(alpha).toMatch(
+      /<div class="nod-item-dests" data-dests="2"><button type="button" class="nod-dest is-code" data-dest="server" data-url="http:\/\/localhost:5173" title="Ouvre http:\/\/localhost:5173 dans le navigateur">localhost:5173<\/button>/
+    );
+    expect(alpha).toMatch(/data-dest="server" data-url="http:\/\/localhost:3000"[^>]*>localhost:3000<\/button><\/div>/);
+    // The server of Beta listens for Beta alone.
+    expect(card(html, "b")).not.toContain("nod-dest");
+  });
+
+  test("names the addresses kept on the project after its servers", () => {
+    const html = list(
+      "fr",
+      [withLinks([
+        { id: "l1", label: "Production", url: "https://alpha.example.com" },
+        { id: "l2", label: "Démo", url: "https://demo.example.com/app" },
+      ])],
+      [],
+      { listenings: listenings({ a: [server(5173)] }) },
+    );
+    const alpha = card(html, "a");
+    expect(alpha).toMatch(
+      /<button type="button" class="nod-dest" data-dest="address" data-url="https:\/\/alpha\.example\.com" title="Ouvre https:\/\/alpha\.example\.com dans le navigateur">Production<\/button>/
+    );
+    expect(alpha).toMatch(/data-dest="address" data-url="https:\/\/demo\.example\.com\/app"[^>]*>Démo<\/button>/);
+    expect(alpha.match(/data-dests="3"/)).not.toBeNull();
+    // The servers first, then the addresses.
+    expect(alpha.indexOf(">localhost:5173<")).toBeLessThan(alpha.indexOf(">Production<"));
+  });
+
+  test("names the report of each task of the project that ran, and no other", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY))], [], {
+      listenings: listenings({}),
+      schedules: [schedule("s1", "a", "Veille du matin"), schedule("s2", "b", "Autre projet"), schedule("s3", "a", "Jamais lancée", false), schedule("s4", null, "Sans projet")],
+      onOpenSchedulePage: noop,
+    });
+    const alpha = card(html, "a");
+    // The kind is said before the name: a report is read in the console, not in the browser.
+    expect(alpha).toMatch(
+      /<button type="button" class="nod-dest" data-dest="report" data-schedule="s1" title="Ouvre le rapport de Veille du matin, dans ThinnyTT"><span class="nod-dest-kind">Rapport<\/span>Veille du matin<\/button>/
+    );
+    expect(alpha).not.toContain("Autre projet");
+    expect(alpha).not.toContain("Jamais lancée");
+    expect(alpha).not.toContain("Sans projet");
+  });
+
+  test("names no report when the shell gives no way to open one", () => {
+    const html = list("fr", [project("a", "Alpha", ago(DAY))], [], {
+      listenings: listenings({}),
+      schedules: [schedule("s1", "a", "Veille du matin")],
+    });
+    expect(card(html, "a")).not.toContain("nod-dest");
+  });
+
+  test("says the kind of a report in English too", () => {
+    const html = list("en", [project("a", "Alpha", ago(DAY))], [], {
+      listenings: listenings({}),
+      schedules: [schedule("s1", "a", "Morning watch")],
+      onOpenSchedulePage: noop,
+    });
+    expect(card(html, "a")).toMatch(/<span class="nod-dest-kind">Report<\/span>Morning watch<\/button>/);
   });
 });

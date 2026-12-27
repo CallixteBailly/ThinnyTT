@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentAvailability, AgentCapabilities, SessionStatus, SessionTitleSource, ToolStatus } from "@thinnytt/shared";
-import { AcpClient, applyAcpUpdate, parseAcpUpdate } from "./acp-client";
+import { AcpClient, applyAcpUpdate, mcpServersForProtocol, parseAcpUpdate } from "./acp-client";
 import {
   applyAgentLine,
   bridgeCompactionReport,
@@ -238,8 +238,10 @@ export class ZCodeAdapter implements AgentAdapter {
     approvals: true, // session/request_permission of the bridge asked to the owner (runViaAcp, onRequestPermission).
     contextGauge: true, // the usage_update of the bridge says the share of the window used (runViaAcp).
     usage: false, // the bridge forwards the gauge and not the tokens; the fallback by the stream of the CLI says them (classifyAgentLine).
-    mcpServers: false, // the MCP servers of a turn are never handed over.
-    deniedTools: false, // the tools denied are never applied.
+    // The servers of a turn ride with the session its bridge opens or loads (runViaAcp). On the
+    // command line, the fallback when the bridge is missing, ZCode takes none: its CLI has no flag for them.
+    mcpServers: true,
+    deniedTools: false, // the tools denied are never applied: ZCode refuses a tool by its exact name, never a whole server.
     skills: true, // loads the SKILL.md of the .zcode/skills folder (skills.ts, skillRoots).
     unattended: true, // runs a whole turn alone, non-interactive (startOrContinueTurn).
     selfSufficient: false, // needs node and the script of ZCode installed (startOrContinueTurn).
@@ -1041,9 +1043,13 @@ export class ZCodeAdapter implements AgentAdapter {
             }
             // Fall through to legacy CLI mode when the ACP bridge is unavailable
             const message = err instanceof Error ? err.message : String(err);
+            // The command line takes no MCP server: a turn that was given some says what its agent lacks.
+            const withoutServers = opts.mcpServers?.length
+              ? " The MCP servers of the turn are not handed over on the command line: the agent goes without Computer Use this turn."
+              : "";
             opts.callbacks.onMessage?.({
               role: "system",
-              content: `zcode-acp unavailable, falling back to CLI: ${message}`,
+              content: `zcode-acp unavailable, falling back to CLI: ${message}${withoutServers}`,
             });
           }
         }
@@ -1229,18 +1235,21 @@ export class ZCodeAdapter implements AgentAdapter {
       });
       onClient(client);
 
+      // The bridge keeps the servers of a session in memory and hands them to the agent with the session it
+      // opens or loads: they ride with every session call of this turn.
+      const mcpServers = mcpServersForProtocol(opts.mcpServers);
       await client.initialize();
       if (opts.nativeSessionId) {
         try {
-          const loaded = await client.loadSession(opts.nativeSessionId, opts.cwd);
+          const loaded = await client.loadSession(opts.nativeSessionId, opts.cwd, mcpServers);
           sessionId = opts.nativeSessionId;
           ownMode = sessionModeOf(loaded);
         } catch {
-          const created = await client.newSession(opts.cwd);
+          const created = await client.newSession(opts.cwd, mcpServers);
           sessionId = created.sessionId;
         }
       } else {
-        const created = await client.newSession(opts.cwd);
+        const created = await client.newSession(opts.cwd, mcpServers);
         sessionId = created.sessionId;
       }
       if (sessionId) {

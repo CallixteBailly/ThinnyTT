@@ -3,15 +3,16 @@ package com.thinnytt.pocket.app
 import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.ScheduleRun
 import com.thinnytt.pocket.core.SessionSummary
+import com.thinnytt.pocket.core.model.SessionListener
 
-/** What the models tell when something the owner may want to know happens. The application decides what to post. */
-interface Notifier {
+/** What the models tell when something the owner may want to know happens. The application decides what to post. It carries the [SessionListener] the model of the sessions asks for. */
+interface Notifier : SessionListener {
 
   /** A session ended its turn. */
-  fun turnEnded(session: SessionSummary)
+  override fun turnEnded(session: SessionSummary)
 
   /** An approval waits for the owner, in the session named [sessionTitle]. */
-  fun approvalWaiting(approval: Approval, sessionTitle: String)
+  override fun approvalWaiting(approval: Approval, sessionTitle: String)
 
   /** A run of the task named [title] failed. */
   fun taskRunFailed(run: ScheduleRun, title: String)

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { ScheduleRun } from "@thinnytt/shared";
+import { DEFAULT_CAPABILITIES, type AgentMatrixEntry, type AgentType, type ScheduleRun } from "@thinnytt/shared";
 import { tr } from "../src/i18n";
 import { describeRun, describeRunReason, describeTiming } from "../src/scheduleLabels";
-import { initialProjectChoice, NO_PROJECT } from "../src/components/SchedulesPanel";
+import { initialProjectChoice, NO_PROJECT, scheduleAgentLacksComputerUse } from "../src/components/SchedulesPanel";
 
 describe("Scheduled task texts", () => {
   test("names the workspace of a task without project, and a folder that is gone, in both languages", () => {
@@ -17,14 +17,41 @@ describe("Scheduled task texts", () => {
     expect(tr("en", "scheduleInvalid")).not.toContain("project");
   });
 
-  test("says under the agent picker that only Claude can receive Computer Use, in both languages", () => {
+  test("says of an agent that cannot receive Computer Use what its task then lacks, in both languages", () => {
     for (const lang of ["fr", "en"] as const) {
       const hint = tr(lang, "scheduleAgentNoComputerUse", { agent: "Hermes" });
       expect(hint).toContain("Hermes");
       expect(hint).not.toContain("{agent}");
       expect(hint).toContain("Computer Use");
+      // What an agent receives is read from its adapter: no other agent is named as the only one.
+      expect(hint).not.toContain("Claude");
       expect(hint).not.toContain("\u2014");
     }
+  });
+
+  describe("the hint under the agent picker", () => {
+    const entry = (agentType: AgentType, mcpServers: boolean): AgentMatrixEntry => ({
+      agentType,
+      installed: true,
+      binaryPath: null,
+      acpAvailable: false,
+      version: null,
+      reason: null,
+      capabilities: { ...DEFAULT_CAPABILITIES, mcpServers },
+    });
+    const matrix = [entry("claude", true), entry("zcode", true), entry("hermes", true), entry("codex", false)];
+
+    test("shows for an agent whose adapter declares no MCP servers, and for that one alone", () => {
+      expect(scheduleAgentLacksComputerUse(matrix, "codex")).toBe(true);
+      expect(scheduleAgentLacksComputerUse(matrix, "claude")).toBe(false);
+      expect(scheduleAgentLacksComputerUse(matrix, "zcode")).toBe(false);
+      expect(scheduleAgentLacksComputerUse(matrix, "hermes")).toBe(false);
+    });
+
+    test("shows for nothing while the matrix was not read, nor for an agent missing from it", () => {
+      expect(scheduleAgentLacksComputerUse(null, "codex")).toBe(false);
+      expect(scheduleAgentLacksComputerUse(matrix, "acp")).toBe(false);
+    });
   });
 
   test("names the order of a task that is not sent yet, in both languages", () => {
