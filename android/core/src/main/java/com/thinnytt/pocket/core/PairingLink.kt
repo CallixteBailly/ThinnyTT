@@ -79,7 +79,8 @@ object PairingLink {
       return null
     }
     refusal = null
-    return PairingLinkParts(base, code, parts["name"]?.let { name -> Pairing.boundedName(name) })
+    val name = parts["name"]?.let { given -> Pairing.boundedName(given) }?.takeIf { cut -> cut.isNotBlank() }
+    return PairingLinkParts(base, code, name)
   }
 
   /**

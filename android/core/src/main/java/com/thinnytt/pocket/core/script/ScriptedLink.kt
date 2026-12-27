@@ -47,12 +47,12 @@ class ScriptedLink : LinkFactory {
 
   /** Says every socket not closed that it opened. */
   fun openAll() {
-    sockets.forEach { socket -> socket.listener.onOpen() }
+    live().forEach { socket -> socket.listener.onOpen() }
   }
 
   /** Gives one frame, as text, to every socket not closed, in the order they opened. */
   fun push(frame: String) {
-    sockets.forEach { socket -> socket.listener.onText(frame) }
+    live().forEach { socket -> socket.listener.onText(frame) }
   }
 
   /** Gives the frame of one event to every socket not closed. */
@@ -62,13 +62,16 @@ class ScriptedLink : LinkFactory {
 
   /** Says every socket not closed that the daemon closed it. */
   fun drop() {
-    sockets.forEach { socket -> socket.listener.onClosed() }
+    live().forEach { socket -> socket.listener.onClosed() }
   }
 
   /** Says every socket not closed that the upgrade was refused with this status. */
   fun refuse(status: Int) {
-    sockets.forEach { socket -> socket.listener.onLost(status) }
+    live().forEach { socket -> socket.listener.onLost(status) }
   }
+
+  /** The sockets still open, in the order they opened. A closed socket hears nothing more. */
+  private fun live(): List<Socket> = sockets.filter { socket -> !socket.closed }
 
   override fun open(url: String, headers: Map<String, String>, listener: LinkListener): LinkSocket {
     val socket = Socket(url, LinkedHashMap(headers), listener)
