@@ -200,8 +200,9 @@ class DaemonClient(
 
   suspend fun schedules(): List<Schedule> = ok("GET", "/api/schedules").list("schedules").map { Schedule.decode(it) }
 
+  /** Switches a task on or off. The route speaks POST: the one the transport of the phone knows. */
   suspend fun setScheduleEnabled(scheduleId: String, enabled: Boolean): Schedule =
-    Schedule.decode(ok("PATCH", "/api/schedules/${segment(scheduleId)}", mapOf("enabled" to enabled)).wrapped("schedule") ?: throw DaemonError.Unreadable)
+    Schedule.decode(ok("POST", "/api/schedules/${segment(scheduleId)}/enabled", mapOf("enabled" to enabled)).wrapped("schedule") ?: throw DaemonError.Unreadable)
 
   /** Runs a task now, without moving its next run. */
   suspend fun runSchedule(scheduleId: String): ScheduleRun =

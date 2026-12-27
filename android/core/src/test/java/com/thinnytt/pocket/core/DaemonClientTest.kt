@@ -150,6 +150,7 @@ class DaemonClientTest {
         path.startsWith("/api/approvals/") -> """{"approval":{"id":"a-1","sessionId":"s-1","toolName":"Bash","status":"denied"}}"""
         path.startsWith("/api/schedules/t-1/runs") -> """{"runs":[{"id":"r-1","scheduleId":"t-1","status":"completed","error":null,"createdAt":"2026-01-01T00:00:00.000Z"}]}"""
         path.startsWith("/api/schedules/t-1/run") -> """{"run":{"id":"r-1","scheduleId":"t-1","status":"completed","error":null,"createdAt":"2026-01-01T00:00:00.000Z"}}"""
+        path.startsWith("/api/schedules/t-1/enabled") -> """{"schedule":{"id":"t-1","title":"Veille du matin","enabled":false}}"""
         path.startsWith("/api/schedules") -> """{"schedules":[{"id":"t-1","title":"Veille du matin","prompt":"p","agentType":"claude","timing":{"kind":"daily","time":"08:00"},"enabled":true,"runCount":1}],"schedule":{"id":"t-1","title":"Veille du matin","enabled":false}}"""
         path.startsWith("/api/projects") -> """{"projects":[{"id":"p-1","name":"Jardin","defaultAgent":"claude"}]}"""
         path.startsWith("/api/assistant/message") -> """{"speakId":"speak-1","messageId":"m-1","replyText":"Bien recu","speechText":"Bien recu","language":"fr"}"""
@@ -179,7 +180,7 @@ class DaemonClientTest {
       listOf(
         "GET /api/sessions", "GET /api/sessions/s-1", "POST /api/sessions", "POST /api/sessions/s-1/messages", "POST /api/sessions/s-1/retry",
         "POST /api/sessions/s-1/cancel", "POST /api/sessions/s-1/reopen", "POST /api/sessions/s-1/archive", "DELETE /api/sessions/s-1",
-        "POST /api/approvals/a-1/resolve", "GET /api/schedules", "PATCH /api/schedules/t-1", "POST /api/schedules/t-1/run",
+        "POST /api/approvals/a-1/resolve", "GET /api/schedules", "POST /api/schedules/t-1/enabled", "POST /api/schedules/t-1/run",
         "GET /api/schedules/t-1/runs", "GET /api/projects", "POST /api/assistant/message",
       ),
       calls.map { "${it.method} ${it.path}" },
@@ -190,6 +191,20 @@ class DaemonClientTest {
     assertEquals("""{"enabled":false}""", calls[11].body)
     assertEquals("""{"text":"Bonjour","source":"text"}""", calls[15].body)
     assertTrue(calls.all { it.authorization == "Bearer $TEST_TOKEN" })
+  }
+
+  @Test
+  fun anIdentifierWithASlashOrASpaceStaysOneSegment() = runBlocking {
+    daemon.answer = { _, _, _ -> 200 to """{"schedule":{"id":"a/b c","title":"Deux pieces","enabled":true}}""" }
+    val client = paired()
+    assertTrue(client.setScheduleEnabled("a/b c", true).enabled)
+    val call = daemon.calls().single()
+    // The identifier travels percent-encoded in one segment: the fake never sees a second
+    // slash, and the route keeps its `/enabled` tail whole.
+    assertEquals("POST", call.method)
+    assertEquals("/api/schedules/a%2Fb%20c/enabled", call.path)
+    assertEquals("""{"enabled":true}""", call.body)
+    assertEquals("Bearer $TEST_TOKEN", call.authorization)
   }
 
   @Test
