@@ -14,6 +14,9 @@ import com.thinnytt.pocket.core.NewOrder
 import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
+import com.thinnytt.pocket.core.model.DaemonAccess
+import com.thinnytt.pocket.core.model.LiveText
+import com.thinnytt.pocket.core.model.SessionsModel
 import java.net.URL
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
