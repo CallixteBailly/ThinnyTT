@@ -323,10 +323,16 @@ export function gitExcludeFileOf(projectPath: string): string | null {
     const stat = lstatOrNull(dotGit);
     if (stat?.isDirectory()) return join(dotGit, "info", "exclude");
     if (stat?.isFile()) {
-      // A worktree keeps a file that names the folder of its repository.
+      // A worktree keeps a file that names its folder of repository. Git never reads the exclude
+      // file of that folder: it reads the one of the common folder of the repository, which the
+      // worktree names in turn, and its patterns hold for every worktree.
       try {
         const match = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m);
-        return match?.[1] ? join(resolve(dir, match[1].trim()), "info", "exclude") : null;
+        if (!match?.[1]) return null;
+        const gitDir = resolve(dir, match[1].trim());
+        const commonFile = join(gitDir, "commondir");
+        const common = lstatOrNull(commonFile)?.isFile() ? resolve(gitDir, readFileSync(commonFile, "utf8").trim()) : gitDir;
+        return join(common, "info", "exclude");
       } catch {
         return null;
       }
