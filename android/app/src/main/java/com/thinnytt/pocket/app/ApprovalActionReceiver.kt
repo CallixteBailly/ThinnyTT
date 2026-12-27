@@ -25,13 +25,16 @@ class ApprovalActionReceiver : BroadcastReceiver() {
       else -> return
     }
     val approvalId = intent.getStringExtra(EXTRA_APPROVAL_ID) ?: return
+    // Null when the system did not deliver this broadcast (a direct call, as in the tests):
+    // there is then nothing to finish. A null result finished would be an uncaught exception
+    // on the lane of the state, reported to whatever test runs next.
     val pending = goAsync()
     val state = PocketState.of(context)
     state.scope.launch {
       try {
         decide(state, context, approvalId, decision)
       } finally {
-        pending.finish()
+        pending?.finish()
       }
     }
   }
