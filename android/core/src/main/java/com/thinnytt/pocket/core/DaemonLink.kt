@@ -1,6 +1,7 @@
 package com.thinnytt.pocket.core
 
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -108,6 +109,12 @@ class DaemonLink(
   private val factory: LinkFactory = OkHttpLinkFactory(),
   private val firstDelayMs: Long = 1_000L,
   private val maxDelayMs: Long = 8_000L,
+  /**
+   * The hold after which a socket counts as healthy: a socket that stayed open this long resets
+   * the backoff, so a link that ran for hours and drops once waits the first step again, while
+   * a socket that flaps keeps the growth.
+   */
+  private val resetAfterMs: Long = 30_000L,
   /** The wait between two tries: the delay of the coroutines on the device, recorded at once by the tests. */
   private val sleeper: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -119,11 +126,23 @@ class DaemonLink(
   @Volatile
   private var generation = 0L
 
-  /** Set before [start]. Called on the thread of the socket, one frame at a time, in order. */
+  /**
+   * Set before [start]. Called on the thread of the socket, one frame at a time, in order. A
+   * consumer that throws keeps the link whole: the failure goes to [onConsumerFailure].
+   */
   var onEvent: ((DaemonEvent) -> Unit)? = null
 
-  /** Set before [start]. Called each time the state changes. */
+  /**
+   * Set before [start]. Called each time the state changes, on the thread that moved it. A
+   * consumer that throws keeps the link whole: the failure goes to [onConsumerFailure].
+   */
   var onStateChange: ((LinkState) -> Unit)? = null
+
+  /**
+   * Set before [start], null by default. The failure of a consumer of [onEvent] or
+   * [onStateChange], on the thread where it threw.
+   */
+  var onConsumerFailure: ((Throwable) -> Unit)? = null
 
   val state: StateFlow<LinkState> get() = mutableState
 
@@ -159,7 +178,7 @@ class DaemonLink(
         }
         set(LinkState.CONNECTING)
         // The token goes in the Authorization header and nowhere else.
-        val refused = openAndWait(url, mapOf("Authorization" to "Bearer $token"), mine)
+        val (refused, openNanos) = openAndWait(url, mapOf("Authorization" to "Bearer $token"), mine)
         if (generation != mine) return@launch
         if (refused) {
           // The daemon refused the token at the upgrade: nothing to retry.
@@ -167,6 +186,10 @@ class DaemonLink(
           return@launch
         }
         set(LinkState.OFF)
+        // A socket that held long enough says the line is healthy again: the next drop is a
+        // fresh outage and the first retry waits the first step again. A socket that opened
+        // and dropped before the threshold kept the backoff growing.
+        if (openNanos >= resetAfterMs * 1_000_000L) attempt = 0
         val wait = minOf(maxDelayMs, (firstDelayMs * Math.pow(1.6, attempt.toDouble())).toLong())
         attempt += 1
         sleeper(wait)
@@ -186,24 +209,48 @@ class DaemonLink(
 
   private fun set(state: LinkState) {
     mutableState.value = state
-    onStateChange?.invoke(state)
+    tell { onStateChange?.invoke(state) }
   }
 
-  /** Opens one socket and hands its frames to [onEvent]. True when the daemon refused the handshake. */
-  private suspend fun openAndWait(url: String, headers: Map<String, String>, mine: Long): Boolean {
+  /**
+   * Hands one frame or one state to the consumer of the link, on the thread that carries it. A
+   * consumer that throws loses nothing of the link: the socket stays open, the state stands,
+   * and the failure goes to [onConsumerFailure] when the consumer gave one. The hook itself is
+   * guarded the same way, so nothing a consumer does or throws closes the link.
+   */
+  private fun tell(block: () -> Unit) {
+    try {
+      block()
+    } catch (failure: Throwable) {
+      try {
+        onConsumerFailure?.invoke(failure)
+      } catch (reported: Throwable) {
+        // The hook of the hook: nothing is left to report to, and the link stays whole.
+      }
+    }
+  }
+
+  /**
+   * Opens one socket and hands its frames to [onEvent]. True when the daemon refused the
+   * handshake, with the time the socket stayed open (zero when it never opened), so the loop
+   * can tell a fresh outage from a socket that flaps.
+   */
+  private suspend fun openAndWait(url: String, headers: Map<String, String>, mine: Long): Pair<Boolean, Long> {
     val ended = CompletableDeferred<Boolean>()
+    val openedAt = AtomicLong(0L)
     val current = factory.open(
       url,
       headers,
       object : LinkListener {
         override fun onOpen() {
           if (generation != mine) return
+          openedAt.set(System.nanoTime())
           set(LinkState.CONNECTED)
         }
 
         override fun onText(text: String) {
           if (generation != mine) return
-          onEvent?.invoke(DaemonEvent.decode(text))
+          tell { onEvent?.invoke(DaemonEvent.decode(text)) }
         }
 
         override fun onClosed() {
@@ -217,7 +264,9 @@ class DaemonLink(
     )
     socket = current
     return try {
-      ended.await()
+      val refused = ended.await()
+      val start = openedAt.get()
+      Pair(refused, if (start == 0L) 0L else System.nanoTime() - start)
     } finally {
       current.close(1000, "bye")
       if (socket === current) socket = null
