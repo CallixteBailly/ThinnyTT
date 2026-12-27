@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le chat d'un projet, avant et après la ronde du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .grid.phones { grid-template-columns: repeat(2, 340px); }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .one { grid-template-columns: 1fr; max-width: 720px; }
+  table { border-collapse: collapse; margin: 0 0 16px; font-size: 13px; }
+  th, td { padding: 6px 16px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td:last-child { color: var(--accent); }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .grid.phones { grid-template-columns: 340px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Le chat d'un projet, avant et après la ronde du 27 décembre 2026</h1>
+  <p class="lead">Le chat qu'un projet ouvre (la page d'une de ses sessions : le fil et son champ) est désormais dessiné comme celui de Discuter : la question du propriétaire est la même bulle, son heure dessous ; une réponse se termine par la même ligne de 24 px, son heure puis l'icône de copie ; le champ est le champ rond de Discuter, micro à gauche, envoi rond à droite. Ce n'est pas une ressemblance réglée à la main : la page d'une session porte les classes de Discuter, une seule règle dessine les deux. À gauche la version d'avant la ronde, à droite celle d'après. Les mesures sont lues dans le DOM des pages, pas déduites des images.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles de deux démons d'essai isolés (un dossier temporaire pour maison, une base à lui, un port à lui), bâtis tous deux depuis les sources du commit en service <code>f55ad76</code>, dans un navigateur, fenêtre de 1240 × 820 (900 × 600 et 412 × 900 là où c'est dit). Données synthétiques : un projet inventé (Atelier), une session (« Liste des changements »), deux questions et deux réponses d'exemple, de fausses dates, un dépôt git d'une note. Thème sombre et console en français, sauf mention. Côté « avant », l'interface en service ; côté « après », la même avec la ronde.</p>
+    <p><b>Ce qui change entre les deux côtés sans rapport avec la ronde.</b> Les heures : les deux environnements ont été remplis à six minutes d'écart. La position de défilement du transcript, qui s'ouvre sur la fin du fil. La bande jaune en haut (« L'outil de contrôle de l'écran est absent ») est la même des deux côtés : un démon d'essai n'a pas d'outil de contrôle.</p>
+    <p><b>Ce que la ronde n'a pas touché.</b> Discuter : la capture de son champ, avant et après, est identique octet pour octet. Sur la console du téléphone, les trois boutons de la tête d'une session (« Planifier cette tâche », « Fermer », « Archiver ») recouvrent la rangée des onglets : c'était déjà ainsi avant la ronde.</p>
+    <p><b>Mise en service.</b> Le 27 décembre 2026 à 15 h 33, échange de la seule interface : construite depuis le commit du bundle en service, <code>f55ad76</code>, plus cette ronde, elle remplace la précédente dans <code>dist/ThinnyTT.app</code> (l'ancienne est gardée sous <code>dist/backup/ui-before-chat-parity-2026-12-27-1533</code>) ; le bundle est signé de nouveau et vérifié, l'app relancée à 15 h 33 min 53 s, son démon répondant quatre secondes plus tard. Vérifié sans rien capturer de ses données : le démon en service sert la page, la feuille de style et le script identiques octet pour octet à ceux construits, la feuille porte la règle du champ d'une session et le script la bulle de Discuter, l'ancienne règle de la bulle n'y est plus ; la fenêtre de l'app, ouverte par le lien de l'app à 15 h 39, charge la page sans alerte et sans le jeton dans son adresse ; les sessions en cours se lisent de nouveau après la relance. Sur le code fusionné (<code>17b4073</code>), un bundle de répétition bâti à part se construit et se signe, et 114 tests de bout en bout passent.</p>
+  </div>
+
+  <section>
+    <h2>Le chat d'une session</h2>
+    <p class="note">Avant, le fil d'une session avait sa propre bulle (sur la bande active, sans largeur limitée), sa propre ligne sous une réponse (« Copier la réponse » en toutes lettres, sans heure) et son propre champ : une boîte en relief qui contenait tout, compétences, étape, texte et un envoi carré de 32 px. Après, les classes sont celles de Discuter. Ce que disent les mesures :</p>
+    <table>
+      <tr><th>Lue dans le DOM</th><th>Avant</th><th>Après (comme Discuter)</th></tr>
+      <tr><td>Bulle de la question</td><td>bande active, interligne 1,5</td><td>un ton au-dessus, interligne 1,6</td></tr>
+      <tr><td>Largeur de la bulle</td><td>aucune limite</td><td>82 % de la colonne au plus</td></tr>
+      <tr><td>Ligne sous une réponse</td><td>un bouton écrit, sans heure</td><td>24 px : l'heure (11 px), puis l'icône de copie seule</td></tr>
+      <tr><td>Champ</td><td>boîte en relief, coins de 12 px, ombre, 123 px de haut (155 avec deux lignes)</td><td>champ rond, coins de 16 px, remplissage de 4 px, 34 px de haut (53 avec deux lignes)</td></tr>
+      <tr><td>Envoi</td><td>carré de 32 px, coins de 8 px</td><td>rond de 24 px</td></tr>
+      <tr><td>Microphone</td><td>aucun</td><td>rond de 24 px à gauche du champ, sur le Mac</td></tr>
+      <tr><td>Marges du dock</td><td>8 · 24 · 16</td><td>8 · 16 · 16</td></tr>
+    </table>
+    <p class="note">Sur 50 propriétés lues de la même façon dans Discuter et dans la page d'une session (teintes, rayons, mesures, interlignes, marges), <b>13 étaient communes avant</b> la ronde et <b>44 le sont après</b>. Les six qui restent sont voulues : la largeur de la bulle suit son texte ; le pied d'une réponse monte de 4 px parce que le tour de l'agent porte déjà cette marge, la distance lue étant la même ; le champ s'aligne par le bas parce qu'il grandit avec son texte ; le texte y est centré par son remplissage (un champ de plusieurs lignes là où Discuter a une ligne) ; le dock est plus haut de 15 px parce que la bande des compétences et la ligne de l'étape se posent au-dessus du champ ; et ce dock n'a pas de fond à lui, il se pose sur le ton de la page.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-session.png" alt="Le chat d'une session avant la ronde : bulle grise, bouton Copier la réponse écrit sous chaque réponse, champ en relief avec envoi carré"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-session.png" alt="Le chat d'une session après la ronde : bulle de Discuter avec son heure, heure et icône de copie sous chaque réponse, champ rond avec micro et envoi rond"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les deux chats, côte à côte</h2>
+    <p class="note">À gauche Discuter, la référence ; à droite le chat d'une session, après la ronde. Même bulle pour la question, son heure dessous ; même pied sous une réponse ; même champ rond, micro à gauche, envoi rond à droite, sur les mêmes marges. <b>Ce qui reste propre à Discuter :</b> la ligne des autorisations sous le champ, et le bouton de relecture d'une réponse que la voix a donnée. <b>Ce qui reste propre à une session :</b> la bande des compétences épinglées et la ligne de l'étape en cours, au-dessus du champ.</p>
+    <div class="grid">
+      <figure><figcaption>Discuter, la référence</figcaption><img src="apres-discuter.png" alt="Discuter après la ronde, inchangé : bulle pour la question, heure et icône de copie sous chaque réponse, champ rond avec micro et envoi rond, ligne des autorisations dessous"></figure>
+      <figure><figcaption class="apres">Le chat d'une session, après</figcaption><img src="apres-session.png" alt="Le chat d'une session après la ronde, lu à côté de Discuter"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le champ, en détail</h2>
+    <p class="note">Deux lignes tapées dans le champ. Avant, la boîte en relief contenait tout : compétences, étape, texte, envoi carré. Après, la bande des compétences et la ligne de l'étape se posent sur la page, comme dans Discuter, et le champ rond grandit avec son texte (jusqu'à 144 px), le micro à sa gauche, l'envoi rond à sa droite : l'anneau de focus du système entoure le champ. En référence, le champ de Discuter avec les mêmes deux lignes.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-detail-session-composer.png" alt="Le champ d'une session avant la ronde : une boîte en relief qui contient la bande des compétences, l'étape, deux lignes de texte et un envoi carré"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-detail-session-composer.png" alt="Le champ d'une session après la ronde : la bande des compétences et la ligne de l'étape sur la page, puis le champ rond avec le micro, deux lignes de texte et l'envoi rond"></figure>
+    </div>
+    <div class="grid one">
+      <figure><figcaption>Discuter, la référence</figcaption><img src="apres-detail-discuter-composer.png" alt="Le champ de Discuter avec deux lignes tapées : champ rond, micro à gauche, envoi rond à droite"></figure>
+    </div>
+    <p class="note"><b>Ce que les images ne montrent pas.</b> Le microphone d'une session est celui de Discuter : le texte entendu remplit le champ au fil de la parole ; une phrase finie part toute seule si l'agent est libre ou si c'est une commande, sinon elle reste dans le champ. Pendant qu'un agent travaille, l'envoi rond cède la place à un bouton rond d'arrêt, sur les tons de danger, comme avant. La voix n'a pas été exercée dans le navigateur d'essai.</p>
+  </section>
+
+  <section>
+    <h2>Thème clair</h2>
+    <p class="note">Mêmes règles dans le thème clair : la bulle un ton au-dessus de la page, l'heure et l'icône de copie sous une réponse, le champ rond sur le ton du puits. La fenêtre de 1240 × 820, thème clair.</p>
+    <div class="grid">
+      <figure><figcaption>Avant, thème clair</figcaption><img src="avant-light-transcript.png" alt="Le chat d'une session avant la ronde, dans le thème clair"></figure>
+      <figure><figcaption class="apres">Après, thème clair</figcaption><img src="apres-light-transcript.png" alt="Le chat d'une session après la ronde, dans le thème clair"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les autres onglets de la page</h2>
+    <p class="note">Seul le pied du transcript change. Les onglets Tâches, Diff et Contexte lisent les mêmes boîtes qu'avant, thème clair. Dans Diff, un changement d'une note dans un dépôt git d'essai.</p>
+    <div class="grid">
+      <figure><figcaption class="apres">Après : Tâches</figcaption><img src="apres-light-tasks.png" alt="L'onglet Tâches de la page d'une session, thème clair"></figure>
+      <figure><figcaption class="apres">Après : Diff</figcaption><img src="apres-light-diff.png" alt="L'onglet Diff de la page d'une session, avec le changement d'une note, thème clair"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>À 900 px de large</h2>
+    <p class="note">La bulle garde sa marge de 48 px, le champ rond tient sur une ligne avec son micro et son envoi, la bande des compétences reste au-dessus. Fenêtre de 900 × 600.</p>
+    <div class="grid">
+      <figure><figcaption>Avant, 900 px</figcaption><img src="avant-narrow-transcript.png" alt="Le chat d'une session avant la ronde dans une fenêtre de 900 px"></figure>
+      <figure><figcaption class="apres">Après, 900 px</figcaption><img src="apres-narrow-transcript.png" alt="Le chat d'une session après la ronde dans une fenêtre de 900 px"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sur le téléphone</h2>
+    <p class="note">La console du téléphone reçoit le même fil : la bulle, l'heure et l'icône de copie. Son champ suit la règle du téléphone (commandes de 44 px) et ne porte pas de micro : la voix n'y est pas proposée. Fenêtre de 412 × 900.</p>
+    <div class="grid phones">
+      <figure><figcaption>Avant, téléphone</figcaption><img src="avant-phone-session.png" alt="Le chat d'une session sur la console du téléphone avant la ronde"></figure>
+      <figure><figcaption class="apres">Après, téléphone</figcaption><img src="apres-phone-session.png" alt="Le chat d'une session sur la console du téléphone après la ronde : bulle de Discuter, heure et icône de copie, champ rond sans micro"></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>

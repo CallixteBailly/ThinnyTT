@@ -6,6 +6,7 @@ import type { WorkStage } from "./actions";
 import type { ReadinessReport } from "./readiness";
 import type { LocalCommandKind } from "./local-commands";
 import type { CraftOperation, PendingArtCraftCall } from "./artcraft";
+import type { ProjectLink } from "./projectLinks";
 
 import { DEFAULT_TTS_VOICE } from "./tts";
 
@@ -44,6 +45,10 @@ export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventP
 // The links that open the app on a project or on the page of a task, launched or not, and the
 // keys of the query of the address of the console that carry the same.
 export * from "./links";
+
+// The addresses a project is reached at besides its folder (its production, a staging): each one
+// opens in the browser.
+export * from "./projectLinks";
 
 export * from "./changelog";
 
@@ -1361,6 +1366,12 @@ export interface ProjectRecord {
    * read before the field existed.
    */
   lastActivityAt?: string;
+  /**
+   * The addresses the project is reached at besides its folder, as its owner kept them: its
+   * production, a staging. Each one opens in the browser. Absent when none was kept, and on a
+   * record read before the field existed.
+   */
+  links?: ProjectLink[];
 }
 
 /**
@@ -4262,6 +4273,12 @@ export interface ProjectServersView {
   launch: ProjectLaunchState | null;
   /** The helpers of a host application that listen from the folder, by their name. Absent from a daemon older than this field. */
   helpers?: ProjectHostHelper[];
+}
+
+/** What listens from the folder of each of the projects, read in one round for their list. */
+export interface ProjectListenings {
+  /** By id of the project: every project read is there, with an empty list when nothing of it listens. */
+  servers: Record<string, ProjectLocalServer[]>;
 }
 
 /** Where a browser opens a local server: on localhost when it listens on every interface or on the loopback. */

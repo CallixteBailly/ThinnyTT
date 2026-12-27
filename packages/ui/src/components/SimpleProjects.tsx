@@ -1,28 +1,31 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   isSessionVisibleInSlime,
-  projectDeepLink,
   type AgentAvailability,
   type AgentModelMap,
   type ProjectJournal,
   type ProjectRecord,
+  type ScheduleRecord,
 } from "@thinnytt/shared";
-import { copyText, type UiSession } from "../api";
+import type { UiSession } from "../api";
+import { serverCauseLine } from "../failureLine";
 import { tr, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { PathText, tildePath } from "./PathText";
 import { idleLine, projectActivityMs, projectsByActivity } from "../projectUtils";
+import { projectReports } from "../projectDestinations";
+import type { ProjectListeningsRead } from "../useProjectListenings";
 import { tabForProject, type ProjectTab } from "../projectTabs";
 import { IconChevronLeft, IconFolder, IconPlus } from "./Icons";
 import { AddProjectSheet, addedProjectsNote, type AddProjectsResult } from "./AddProjectSheet";
 import type { SettingsTab } from "./SettingsPanel";
 import { ProjectTabBar } from "./report/ProjectTabBar";
 import { ProjectTabBody } from "./report/ProjectTabBody";
+import { ProjectAddresses } from "./ProjectAddresses";
+import { ProjectDestinations } from "./ProjectDestinations";
 import { ProjectServersBar } from "./ProjectServersBar";
 import type { ProjectServersHandle } from "../useProjectServers";
 
-/** How long the link of a project stays written under its name once it is copied. */
-const LINK_SHOWN_MS = 8000;
 /** The inactivity of a project is read against a clock that moves twice a minute. */
 const CLOCK_TICK_MS = 30_000;
 
@@ -40,9 +43,15 @@ export interface SimpleProjectsProps {
   error: string | null;
   /** The local servers of the open project, as `useProjectServers` reads them. Absent: nothing is said of them. */
   servers?: ProjectServersHandle;
+  /** What listens from the folder of every project, as `useProjectListenings` reads it. Absent: no local server is said on the list. */
+  listenings?: ProjectListeningsRead;
+  /** The tasks of the shell, with the session of their last run: the reports the cards open. */
+  schedules?: readonly ScheduleRecord[];
   onOpenProject: (projectId: string) => void;
   onBack: () => void;
   onSelectSession: (sessionId: string) => void;
+  /** Opens the page of a task on the report tab of the session of its last run. Absent: no report is said on the cards. */
+  onOpenSchedulePage?: (scheduleId: string) => void;
   /** Replaces the project in the list of the shell, after a change of its scope. */
   onProject?: (project: ProjectRecord) => void;
   /** The tools of the Mac, drawn by the agents of the team. */
@@ -84,9 +93,12 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   journal,
   error,
   servers,
+  listenings,
+  schedules,
   onOpenProject,
   onBack,
   onSelectSession,
+  onOpenSchedulePage,
   onProject,
   agents,
   agentModels,
@@ -119,34 +131,11 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // The project an action is being run for: its buttons wait.
   const [busy, setBusy] = useState<string | null>(null);
-  // The link of a project just copied, written under its name for a moment.
-  const [copied, setCopied] = useState<{ id: string; link: string } | null>(null);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    },
-    []
-  );
 
   /** The sheet added its projects: it closes, and the view says what was kept and what was refused. */
   const handleAdded = (result: AddProjectsResult) => {
     setAddOpen(false);
     setAddNote(addedProjectsNote(lang, result));
-  };
-
-  // The link of a project goes to the clipboard, then stays written under its name: the reader
-  // sees what was copied and where to paste it.
-  const handleCopyLink = async (project: ProjectRecord) => {
-    const link = projectDeepLink(project.id);
-    if (!(await copyText(link))) {
-      setAddNote(ntr(lang, "projectsLinkFailed"));
-      return;
-    }
-    setCopied({ id: project.id, link });
-    setAddNote(ntr(lang, "projectsLinkCopied"));
-    if (copyTimer.current) window.clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopied(null), LINK_SHOWN_MS);
   };
 
   const handleReveal = async (project: ProjectRecord) => {
@@ -198,6 +187,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
         </header>
         {/* What listens from the folder, and what ThinnyTT launches there: a strip under the title */}
         {servers && <ProjectServersBar read={servers} onLaunch={servers.launch} onStop={servers.stop} />}
+        {/* The addresses the folder does not tell: the production, a staging. Each opens in the browser */}
+        <ProjectAddresses lang={lang} project={openProject} onProject={onProject} />
         <ProjectTabBar tab={tab} onChange={setTab} showSessions={false} />
         <ProjectTabBody
           tab={tab}
@@ -236,6 +227,20 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
           <p className="nod-view-note" role="status">
             {addNote}
           </p>
+          {/* What was known stays on the cards when the ports cannot be read; the failure says why */}
+          {listenings?.error && (
+            <p className="nod-view-note" role="status">
+              {(() => {
+                const why = serverCauseLine(listenings.error, lang);
+                return (
+                  <>
+                    {tr(lang, "serversUnreadable")} {why.words}
+                    {why.tool && ` ${why.tool}`}
+                  </>
+                );
+              })()}
+            </p>
+          )}
         </div>
         {onAddProjects && (
           <button type="button" className="btn nod-view-action" onClick={() => setAddOpen(true)}>
@@ -269,6 +274,14 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                   <p className="nod-item-text nod-project-path is-code" title={project.path}>
                     <PathText value={tildePath(project.path)} />
                   </p>
+                  {/* What a click opens for the project: its servers that listen, its addresses, the report of its tasks */}
+                  <ProjectDestinations
+                    lang={lang}
+                    project={project}
+                    servers={listenings?.servers?.[project.id] ?? []}
+                    reports={onOpenSchedulePage ? projectReports(project.id, schedules ?? []) : []}
+                    onOpenReport={onOpenSchedulePage ?? (() => undefined)}
+                  />
                   <div className="nod-item-meta">
                     {running > 0 && <span>{ntr(lang, "projectsRunning", { n: running })}</span>}
                     {running > 0 && waiting > 0 && <span aria-hidden="true">·</span>}
@@ -289,7 +302,6 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                       {ntr(lang, "projectsDeleteNote")}
                     </p>
                   )}
-                  {copied?.id === project.id && <span className="nod-project-link">{copied.link}</span>}
                 </div>
                 <div className="nod-item-actions">
                   {confirming ? (
@@ -322,14 +334,6 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                           {ntr(lang, "projectsFinder")}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        title={ntr(lang, "projectsLinkOf", { name: project.name })}
-                        onClick={() => void handleCopyLink(project)}
-                      >
-                        {ntr(lang, "projectsLink")}
-                      </button>
                       {onDeleteProject && (
                         <button
                           type="button"
