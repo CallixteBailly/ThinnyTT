@@ -359,10 +359,12 @@ copy_captures() {
   if [ "$(uname)" = "Darwin" ]; then
     find "$uploaded" -name "*.png" -exec sips -Z 900 {} \;
   fi
+  # The PNGs alone travel: the door folder also holds the working files of the evidence
+  # (the counts of the tile), which are evidence and not captures.
   mkdir -p "$OUT_DIR/captures-$locale-$mode"
-  cp -R "$uploaded"/. "$OUT_DIR/captures-$locale-$mode"/
+  find "$uploaded" -name "*.png" -exec cp {} "$OUT_DIR/captures-$locale-$mode"/ \;
   mkdir -p "$REPO_ROOT/docs/screenshots/android/$locale-$mode"
-  cp -R "$uploaded"/. "$REPO_ROOT/docs/screenshots/android/$locale-$mode"/
+  find "$uploaded" -name "*.png" -exec cp {} "$REPO_ROOT/docs/screenshots/android/$locale-$mode"/ \;
 }
 
 # The evidence of the watch restarted by the system, after the tests: the process of the
@@ -380,7 +382,10 @@ service_restart_evidence() {
   # opened on the device, with a fresh code of the daemon), with the preference of the
   # watch already written where the application keeps it.
   local code
-  code="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$MAIN_PORT/api/remote" | jq -r ".remote.pairing.code")"
+  # Each read of this step tolerates a command that finds nothing (a pidof, a grep, a curl
+  # that fails): set -euo pipefail would otherwise end the script without a word, inside
+  # the substitution. The emptiness is judged after, with its own words.
+  code="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$MAIN_PORT/api/remote" | jq -r ".remote.pairing.code" || true)"
   if [ -z "$code" ] || [ "$code" = "null" ]; then
     die "the daemon gave no fresh code for the proof of the service"
   fi
@@ -409,10 +414,16 @@ XML
   # The command travels as one string, with the link quoted on the device: the arguments
   # of adb shell are joined without their quotes on the device, and the two & of the link
   # would otherwise cut the command in three.
-  "$ADB" -s "$SERIAL" shell "am start -a android.intent.action.VIEW -d 'thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition' -p $app_id" >/dev/null
+  if ! "$ADB" -s "$SERIAL" shell "am start -a android.intent.action.VIEW -d 'thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition' -p $app_id" >/dev/null; then
+    die "the link of pairing never opened on the device"
+  fi
   sleep 3
+  # The pairing done, the application comes back to the front: its resume, on the home,
+  # is the moment the service of the link starts (the watch was asked in the preference).
+  "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
+  sleep 2
   local before
-  before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
+  before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r' || true)"
   if [ -z "$before" ]; then
     die "the process of $app_id does not run before the crash: the watch cannot be proven"
   fi
@@ -420,7 +431,7 @@ XML
   # with the watch on starts it from the foreground, a moment after the pairing.
   local services="" service_waits=0
   while true; do
-    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep "PocketLinkService" | head -2)"
+    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep "PocketLinkService" | head -2 || true)"
     [ -n "$services" ] && break
     service_waits=$((service_waits + 1))
     [ "$service_waits" -le 10 ] || die "the service of the link never started before the crash (pairing failed?): the watch cannot be proven"
@@ -432,7 +443,7 @@ XML
   while [ -z "$after" ]; do
     waited=$((waited + 1))
     [ "$waited" -le 30 ] || die "the service of the link never came back after the crash"
-    after="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
+    after="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r' || true)"
     [ -n "$after" ] || sleep 2
   done
   # The process of the restart holds the service: the start of the service, its foreground
@@ -446,7 +457,7 @@ XML
   # is asked again, a few times, before the failure is said.
   local services="" service_wait=0
   while [ -z "$services" ]; do
-    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "PocketLinkService" | head -4)"
+    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "PocketLinkService" | head -4 || true)"
     service_wait=$((service_wait + 1))
     [ "$service_wait" -le 10 ] || break
     [ -n "$services" ] || sleep 3
@@ -476,18 +487,20 @@ tile_fresh_process_evidence() {
   if [ -z "$counts" ]; then
     die "no counts of the tile arrived through the door (out/captures/tile-counts.txt is missing)"
   fi
-  # The tile is added to the panel once, like an owner would.
-  "$ADB" -s "$SERIAL" shell cmd statusbar add-tile "$tile" >/dev/null
+  # The tile is added to the panel once, like an owner would. The commands that can find
+  # nothing (a dump of a screen that did not open) say so with their exit code: the guard
+  # holds them, and the checks below say what is missing, with their own words.
+  "$ADB" -s "$SERIAL" shell cmd statusbar add-tile "$tile" >/dev/null || true
   # A fresh process that cannot reach the daemon: the reverses are cut for a moment, so the
   # first read of the glance fails and the tile keeps its empty line. The pairing survives it.
-  "$ADB" -s "$SERIAL" shell am force-stop "$app_id" >/dev/null
+  "$ADB" -s "$SERIAL" shell am force-stop "$app_id" >/dev/null || true
   "$ADB" -s "$SERIAL" reverse --remove tcp:47423 >/dev/null 2>&1 || true
   "$ADB" -s "$SERIAL" reverse --remove tcp:47421 >/dev/null 2>&1 || true
-  "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null
+  "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null || true
   sleep 3
-  "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-empty.xml >/dev/null
-  "$ADB" -s "$SERIAL" pull /sdcard/tile-empty.xml "$OUT_DIR/tile-empty.xml" >/dev/null
-  "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null
+  "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-empty.xml >/dev/null || true
+  "$ADB" -s "$SERIAL" pull /sdcard/tile-empty.xml "$OUT_DIR/tile-empty.xml" >/dev/null || true
+  "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
   if ! grep -q "ThinnyTT" "$OUT_DIR/tile-empty.xml"; then
     die "the tile of the quick settings does not show its name on the empty state (out/tile-empty.xml)"
   fi
@@ -500,11 +513,11 @@ tile_fresh_process_evidence() {
   "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
   local waited=0
   while true; do
-    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null
+    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null || true
     sleep 2
-    "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-counts.xml >/dev/null
-    "$ADB" -s "$SERIAL" pull /sdcard/tile-counts.xml "$OUT_DIR/tile-counts.xml" >/dev/null
-    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null
+    "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-counts.xml >/dev/null || true
+    "$ADB" -s "$SERIAL" pull /sdcard/tile-counts.xml "$OUT_DIR/tile-counts.xml" >/dev/null || true
+    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
     if grep -q "$counts" "$OUT_DIR/tile-counts.xml"; then
       break
     fi
