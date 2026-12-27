@@ -9,6 +9,7 @@ import {
   type ProjectLaunchPlan,
   type ProjectLaunchState,
   type ProjectHostHelper,
+  type ProjectListenings,
   type ProjectLocalServer,
   type ProjectRecord,
   type ProjectServersView,
@@ -346,20 +347,55 @@ export async function outputOf(
   };
 }
 
-/** The listing of the machine: who listens and where each process works. */
-async function readListingOfMachine(): Promise<string> {
+/** `lsof` asked for who listens on TCP: the name of each process and its sockets. */
+const LISTENERS_ARGS: readonly string[] = ["-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN", "-Fpcfn"];
+
+/** `lsof` asked for the processes named, and for them only (`-a`), where each one works. `n` is asked last: without it the folder is named by no line. */
+const foldersArgs = (pids: readonly number[]): string[] => ["-nP", "-a", "-p", pids.join(","), "-d", "cwd", "-Fpcfn"];
+
+/** What `lsof` answered to one ask. A reader that does not answer is killed, and the ports are said unreadable. */
+async function askLsof(args: readonly string[]): Promise<{ code: number; out: string; err: string }> {
+  const child = Bun.spawn(["lsof", ...args], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   try {
-    const child = Bun.spawn(["lsof", "-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN", "-d", "cwd", "-Fpcfn"], {
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const read = await outputOf(child, "lsof");
-    return listeningOrNothing(read.code, read.out, read.err);
+    return await outputOf(child, "lsof");
   } catch (error) {
     if (error instanceof ProjectServerError) throw error;
     throw new ProjectServerError("unreadable", "The listening ports could not be read: " + (error instanceof Error ? error.message : String(error)));
   }
+}
+
+/** The processes of a listing of `lsof`, in the order it wrote them and without doubles. */
+export function listeningPids(output: string): number[] {
+  const pids: number[] = [];
+  for (const line of output.split("\n")) {
+    if (!line.startsWith("p")) continue;
+    const pid = Number(line.slice(1));
+    if (Number.isInteger(pid) && pid > 0 && !pids.includes(pid)) pids.push(pid);
+  }
+  return pids;
+}
+
+/**
+ * The listing of the machine, read in two steps: who listens on TCP, then where each of those
+ * processes works. Asked for both at once, `lsof` gives the folder of every process of the machine
+ * (hundreds on a Mac at work) for the few that listen, and costs two to three times more. The two
+ * answers follow one another and are read as one: a process is met twice, and its folder is kept
+ * the second time. The list of the projects reads the machine as often as a page of project does,
+ * so the reading had to stay light.
+ */
+async function readListingOfMachine(): Promise<string> {
+  const first = await askLsof(LISTENERS_ARGS);
+  const listeners = listeningOrNothing(first.code, first.out, first.err);
+  const pids = listeningPids(listeners);
+  if (pids.length === 0) return listeners;
+  const folders = await askLsof(foldersArgs(pids));
+  if (folders.code > 1) throw new ProjectServerError("unreadable", "The listening ports could not be read: lsof ended with " + folders.code + ".");
+  // A process may end between the two readings: then it works nowhere any more, and is simply not said.
+  return folders.out.length > 0 ? listeners + "\n" + folders.out : listeners;
 }
 
 /** The parent of each process. */
@@ -546,6 +582,8 @@ export interface ProjectServersOptions {
 
 export class ProjectServers {
   private readonly tracked = new Map<string, Tracked>();
+  /** The reading of the machine that runs, shared by every reader that asks while it runs. */
+  private inflight: Promise<string> | null = null;
   private readonly readListing: () => Promise<string> | string;
   private readonly readParents: () => Promise<string> | string;
   private readonly spawnServer: (
@@ -575,6 +613,32 @@ export class ProjectServers {
     this.composeGraceMs = options.composeGraceMs ?? COMPOSE_GRACE_MS;
     this.now = options.now ?? (() => new Date());
     this.outputLines = options.outputLines ?? OUTPUT_LINES;
+  }
+
+  /**
+   * What listens from the folder of each of the projects, read in one round for their list: the
+   * servers alone, by id of the project. What ThinnyTT launched is not told there (the page of a
+   * project says it): a server it launched is one of its servers all the same.
+   */
+  public async listenings(projects: readonly ProjectRecord[]): Promise<ProjectListenings> {
+    const listing = parseListing(await this.listingNow());
+    const servers: Record<string, ProjectLocalServer[]> = {};
+    for (const project of projects) servers[project.id] = serversOfProject(project.path, listing, { realPath: this.realPath });
+    return { servers };
+  }
+
+  /**
+   * The listing of the machine, read once for every reader that asks while a reading runs: the
+   * list of the projects and a page of project may ask at the same moment. A reading that ended
+   * is not kept: the next ask reads the machine again.
+   */
+  private listingNow(): Promise<string> {
+    if (this.inflight) return this.inflight;
+    const reading = (async () => this.readListing())().finally(() => {
+      if (this.inflight === reading) this.inflight = null;
+    });
+    this.inflight = reading;
+    return reading;
   }
 
   /** What the page of a project shows: its servers, the helpers left out, what ThinnyTT could launch there, and what it launched. */
@@ -705,7 +769,7 @@ export class ProjectServers {
 
   /** The servers of a folder, with those that came from the launch of ThinnyTT marked as its own, and the helpers left out. */
   private async serversOf(projectPath: string, tracked: Tracked | null): Promise<{ servers: ProjectLocalServer[]; helpers: ProjectHostHelper[] }> {
-    const listing = parseListing(await this.readListing());
+    const listing = parseListing(await this.listingNow());
     const servers = serversOfProject(projectPath, listing, { realPath: this.realPath });
     const helpers = helpersOfProject(projectPath, listing, { realPath: this.realPath });
     if (tracked && tracked.child.alive() && servers.length > 0) {
