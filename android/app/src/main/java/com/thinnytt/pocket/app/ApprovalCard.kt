@@ -38,7 +38,7 @@ fun ApprovalCard(approval: Approval, onDecide: (ApprovalDecision, String?) -> Un
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(12.dp))
+      .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(8.dp))
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {

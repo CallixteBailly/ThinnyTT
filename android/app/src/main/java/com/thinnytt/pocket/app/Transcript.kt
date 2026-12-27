@@ -116,7 +116,7 @@ private fun MessageRow(message: ChatMessage) {
         stringResource(R.string.transcript_tool_result)
       },
       body = message.toolOutput,
-      console = false,
+      console = true,
       failed = message.isToolFailed,
     )
     message.isError -> PlainRow(message.content, color = MaterialTheme.colorScheme.error)
@@ -133,7 +133,7 @@ private fun UserRow(message: ChatMessage) {
         MaterialTheme.colorScheme.surfaceContainerHighest,
         RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
       )
-      .padding(12.dp),
+      .padding(8.dp),
   ) {
     Text(text = message.content, style = MaterialTheme.typography.bodyLarge)
   }
@@ -155,8 +155,9 @@ private fun PlainRow(text: String, color: Color? = null) {
 /**
  * One line that unfolds: the reasoning of the agent, a tool call, or the result of a tool.
  * The line is the only thing at rest; a tap unfolds the whole text the daemon carries, and
- * a tap on Less folds it back. A line of a tool is written as the console of the Mac writes
- * it, in monospace; a result in failure is written in the colour of the errors.
+ * a tap on Less folds it back. A line of a tool, its call, its input and its result alike,
+ * is written as the console of the Mac writes it, in monospace; a result in failure is
+ * written in the colour of the errors.
  */
 @Composable
 private fun FoldRow(label: String, body: String, console: Boolean, failed: Boolean) {
