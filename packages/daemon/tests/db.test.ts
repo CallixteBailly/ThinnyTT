@@ -464,7 +464,7 @@ describe("ThinnyDatabase", () => {
         telegramChats: "no",
         thinnyMcpServers: 4,
         thinnyModel: 9,
-        thinnyApprovals: 1,
+        agentApprovals: 1,
         byokFlash: "oops",
         byokDeep: [],
         byokCustomProviders: 3,
@@ -483,7 +483,7 @@ describe("ThinnyDatabase", () => {
     expect(settings.telegramChats).toEqual(DEFAULT_SETTINGS.telegramChats);
     expect(settings.thinnyMcpServers).toEqual(DEFAULT_SETTINGS.thinnyMcpServers);
     expect(settings.thinnyModel).toBe(DEFAULT_SETTINGS.thinnyModel);
-    expect(settings.thinnyApprovals).toBe(DEFAULT_SETTINGS.thinnyApprovals);
+    expect(settings.agentApprovals).toBe(DEFAULT_SETTINGS.agentApprovals);
     expect(settings.byokFlash).toEqual(DEFAULT_SETTINGS.byokFlash);
     expect(settings.byokDeep).toEqual(DEFAULT_SETTINGS.byokDeep);
     expect(settings.byokCustomProviders).toEqual(DEFAULT_SETTINGS.byokCustomProviders);

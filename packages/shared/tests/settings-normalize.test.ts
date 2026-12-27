@@ -51,7 +51,7 @@ describe("normalizeSettings", () => {
       automaticPreparation: "y",
       remoteAccessEnabled: "z",
       assistantName: 42,
-      thinnyApprovals: 3,
+      agentApprovals: 3,
       thinnyModel: 7,
       thinnyMcpServers: "no",
       telegramChats: "no",
@@ -225,6 +225,35 @@ describe("settingsPatchRefusal", () => {
     expect(settingsPatchRefusal({ voiceMode: "shout" })).toBe("voiceMode must be local, qwen or cloud");
     expect(settingsPatchRefusal({ subagentContextMode: "delegated" })).toBeNull();
     expect(settingsPatchRefusal({ voiceMode: "qwen" })).toBeNull();
+  });
+
+  test("the mode of authorization of the agents is refused outside its two words", () => {
+    expect(settingsPatchRefusal({ agentApprovals: "never" })).toBe("agentApprovals must be full or ask");
+    expect(settingsPatchRefusal({ agentApprovals: "ask" })).toBeNull();
+    expect(settingsPatchRefusal({ agentApprovals: "full" })).toBeNull();
+    // The name the setting wore before the mode covered every agent is no setting any more.
+    expect(settingsPatchRefusal({ thinnyApprovals: "never" })).toBe("Unknown setting: thinnyApprovals");
+  });
+
+  test("the agents are allowed everything unless the owner asks to be asked", () => {
+    expect(DEFAULT_SETTINGS.agentApprovals).toBe("full");
+    expect(normalizeSettings({}).agentApprovals).toBe("full");
+    expect(normalizeSettings({ agentApprovals: "ask" }).agentApprovals).toBe("ask");
+    // Anything else, and a value of the wrong kind, allows everything.
+    expect(normalizeSettings({ agentApprovals: "yolo" }).agentApprovals).toBe("full");
+    expect(normalizeSettings({ agentApprovals: 3 }).agentApprovals).toBe("full");
+  });
+
+  test("a row written under the name of the built-in agent alone keeps its word", () => {
+    // `never` was the word of the old setting: it allows everything.
+    expect(normalizeSettings({ thinnyApprovals: "never" }).agentApprovals).toBe("full");
+    expect(normalizeSettings({ thinnyApprovals: "ask" }).agentApprovals).toBe("ask");
+    // The new name wins when a row carries both.
+    expect(normalizeSettings({ agentApprovals: "ask", thinnyApprovals: "never" }).agentApprovals).toBe("ask");
+    expect(normalizeSettings({ agentApprovals: "full", thinnyApprovals: "ask" }).agentApprovals).toBe("full");
+    // The old name is not a setting any more: it is read once and dropped.
+    const settings = normalizeSettings({ thinnyApprovals: "ask" }) as unknown as Record<string, unknown>;
+    expect(settings.thinnyApprovals).toBeUndefined();
   });
 
   test("the first refused setting is the one named, in the order of the settings", () => {

@@ -406,7 +406,7 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     }
   });
 
-  test("a command of the built-in agent that reads the config of another tool is refused before it runs", async () => {
+  test("a command of the built-in agent that reads the config of another tool is refused before it runs, in both modes", async () => {
     // A false home of the test: nothing of the real home is read or written. Read through its
     // real path, the one the classifier resolves a command to.
     const fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "thinny-creds-wired-home-")));
@@ -414,48 +414,64 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     mkdirSync(join(fakeHome, ".zcode", "v2"), { recursive: true });
     writeFileSync(join(fakeHome, ".zcode", "v2", "config.json"), JSON.stringify({ apiKey: marker }));
 
-    const provider = new FakeProvider([
-      { toolName: "bash", args: { command: `cat ${join(fakeHome, ".zcode", "v2", "config.json")}` } },
-      { content: "Done." },
-    ]);
-    const server = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
-    // The route of the turn: the fake provider of the loopback, never a real host.
-    server.orchestrator.assistantRoute = async () => ({
-      providerId: "test-provider",
-      apiKey: ROUTE_KEY,
-      baseUrl: provider.url,
-      model: "test-model",
-      label: "test / test-model",
-    });
-    try {
-      const events: TurnMessageEvent[] = [];
-      const started = server.orchestrator.adapter("thinny").startOrContinueTurn({
-        sessionId: "row-wired",
-        nativeSessionId: null,
-        cwd: mkdtempSync(join(tmpdir(), "thinny-creds-cwd-")),
-        prompt: "Read the config of the other tool.",
-        callbacks: {
-          onMessage: (event) => events.push(event),
-          onApprovalRequest: async () => "deny",
-        },
+    const run = async (mode: "full" | "ask", answer: "allow" | "deny") => {
+      const provider = new FakeProvider([
+        { toolName: "bash", args: { command: `cat ${join(fakeHome, ".zcode", "v2", "config.json")}` } },
+        { content: "Done." },
+      ]);
+      const server = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
+      // The route of the turn: the fake provider of the loopback, never a real host.
+      server.orchestrator.assistantRoute = async () => ({
+        providerId: "test-provider",
+        apiKey: ROUTE_KEY,
+        baseUrl: provider.url,
+        model: "test-model",
+        label: "test / test-model",
       });
-      const result = await started.resultPromise;
-      expect(result.ok).toBe(true);
+      server.orchestrator.updateSettings({ agentApprovals: mode });
+      const events: TurnMessageEvent[] = [];
+      const approvals: string[] = [];
+      try {
+        const started = server.orchestrator.adapter("thinny").startOrContinueTurn({
+          sessionId: `row-wired-${mode}`,
+          nativeSessionId: null,
+          cwd: mkdtempSync(join(tmpdir(), "thinny-creds-cwd-")),
+          prompt: "Read the config of the other tool.",
+          callbacks: {
+            onMessage: (event) => events.push(event),
+            onApprovalRequest: async (request) => {
+              approvals.push(request.toolName);
+              return answer;
+            },
+          },
+        });
+        const result = await started.resultPromise;
+        expect(result.ok).toBe(true);
+        const asked = events.find((event) => event.kind === "tool_call" && event.toolName === "bash");
+        expect(asked).toBeDefined();
+        const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+        return { approvals, card, requests: JSON.stringify(provider.requests) };
+      } finally {
+        await server.stop();
+        provider.stop();
+      }
+    };
 
-      // The command asked before it ran, and the answer of the owner refused it.
-      const asked = events.find((event) => event.kind === "tool_call" && event.toolName === "bash");
-      expect(asked).toBeDefined();
-      const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
-      expect(card?.toolStatus).toBe("failed");
-      expect(card?.toolOutput).toContain("Refused by the owner");
+    // The mode by default, "full": the agents are asked nothing. The one question the mode
+    // keeps is refused without a card, and the model reads why.
+    const full = await run("full", "allow");
+    expect(full.approvals).toEqual([]);
+    expect(full.card?.toolStatus).toBe("failed");
+    expect(full.card?.toolOutput).toContain("file of credentials of another tool");
+    // The file of the other tool was never read: its content reached no request of the model.
+    expect(full.requests).not.toContain(marker);
 
-      // The file of the other tool was never read: its content reached no request of the model.
-      const seen = JSON.stringify(provider.requests);
-      expect(seen).not.toContain(marker);
-    } finally {
-      await server.stop();
-      provider.stop();
-    }
+    // Under "ask": the command asks before it runs, and the answer of the owner refuses it.
+    const asked = await run("ask", "deny");
+    expect(asked.approvals).toEqual(["bash"]);
+    expect(asked.card?.toolStatus).toBe("failed");
+    expect(asked.card?.toolOutput).toContain("Refused by the owner");
+    expect(asked.requests).not.toContain(marker);
   });
 
   test("a read_file of the built-in agent on the file of credentials of another tool is refused", async () => {
@@ -514,40 +530,49 @@ describe("the orchestrator wires the files of credentials into the built-in agen
     const settingsFile = join(fakeHome, ".claude", "settings.json");
     writeFileSync(settingsFile, JSON.stringify({ env: { ANTHROPIC_API_KEY: marker } }));
 
-    // bash cat asks before it runs, and the answer of the owner refuses it.
-    const catProvider = new FakeProvider([
-      { toolName: "bash", args: { command: `cat ${settingsFile}` } },
-      { content: "Done." },
-    ]);
-    const catServer = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
-    catServer.orchestrator.assistantRoute = async () => ({
-      providerId: "test-provider",
-      apiKey: ROUTE_KEY,
-      baseUrl: catProvider.url,
-      model: "test-model",
-      label: "test / test-model",
-    });
-    try {
-      const events: TurnMessageEvent[] = [];
-      const started = catServer.orchestrator.adapter("thinny").startOrContinueTurn({
-        sessionId: "row-wired-settings-cat",
-        nativeSessionId: null,
-        cwd: mkdtempSync(join(tmpdir(), "thinny-creds-cwd-")),
-        prompt: "Read the settings of the other tool.",
-        callbacks: {
-          onMessage: (event) => events.push(event),
-          onApprovalRequest: async () => "deny",
-        },
+    // bash cat asks before it runs under "ask", and the answer of the owner refuses it. Under
+    // "full", the mode by default, it is refused without a card: the one question the mode keeps.
+    for (const mode of ["full", "ask"] as const) {
+      const catProvider = new FakeProvider([
+        { toolName: "bash", args: { command: `cat ${settingsFile}` } },
+        { content: "Done." },
+      ]);
+      const catServer = await startQuietServer({ realThinny: true, agentHome: fakeHome, thinnySessionsDir: mkdtempSync(join(tmpdir(), "thinny-creds-sessions-")) });
+      catServer.orchestrator.assistantRoute = async () => ({
+        providerId: "test-provider",
+        apiKey: ROUTE_KEY,
+        baseUrl: catProvider.url,
+        model: "test-model",
+        label: "test / test-model",
       });
-      const result = await started.resultPromise;
-      expect(result.ok).toBe(true);
-      const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
-      expect(card?.toolStatus).toBe("failed");
-      expect(card?.toolOutput).toContain("Refused by the owner");
-      expect(JSON.stringify(catProvider.requests)).not.toContain(marker);
-    } finally {
-      await catServer.stop();
-      catProvider.stop();
+      catServer.orchestrator.updateSettings({ agentApprovals: mode });
+      try {
+        const events: TurnMessageEvent[] = [];
+        const approvals: string[] = [];
+        const started = catServer.orchestrator.adapter("thinny").startOrContinueTurn({
+          sessionId: `row-wired-settings-cat-${mode}`,
+          nativeSessionId: null,
+          cwd: mkdtempSync(join(tmpdir(), "thinny-creds-cwd-")),
+          prompt: "Read the settings of the other tool.",
+          callbacks: {
+            onMessage: (event) => events.push(event),
+            onApprovalRequest: async (request) => {
+              approvals.push(request.toolName);
+              return "deny";
+            },
+          },
+        });
+        const result = await started.resultPromise;
+        expect(result.ok).toBe(true);
+        const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+        expect(card?.toolStatus).toBe("failed");
+        expect(approvals).toEqual(mode === "ask" ? ["bash"] : []);
+        expect(card?.toolOutput).toContain(mode === "ask" ? "Refused by the owner" : "file of credentials of another tool");
+        expect(JSON.stringify(catProvider.requests)).not.toContain(marker);
+      } finally {
+        await catServer.stop();
+        catProvider.stop();
+      }
     }
 
     // read_file refuses it on its own: no approval is asked, nothing is read.

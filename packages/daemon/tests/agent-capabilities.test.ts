@@ -56,7 +56,7 @@ function realAdapters(): AgentAdapter[] {
   return [
     new ThinnyAdapter({
       resolveRoute: async () => null,
-      getSettings: () => ({ thinnyApprovals: "ask", thinnyModel: "" }),
+      getSettings: () => ({ agentApprovals: "ask", thinnyModel: "" }),
     }),
     new ClaudeAdapter({ getBinary: () => "claude" }),
     new ZCodeAdapter({ getNodeBinary: () => "node", getZCodeScript: () => "zcode" }),

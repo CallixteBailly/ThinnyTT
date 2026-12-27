@@ -8,6 +8,28 @@ export type CommandClass = "safe" | "ask" | "deny";
 export interface CommandVerdict {
   decision: CommandClass;
   reason: string;
+  /**
+   * True when the ask was raised by a word, a redirect or an option that
+   * names a file of credentials of another tool (the list their adapters
+   * answer), alone or beside another question. The mode
+   * `agentApprovals: "full"` turns away every other question; this one the
+   * loop refuses, as the tools of files refuse the file.
+   */
+  agentKey?: true;
+}
+
+// The words `isSecretPath` writes for a file of credentials of another tool.
+const OTHER_TOOL_KEY = "file of agent credentials";
+
+/**
+ * An ask, marked `agentKey` when a file of credentials of another tool raised
+ * it: by the hit itself (a redirect says "a file of secrets" whatever the
+ * kind) or by the words of its reason.
+ */
+function secretAsk(reason: string, hit?: { agent?: true }): CommandVerdict {
+  return hit?.agent === true || reason.includes(OTHER_TOOL_KEY)
+    ? { decision: "ask", reason, agentKey: true }
+    : { decision: "ask", reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -1333,7 +1355,7 @@ function gitPathOptionAsk(
   const resolved = resolvePathWord(value, folder, home);
   const secret = isSecretPath(resolved, home, credentialFiles);
   if (secret.secret) {
-    return { decision: "ask", reason: `Asks: the command works in ${secret.reason.charAt(0).toLowerCase()}${secret.reason.slice(1)}` };
+    return secretAsk(`Asks: the command works in ${secret.reason.charAt(0).toLowerCase()}${secret.reason.slice(1)}`, secret);
   }
   if (!isInside(resolved, project)) {
     return { decision: "ask", reason: `Asks: "git ${option} ${value}" works outside the project.` };
@@ -1842,8 +1864,22 @@ function writerAndRedirectVerdict(
   escaped: boolean,
   credentialFiles: readonly string[]
 ): CommandVerdict | null {
-  // A "cd" that left the project makes every later piece that writes ask.
+  // A "cd" that left the project makes every later piece that writes ask. A
+  // file of secrets is judged before the place of the write: the question
+  // names the file when there is one, and a file of credentials of another
+  // tool keeps its mark whatever rule asked. The words are judged as rule 6
+  // judges them, the targets of the redirects as the loop below does.
   if (escaped && (hasWriteRedirect(piece.redirects) || isWriter(program, args))) {
+    const byWord = secretVerdict(piece.words, program, folder, home, credentialFiles);
+    if (byWord !== null) return byWord;
+    for (const redirect of piece.redirects) {
+      if (redirect.target.includes("$")) continue;
+      const resolved = resolvePathWord(redirect.target, folder, home);
+      const hit = isSecretPath(resolved, home, credentialFiles);
+      if (hit.secret) {
+        return secretAsk(`Asks: the command touches a file of secrets: ${basename(resolved)}.`, hit);
+      }
+    }
     return { decision: "ask", reason: WRITES_OUTSIDE };
   }
   for (const redirect of piece.redirects) {
@@ -1853,7 +1889,7 @@ function writerAndRedirectVerdict(
       const resolved = resolvePathWord(redirect.target, folder, home);
       const secret = isSecretPath(resolved, home, credentialFiles);
       if (secret.secret) {
-        return { decision: "ask", reason: `Asks: the command reads a file of secrets: ${basename(resolved)}.` };
+        return secretAsk(`Asks: the command reads a file of secrets: ${basename(resolved)}.`, secret);
       }
       continue;
     }
@@ -1862,11 +1898,12 @@ function writerAndRedirectVerdict(
     }
     if (NOWHERE_DEVICES.has(redirect.target)) continue;
     const resolved = resolvePathWord(redirect.target, folder, home);
+    const written = isSecretPath(resolved, home, credentialFiles);
+    if (written.secret) {
+      return secretAsk(`Asks: the command touches a file of secrets: ${basename(resolved)}.`, written);
+    }
     if (!isInside(resolved, project)) {
       return { decision: "ask", reason: WRITES_OUTSIDE };
-    }
-    if (isSecretPath(resolved, home, credentialFiles).secret) {
-      return { decision: "ask", reason: `Asks: the command touches a file of secrets: ${basename(resolved)}.` };
     }
   }
   if (program !== null) {
@@ -2178,7 +2215,7 @@ function secretVerdict(
       continue;
     }
     const reason = wordSecretReason(w.text, folder, home, credentialFiles);
-    if (reason !== null) return { decision: "ask", reason };
+    if (reason !== null) return secretAsk(reason);
   }
   return null;
 }
@@ -2195,7 +2232,8 @@ function mergeVerdicts(a: CommandVerdict, b: CommandVerdict): CommandVerdict {
   const rank = (d: CommandClass): number => (d === "deny" ? 3 : d === "ask" ? 2 : 1);
   if (rank(b.decision) > rank(a.decision)) return b;
   if (rank(b.decision) < rank(a.decision)) return a;
-  return b;
+  // Same class: the later piece wins, and keeps the mark of the earlier one.
+  return a.agentKey === true && b.agentKey !== true ? { ...b, agentKey: true } : b;
 }
 
 interface PieceOutcome {
@@ -2285,7 +2323,7 @@ function assignmentsVerdict(
     for (const part of value.split(/\s+/)) {
       const reason = part.length === 0 ? null : wordWithoutBracesReason(part, folder, home, credentialFiles);
       if (reason !== null) {
-        return { decision: "ask", reason: reason.replace(/^Asks: the command touches/, "Asks: the value of the assignment touches") };
+        return secretAsk(reason.replace(/^Asks: the command touches/, "Asks: the value of the assignment touches"));
       }
     }
     // Ruling P4-ab: a name that takes a program asks when the value holds a
@@ -2691,6 +2729,14 @@ function isSecretBasename(name: string): boolean {
   return false;
 }
 
+/** What `isSecretPath` answers: whether the path is a file of secrets, and why. */
+export interface SecretHit {
+  secret: boolean;
+  reason: string;
+  /** True when the hit is one of the files of credentials the adapters of the other tools answer. */
+  agent?: true;
+}
+
 // True when the absolute path is a file of secrets. The generic secrets are judged here; the
 // files of credentials of the tools come from the list their adapters answer. The reason names
 // the file, never its content.
@@ -2698,10 +2744,10 @@ export function isSecretPath(
   absolutePath: string,
   home: string,
   credentialFiles: readonly string[] = []
-): { secret: boolean; reason: string } {
+): SecretHit {
   const normalized = normalizePosixPath(absolutePath);
   const name = basename(normalized);
-  const secret = (why: string): { secret: boolean; reason: string } => ({ secret: true, reason: why });
+  const secret = (why: string): SecretHit => ({ secret: true, reason: why });
   if (isSecretBasename(name)) return secret(`A file of secrets: ${name}.`);
   const segments = normalized.split("/").filter((s) => s.length > 0);
   const secretFolder = segments.find((s) => SECRET_SEGMENTS.has(s));
@@ -2718,7 +2764,7 @@ export function isSecretPath(
   }
   for (const file of credentialFiles) {
     if (normalized === normalizePosixPath(file)) {
-      return secret(`A file of agent credentials: ${name}.`);
+      return { secret: true, reason: `A ${OTHER_TOOL_KEY}: ${name}.`, agent: true };
     }
   }
   return { secret: false, reason: "" };
@@ -2733,7 +2779,7 @@ export function isSecretRealPath(
   absolutePath: string,
   home: string,
   credentialFiles: readonly string[] = []
-): { secret: boolean; reason: string } {
+): SecretHit {
   const direct = isSecretPath(absolutePath, home, credentialFiles);
   if (direct.secret) return direct;
   const given = normalizePosixPath(absolutePath);

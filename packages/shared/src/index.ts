@@ -2556,10 +2556,12 @@ export interface ThinnySettings {
    */
   autoCompactPercent: number;
   /**
-   * Asks the owner before the built-in agent leaves the folder of the project. `never`: only a
-   * refusal stops it.
+   * The mode of authorization of every agent ThinnyTT drives, read at the start of each turn.
+   * `full`: nothing is asked, a request of an agent is allowed at once. `ask`: a card waits
+   * for the owner before each sensitive action. A refusal that no approval lifts stays in
+   * both (a file of credentials, a name that loads something else).
    */
-  thinnyApprovals: "ask" | "never";
+  agentApprovals: AgentApprovals;
   /** The model of the built-in agent. Empty: the model of the chat of the assistant. */
   thinnyModel: string;
   /**
@@ -4014,9 +4016,16 @@ export function normalizeAutoCompactPercent(value: unknown): number {
   return Number.isFinite(percent) && percent >= 1 && percent <= 90 ? Math.round(percent) : DEFAULT_SETTINGS.autoCompactPercent;
 }
 
-/** How far the built-in agent may go: only the two words are kept, anything else asks. */
-export function normalizeThinnyApprovals(value: unknown): "ask" | "never" {
-  return value === "never" ? "never" : "ask";
+/** The modes of authorization of the agents: `full` allows everything, `ask` waits for the owner. */
+export type AgentApprovals = "full" | "ask";
+
+/**
+ * How far the agents may go. Only the two words are kept. `never` is the name the setting
+ * `thinnyApprovals` of the built-in agent wore before the mode covered every agent: it means
+ * `full`. Anything else, and an absent value, allows everything.
+ */
+export function normalizeAgentApprovals(value: unknown): AgentApprovals {
+  return value === "ask" ? "ask" : "full";
 }
 
 /** The most servers of MCP a turn of the built-in agent may carry. */
@@ -4130,7 +4139,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   assistantMemory: true,
   projectMemory: true,
   autoCompactPercent: 50,
-  thinnyApprovals: "ask",
+  agentApprovals: "full",
   thinnyModel: "",
   thinnyMcpServers: [],
   turnIdleTimeoutMinutes: 15,

@@ -225,6 +225,13 @@ const PUSH_DEDUP_MS = 60_000;
 const COMPUTER_USE_APPROVAL_SESSION = "computer-use";
 /** How many sessions per agent each discovery asks about by id, the most recent first. */
 const DISCOVERY_REREAD_MAX = 200;
+/**
+ * How long a reading of the sessions may write without a pause, in milliseconds. Past it, the
+ * reading hands the loop back: the daemon serves its requests and its sockets, then goes on.
+ */
+const DISCOVERY_SLICE_MS = 12;
+/** One turn of the event loop: what a long reading takes between two of its slices. */
+const yieldToEventLoop = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 0));
 /** How many native ids the backfill of the parents asks about at once. */
 const BACKFILL_SLICE = 400;
 const PROGRESS_MAX_CHARS = 200;
@@ -343,6 +350,11 @@ export interface OrchestratorOptions {
    * milliseconds. Off (0) unless the daemon turns it on.
    */
   discoverIntervalMs?: number;
+  /**
+   * For a test: how long a reading may write without a pause, in milliseconds, in place of the
+   * twelve of the daemon. Zero hands the loop back before every session.
+   */
+  discoverSliceMs?: number;
   computerUse?: ComputerUseService;
   /** Clock used by the schedules, in milliseconds since the epoch. Defaults to the system clock. */
   now?: () => number;
@@ -557,6 +569,7 @@ export class ThinnyOrchestrator {
   private readonly now: () => number;
   private readonly turnIdleTimeoutMs: number | null;
   private readonly discoverIntervalMs: number;
+  private readonly discoverSliceMs: number;
   /** What the app in service was built from. Null in a test and in a binary built alone. */
   private readonly buildStamp: BuildStamp | null;
   /** The glance of the widget of the Mac. Null in a test: nothing is written to a home then. */
@@ -616,6 +629,7 @@ export class ThinnyOrchestrator {
     this.autoDiscoverOnInit = options.autoDiscoverOnInit ?? true;
     this.schedulerEnabled = options.scheduler ?? false;
     this.discoverIntervalMs = options.discoverIntervalMs ?? 0;
+    this.discoverSliceMs = options.discoverSliceMs ?? DISCOVERY_SLICE_MS;
     this.now = options.now ?? (() => Date.now());
     this.turnIdleTimeoutMs = options.turnIdleTimeoutMs ?? null;
     this.skillBase = options.skillBase ?? new SkillBase(options.skillBaseDir ?? "");
@@ -725,6 +739,8 @@ export class ThinnyOrchestrator {
         resolveRoute: async () => (this.assistantRoute ? await this.assistantRoute() : null),
         getSettings: () => this.db.getSettings(),
         credentialFiles: () => this.credentialFilesOfAgents(),
+        // The base of skills ThinnyTT briefs the orders from is the agent's to read without asking.
+        readRoots: () => (this.skillBase.dir ? [this.skillBase.dir] : []),
         ...(options.thinnySessionsDir ? { sessionsDir: options.thinnySessionsDir } : {}),
       }),
     };
@@ -2409,26 +2425,28 @@ export class ThinnyOrchestrator {
     // holds is not read again at the next pass.
     const spawnReads = new Map<string, string>();
     let zcodeAnswer: DiscoveredSession[] = [];
-    const discoveredGroups = await Promise.all(
-      adapterList.map(async (adapter) => {
-        // The agent that reads a child through its mother is handed what the base holds of the
-        // subagents, and notes the mothers whose transcript it went through.
-        const request: DiscoveryRequest = { refreshIds: readAgain.get(adapter.agentType) };
-        if (adapter.agentType === "zcode") {
-          request.knownSubagents = this.db.knownSubagents("zcode");
-          request.noteSpawnRead = (motherId, motherUpdated) => {
-            spawnReads.set(motherId, motherUpdated);
-          };
-        }
-        try {
-          const items = await adapter.discoverSessions(request);
-          if (adapter.agentType === "zcode") zcodeAnswer = items;
-          return items;
-        } catch {
-          return [];
-        }
-      }),
-    );
+    // One agent after the other, the loop of the daemon between two. Each reading opens with work
+    // it does not hand back (it opens its store), and side by side those openings held the loop.
+    const discoveredGroups: DiscoveredSession[][] = [];
+    for (const adapter of adapterList) {
+      await yieldToEventLoop();
+      // The agent that reads a child through its mother is handed what the base holds of the
+      // subagents, and notes the mothers whose transcript it went through.
+      const request: DiscoveryRequest = { refreshIds: readAgain.get(adapter.agentType) };
+      if (adapter.agentType === "zcode") {
+        request.knownSubagents = this.db.knownSubagents("zcode");
+        request.noteSpawnRead = (motherId, motherUpdated) => {
+          spawnReads.set(motherId, motherUpdated);
+        };
+      }
+      try {
+        const items = await adapter.discoverSessions(request);
+        if (adapter.agentType === "zcode") zcodeAnswer = items;
+        discoveredGroups.push(items);
+      } catch {
+        discoveredGroups.push([]);
+      }
+    }
 
     const gitRootCache = new Map<string, string | null>();
     const resolveProjectPath = async (absCwd: string): Promise<string> => {
@@ -2482,12 +2500,22 @@ export class ThinnyOrchestrator {
         subagentType: item.subagentType ?? null,
         subagentTask: item.subagentTask ?? null,
       });
+    // The writing goes by slices: past the length of one, the reading hands the loop back and the
+    // daemon serves its requests and its sockets before the next session. A reading of thousands
+    // of sessions never holds the loop for long, whatever it has to write.
+    let sliceStartedAt = performance.now();
+    const breathe = async (): Promise<void> => {
+      if (performance.now() - sliceStartedAt < this.discoverSliceMs) return;
+      await yieldToEventLoop();
+      sliceStartedAt = performance.now();
+    };
     for (const group of discoveredGroups) {
       // The mothers stand first in their group: a child written after its mother meets it in the
       // base at once, and the others wait for the link below.
       const mains = group.filter((item) => !item.parentNativeId);
       const children = group.filter((item) => item.parentNativeId);
       for (const item of [...mains, ...children]) {
+        await breathe();
         const absCwd = resolve(item.cwd);
         // A session the owner deleted stays deleted, though its agent still holds it.
         if (this.db.isSessionTombstoned(item.agentType, item.nativeSessionId)) continue;
@@ -3138,6 +3166,9 @@ export class ThinnyOrchestrator {
         pluginDirs: adapter.acceptsPluginDirs?.() ? this.marketplace.pluginDirs() : undefined,
         // The agents that take it compact the context of the session at this share of its window.
         autoCompactPercent: settings.autoCompactPercent,
+        // The mode of authorization of the settings rides the turn: an adapter with modes of its
+        // own tells its agent, and every request of an agent comes back to the callback below.
+        approvals: settings.agentApprovals,
         callbacks: withTurnActivity({
           onNativeSessionId: (nativeSessionId) => {
             // The CLI repeats its session id on every output line (including hundreds of
@@ -3260,6 +3291,10 @@ export class ThinnyOrchestrator {
             this.addSessionNote(sessionId, compactionNote(report));
           },
           onApprovalRequest: async (req) => {
+            // The mode "full" asks nothing: the request of the agent is allowed at once, no card
+            // is made and the session never waits. What the agent then does stays in its
+            // transcript, as every tool call of the turn.
+            if (settings.agentApprovals === "full") return "allow";
             // An agent that waits for its owner is not silent: the clock of the silence starts
             // again once the owner answered.
             approvalsWaiting += 1;

@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 // word. An older daemon answers 404: it is ignored, never retried in a loop.
 - (void)postShellReadiness:(NSDictionary *)readiness;
 
+/// The two things the shell keeps of the state of the daemon: the state of the Slime and the
+/// settings, read apart on their own routes, handed to the delegate, then to the completion.
 - (void)fetchSnapshot:(void (^ _Nullable)(ThinnySlimeState * _Nullable state,
                                           ThinnySettingsState * _Nullable settings,
                                           NSError * _Nullable error))completion;
