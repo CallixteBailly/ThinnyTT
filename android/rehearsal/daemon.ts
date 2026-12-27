@@ -15,7 +15,7 @@ const EAR_PORT = 47423;
 /** Where the tokens and the state of the rehearsal are written. Never committed. */
 const OUT_DIR = join(import.meta.dir, "out");
 /** The answer the model of the assistant gives, always the same. */
-const ASSISTANT_REPLY = "Voici la reponse de la repetition";
+const ASSISTANT_REPLY = "Voici la réponse de la répétition";
 /** The endpoint the assistant of the rehearsal answers, in place of the real provider. */
 const MODEL_ENDPOINT = "https://api.anthropic.com/v1/messages";
 
@@ -51,7 +51,7 @@ export interface Rehearsal {
 /** The port the door of failure holds when none is asked. */
 const CONTROL_PORT = 47425;
 /** The words the ear answers, as the reason of its 500, while the door is on. */
-const FAILURE_REASON = "La repetition panne sur demande";
+const FAILURE_REASON = "La répétition panne sur demande";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -129,8 +129,8 @@ async function seed(server: QuietServer, folders: string[]): Promise<void> {
     timing: { kind: "daily", time: "08:00" },
   });
   const news = (await must(server, "POST", "/api/schedules", {
-    title: "Nouveautes du projet",
-    prompt: "Cherche les nouveautes du projet",
+    title: "Nouveautés du projet",
+    prompt: "Cherche les nouveautés du projet",
     agentType: "claude",
     projectId: atelier.project.id,
     timing: { kind: "every", everyMinutes: 30 },
@@ -144,7 +144,7 @@ async function seed(server: QuietServer, folders: string[]): Promise<void> {
     return created.session.id;
   };
   const long = await order(jardin.project.id, "Surveillance du jardin", "Surveille longtemps le jardin");
-  const waiting = await order(jardin.project.id, "Releve a valider", "Attends mon accord avant de continuer");
+  const waiting = await order(jardin.project.id, "Relevé à valider", "Attends mon accord avant de continuer");
   const done = await order(atelier.project.id, "Tour de l'atelier", "Fais le tour de l'atelier");
 
   await until(() => server.db.getSession(long)?.status === "running", "the session that runs long");
@@ -189,6 +189,14 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
     port: options.controlPort ?? CONTROL_PORT,
     fetch: async (req) => {
       const url = new URL(req.url);
+      // The routes that write are closed to everyone but the holder of the token of the
+      // daemon (the tests and the script of the rehearsal hold it); the reading route
+      // answers a flag alone and stays open.
+      if (req.method === "POST") {
+        if (req.headers.get("x-rehearsal-token") !== server.headers.Authorization.replace(/^Bearer /, "")) {
+          return Response.json({ error: "Not found" }, { status: 401 });
+        }
+      }
       if (url.pathname === "/fail500" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as { on?: unknown };
         failure.on = body.on === true;
@@ -205,7 +213,7 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
         const body = (await req.json().catch(() => ({}))) as { name?: unknown; base64?: unknown };
         const name = typeof body.name === "string" ? body.name.replace(/[^A-Za-z0-9._-]/g, "_") : "";
         if (!name || typeof body.base64 !== "string") {
-          return Response.json({ error: "name and base64 are required" }, 400);
+          return Response.json({ error: "name and base64 are required" }, { status: 400 });
         }
         const dir = join(OUT_DIR, "captures");
         mkdirSync(dir, { recursive: true });
@@ -215,7 +223,9 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
       return new Response("not found", { status: 404 });
     },
   });
-  const controlPort = control.port;
+  // The port of a server of Bun reads as optional: a port that never came is a failure of
+  // the listener, not an empty choice, so the start says it at once.
+  const controlPort = control.port ?? (options.controlPort ?? CONTROL_PORT);
   const earPort = await server.ear.start(options.earPort ?? EAR_PORT);
   const folders: string[] = [];
   await seed(server, folders);

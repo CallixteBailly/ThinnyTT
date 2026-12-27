@@ -26,7 +26,7 @@ object RehearsalArgs {
   const val CONTROL_BASE: String = "http://127.0.0.1:47425"
 
   /** The words the door answers as the reason of its 500, as the daemon writes them. */
-  const val FAILURE_REASON: String = "La repetition panne sur demande"
+  const val FAILURE_REASON: String = "La répétition panne sur demande"
 
   private fun arguments(): android.os.Bundle = InstrumentationRegistry.getArguments()
 }

@@ -85,7 +85,7 @@ class CaptureTest {
     }
     until("the completed seed in the list") { exists("Tour de l'atelier") }
     rule.onNodeWithText("Tour de l'atelier").performClick()
-    until("the transcript of the session") { exists("Le releve du jardin est la.") }
+    until("the transcript of the session") { exists("Le relevé du jardin est là.") }
     capture("03-session.png")
     rule.onNodeWithContentDescription(Rehearsal.str(R.string.page_back)).performClick()
     until("back on the sessions") {
@@ -121,7 +121,7 @@ class CaptureTest {
     rule.onNodeWithText(Rehearsal.str(R.string.tab_assistant)).performClick()
     rule.onNodeWithText(Rehearsal.str(R.string.assistant_hint)).performTextInput("Quelle heure est-il")
     rule.onNodeWithText(Rehearsal.str(R.string.action_send)).performClick()
-    until("the reply of the rehearsal") { exists("Voici la reponse de la repetition") }
+    until("the reply of the rehearsal") { exists("Voici la réponse de la répétition") }
     capture("07-assistant.png")
 
     // The settings.
