@@ -271,6 +271,13 @@ jobs:
           # The script of the rehearsal proves the identity of the emulator before anything
           # is written to it: its AVD must be the one of the rehearsal, thinny_pocket.
           avd-name: thinny_pocket
+          # The defaults of the action are written again, then the locale of the phone is
+          # carried as a boot property: the persist area of a fresh AVD on the runner
+          # answers nothing to a setprop from the shell, while a property given to the
+          # emulator at boot is applied by init and read back before the script starts.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -prop persist.sys.locale=fr-FR -prop persist.sys.language=fr -prop persist.sys.country=FR
           script: bash android/rehearsal/run.sh phone --attached
       - name: Keep the reports and the results of the failed run as artifacts
         if: failure()
