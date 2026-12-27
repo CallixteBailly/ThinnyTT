@@ -39,6 +39,19 @@ fun WearSessionScreen(state: WearState, id: String) {
       session?.title?.let { title ->
         item { ListHeader { Text(text = title) } }
       }
+      // The words of a failed stop: a daemon away or a refusal is said where the owner
+      // stands, and the next action clears them (the model does).
+      state.sessions.error?.let { message ->
+        item(key = "action-error") {
+          Text(
+            text = message,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
       if (session != null && session.isFailed) {
         item {
           Text(

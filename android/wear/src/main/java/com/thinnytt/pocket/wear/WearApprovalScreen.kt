@@ -47,6 +47,17 @@ fun WearApprovalScreen(state: WearState, approvalId: String) {
       maxLines = 4,
       overflow = TextOverflow.Ellipsis,
     )
+    // The words of a failed answer: a daemon away or a refusal is said where the owner
+    // stands, and the next action clears them (the model does).
+    state.sessions.error?.let { message ->
+      Text(
+        text = message,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
     Button(
       onClick = {
         state.scope.launch { state.sessions.resolve(approval.id, ApprovalDecision.ALLOW) }

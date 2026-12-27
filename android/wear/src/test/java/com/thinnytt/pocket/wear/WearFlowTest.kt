@@ -216,6 +216,55 @@ class WearFlowTest : WearTest() {
     compose.onAllNodesWithText("Le portail demande un ordre").assertCountEquals(0)
   }
 
+  @Test
+  fun aFailedResolveSaysSoOnThePageOfTheApproval() {
+    // The daemon answers 500: the words of the failure must stand on the page, and the
+    // approval stays to be answered again.
+    transport.reply("POST", "/api/approvals/watch-approval/resolve", 500, "{\"error\":\"boom\"}")
+    glanceReply()
+    sessionsReply()
+    openPairedApp()
+    link.push(DaemonEvent.SessionUpdated(aRunningSession()))
+    link.push(DaemonEvent.ApprovalCreated(anApproval()))
+    compose.settle()
+    val approvalItem = context.getString(R.string.wear_approval_item, "Bash", "Arrosage du jardin")
+    compose.onNodeWithText(approvalItem).performClick()
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.wear_approval_allow)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/approvals/watch-approval/resolve", 1)
+    compose.waitUntil(5_000) { state?.sessions?.error != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertExists()
+    // The approval is not a false success: the tool, its description and the buttons stand.
+    compose.onNodeWithText("Bash").assertExists()
+    compose.onNodeWithText("Le portail demande un ordre").assertExists()
+    compose.onNodeWithText(context.getString(R.string.wear_approval_allow)).assertExists()
+  }
+
+  @Test
+  fun aFailedCancelSaysSoOnThePageOfTheSession() {
+    transport.reply("GET", "/api/sessions/watch-session", 200, aDetailBody())
+    transport.reply("POST", "/api/sessions/watch-session/cancel", 500, "{\"error\":\"boom\"}")
+    glanceReply()
+    sessionsReply()
+    openPairedApp()
+    link.push(DaemonEvent.SessionUpdated(aRunningSession()))
+    compose.settle()
+    compose.onNodeWithText("Arrosage du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/sessions/watch-session", 1)
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.wear_stop)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/sessions/watch-session/cancel", 1)
+    compose.waitUntil(5_000) { state?.sessions?.error != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertExists()
+    // The session still runs: the stop stands, and the words are not a false success.
+    compose.onNodeWithText(context.getString(R.string.wear_stop)).assertExists()
+  }
+
   /** The height of the top edge of a drawn text in the window: the row drawn above another has the smaller one. */
   private fun ComposeTestRule.topOf(text: String): Float {
     return onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
