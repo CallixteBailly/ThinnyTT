@@ -17,6 +17,7 @@ import com.thinnytt.pocket.core.NewOrder
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,24 +62,40 @@ class SessionsModel(
   var showClosed: Boolean by mutableStateOf(false)
 
   /**
+   * The generation of the model: [clear] bumps it, and a read that started in a generation
+   * that is over writes nothing back, neither the state nor the words of an error. Without
+   * it, a read of a dead pairing that answers after the unpairing would fill the lists of
+   * the pairing that followed.
+   */
+  private val generation = AtomicLong(0L)
+
+  /** The order of the reads of a transcript, one number for each read that starts. */
+  private val reads = AtomicLong(0L)
+
+  /** The read that wrote each transcript last, by identifier (see [reads]). */
+  private val detailWrites = HashMap<String, Long>()
+
+  /**
    * The reads the events ask for on their own (a turn that ends reads its transcript again,
    * a tool result too): one at a time, off the caller of [apply], like the reads of the
-   * transport itself.
+   * transport itself. Each one is quiet: it says nothing in [error], which the user may be
+   * reading while it runs.
    */
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   /** Reads the list again: the closed sessions come only when the screen asks for them. */
   suspend fun refresh() {
-    asked { reader ->
-      sessions = reader.sessions(activeOnly = !showClosed)
+    val stamp = generation.get()
+    asked(stamp) { reader -> reader.sessions(activeOnly = !showClosed) }?.let { list ->
+      if (current(stamp)) {
+        sessions = list
+      }
     }
   }
 
   /** Reads one session whole, with its transcript, into [details]. */
   suspend fun open(id: String) {
-    asked { reader ->
-      details[id] = reader.session(id)
-    }
+    readDetail(id, generation.get(), quiet = false)
   }
 
   /** A session of the list, or the one its detail holds when the list no longer carries it. */
@@ -92,7 +109,7 @@ class SessionsModel(
   }
 
   /** The rules of the link, one event at a time. Nothing here calls the daemon, but a
-   * transcript that must be read again is asked on [scope]. */
+   * transcript that was read and must be read again is asked on [scope]. */
   fun apply(event: DaemonEvent) {
     when (event) {
       is DaemonEvent.Snapshot -> {
@@ -125,7 +142,7 @@ class SessionsModel(
   suspend fun send(id: String, prompt: String) {
     acted(id) { reader ->
       reader.sendMessage(id, prompt)
-      readAgain(id)
+      open(id)
     }
   }
 
@@ -163,21 +180,24 @@ class SessionsModel(
     acted(approvalId) { reader ->
       reader.resolveApproval(approvalId, decision, note)
       approvals = approvals.filterNot { it.id == approvalId }
-      readAgain(target.sessionId)
+      open(target.sessionId)
     }
   }
 
   /** Starts a session with a first order, then reads it whole. Null when the daemon refused. */
   suspend fun create(order: NewOrder): SessionSummary? {
     val session = asked { reader -> reader.createSession(order) } ?: return null
-    readAgain(session.id)
+    open(session.id)
     return session
   }
 
-  /** Everything forgotten: an unpairing, or a token the daemon refused. */
+  /** Everything forgotten: an unpairing, or a token the daemon refused. The reads of the
+   * generation that ends are left behind: their answers will write nothing. */
   fun clear() {
+    generation.incrementAndGet()
     sessions = emptyList()
     approvals = emptyList()
+    synchronized(detailWrites) { detailWrites.clear() }
     details.clear()
     live.clear()
     busy.clear()
@@ -185,23 +205,39 @@ class SessionsModel(
     showClosed = false
   }
 
+  /** True while the generation this read started in is still the one at work: its writes may land. */
+  private fun current(stamp: Long): Boolean {
+    return stamp == generation.get()
+  }
+
   /**
    * One call to the daemon: a refusal hands the device back to the application, any other
    * failure of the daemon is said in words, and the cancellation of the coroutine is never
-   * swallowed. Null when nothing was read.
+   * swallowed. A read that the generation left behind writes nothing, and a quiet one (the
+   * reads of the events) never touches [error] at all.
    */
-  private suspend fun <T> asked(block: suspend (DaemonClient) -> T): T? {
+  private suspend fun <T> asked(
+    stamp: Long = generation.get(),
+    quiet: Boolean = false,
+    block: suspend (DaemonClient) -> T,
+  ): T? {
     val reader = access.client() ?: return null
-    error = null
+    if (!quiet && current(stamp)) {
+      error = null
+    }
     return try {
       block(reader)
     } catch (failure: DaemonError.Refused) {
-      access.revoked()
+      if (current(stamp)) {
+        access.revoked()
+      }
       null
     } catch (failure: CancellationException) {
       throw failure
     } catch (failure: DaemonError) {
-      error = words(failure)
+      if (!quiet && current(stamp)) {
+        error = words(failure)
+      }
       null
     }
   }
@@ -215,7 +251,7 @@ class SessionsModel(
       return
     }
     try {
-      asked(block)
+      asked { reader -> block(reader) }
     } finally {
       busy.remove(id)
     }
@@ -224,20 +260,22 @@ class SessionsModel(
   /**
    * One session upserted from an event or from an answer: a main open session takes or
    * replaces its row, a closed one or a subagent leaves the list, and a detail that was
-   * read keeps its messages under the new summary. A session that ran or waited and is now
-   * done or failed tells the notifier once.
+   * read keeps its messages under the new summary. A turn that ends on its own tells the
+   * notifier once; a row the owner closed or archived is an action of the owner, not an
+   * end of turn, and is not told.
    */
   private fun upsert(session: SessionSummary) {
     val previous = sessions.firstOrNull { it.id == session.id }
+    val leaves = !session.isOpen || session.isSubagent
     sessions = when {
-      !session.isOpen || session.isSubagent -> sessions.filterNot { it.id == session.id }
+      leaves -> sessions.filterNot { it.id == session.id }
       previous != null -> sessions.map { row -> if (row.id == session.id) session else row }
       else -> sessions + session
     }
     details[session.id]?.let { detail ->
       details[session.id] = detail.copy(session = session)
     }
-    if (previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
+    if (!leaves && previous != null && (previous.isRunning || previous.isWaiting) && (session.isDone || session.isFailed)) {
       notifier.turnEnded(session)
     }
   }
@@ -259,13 +297,16 @@ class SessionsModel(
     live.remove(sessionId)
   }
 
-  /** A piece of the live text of a session at work: reset starts the two buffers over,
-   * done empties them and reads the transcript again, once, the message being on the Mac. */
+  /** A piece of the live text of a session at work: reset starts the two buffers over, done
+   * empties them and reads the transcript again, once, when it was read and the message is
+   * on the Mac by then. */
   private fun streamed(event: DaemonEvent.StreamDelta) {
     val current = if (event.reset) LiveText() else live[event.sessionId] ?: LiveText()
     if (event.done) {
       live.remove(event.sessionId)
-      readAgain(event.sessionId)
+      if (details.containsKey(event.sessionId)) {
+        readAgain(event.sessionId)
+      }
       return
     }
     live[event.sessionId] = if (event.thinking) {
@@ -275,9 +316,31 @@ class SessionsModel(
     }
   }
 
-  /** One more read of a transcript, on its own: the caller of [apply] does not wait for it. */
+  /**
+   * One more read of a transcript, on its own: the caller of [apply] does not wait for it.
+   * The read is stamped by the generation of this moment, so a [clear] that follows leaves
+   * its answer behind, and it is quiet: it says nothing in [error].
+   */
   private fun readAgain(id: String) {
-    scope.launch { open(id) }
+    val stamp = generation.get()
+    scope.launch { readDetail(id, stamp, quiet = true) }
+  }
+
+  /**
+   * One read of a transcript, stamped by the generation it belongs to and by its order
+   * among the reads of the same identifier: the one that started last is the one the
+   * transcript keeps, whatever thread finishes first.
+   */
+  private suspend fun readDetail(id: String, stamp: Long, quiet: Boolean) {
+    val order = reads.incrementAndGet()
+    asked(stamp, quiet) { reader -> reader.session(id) }?.let { detail ->
+      synchronized(detailWrites) {
+        if (current(stamp) && order >= (detailWrites[id] ?: 0L)) {
+          detailWrites[id] = order
+          details[id] = detail
+        }
+      }
+    }
   }
 
   /** The approvals, the oldest first; one that carries no date stands last. */

@@ -7,12 +7,19 @@ import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.GlanceReader
+import com.thinnytt.pocket.core.HttpPayload
+import com.thinnytt.pocket.core.HttpTransport
 import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.NewOrder
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
+import java.net.URL
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,18 +54,20 @@ class SessionsModelTest : PhoneTest() {
 
   private lateinit var model: SessionsModel
 
-  /** The words of an error of the daemon, as this test writes them: one line, deterministic. */
-  private fun wordsOf(error: DaemonError): String = "the daemon failed: ${error.message}"
+  /** The words of an error of the daemon, as this test writes them: the message itself. */
+  private fun wordsOf(error: DaemonError): String = error.message ?: ""
 
-  /** The model of the test: the store holds the throwaway token, the notifier records. */
-  private fun theModel(): SessionsModel {
+  /** The model of the test, built on the access given: the store holds the throwaway token. */
+  private fun theModelOver(over: DaemonAccess): SessionsModel {
     runBlocking { store.write(TOKEN, BASE) }
-    model = SessionsModel(access, notifier, ::wordsOf)
+    model = SessionsModel(over, notifier, ::wordsOf)
     return model
   }
 
+  /** The model of the test, built on the access over the scripted transport. */
+  private fun theModel(): SessionsModel = theModelOver(access)
+
   @Test
-  @Suppress("UNCHECKED_CAST")
   fun theListReadsTheMainSessions() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
     val model = theModel()
@@ -93,7 +102,6 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
-  @Suppress("UNCHECKED_CAST")
   fun aSessionIsReadWholeWhenOpened() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
     val model = theModel()
@@ -151,7 +159,7 @@ class SessionsModelTest : PhoneTest() {
     model.apply(DaemonEvent.StreamDelta("s-1", "lo", done = false, thinking = false, reset = false))
     model.apply(DaemonEvent.StreamDelta("s-1", "je pense", done = false, thinking = true, reset = false))
     assertEquals(LiveText(text = "Hello", thinking = "je pense"), model.live["s-1"])
-    // The turn is over: the buffers are emptied and the detail is read again, once.
+    // The turn is over: the buffers are emptied and the detail that was read is read again.
     model.apply(DaemonEvent.StreamDelta("s-1", "", done = true, thinking = false, reset = false))
     assertNull(model.live["s-1"])
     awaitCalls("GET", "/api/sessions/s-1", 2)
@@ -191,7 +199,6 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
-  @Suppress("UNCHECKED_CAST")
   fun anApprovalThatComesIsListedAndTold() = runTest(dispatcher) {
     val model = theModel()
     // The approval of the specimen, made pending: the capture holds the two it decided.
@@ -209,6 +216,51 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun aSnapshotReplacesTheListWithTheMainOpenSessions() = runTest(dispatcher) {
+    val model = theModel()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    val closed = aSession("s-9", "completed").copy(closedAt = Instant.parse("2026-01-01T00:00:00Z"))
+    val subagent = aSession("s-8", "running").copy(parentSessionId = "s-1")
+    model.apply(
+      DaemonEvent.Snapshot(
+        sessions = listOf(closed, subagent, aSession("s-2", "waiting_approval")),
+        approvals = emptyList(),
+        assistantMessages = emptyList(),
+        projects = emptyList(),
+        schedules = emptyList(),
+      ),
+    )
+    // The list of the snapshot replaces the one before: the main open sessions alone.
+    assertEquals(listOf("s-2"), model.sessions.map { it.id })
+    assertTrue(model.sessions.single().isWaiting)
+    // A snapshot alone says nothing to the owner.
+    assertEquals(0, notifier.told.size)
+  }
+
+  @Test
+  fun anApprovalThatIsResolvedReReadsAReadTranscriptOnly() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    val model = theModel()
+    // No detail was read yet: the resolution removes the approval and asks for no read.
+    model.apply(DaemonEvent.ApprovalCreated(anApproval("a-1", "s-1")))
+    val before = transport.calls().size
+    model.apply(DaemonEvent.ApprovalResolved(anApproval("a-1", "s-1").copy(status = "allowed")))
+    Thread.sleep(200)
+    runCurrent()
+    assertTrue(model.approvals.isEmpty())
+    assertEquals(before, transport.calls().size)
+    // A transcript that was read is read again: the tool got its result.
+    model.apply(DaemonEvent.ApprovalCreated(anApproval("a-2", "s-1")))
+    model.open("s-1")
+    awaitCalls("GET", "/api/sessions/s-1", 1)
+    runCurrent()
+    model.apply(DaemonEvent.ApprovalResolved(anApproval("a-2", "s-1").copy(status = "allowed")))
+    awaitCalls("GET", "/api/sessions/s-1", 2)
+    runCurrent()
+    assertTrue(model.approvals.isEmpty())
+  }
+
+  @Test
   fun allowSendsTheDecisionAndTheNote() = runTest(dispatcher) {
     transport.reply(
       "POST",
@@ -220,6 +272,8 @@ class SessionsModelTest : PhoneTest() {
     val model = theModel()
     model.apply(DaemonEvent.ApprovalCreated(anApproval("a-1", "s-1")))
     model.resolve("a-1", ApprovalDecision.ALLOW, "d accord")
+    // The transcript of the session was read before resolve came back.
+    assertNotNull(model.details["s-1"])
     awaitCalls("POST", "/api/approvals/a-1/resolve", 1)
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
@@ -228,7 +282,6 @@ class SessionsModelTest : PhoneTest() {
     assertTrue(call.body.contains("\"note\":\"d accord\""))
     assertEquals("Bearer $TOKEN", call.headers["Authorization"])
     assertTrue(model.approvals.isEmpty())
-    assertNotNull(model.details["s-1"])
     assertFalse(model.busy.contains("a-1"))
   }
 
@@ -289,6 +342,17 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun aSessionTheOwnerClosesWhileItRunsIsNotToldItEnded() = runTest(dispatcher) {
+    val model = theModel()
+    model.apply(DaemonEvent.SessionUpdated(aSession("s-1", "running")))
+    val archived = aSession("s-1", "completed").copy(closedAt = Instant.parse("2026-01-01T00:00:00Z"))
+    model.apply(DaemonEvent.SessionUpdated(archived))
+    // The row left the list: an action of the owner is not an end of turn to be told.
+    assertTrue(model.sessions.isEmpty())
+    assertTrue(notifier.told.isEmpty())
+  }
+
+  @Test
   fun createSendsWhatWasPicked() = runTest(dispatcher) {
     transport.reply(
       "POST",
@@ -299,6 +363,8 @@ class SessionsModelTest : PhoneTest() {
     transport.reply("GET", "/api/sessions/s-9", 200, Specimens.sessionDetail())
     val model = theModel()
     val session = model.create(NewOrder("Releve les nouveautes", "p1", null, null))
+    // The new session was read whole before create came back.
+    assertNotNull(model.details["s-9"])
     awaitCalls("POST", "/api/sessions", 1)
     awaitCalls("GET", "/api/sessions/s-9", 1)
     runCurrent()
@@ -321,6 +387,132 @@ class SessionsModelTest : PhoneTest() {
     assertTrue(model.sessions.isEmpty())
     // The refusal goes to the application, not to the line of the error.
     assertNull(model.error)
+  }
+
+  @Test
+  fun aFailureThatIsNotARefusalIsSaidInWords() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions", 500, "{\"error\":\"boom\"}")
+    val model = theModel()
+    model.refresh()
+    awaitCalls("GET", "/api/sessions", 1)
+    runCurrent()
+    // A failure of the daemon stands in the line of the error, and nothing crashed.
+    assertEquals("the daemon failed with 500", model.error)
+    assertTrue(model.sessions.isEmpty())
+  }
+
+  @Test
+  fun aBackgroundReadThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    // The re-read of the turn that ends holds behind the gate: the answer comes back late.
+    val byCall = ByCallTransport(
+      transport,
+      listOf(
+        ByCallTransport.Answer(200, Specimens.sessionDetail()),
+        ByCallTransport.Answer(200, Specimens.sessionDetail(), held = true),
+      ),
+    )
+    val model = theModelOver(
+      object : DaemonAccess {
+        override fun client(): DaemonClient = DaemonClient(BASE, store, byCall)
+        override suspend fun revoked() {}
+      },
+    )
+    model.open("s-1")
+    awaitCalls("GET", "/api/sessions/s-1", 1)
+    runCurrent()
+    model.apply(DaemonEvent.StreamDelta("s-1", "", done = true, thinking = false, reset = false))
+    // The re-read is in flight, held before its answer: everything is forgotten now.
+    awaitCalls("GET", "/api/sessions/s-1", 2)
+    runCurrent()
+    model.clear()
+    byCall.release()
+    assertTrue(byCall.awaitAll())
+    // One breath for the late answer to land where it may.
+    Thread.sleep(200)
+    runCurrent()
+    // Nothing of the read that answered after the clear was written back.
+    assertTrue(model.details.isEmpty())
+    assertTrue(model.live.isEmpty())
+    assertTrue(model.sessions.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
+  fun aBackgroundReadThatFailsSaysNothing() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    val byCall = ByCallTransport(
+      transport,
+      listOf(
+        ByCallTransport.Answer(200, Specimens.sessionDetail()),
+        ByCallTransport.Answer(500, "{\"error\":\"boom\"}"),
+      ),
+    )
+    val model = theModelOver(
+      object : DaemonAccess {
+        override fun client(): DaemonClient = DaemonClient(BASE, store, byCall)
+        override suspend fun revoked() {}
+      },
+    )
+    model.open("s-1")
+    awaitCalls("GET", "/api/sessions/s-1", 1)
+    runCurrent()
+    // The re-read of the turn that ends fails: the line of the error is left as it was.
+    model.apply(DaemonEvent.StreamDelta("s-1", "", done = true, thinking = false, reset = false))
+    awaitCalls("GET", "/api/sessions/s-1", 2)
+    assertTrue(byCall.awaitAll())
+    Thread.sleep(200)
+    runCurrent()
+    assertNull(model.error)
+    // The transcript that was read stands as it was.
+    assertNotNull(model.details["s-1"])
+  }
+
+  @Test
+  fun aStreamThatEndsReadsOnlyAReadTranscriptAgain() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessionDetail())
+    val model = theModel()
+    // A session that streams while its transcript was never read: the screen draws the live
+    // text beside an empty transcript, and no read of it is asked.
+    model.apply(DaemonEvent.StreamDelta("s-1", "Hel", done = false, thinking = false, reset = true))
+    model.apply(DaemonEvent.StreamDelta("s-1", "", done = true, thinking = false, reset = false))
+    runCurrent()
+    Thread.sleep(200)
+    assertTrue(model.live.isEmpty())
+    assertEquals(0, transport.calls().size)
+  }
+
+  @Test
+  fun theReadThatStartedLastWinsTheDetail() = runTest(dispatcher) {
+    transport.reply("GET", "/api/sessions/s-1", 200, "{}")
+    val byCall = ByCallTransport(
+      transport,
+      listOf(
+        ByCallTransport.Answer(200, aDetailBody("Premier releve"), held = true),
+        ByCallTransport.Answer(200, aDetailBody("Second releve")),
+      ),
+    )
+    val model = theModelOver(
+      object : DaemonAccess {
+        override fun client(): DaemonClient = DaemonClient(BASE, store, byCall)
+        override suspend fun revoked() {}
+      },
+    )
+    // Two reads of the same session: the first is held, the second answers and finishes first.
+    val first = launch { model.open("s-1") }
+    assertTrue(byCall.awaitArrival())
+    val second = launch { model.open("s-1") }
+    second.join()
+    byCall.release()
+    first.join()
+    // The read that started last is the one the detail keeps.
+    assertEquals("Second releve", model.details["s-1"]!!.session.summary)
+  }
+
+  /** One transcript of the tests, with the last summary that tells its reads apart. */
+  private fun aDetailBody(summary: String): String {
+    return """{"session":{"id":"s-1","title":"Veille du jardin","agentType":"claude",""" +
+      """"status":"completed","lastSummary":"$summary"},"messages":[],"usage":{}}"""
   }
 
   /** One session of the tests, at work on the garden of the examples. */
@@ -358,5 +550,51 @@ class SessionsModelTest : PhoneTest() {
       status = "pending",
       createdAt = null,
     )
+  }
+}
+
+/**
+ * The answers of one test, by the order of the calls: one call can be held behind a gate
+ * until the test lets it go, so reads finish in an order the test chose. The calls are
+ * recorded by the scripted transport behind, as every test of the phone reads them.
+ */
+private class ByCallTransport(
+  private val behind: HttpTransport,
+  private val answers: List<Answer>,
+) : HttpTransport {
+
+  /** One answer: its status, its body, and whether the call waits behind the gate. */
+  class Answer(val status: Int, val body: String, val held: Boolean = false)
+
+  private val seen = AtomicInteger(0)
+  private val arrived = CountDownLatch(1)
+  private val gate = CountDownLatch(1)
+  private val back = CountDownLatch(answers.size)
+
+  /** Lets the held call come back with its answer. */
+  fun release() {
+    gate.countDown()
+  }
+
+  /** Waits until the held call reached the gate. */
+  fun awaitArrival(): Boolean {
+    return arrived.await(5, TimeUnit.SECONDS)
+  }
+
+  /** Waits until every call came back, the held one included. */
+  fun awaitAll(): Boolean {
+    return back.await(5, TimeUnit.SECONDS)
+  }
+
+  override fun execute(method: String, url: URL, headers: Map<String, String>, body: ByteArray?): HttpPayload {
+    val index = minOf(seen.getAndIncrement(), answers.size - 1)
+    val answer = answers[index]
+    val payload = behind.execute(method, url, headers, body)
+    if (answer.held) {
+      arrived.countDown()
+      gate.await(5, TimeUnit.SECONDS)
+    }
+    back.countDown()
+    return HttpPayload(answer.status, answer.body.toByteArray(Charsets.UTF_8))
   }
 }
