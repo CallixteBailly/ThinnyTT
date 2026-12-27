@@ -1,0 +1,28 @@
+{
+  "schedules": [
+    {
+      "id": "<id>",
+      "title": "Veille du matin",
+      "prompt": "Releve les nouveautes du projet",
+      "agentType": "claude",
+      "projectId": "<id>",
+      "cwd": "<path>",
+      "timing": {
+        "kind": "daily",
+        "time": "08:00"
+      },
+      "target": "reuse",
+      "enabled": true,
+      "lastOutputHash": "<id>",
+      "sessionId": "<id>",
+      "lastRunAt": "2026-01-01T00:00:00.000Z",
+      "nextRunAt": "2026-01-01T00:00:00.000Z",
+      "runCount": 1,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "goal": null,
+      "folderMissing": false,
+      "lastSessionId": "<id>"
+    }
+  ]
+}

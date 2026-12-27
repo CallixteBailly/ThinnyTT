@@ -1,0 +1,32 @@
+{
+  "speakId": "<id>",
+  "messageId": "<id>",
+  "replyText": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+  "speechText": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+  "language": "fr",
+  "actions": [
+    {
+      "tool": "list_sessions",
+      "ok": true,
+      "summary": "2 open"
+    }
+  ],
+  "missionId": null,
+  "message": {
+    "id": "<id>",
+    "role": "assistant",
+    "source": "text",
+    "language": "fr",
+    "text": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+    "speechText": "État : 2 session(s) ouverte(s) (0 en cours), 1 routine(s) active(s), $0.00 dépensés ce mois, 0 souvenir(s), 0 règle(s).",
+    "actions": [
+      {
+        "tool": "list_sessions",
+        "ok": true,
+        "summary": "2 open"
+      }
+    ],
+    "missionId": null,
+    "createdAt": "2026-01-01T00:00:00.000Z"
+  }
+}

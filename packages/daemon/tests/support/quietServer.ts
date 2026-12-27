@@ -16,6 +16,7 @@ import type { LinkReader } from "../../src/routine-pages";
 import type { GoalVerifyRunner } from "../../src/goal-verifier";
 import { TtsEngine, TtsError } from "../../src/tts";
 import { createDaemonServer, type DaemonServerHandle } from "../../src/server";
+import type { RemoteAccess } from "../../src/remote-access";
 import { FakeWorker, makeTtsEngine, type TtsEngineFixture } from "./ttsEngine";
 
 /** An agent that ends each turn at once, and keeps what it was asked: nothing real is launched. */
@@ -102,6 +103,8 @@ export interface QuietServer {
   headers: Record<string, string>;
   /** The engine of the voice, on a temporary home: no test reads or writes the real one. */
   tts: TtsEngine;
+  /** The second ear of this daemon, closed until a test starts it. */
+  ear: RemoteAccess;
   /** The worker the engine talks to right now: its `requests` say what was sent. */
   ttsFake: FakeWorker;
   /** Makes the environment and the given models of the voice look installed. */
@@ -146,6 +149,8 @@ export async function startQuietServer(
     now?: () => number;
     /** Verifier of the objectives of a test, in place of the one that runs a shell command. */
     verifyRunner?: GoalVerifyRunner;
+    /** The interface the second ear listens on. `127.0.0.1` keeps it to this machine. */
+    remoteHostname?: string;
   } = {},
 ): Promise<QuietServer> {
   const db = new ThinnyDatabase(":memory:");
@@ -252,6 +257,7 @@ export async function startQuietServer(
     ...(options.projectServers ? { projectServers: options.projectServers } : {}),
     computerUseSocket: false,
     tts: ttsFixture.engine,
+    ...(options.remoteHostname ? { remoteHostname: options.remoteHostname } : {}),
   });
   const headers = { Authorization: `Bearer ${handle.token}`, "Content-Type": "application/json" };
   return {
@@ -263,6 +269,7 @@ export async function startQuietServer(
     baseUrl: handle.baseUrl,
     headers,
     tts: ttsFixture.engine,
+    ear: handle.remote,
     get ttsFake() {
       return ttsFixture.fake;
     },

@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual, X509Certificate } from "node:
 import type { ServerWebSocket } from "bun";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
-import type { PairingCode, RemoteAccessPayload, RemoteAccessProblem, RemoteDevice } from "@thinnytt/shared";
+import type { NotifyPayload, PairingCode, RemoteAccessPayload, RemoteAccessProblem, RemoteDevice, RemoteDeviceView } from "@thinnytt/shared";
 import type { ThinnyDatabase } from "./db";
 
 /**
@@ -178,14 +178,15 @@ export interface RemoteEarSettings {
   remoteAccessTlsKey: string;
 }
 
-/** A phone as the list shows it: never more than its name and when it last came. */
-export function publicDevice(device: RemoteDevice): RemoteDevice {
+/** A phone as the list shows it: never more than its name, when it last came, and whether it listens. */
+export function publicDevice(device: RemoteDevice, connected = false): RemoteDeviceView {
   return {
     id: device.id,
     name: device.name,
     createdAt: device.createdAt,
     lastSeenAt: device.lastSeenAt,
     revokedAt: device.revokedAt,
+    connected,
   };
 }
 
@@ -365,10 +366,16 @@ export interface RemoteAccessOptions {
     port: number;
     token: string;
     answer: (request: Request) => Promise<Response> | Response;
+    /** True while a socket of that device is open on the first ear. */
+    isConnected?: (deviceId: string) => boolean;
+    /** Sends a message to the sockets of that device; how many received it. */
+    notify?: (deviceId: string, payload: NotifyPayload) => number;
   };
   port: number;
   /** Every interface by default. `127.0.0.1` keeps the second ear to this machine, as in the tests. */
   hostname?: string;
+  /** The addresses a phone could type to reach this machine. The ones of the network by default. */
+  addresses?: () => string[];
   now?: () => number;
 }
 
@@ -524,30 +531,53 @@ export class RemoteAccess {
 
   /** What the settings of the Mac show about the second ear. */
   overview(): RemoteAccessPayload {
+    // The port the ear really holds: a start on port 0 was given a random one.
+    const port = this.server?.port ?? this.port;
+    // Read once: the interfaces do not change between the two reads of one answer.
+    const found = (this.options.addresses ?? localAddresses)();
     const addresses: string[] = [];
     if (this.listening) {
       // With a certificate, the names it carries come first: they are the addresses the owner
       // meant when he made it. The IPv4 of each interface follow.
       if (this.secure) {
-        for (const host of this.certHosts) addresses.push(`https://${host}:${this.port}/pair`);
+        for (const host of this.certHosts) addresses.push(`https://${host}:${port}/pair`);
       }
-      for (const address of localAddresses()) {
-        addresses.push(`${this.secure ? "https" : "http"}://${address}:${this.port}/pair`);
+      for (const address of found) {
+        addresses.push(`${this.secure ? "https" : "http"}://${address}:${port}/pair`);
       }
     }
     return {
       enabled: this.listening,
       secure: this.secure,
-      port: this.port,
+      port,
       problem: this.problem,
       addresses,
       pairing: this.pendingPairing(),
-      devices: this.options.db.listRemoteDevices().map(publicDevice),
+      pairingLink: this.pairingLink(addresses),
+      devices: this.options.db.listRemoteDevices().map((device) =>
+        publicDevice(device, this.options.upstream.isConnected?.(device.id) === true),
+      ),
     };
   }
 
   revokeDevice(id: string): void {
     this.options.db.revokeRemoteDevice(id, new Date(this.now()).toISOString());
+  }
+
+  /** Sends a message to the sockets of one paired device. How many received it. */
+  notifyDevice(id: string, payload: NotifyPayload): number {
+    return this.options.upstream.notify?.(id, payload) ?? 0;
+  }
+
+  /**
+   * The link that pairs the application in one gesture: the scheme of the application, the first
+   * address of this machine without its page of pairing, and the code that waits.
+   */
+  private pairingLink(addresses: string[]): string | null {
+    const pairing = this.pendingPairing();
+    const first = addresses[0];
+    if (!pairing || !first) return null;
+    return `thinnytt://pair?base=${encodeURIComponent(first.replace(/\/pair$/, ""))}&code=${encodeURIComponent(pairing.code)}`;
   }
 
   private pendingPairing(): PairingCode | null {
@@ -636,8 +666,11 @@ export class RemoteAccess {
 
     if (pathname === "/ws") {
       if (!device) return this.json(req, { error: "Unauthorized" }, 401);
+      // The id of the phone travels beside the token of the daemon, which the caller never sees:
+      // the first ear then knows which device listens, and can speak to it alone.
       const upstreamToken = encodeURIComponent(this.options.upstream.token);
-      const upstream = new WebSocket(`ws://127.0.0.1:${this.options.upstream.port}/ws?token=${upstreamToken}`);
+      const upstreamDevice = encodeURIComponent(device.id);
+      const upstream = new WebSocket(`ws://127.0.0.1:${this.options.upstream.port}/ws?token=${upstreamToken}&device=${upstreamDevice}`);
       const upgraded = srv.upgrade(req, { data: { upstream } });
       if (upgraded) return undefined as unknown as Response;
       upstream.close();
