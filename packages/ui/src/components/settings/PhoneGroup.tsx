@@ -150,7 +150,7 @@ export const PhoneGroup: React.FC<{
   const notify = async (device: RemoteDeviceView) => {
     setBusyDevice(device.id);
     try {
-      const answer = await api.notifyRemoteDevice(device.id, "ThinnyTT", s("phoneNotifyButton"));
+      const answer = await api.notifyRemoteDevice(device.id, "ThinnyTT", s("phoneNotifyBody"));
       setNotifyNote(answer.sent > 0 ? s("phoneNotifySent", { name: device.name }) : s("phoneNotifyNone", { name: device.name }));
     } catch {
       setNotifyNote(s("phoneNotifyRefused"));

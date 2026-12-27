@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -478,8 +478,13 @@ describe("The clicks of the group of the phone", () => {
       expect(asked.length).toBe(1);
       expect(asked[0]!.method).toBe("POST");
       expect(asked[0]!.url).toContain("/api/remote/devices/d-1/notify");
-      // The body holds the message and nothing else: no token in it, none in the address.
-      expect(JSON.parse(asked[0]!.body ?? "")).toEqual({ title: "ThinnyTT", body: "Envoyer un message d'essai" });
+      // The body holds the sentence of the console and nothing else: no token in it, none in the
+      // address, and never the label of the button, which is an order to the reader of the page.
+      expect(JSON.parse(asked[0]!.body ?? "")).toEqual({
+        title: "ThinnyTT",
+        body: "Message d'essai envoyé depuis la console.",
+      });
+      expect((JSON.parse(asked[0]!.body ?? "") as { body: string }).body).not.toContain("Envoyer un message d'essai");
       expect(asked[0]!.url).not.toContain("token");
       // The token travels in the header of Authorization, and nowhere else.
       expect(asked[0]!.authorization).toBe("Bearer token-of-test");
@@ -581,23 +586,28 @@ describe("The clicks of the group of the phone", () => {
   test("a QR code that fails leaves the group standing: one line, and the link to copy", async () => {
     // The generator of the code, inside the module the group loads on demand, fails: what shows
     // is one line of words, and the copy of the link keeps its place. The mock is undone before
-    // the test ends, so the other files read the real generator.
+    // the test ends, so the other files read the real generator. React tells its recovery in the
+    // log of the console: the spy holds it back, and the assertion keeps the proof that React
+    // saw the error.
     mock.module("qrcode-generator", () => {
       const broken = (): never => {
         throw new Error("chunk not found");
       };
       return { default: broken };
     });
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
     try {
       const { container, root } = await mountGroup(liveState());
       try {
         const html = await waitForNote(container, "Le QR code ne s'est pas affiché. Copiez le lien.");
+        expect(quiet).toHaveBeenCalled();
         expect(html).toContain("Copier le lien");
         expect(html).not.toContain('aria-label="QR code"');
       } finally {
         await closeGroup(root, container);
       }
     } finally {
+      quiet.mockRestore();
       mock.module("qrcode-generator", () => qrcodeGeneratorModule);
     }
   });
