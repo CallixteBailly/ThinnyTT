@@ -241,6 +241,9 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
   });
 
   test("session lifecycle: create -> visible in Slime -> close -> reopen -> archive", async () => {
+    // The folder of the session is a folder of the test, never the checkout of the repository:
+    // the daemon makes it a project, and since the configuration of a project by its folder it
+    // links the skills of that project into the folder, which must stay out of the checkout.
     const createRes = await fetch(`${baseUrl}/api/sessions`, {
       method: "POST",
       headers: {
@@ -248,7 +251,7 @@ describe("ThinnyTT.app end-to-end bundle verification", () => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        cwd: ROOT,
+        cwd: tempDir,
         agentType: "claude",
         title: "E2E Lifecycle Test",
       }),

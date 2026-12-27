@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { DEFAULT_CAPABILITIES, type AgentAvailability, type AgentCapabilities, type AgentType } from "@thinnytt/shared";
@@ -296,12 +297,47 @@ describe("the links of a project", () => {
     expect(gitExcludeFileOf(loose)).toBeNull();
   });
 
-  test("the exclude file of a worktree is the one of its repository", () => {
+  test("the exclude file of a worktree is the one of the common folder of its repository", () => {
     const root = temp("thinny-worktree-root-");
-    mkdirSync(join(root, ".git", "worktrees", "wt"), { recursive: true });
+    const gitDir = join(root, ".git", "worktrees", "wt");
+    mkdirSync(gitDir, { recursive: true });
+    // What git writes in the folder of a worktree: the common folder, named from there.
+    writeFileSync(join(gitDir, "commondir"), "../..\n");
     const worktree = temp("thinny-worktree-");
-    writeFileSync(join(worktree, ".git"), `gitdir: ${join(root, ".git", "worktrees", "wt")}\n`);
-    expect(gitExcludeFileOf(worktree)).toBe(join(root, ".git", "worktrees", "wt", "info", "exclude"));
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+    expect(gitExcludeFileOf(worktree)).toBe(join(root, ".git", "info", "exclude"));
+    // A folder of repository of its own, with no common folder (a submodule): its own file.
+    const alone = temp("thinny-gitdir-alone-");
+    mkdirSync(alone, { recursive: true });
+    const submodule = temp("thinny-submodule-");
+    writeFileSync(join(submodule, ".git"), `gitdir: ${alone}\n`);
+    expect(gitExcludeFileOf(submodule)).toBe(join(alone, "info", "exclude"));
+  });
+
+  test("in a worktree, the links stand and git does not list them", () => {
+    const git = (cwd: string, ...args: string[]): string => {
+      const run = spawnSync("git", ["-c", "user.name=ThinnyTT", "-c", "user.email=thinny@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" },
+      });
+      if (run.status !== 0) throw new Error(`git ${args[0]} failed: ${run.stderr}`);
+      return run.stdout.trim();
+    };
+    const root = temp("thinny-git-root-");
+    git(root, "init", "-q");
+    writeFileSync(join(root, "note.txt"), "one\n");
+    git(root, "add", "note.txt");
+    git(root, "commit", "-q", "-m", "one");
+    const worktree = join(temp("thinny-git-worktrees-"), "side");
+    git(root, "worktree", "add", "-q", worktree, "-b", "side");
+    expect(realpathSync(gitExcludeFileOf(worktree)!)).toBe(realpathSync(join(root, ".git", "info", "exclude")));
+
+    const store = temp("thinny-store-");
+    reconcileSkillLinks({ projectPath: worktree, storeLink: store, skills: [skill("vercel", "vercel-react-best-practices")], enabled: true });
+    // The link stands in the worktree; the status of the repository, read from the worktree, is silent.
+    expect(lstatSync(join(worktree, ".agents", "skills", "vercel-react-best-practices")).isSymbolicLink()).toBe(true);
+    expect(git(worktree, "status", "--porcelain")).toBe("");
   });
 });
 
