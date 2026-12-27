@@ -128,6 +128,21 @@ abstract class PhoneTest {
     }
   }
 
+    /**
+     * The wait of the tests of the screens, which step no clock: the eager dispatcher runs
+     * the state at once, so the calls land on the pool of the core and have only to be counted.
+     */
+    fun awaitCalls(method: String, path: String, count: Int) {
+      val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_MILLIS)
+      while (transport.callsTo(method, path).size < count) {
+        assertTrue(
+          "the transport received ${transport.callsTo(method, path).size} call(s) of $method $path ($count wanted) in ${AWAIT_MILLIS} ms",
+          System.nanoTime() < until,
+        )
+        Thread.sleep(5)
+      }
+    }
+
   /**
    * Gives the pool of the core a short window in real time to land the reads it holds: a
    * test that says no call must come waits this window before it counts them.
