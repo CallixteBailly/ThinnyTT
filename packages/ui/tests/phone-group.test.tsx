@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
+import { Window } from "happy-dom";
 import { createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as qrcodeGeneratorModule from "qrcode-generator";
 import {
   DEFAULT_SETTINGS,
   type PushSubscriptionView,
@@ -10,6 +13,7 @@ import {
   type RemoteDeviceView,
   type ThinnySettings,
 } from "@thinnytt/shared";
+import { setStoredToken } from "../src/api";
 import { GeneralPane } from "../src/components/settings/GeneralPane";
 import { PhoneGroup } from "../src/components/settings/PhoneGroup";
 import { DevicesPane } from "../src/components/settings/SettingsPages";
@@ -115,6 +119,115 @@ function phoneView(connected: boolean): RemoteDeviceView {
     revokedAt: null,
     connected,
   };
+}
+
+// The clicks of the group mount on happy-dom, on the pattern of phone-app.test.tsx: the fetch of
+// the daemon is held by the test, and the globals go back where they were once the file is read.
+const globalAny = globalThis as unknown as Record<string, unknown>;
+const GLOBAL_NAMES = ["window", "document", "navigator", "HTMLElement", "HTMLIFrameElement", "Element", "Node"];
+const savedGlobals: Record<string, unknown> = {};
+for (const name of GLOBAL_NAMES) savedGlobals[name] = globalAny[name];
+
+afterAll(async () => {
+  // The work React scheduled is let out before the globals go back.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  for (const name of GLOBAL_NAMES) {
+    if (savedGlobals[name] === undefined) delete globalAny[name];
+    else globalAny[name] = savedGlobals[name];
+  }
+});
+
+const win = new Window({ url: "http://127.0.0.1:1/" });
+const doc = win.document;
+globalAny.window = win;
+globalAny.document = doc;
+globalAny.navigator = win.navigator;
+globalAny.HTMLElement = win.HTMLElement;
+globalAny.HTMLIFrameElement = win.HTMLIFrameElement;
+globalAny.Element = win.Element;
+globalAny.Node = win.Node;
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** One request the fetch stub was asked: the address, the method, the header and the body. */
+interface AskedRequest {
+  url: string;
+  method: string;
+  authorization: string | null;
+  body: string | null;
+}
+
+/** Holds the fetch of the daemon: each call is written down, then answered by the test. */
+function stubFetch(respond: (asked: AskedRequest) => Response | Promise<Response>): () => void {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const headers = new Headers(init?.headers);
+    return respond({
+      url,
+      method: init?.method ?? "GET",
+      authorization: headers.get("Authorization"),
+      body: init?.body ?? null,
+    });
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+function jsonOf(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+/** Mounts the group as the page does, with the state given in place of a reading of the daemon. */
+async function mountGroup(
+  given: RemoteAccessPayload,
+  settings: Partial<ThinnySettings> = { remoteAccessEnabled: true },
+): Promise<{ container: HTMLElement; root: Root }> {
+  const container = doc.createElement("div");
+  doc.body.appendChild(container);
+  const root = createRoot(container);
+  root.render(
+    createElement(
+      LangProvider,
+      { lang: "fr" },
+      createElement(SettingsProvider, { value: bag(settings) }, createElement(PhoneGroup, { state: given, subscriptions: null })),
+    ),
+  );
+  await sleep(20);
+  return { container, root };
+}
+
+async function closeGroup(root: Root, container: HTMLElement): Promise<void> {
+  root.unmount();
+  await sleep(20);
+  container.remove();
+}
+
+function buttonOf(container: HTMLElement, label: string): HTMLElement | null {
+  return Array.from(container.querySelectorAll("button")).find((button) => button.textContent === label) ?? null;
+}
+
+/** Waits until the page holds the sentence, on a bounded poll: never a fixed sleep. */
+async function waitForNote(container: HTMLElement, sentence: string): Promise<string> {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    const html = container.innerHTML;
+    if (html.includes(sentence)) return html;
+    if (Date.now() > deadline) throw new Error(`The sentence never reached the page: ${sentence}`);
+    await sleep(20);
+  }
+}
+
+/** The state the clicks read: a code waits, its link is drawn, one phone holds its link open. */
+function liveState(): RemoteAccessPayload {
+  return state({
+    pairing: { code: "123456", expiresAt: "2099-01-01T00:02:00.000Z" },
+    pairingLink: "thinnytt://pair?base=http%3A%2F%2F192.0.2.10%3A47322&code=123456",
+    devices: [phoneView(true)],
+  });
 }
 
 describe("The group From your phone", () => {
@@ -344,5 +457,148 @@ describe("The page Appareils", () => {
     expect(devices).not.toContain("Langue");
     expect(devices).not.toContain("Agent par défaut");
     expect(page(createElement(GeneralPane))).not.toContain('id="set-phone-access"');
+  });
+});
+
+describe("The clicks of the group of the phone", () => {
+  test("the test message posts once, its body holds no token, the header alone carries it, and the answer is read", async () => {
+    setStoredToken("token-of-test");
+    const asked: AskedRequest[] = [];
+    const restore = stubFetch((sent) => {
+      asked.push(sent);
+      return jsonOf({ sent: 1 });
+    });
+    const { container, root } = await mountGroup(liveState());
+    try {
+      const button = buttonOf(container, "Envoyer un message d'essai");
+      expect(button).not.toBeNull();
+      (button as HTMLElement).click();
+      const html = await waitForNote(container, "Message envoyé à Telephone de test.");
+      // One send, and one alone.
+      expect(asked.length).toBe(1);
+      expect(asked[0]!.method).toBe("POST");
+      expect(asked[0]!.url).toContain("/api/remote/devices/d-1/notify");
+      // The body holds the message and nothing else: no token in it, none in the address.
+      expect(JSON.parse(asked[0]!.body ?? "")).toEqual({ title: "ThinnyTT", body: "Envoyer un message d'essai" });
+      expect(asked[0]!.url).not.toContain("token");
+      // The token travels in the header of Authorization, and nowhere else.
+      expect(asked[0]!.authorization).toBe("Bearer token-of-test");
+      expect(html).toContain("Message envoyé à Telephone de test.");
+    } finally {
+      restore();
+      await closeGroup(root, container);
+    }
+  });
+
+  test("a phone that holds no link open says so, the push being on: the answer is read all the same", async () => {
+    setStoredToken("token-of-test");
+    const restore = stubFetch(() => jsonOf({ sent: 0 }));
+    const { container, root } = await mountGroup(liveState(), { remoteAccessEnabled: true, pushNotificationsEnabled: true });
+    try {
+      (buttonOf(container, "Envoyer un message d'essai") as HTMLElement).click();
+      const html = await waitForNote(container, "Telephone de test n'a pas la liaison ouverte.");
+      expect(html).not.toContain("Message envoyé à");
+    } finally {
+      restore();
+      await closeGroup(root, container);
+    }
+  });
+
+  test("a refusal of the daemon is said, and nothing breaks", async () => {
+    setStoredToken("token-of-test");
+    const restore = stubFetch(() => jsonOf({ error: "gone" }, 404));
+    const { container, root } = await mountGroup(liveState());
+    try {
+      (buttonOf(container, "Envoyer un message d'essai") as HTMLElement).click();
+      const html = await waitForNote(container, "Le démon a refusé le message.");
+      expect(html).toContain("Le démon a refusé le message.");
+    } finally {
+      restore();
+      await closeGroup(root, container);
+    }
+  });
+
+  test("the button waits while its message is on its way, and a second click sends nothing", async () => {
+    setStoredToken("token-of-test");
+    const asked: AskedRequest[] = [];
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const restore = stubFetch((sent) => {
+      asked.push(sent);
+      return gate.then(() => jsonOf({ sent: 1 }));
+    });
+    const { container, root } = await mountGroup(liveState());
+    try {
+      const button = buttonOf(container, "Envoyer un message d'essai") as HTMLElement;
+      button.click();
+      // The row waits: the button holds the wait of its own request alone.
+      const deadline = Date.now() + 2000;
+      while (!(button as HTMLButtonElement).disabled && Date.now() < deadline) await sleep(20);
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      button.click();
+      await sleep(20);
+      // The second click sent nothing: the first request still runs.
+      expect(asked.length).toBe(1);
+      release?.();
+      await waitForNote(container, "Message envoyé à Telephone de test.");
+      expect(asked.length).toBe(1);
+    } finally {
+      restore();
+      await closeGroup(root, container);
+    }
+  });
+
+  test("the copy of the link says what the clipboard answered", async () => {
+    setStoredToken("token-of-test");
+    let refuse = false;
+    Object.defineProperty(win.navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          if (refuse) throw new Error("The clipboard refused");
+        },
+      },
+    });
+    // The way out of the clipboard refuses too: the answer of the helper alone decides the note.
+    Object.defineProperty(win.Document.prototype, "execCommand", {
+      configurable: true,
+      value: () => false,
+    });
+    const { container, root } = await mountGroup(liveState());
+    try {
+      (buttonOf(container, "Copier le lien") as HTMLElement).click();
+      await waitForNote(container, "Lien copié.");
+      refuse = true;
+      (buttonOf(container, "Copier le lien") as HTMLElement).click();
+      await waitForNote(container, "Le lien n'a pas pu être copié.");
+    } finally {
+      await closeGroup(root, container);
+    }
+  });
+
+  test("a QR code that fails leaves the group standing: one line, and the link to copy", async () => {
+    // The generator of the code, inside the module the group loads on demand, fails: what shows
+    // is one line of words, and the copy of the link keeps its place. The mock is undone before
+    // the test ends, so the other files read the real generator.
+    mock.module("qrcode-generator", () => {
+      const broken = (): never => {
+        throw new Error("chunk not found");
+      };
+      return { default: broken };
+    });
+    try {
+      const { container, root } = await mountGroup(liveState());
+      try {
+        const html = await waitForNote(container, "Le QR code ne s'est pas affiché. Copiez le lien.");
+        expect(html).toContain("Copier le lien");
+        expect(html).not.toContain('aria-label="QR code"');
+      } finally {
+        await closeGroup(root, container);
+      }
+    } finally {
+      mock.module("qrcode-generator", () => qrcodeGeneratorModule);
+    }
   });
 });

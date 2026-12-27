@@ -4,6 +4,7 @@ import { api, copyText, type PushTestOutcome } from "../../api";
 import { useLang, type UiLang } from "../../i18n";
 import { formatRelativeTime } from "../../projectUtils";
 import type { SettingsStringKey } from "../../settingsStrings";
+import { QrCodeBoundary } from "./QrCodeBoundary";
 import {
   SettingGroup,
   SettingItem,
@@ -82,8 +83,10 @@ export const PhoneGroup: React.FC<{
   const [busySub, setBusySub] = useState<string | null>(null);
   /** What the copy of the link of pairing answered, said once. */
   const [linkNote, setLinkNote] = useState<string | null>(null);
-  /** The id of the phone a message of essai is on its way to, so its row alone waits. */
+  /** The id of the phone a test message is on its way to, so its row alone waits. */
   const [busyDevice, setBusyDevice] = useState<string | null>(null);
+  /** What the last test message answered, said once, whatever the push holds. */
+  const [notifyNote, setNotifyNote] = useState<string | null>(null);
 
   const pushOn = settings.pushNotificationsEnabled === true;
 
@@ -148,9 +151,9 @@ export const PhoneGroup: React.FC<{
     setBusyDevice(device.id);
     try {
       const answer = await api.notifyRemoteDevice(device.id, "ThinnyTT", s("phoneNotifyButton"));
-      setSubNote(answer.sent > 0 ? s("phoneNotifySent", { name: device.name }) : s("phoneNotifyNone", { name: device.name }));
+      setNotifyNote(answer.sent > 0 ? s("phoneNotifySent", { name: device.name }) : s("phoneNotifyNone", { name: device.name }));
     } catch {
-      setSubNote(s("phoneNotifyRefused"));
+      setNotifyNote(s("phoneNotifyRefused"));
     } finally {
       setBusyDevice(null);
     }
@@ -299,7 +302,9 @@ export const PhoneGroup: React.FC<{
             <>
               <SettingRow label={s("phoneQrLabel")} description={s("phoneQrDesc")}>
                 <React.Suspense fallback={null}>
-                  <QrCode value={state.pairingLink} label={s("phoneQrLabel")} />
+                  <QrCodeBoundary note={s("phoneQrUnavailable")}>
+                    <QrCode value={state.pairingLink} label={s("phoneQrLabel")} />
+                  </QrCodeBoundary>
                 </React.Suspense>
               </SettingRow>
               <SettingRow label={s("phoneLinkCopy")} description={state.pairingLink}>
@@ -342,7 +347,7 @@ export const PhoneGroup: React.FC<{
               ))}
             </SettingList>
           )}
-          {subNote && !pushOn && <SettingNote live>{subNote}</SettingNote>}
+          {notifyNote && <SettingNote live>{notifyNote}</SettingNote>}
           {revoked.length > 0 && (
             <SettingList label={s("phoneRevokedList")}>
               {revoked.map((device) => (
