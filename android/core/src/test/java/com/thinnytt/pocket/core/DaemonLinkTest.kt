@@ -2,6 +2,7 @@ package com.thinnytt.pocket.core
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,9 +45,8 @@ class DaemonLinkTest {
   }
 
   /** A socket that closes at once: the link must reopen. */
-  private class Drop(private val drops: () -> Unit) : WebSocketListener() {
+  private class Drop : WebSocketListener() {
     override fun onOpen(webSocket: WebSocket, response: Response) {
-      drops()
       webSocket.close(1001, "going away")
     }
   }
@@ -79,6 +79,15 @@ class DaemonLinkTest {
     val start = System.nanoTime()
     while (!condition()) {
       if (System.nanoTime() - start > limitMs * 1_000_000) throw AssertionError("never came: $what")
+      Thread.sleep(10)
+    }
+  }
+
+  /** Checks that a condition of another thread never comes true within the wait: the opposite of [await]. */
+  private fun awaitNone(what: String, limitMs: Long = 1_000, condition: () -> Boolean) {
+    val start = System.nanoTime()
+    while (System.nanoTime() - start < limitMs * 1_000_000) {
+      if (condition()) throw AssertionError("came anyway: $what")
       Thread.sleep(10)
     }
   }
@@ -123,9 +132,8 @@ class DaemonLinkTest {
 
   @Test
   fun aLinkThatDropsReopensByItselfWaitingLongerEachTime() {
-    var drops = 0
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { drops += 1 }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { drops += 1 }))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
     val last = CountDownLatch(1)
     server.enqueue(MockResponse().withWebSocketUpgrade(Script(listOf(SNAPSHOT), last)))
     val link = link()
@@ -139,22 +147,122 @@ class DaemonLinkTest {
 
   @Test
   fun theWaitGrowsToEightSecondsAtMost() {
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
-    server.enqueue(MockResponse().withWebSocketUpgrade(Drop { }))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
     val link = link()
     link.start(scope)
     await("seven waits") { synchronized(waits) { waits.size >= 7 } }
     link.stop()
     assertEquals(listOf(1_000L, 1_600L, 2_560L, 4_096L, 6_553L, 8_000L, 8_000L), synchronized(waits) { waits.take(7) })
+  }
+
+  @Test
+  fun aHealthyHoldResetsTheBackoffAndAShortDropKeepsItGrowing() {
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    val held = CountDownLatch(1)
+    val hold = AtomicReference<WebSocket>()
+    server.enqueue(
+      MockResponse().withWebSocketUpgrade(
+        object : WebSocketListener() {
+          override fun onOpen(webSocket: WebSocket, response: Response) {
+            hold.set(webSocket)
+            held.countDown()
+          }
+
+          override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(code, reason)
+          }
+        },
+      ),
+    )
+    server.enqueue(MockResponse().withWebSocketUpgrade(Drop()))
+    val resting = CountDownLatch(1)
+    server.enqueue(
+      MockResponse().withWebSocketUpgrade(
+        object : WebSocketListener() {
+          override fun onOpen(webSocket: WebSocket, response: Response) = resting.countDown()
+
+          override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(code, reason)
+          }
+        },
+      ),
+    )
+    val base = server.url("/").toString().trimEnd('/')
+    runBlocking { store.write(LINK_TOKEN, base) }
+    val link = DaemonLink(
+      base,
+      store,
+      OkHttpLinkFactory(),
+      firstDelayMs = 1_000L,
+      maxDelayMs = 8_000L,
+      resetAfterMs = 200L,
+      sleeper = { waits.add(it) },
+    ).also {
+      it.onEvent = { event -> synchronized(events) { events.add(event) } }
+      it.onStateChange = { state -> synchronized(states) { states.add(state) } }
+    }
+    link.start(scope)
+    await("two waits") { synchronized(waits) { waits.size >= 2 } }
+    await("the held socket") { held.await(0, TimeUnit.SECONDS) }
+    await("connected") { seen(LinkState.CONNECTED) }
+    // The hold past the threshold of the link (200 ms): the line was healthy, so the next
+    // drop is a fresh outage and the first retry comes after the first step again.
+    val sinceOpen = System.nanoTime()
+    await("the hold past the threshold") { System.nanoTime() - sinceOpen >= 260L * 1_000_000 }
+    hold.get().close(1001, "away")
+    await("the resting socket") { resting.await(0, TimeUnit.SECONDS) }
+    link.stop()
+    // Two short drops grew the backoff; the healthy hold started it over at the first step,
+    // and the short drop that followed grew it again from there.
+    assertEquals(listOf(1_000L, 1_600L, 1_000L, 1_600L), synchronized(waits) { waits.toList() })
+  }
+
+  @Test
+  fun aConsumerThatThrowsKeepsTheSocketAndTheNextFrames() {
+    val opened = CountDownLatch(1)
+    server.enqueue(MockResponse().withWebSocketUpgrade(Script(listOf(SNAPSHOT, SNAPSHOT), opened)))
+    // A refusal is never consumed by the kept socket: it only serves the retries of a link
+    // that would fail, so this test ends in REFUSED instead of a storm of reopens.
+    server.enqueue(MockResponse().setResponseCode(401))
+    server.enqueue(MockResponse().setResponseCode(401))
+    val thrown = ArrayList<Throwable>()
+    val kept = ArrayList<DaemonEvent>()
+    var poisoned = true
+    val base = server.url("/").toString().trimEnd('/')
+    runBlocking { store.write(LINK_TOKEN, base) }
+    val link = DaemonLink(base, store, OkHttpLinkFactory(), sleeper = { waits.add(it) }).also {
+      // The first frame kills the consumer: the link must carry the loss to the hook and keep
+      // the second frame coming on the same socket.
+      it.onEvent = { event ->
+        if (poisoned) {
+          poisoned = false
+          throw IllegalStateException("the view crashed")
+        }
+        synchronized(kept) { kept.add(event) }
+      }
+      it.onConsumerFailure = { failure -> synchronized(thrown) { thrown.add(failure) } }
+      it.onStateChange = { state -> synchronized(states) { states.add(state) } }
+    }
+    link.start(scope)
+    await("the socket") { opened.await(0, TimeUnit.SECONDS) }
+    await("connected") { seen(LinkState.CONNECTED) }
+    await("the second frame kept") { synchronized(kept) { kept.isNotEmpty() } }
+    assertEquals(LinkState.CONNECTED, link.state.value)
+    link.stop()
+    assertEquals(1, synchronized(thrown) { thrown.size })
+    assertEquals(1, server.requestCount)
+    assertEquals(0, synchronized(waits) { waits.size })
   }
 
   @Test
@@ -191,12 +299,15 @@ class DaemonLinkTest {
   @Test
   fun stopClosesTheSocketAndNothingReopens() {
     val opened = CountDownLatch(1)
+    val seenByTheServer = CountDownLatch(1)
     server.enqueue(
       MockResponse().withWebSocketUpgrade(
         object : WebSocketListener() {
           override fun onOpen(webSocket: WebSocket, response: Response) = opened.countDown()
+
           // The close of OkHttp answers a boolean, the override wants a Unit: a block body.
           override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            seenByTheServer.countDown()
             webSocket.close(code, reason)
           }
         },
@@ -207,7 +318,9 @@ class DaemonLinkTest {
     await("the socket") { opened.await(0, TimeUnit.SECONDS) }
     await("connected") { seen(LinkState.CONNECTED) }
     link.stop()
-    Thread.sleep(300)
+    await("the server saw the close") { seenByTheServer.await(0, TimeUnit.SECONDS) }
+    // Nothing reopens: no second request ever comes within the wait of a reconnect.
+    awaitNone("a second request") { server.requestCount > 1 }
     assertEquals(1, server.requestCount)
     assertEquals(0, synchronized(waits) { waits.size })
   }
