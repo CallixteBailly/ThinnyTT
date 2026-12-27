@@ -9,13 +9,16 @@
 #
 # What it removes: the detached worktree /private/tmp/thinny-before (built by itself from the
 # sha, nothing unique lives in it, the sources stay in git) and the installation of the
-# application on the emulator. To have the worktree back, run the script again with the same
-# sha, or: git worktree add --detach /private/tmp/thinny-before <sha>
+# application on the emulator. Both are undone by the trap when the run stops in the middle,
+# and both are undone by the end when it goes through. To have the worktree back, run the
+# script again with the same sha, or: git worktree add --detach /private/tmp/thinny-before
+# <sha>
 #
-# The emulator: it must already run and be booted, the script never boots one. The daemon of
-# rehearsal is reused when out/state.json is there, started otherwise, and stopped only when
-# the script started it. The token stays in this shell: it is never echoed and never written
-# in a committed file.
+# The emulator: it must already run and be booted, the script never boots one, and its AVD
+# must be thinny_pocket or thinny_watch, the two of the rehearsal: nothing is written to an
+# emulator of another session. The daemon of rehearsal is reused when out/state.json is
+# there, started otherwise, and stopped only when the script started it. The token stays in
+# this shell: it is never echoed and never written in a committed file.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,18 +29,30 @@ JAVA_HOME_SUGGESTED="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/H
 ANDROID_HOME_SUGGESTED="/opt/homebrew/share/android-commandlinetools"
 
 ADB=""
+SERIAL=""
 DAEMON_PID=0
 EAR_PORT=""
 MAIN_PORT=""
 TOKEN=""
 CODE=""
 SHA=""
+WORKTREE_READY=false
+APP_INSTALLED=false
 
 say() { echo "capture-before.sh: $*"; }
 die() { echo "capture-before.sh: $*" >&2; exit 1; }
 
-# The daemon is stopped only when this script started it; its state dies with it.
+# Whatever the exit: the application is uninstalled and the worktree removed when the run did
+# not go through its own end (the end does both and lowers the flags), and the daemon is
+# stopped only when this script started it.
 cleanup() {
+  if [ "$APP_INSTALLED" = "true" ]; then
+    "$ADB" -s "$SERIAL" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
+  fi
+  if [ "$WORKTREE_READY" = "true" ]; then
+    git worktree remove --force "$WORKTREE" 2>/dev/null || true
+    git worktree prune
+  fi
   if [ "$DAEMON_PID" -ne 0 ]; then
     kill "$DAEMON_PID" 2>/dev/null || true
     rm -f "$STATE"
@@ -58,14 +73,32 @@ check_tools() {
   [ -x "$ADB" ] || die "adb is missing (looked on the PATH and under ANDROID_HOME/platform-tools)"
 }
 
-# The emulator: it must already run and be booted, one minute of grace at most.
+# The identity of the emulator is proven before anything is written to it: the name of its
+# AVD, the first line of `emu avd name`, must be one of the two of the rehearsal. An
+# emulator of another session (fm_test for one) is never written to.
+check_avd_any() {
+  local found
+  found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"
+  [ -n "$found" ] || die "the name of the AVD of $SERIAL is not readable"
+  case "$found" in
+    thinny_pocket|thinny_watch) ;;
+    *) die "$SERIAL holds the AVD $found: nothing is written to an emulator of another session" ;;
+  esac
+  say "the emulator $SERIAL holds the AVD $found"
+}
+
+# The emulator: it must already run and be booted, one minute of grace at most. The serial
+# resolved here is the one every call of adb uses from then on.
 wait_emulator_running() {
   local waited=0
-  until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do
+  until SERIAL="$("$ADB" devices 2>/dev/null | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" {print $1; exit}')" \
+    && [ -n "$SERIAL" ] \
+    && [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do
     waited=$((waited + 1))
     [ "$waited" -le 12 ] || die "no emulator runs and booted: start one first, for example emulator -avd thinny_pocket (run.sh phone boots one)"
     sleep 5
   done
+  check_avd_any
 }
 
 # The daemon of rehearsal: reused when out/state.json is there, started otherwise.
@@ -107,11 +140,12 @@ wait_gradle_free() {
 }
 
 # The detached worktree: built again from the sha. A worktree left behind by an earlier run is
-# removed first.
+# removed first. The flag says the trap has a worktree to remove.
 make_worktree() {
   git worktree remove --force "$WORKTREE" 2>/dev/null || true
   git worktree prune
   git worktree add --detach "$WORKTREE" "$SHA"
+  WORKTREE_READY=true
 }
 
 # The application of the worktree is built by gradle.
@@ -123,12 +157,14 @@ build_apk() {
 
 # The application is installed, and the two ears are reversed: the application on the device
 # always talks to 127.0.0.1:47423 and 127.0.0.1:47421, the reversal sends them to the two
-# ports the daemon really holds, read from out/state.json.
+# ports the daemon really holds, read from out/state.json. The flag says the trap has an
+# installation to undo.
 install_and_reverse() {
-  "$ADB" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
-  "$ADB" install "$WORKTREE/android/app/build/outputs/apk/debug/app-debug.apk"
-  "$ADB" reverse tcp:47423 "tcp:$EAR_PORT"
-  "$ADB" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" install "$WORKTREE/android/app/build/outputs/apk/debug/app-debug.apk"
+  "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
+  APP_INSTALLED=true
 }
 
 # A fresh code of pairing, asked on the port the first ear really holds. The token stays in
@@ -146,8 +182,8 @@ ui_dump() {
   local xml=""
   local tried=0
   while true; do
-    "$ADB" shell uiautomator dump /sdcard/thinny-ui.xml >/dev/null 2>&1 || true
-    xml="$("$ADB" shell cat /sdcard/thinny-ui.xml 2>/dev/null | tr -d "\r")"
+    "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/thinny-ui.xml >/dev/null 2>&1 || true
+    xml="$("$ADB" -s "$SERIAL" shell cat /sdcard/thinny-ui.xml 2>/dev/null | tr -d "\r")"
     case "$xml" in
       *"<hierarchy"*) printf "%s" "$xml"; return 0 ;;
     esac
@@ -177,14 +213,14 @@ tap_edittext() {
   local xml="$1" nth="$2" center
   center="$(node_center "$xml" "android.widget.EditText" "$nth")" || die "no field of text number $nth on the pairing screen"
   # The center is two numbers, split by the shell on purpose.
-  "$ADB" shell input tap $center
+  "$ADB" -s "$SERIAL" shell input tap $center
 }
 
 # Taps the button of pairing, found by its class in the dump.
 tap_button() {
   local xml="$1" center
   center="$(node_center "$xml" "android.widget.Button" 1)" || die "no button of pairing on the screen"
-  "$ADB" shell input tap $center
+  "$ADB" -s "$SERIAL" shell input tap $center
 }
 
 # Waits until the application left the pairing screen, twenty seconds at most.
@@ -213,40 +249,43 @@ pair_and_capture() {
   local docs="$REPO_ROOT/docs/screenshots/android/before"
   mkdir -p "$docs"
   fresh_code
-  "$ADB" shell wm dismiss-keyguard >/dev/null 2>&1 || true
-  "$ADB" shell am start -n com.thinnytt.pocket.app/.MainActivity
+  "$ADB" -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" shell am start -n com.thinnytt.pocket.app/.MainActivity
   # The screen of pairing, before anything is typed into it.
   wait_pairing
-  "$ADB" exec-out screencap -p >"$docs/pairing-light.png"
+  "$ADB" -s "$SERIAL" exec-out screencap -p >"$docs/pairing-light.png"
   local xml
   xml="$(ui_dump)"
   tap_edittext "$xml" 1
-  "$ADB" shell input text "http://127.0.0.1:47423"
+  "$ADB" -s "$SERIAL" shell input text "http://127.0.0.1:47423"
   xml="$(ui_dump)"
   tap_edittext "$xml" 2
-  "$ADB" shell input text "$CODE"
+  "$ADB" -s "$SERIAL" shell input text "$CODE"
   xml="$(ui_dump)"
   tap_edittext "$xml" 3
-  "$ADB" shell input text "Emulateur"
+  "$ADB" -s "$SERIAL" shell input text "Emulateur"
   xml="$(ui_dump)"
   tap_button "$xml"
   wait_glance
   # A breath for the glance to be read from the daemon and drawn.
   sleep 2
-  "$ADB" exec-out screencap -p >"$docs/glance-light.png"
+  "$ADB" -s "$SERIAL" exec-out screencap -p >"$docs/glance-light.png"
   if [ "$(uname)" = "Darwin" ]; then
     sips -Z 900 "$docs/pairing-light.png" "$docs/glance-light.png" >/dev/null
   fi
   say "captures under docs/screenshots/android/before/"
 }
 
-# The application is uninstalled, the detached worktree is removed. The worktree holds
-# nothing unique: to have it back, run the script again with the same sha, or
+# The application is uninstalled, the detached worktree is removed. Both flags are lowered:
+# the trap has nothing left to undo. The worktree holds nothing unique: to have it back, run
+# the script again with the same sha, or
 # git worktree add --detach /private/tmp/thinny-before <sha>
 uninstall_and_remove_worktree() {
-  "$ADB" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
+  "$ADB" -s "$SERIAL" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
   git worktree remove --force "$WORKTREE"
   git worktree prune
+  APP_INSTALLED=false
+  WORKTREE_READY=false
 }
 
 main() {
@@ -260,7 +299,7 @@ main() {
   start_or_reuse_daemon
   read_state
   # The captures are of the light mode: the mode of night is switched off for them.
-  "$ADB" shell cmd uimode night no >/dev/null
+  "$ADB" -s "$SERIAL" shell cmd uimode night no >/dev/null
   say "the detached worktree at $WORKTREE"
   make_worktree
   build_apk

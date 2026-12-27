@@ -7,9 +7,11 @@
 #   run.sh wear  [--attached]
 #   run.sh apk
 #
-# --locale defaults to fr. --attached uses the emulator that already runs and never stops it.
-# The token of the daemon is read from out/state.json and stays in this shell: it is never
-# echoed and never written in a committed file.
+# --locale defaults to fr (spelled --locale fr or --locale=fr). --attached uses the emulator
+# that already runs and never stops it. The identity of the emulator is proven before
+# anything is written to it: its AVD must be thinny_pocket (phone) or thinny_watch (wear),
+# never the AVD of another session. The token of the daemon is read from out/state.json and
+# stays in this shell: it is never echoed and never written in a committed file.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,6 +25,7 @@ ADB=""
 EMULATOR=""
 AVDMANAGER=""
 SDKMANAGER=""
+SERIAL=""
 DAEMON_PID=0
 EMULATOR_PID=0
 STOP_EMULATOR=false
@@ -109,11 +112,24 @@ gradle() {
   (cd "$REPO_ROOT/android" && ./gradlew "$@")
 }
 
-# Step 3: the AVD, created only when missing (the AVD of another session is never touched),
-# then the emulator, headless and cold, with the locale asked as a system property.
+# The image of the system asked, installed by sdkmanager when it is missing (this takes a
+# while, and the licenses are accepted on the way).
+install_image_when_missing() {
+  local image="$1" dir="$2"
+  if [ -d "$ANDROID_HOME/system-images/$dir" ]; then
+    return 0
+  fi
+  say "the image $image is missing, sdkmanager installs it (this takes a while)"
+  [ -x "$SDKMANAGER" ] || die "sdkmanager is missing under ANDROID_HOME/cmdline-tools/latest/bin"
+  yes | "$SDKMANAGER" "$image" >/dev/null
+}
+
+# Step 3: the AVD, created only when missing (asked to avdmanager, so ANDROID_AVD_HOME is
+# honored, and the AVD of another session is never touched), then the emulator, headless and
+# cold, with the locale asked through the flag of this emulator.
 boot_emulator() {
   local avd="$1" image="$2" profile="$3" locale_tag="$4"
-  if [ ! -d "$HOME/.android/avd/$avd.avd" ]; then
+  if ! "$AVDMANAGER" list avd 2>/dev/null | grep -qE "Name: ${avd}\$"; then
     say "the AVD $avd is missing, avdmanager creates it"
     echo no | "$AVDMANAGER" create avd -n "$avd" -k "$image" -d "$profile"
   fi
@@ -130,14 +146,32 @@ boot_emulator() {
   STOP_EMULATOR=true
 }
 
-# Waits for the end of the boot of the emulator, five minutes at most.
+# The identity of the emulator is proven before anything is written to it: the name of its
+# AVD, the first line of `emu avd name`, must be the one of the rehearsal. An emulator of
+# another session (fm_test for one) is never written to.
+check_avd() {
+  local expected="$1" found
+  found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"
+  [ -n "$found" ] || die "the name of the AVD of $SERIAL is not readable"
+  if [ "$found" != "$expected" ]; then
+    die "$SERIAL holds the AVD $found and not $expected: nothing is written to an emulator of another session"
+  fi
+  say "the emulator $SERIAL holds the AVD $expected"
+}
+
+# Waits for the end of the boot of the emulator, five minutes at most, then proves its
+# identity: nothing is written before the check. The serial resolved here is the one every
+# call of adb uses from then on.
 wait_boot() {
-  local waited=0
-  until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do
+  local expected="$1" waited=0
+  until SERIAL="$("$ADB" devices 2>/dev/null | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == "device" {print $1; exit}')" \
+    && [ -n "$SERIAL" ] \
+    && [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do
     waited=$((waited + 1))
-    [ "$waited" -le 60 ] || die "the emulator did not finish its boot in five minutes"
+    [ "$waited" -le 60 ] || die "no emulator of the rehearsal finished its boot in five minutes"
     sleep 5
   done
+  check_avd "$expected"
 }
 
 # Step 5: the APK of debug, built first when absent.
@@ -148,34 +182,51 @@ install_apk() {
     say "the APK is absent, gradle builds it"
     gradle "$module:assembleDebug"
   fi
-  "$ADB" install -r "$apk"
+  "$ADB" -s "$SERIAL" install -r "$apk"
 }
 
-# Step 6: the application is reset, then the daemon is asked for a fresh code of pairing. The
-# code is asked on the port the first ear really holds, read from out/state.json. The token
-# stays in this shell, nothing of it is printed.
+# Step 6, first half, before any code of pairing is asked: the instrumented tests are
+# compiled and the APK of debug is up to date, because a code of pairing expires two minutes
+# after it was issued and a cold build of the tests can take longer than that. The tests come
+# with task 3; until they exist, the run stops here with a clear message instead of an
+# obscure failure of gradle.
+warm_phone_tests() {
+  local captures="$1"
+  if [ -z "$(find "$REPO_ROOT/android/app/src/androidTest" -name "*.kt" 2>/dev/null | head -1)" ]; then
+    die "no instrumented test exists yet under android/app/src/androidTest (they come with task 3): the run stops here, after the steps of pairing"
+  fi
+  if [ "$captures" = "true" ] && [ ! -f "$REPO_ROOT/android/app/src/androidTest/java/com/thinnytt/pocket/app/CaptureTest.kt" ]; then
+    die "--captures asks for CaptureTest, which does not exist yet under android/app/src/androidTest (it comes with task 3)"
+  fi
+  gradle ":app:assembleDebugAndroidTest" ":app:assembleDebug"
+}
+
+# Step 6, first half, for the watch: the same warm build before the code of pairing.
+warm_wear_tests() {
+  if [ -z "$(find "$REPO_ROOT/android/wear/src/androidTest" -name "*.kt" 2>/dev/null | head -1)" ]; then
+    die "no instrumented test exists yet under android/wear/src/androidTest (they come with task 3): the run stops here"
+  fi
+  gradle ":wear:assembleDebugAndroidTest" ":wear:assembleDebug"
+}
+
+# Step 6, second half: the application is reset, then the daemon is asked for a fresh code of
+# pairing, against a build already up to date. The code is asked on the port the first ear
+# really holds, read from out/state.json. The token and the code stay in this shell, nothing
+# of them is printed.
 fresh_code() {
   local app_id="$1"
-  "$ADB" shell pm clear "$app_id" >/dev/null
+  "$ADB" -s "$SERIAL" shell pm clear "$app_id" >/dev/null
   CODE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$MAIN_PORT/api/remote" | jq -r ".remote.pairing.code")"
   if [ -z "$CODE" ] || [ "$CODE" = "null" ]; then
     die "the daemon gave no fresh code of pairing, read $OUT_DIR/daemon.log"
   fi
 }
 
-# Step 7 of the phone: the instrumented tests of the application. They come with task 3;
-# until they exist, the run stops here with a clear message instead of an obscure failure of
-# gradle.
+# Step 7 of the phone: the instrumented tests, run against a build already up to date.
 run_phone_tests() {
   local captures="$1"
-  if [ -z "$(find "$REPO_ROOT/android/app/src/androidTest" -name "*.kt" 2>/dev/null | head -1)" ]; then
-    die "no instrumented test exists yet under android/app/src/androidTest (they come with task 3): the run stops here, after the steps of pairing"
-  fi
   local -a select=()
   if [ "$captures" = "true" ]; then
-    if [ ! -f "$REPO_ROOT/android/app/src/androidTest/java/com/thinnytt/pocket/app/CaptureTest.kt" ]; then
-      die "--captures asks for CaptureTest, which does not exist yet under android/app/src/androidTest (it comes with task 3)"
-    fi
     select=(-Pandroid.testInstrumentationRunnerArguments.class=com.thinnytt.pocket.app.CaptureTest)
   fi
   gradle ":app:connectedDebugAndroidTest" \
@@ -186,6 +237,15 @@ run_phone_tests() {
     ${select[@]+"${select[@]}"}
 }
 
+# Step 7 of the watch: the same, on the wear module.
+run_wear_tests() {
+  gradle ":wear:connectedDebugAndroidTest" \
+    -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
+    -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
+    -Pandroid.testInstrumentationRunnerArguments.mainBase=http://127.0.0.1:47421 \
+    -Pandroid.testInstrumentationRunnerArguments.daemonToken="$TOKEN"
+}
+
 # Step 8: the captures the tests saved on the device, pulled, downscaled on macOS, and copied
 # under docs/screenshots/android/<locale>-<day|night>/.
 pull_captures() {
@@ -193,7 +253,7 @@ pull_captures() {
   local pulled="$OUT_DIR/captures-$locale-$mode"
   rm -rf "$pulled"
   mkdir -p "$pulled"
-  "$ADB" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/captures "$pulled"
+  "$ADB" -s "$SERIAL" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/captures "$pulled"
   if [ "$(uname)" = "Darwin" ]; then
     find "$pulled" -name "*.png" -exec sips -Z 900 {} \;
   fi
@@ -207,16 +267,16 @@ pull_captures() {
 # widget has no capture by script: it is proven by its render in task 3, and its capture is
 # left to the hand of the owner.
 surface_evidence() {
-  if "$ADB" shell dumpsys package com.thinnytt.pocket.app | grep -q "PocketTileService"; then
-    "$ADB" shell cmd statusbar add-tile com.thinnytt.pocket.app/.PocketTileService
-    "$ADB" shell cmd statusbar expand-settings
+  if "$ADB" -s "$SERIAL" shell dumpsys package com.thinnytt.pocket.app | grep -q "PocketTileService"; then
+    "$ADB" -s "$SERIAL" shell cmd statusbar add-tile com.thinnytt.pocket.app/.PocketTileService
+    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings
     sleep 1
-    "$ADB" exec-out screencap -p >"$OUT_DIR/tile.png"
-    "$ADB" shell cmd statusbar collapse
+    "$ADB" -s "$SERIAL" exec-out screencap -p >"$OUT_DIR/tile.png"
+    "$ADB" -s "$SERIAL" shell cmd statusbar collapse
   else
     say "no tile of quick settings in the application yet (it comes with task 3): no tile.png"
   fi
-  "$ADB" shell dumpsys shortcut >"$OUT_DIR/shortcuts.txt"
+  "$ADB" -s "$SERIAL" shell dumpsys shortcut >"$OUT_DIR/shortcuts.txt"
 }
 
 phone() {
@@ -229,6 +289,7 @@ phone() {
         locale="$2"
         shift
         ;;
+      --locale=*) locale="${1#--locale=}" ;;
       --night) night=true ;;
       --captures) captures=true ;;
       *) die "unknown option for phone: $1" ;;
@@ -266,32 +327,34 @@ phone() {
     if pgrep -f qemu-system >/dev/null 2>&1; then
       die "an emulator already runs on this machine: stop it, or run again with --attached"
     fi
+    install_image_when_missing "system-images;android-34;default;$abi" "android-34/default/$abi"
     boot_emulator "thinny_pocket" "system-images;android-34;default;$abi" "pixel_6" "$locale_tag"
-    wait_boot
-    if [ -n "$locale_tag" ]; then
-      # The locale is applied by a restart of the framework, which comes after the end of the
-      # boot itself: wait for it, two minutes at most.
-      local waited_locale=0
-      until [ "$("$ADB" shell getprop persist.sys.locale 2>/dev/null | tr -d "\r")" = "$locale_tag" ]; do
-        waited_locale=$((waited_locale + 1))
-        [ "$waited_locale" -le 24 ] || die "the emulator never took the locale $locale_tag"
-        sleep 5
-      done
-    fi
-    "$ADB" shell "cmd uimode night $night_arg"
-  else
-    wait_boot
+  fi
+  wait_boot "thinny_pocket"
+  if [ "$attached" = "false" ] && [ -n "$locale_tag" ]; then
+    # The locale is applied by a restart of the framework, which comes after the end of the
+    # boot itself: wait for it, two minutes at most.
+    local waited_locale=0
+    until [ "$("$ADB" -s "$SERIAL" shell getprop persist.sys.locale 2>/dev/null | tr -d "\r")" = "$locale_tag" ]; do
+      waited_locale=$((waited_locale + 1))
+      [ "$waited_locale" -le 24 ] || die "the emulator never took the locale $locale_tag"
+      sleep 5
+    done
+  fi
+  if [ "$attached" = "false" ]; then
+    "$ADB" -s "$SERIAL" shell "cmd uimode night $night_arg"
   fi
   say "step 4: the reverses of adb"
   # The application on the device always talks to 127.0.0.1:47423 (the ear of pairing) and
   # 127.0.0.1:47421 (the main ear). The reversal sends these two device ports to the two ports
   # the daemon really holds, read from out/state.json, because the main port cannot be fixed:
   # the support of the rehearsal opens it on a port chosen by the system.
-  "$ADB" reverse tcp:47423 "tcp:$EAR_PORT"
-  "$ADB" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
   say "step 5: the APK of debug"
   install_apk ":app"
-  say "step 6: the fresh code of pairing"
+  say "step 6: the build of the tests, then the fresh code of pairing"
+  warm_phone_tests "$captures"
   fresh_code "com.thinnytt.pocket.app"
   say "step 7: the instrumented tests"
   run_phone_tests "$captures"
@@ -316,7 +379,6 @@ wear() {
 
   say "step 1: the environment and the tools"
   check_tools
-  [ -x "$SDKMANAGER" ] || die "sdkmanager is missing under ANDROID_HOME/cmdline-tools/latest/bin"
   say "step 2: the daemon of rehearsal"
   start_daemon
   read_state
@@ -325,36 +387,24 @@ wear() {
   if [ "$(uname -m)" != "arm64" ]; then
     abi="x86_64"
   fi
-  local image="system-images;android-34;android-wear;$abi"
-  if [ ! -d "$ANDROID_HOME/system-images/android-34/android-wear/$abi" ]; then
-    say "the image of the watch is missing, sdkmanager installs it (this takes a while)"
-    yes | "$SDKMANAGER" "$image" >/dev/null
-  fi
   if [ "$attached" = "false" ]; then
     if pgrep -f qemu-system >/dev/null 2>&1; then
       die "an emulator already runs on this machine: stop it, or run again with --attached"
     fi
-    boot_emulator "thinny_watch" "$image" "wearos_small_round" ""
-    wait_boot
-  else
-    wait_boot
+    install_image_when_missing "system-images;android-34;android-wear;$abi" "android-34/android-wear/$abi"
+    boot_emulator "thinny_watch" "system-images;android-34;android-wear;$abi" "wearos_small_round" ""
   fi
+  wait_boot "thinny_watch"
   say "step 4: the reverses of adb"
-  "$ADB" reverse tcp:47423 "tcp:$EAR_PORT"
-  "$ADB" reverse tcp:47421 "tcp:$MAIN_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
+  "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
   say "step 5: the APK of debug of the watch"
   install_apk ":wear"
-  say "step 6: the fresh code of pairing"
+  say "step 6: the build of the tests, then the fresh code of pairing"
+  warm_wear_tests
   fresh_code "com.thinnytt.pocket.wear"
   say "step 7: the instrumented tests of the watch"
-  if [ -z "$(find "$REPO_ROOT/android/wear/src/androidTest" -name "*.kt" 2>/dev/null | head -1)" ]; then
-    die "no instrumented test exists yet under android/wear/src/androidTest (they come with task 3): the run stops here"
-  fi
-  gradle ":wear:connectedDebugAndroidTest" \
-    -Pandroid.testInstrumentationRunnerArguments.pairBase=http://127.0.0.1:47423 \
-    -Pandroid.testInstrumentationRunnerArguments.pairCode="$CODE" \
-    -Pandroid.testInstrumentationRunnerArguments.mainBase=http://127.0.0.1:47421 \
-    -Pandroid.testInstrumentationRunnerArguments.daemonToken="$TOKEN"
+  run_wear_tests
   say "step 10: everything the script started is stopped on the exit"
 }
 
