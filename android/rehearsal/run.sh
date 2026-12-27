@@ -168,7 +168,23 @@ apply_locale() {
   current="$("$ADB" -s "$SERIAL" shell getprop persist.sys.locale 2>/dev/null | tr -d "\r")"
   [ "$current" = "$locale_tag" ] && return 0
   say "the locale of the device is $current, it becomes $locale_tag (a restart of the framework, waited for)"
-  "$ADB" -s "$SERIAL" shell setprop persist.sys.locale "$locale_tag" >/dev/null
+  # The write of a persist property from the shell asks for the adbd of the emulator as
+  # root: a runner of GitHub starts it as the shell user and init refuses the write there
+  # ("Failed to set property"). The images of rehearsal are default images, never Play, so
+  # adb root answers. When adbd already runs as root the ask is a no-op; when it restarts,
+  # the device leaves adb for a moment and is waited for before the write.
+  "$ADB" -s "$SERIAL" root >/dev/null 2>&1 || true
+  waited=0
+  until [ "$("$ADB" -s "$SERIAL" shell id -u 2>/dev/null | tr -d "\r")" = "0" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -le 30 ] || die "the adbd of $SERIAL never came back as root for the locale"
+    sleep 2
+  done
+  if ! "$ADB" -s "$SERIAL" shell setprop persist.sys.locale "$locale_tag" >/dev/null; then
+    "$ADB" -s "$SERIAL" shell "id; getenforce; df -h /data; ls /data/property; dmesg | tail -6" 2>&1 \
+      | sed 's/^/run.sh: the write of the locale was refused: /'
+    die "the device refused the write of persist.sys.locale=$locale_tag"
+  fi
   "$ADB" -s "$SERIAL" shell setprop ctl.restart zygote >/dev/null
   # The framework goes down first (the system server dies with zygote), then comes back.
   waited=0
