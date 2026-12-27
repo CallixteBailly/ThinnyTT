@@ -118,8 +118,13 @@ fun SessionScreen(state: PocketState, id: String) {
       Button(
         onClick = {
           val text = order
-          order = ""
-          state.onSessions { send(id, text) }
+          state.onSessions {
+            // The field empties only when the daemon took the order: on a failure the
+            // text stays, under the words of the error, ready to be sent again.
+            if (send(id, text)) {
+              order = ""
+            }
+          }
         },
         enabled = !turnRunning && order.isNotBlank(),
       ) {

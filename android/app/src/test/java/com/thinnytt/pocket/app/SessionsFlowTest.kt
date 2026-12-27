@@ -17,6 +17,7 @@ import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -65,11 +66,11 @@ class SessionsFlowTest : PhoneTest() {
   @Before
   fun openSessionsApp() {
     // The order matters: the transport takes the first planned prefix that matches, and the
-    // route of the detail carries the same prefix as the route of the list.
+    // route of the detail carries the same prefix as the route of the list. The routes the
+    // tests fail on purpose (the projects of the new order) are planned by these tests.
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     transport.reply("GET", DETAIL_ROUTE, 200, Specimens.sessionDetail())
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
-    transport.reply("GET", "/api/projects", 200, Specimens.projects())
     state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
@@ -168,6 +169,7 @@ class SessionsFlowTest : PhoneTest() {
 
   @Test
   fun aNewOrderStartsASession() {
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
     transport.reply("POST", "/api/sessions", 200, Specimens.sessionDetail())
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
@@ -188,6 +190,41 @@ class SessionsFlowTest : PhoneTest() {
     // The page of the new session is open over the tab of the sessions.
     compose.settle()
     compose.onNodeWithText("Veille du jardin").assertIsDisplayed()
+  }
+
+  @Test
+  fun anOrderThatFailsStaysInTheComposer() {
+    transport.reply("POST", DETAIL_ROUTE + "/messages", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.session_order_hint)).performTextInput("Arrose le jardin")
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_send)).performClick()
+    compose.settle()
+    awaitCalls("POST", DETAIL_PATH + "/messages", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The order the daemon did not take is still in the field, under the words of the
+    // failure, ready to be sent again.
+    compose.onAllNodesWithText("Arrose le jardin").assertCountEquals(1)
+  }
+
+  @Test
+  fun aFailureOfTheProjectsIsSaidWithoutACrash() {
+    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The page stands, and the failure is the words of the model, never a crash.
+    compose.onNodeWithText(context.getString(R.string.new_order_title)).assertIsDisplayed()
+    assertNotNull(state.sessions.error)
   }
 
   @Test

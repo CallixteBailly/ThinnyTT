@@ -14,6 +14,7 @@ import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.NewOrder
+import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
@@ -45,6 +46,10 @@ class SessionsModel(
 
   /** The approvals that wait for the owner, the oldest first. */
   var approvals: List<Approval> by mutableStateOf(emptyList())
+    private set
+
+  /** The projects of the Mac, as the page of a new order reads them. */
+  var projects: List<Project> by mutableStateOf(emptyList())
     private set
 
   /** What was read whole, by identifier. Nothing is written on disk. */
@@ -98,6 +103,20 @@ class SessionsModel(
     readDetail(id, generation.get(), quiet = false)
   }
 
+  /**
+   * Reads the projects of the daemon, for the page of a new order: the read is stamped
+   * like the others, and the words of a failure land in [error], never a crash of the
+   * screen that asked for them.
+   */
+  suspend fun readProjects() {
+    val stamp = generation.get()
+    asked(stamp) { reader -> reader.projects() }?.let { list ->
+      if (current(stamp)) {
+        projects = list
+      }
+    }
+  }
+
   /** A session of the list, or the one its detail holds when the list no longer carries it. */
   fun session(id: String): SessionSummary? {
     return sessions.firstOrNull { it.id == id } ?: details[id]?.session
@@ -138,12 +157,22 @@ class SessionsModel(
     }
   }
 
-  /** Sends an order to a session at rest, then reads its transcript again. */
-  suspend fun send(id: String, prompt: String) {
+  /**
+   * Sends an order to a session at rest, then reads its transcript again. True when the
+   * daemon took the order: the composer of the screen empties its field only then, and a
+   * failure (a daemon away, a refusal, a session that runs) leaves the text under the
+   * words of the error, ready to be sent again.
+   */
+  suspend fun send(id: String, prompt: String): Boolean {
+    var taken = false
     acted(id) { reader ->
       reader.sendMessage(id, prompt)
+      taken = true
+    }
+    if (taken) {
       open(id)
     }
+    return taken
   }
 
   /** Runs the last order again. */
@@ -197,6 +226,7 @@ class SessionsModel(
     generation.incrementAndGet()
     sessions = emptyList()
     approvals = emptyList()
+    projects = emptyList()
     synchronized(detailWrites) { detailWrites.clear() }
     details.clear()
     live.clear()

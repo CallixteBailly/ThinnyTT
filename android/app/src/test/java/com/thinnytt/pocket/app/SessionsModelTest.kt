@@ -11,6 +11,7 @@ import com.thinnytt.pocket.core.HttpPayload
 import com.thinnytt.pocket.core.HttpTransport
 import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.NewOrder
+import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.net.URL
@@ -293,13 +294,52 @@ class SessionsModelTest : PhoneTest() {
     model.open("s-1")
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
-    model.send("s-1", "Va jusqu au bout")
+    assertTrue(model.send("s-1", "Va jusqu au bout"))
     awaitCalls("POST", "/api/sessions/s-1/messages", 1)
     awaitCalls("GET", "/api/sessions/s-1", 2)
     runCurrent()
     assertEquals("""{"prompt":"Va jusqu au bout"}""", transport.callsTo("POST", "/api/sessions/s-1/messages").single().body)
     assertEquals(2, transport.callsTo("GET", "/api/sessions/s-1").size)
     assertFalse(model.busy.contains("s-1"))
+  }
+
+  @Test
+  fun anOrderTheDaemonDidNotTakeSaysSo() = runTest(dispatcher) {
+    transport.reply("POST", "/api/sessions/s-1/messages", 409, "{\"error\":\"the session runs\"}")
+    val model = theModel()
+    // The daemon refused the order: the sender is told, the words of the failure stand in
+    // the line of the error, and the transcript was not read again.
+    assertFalse(model.send("s-1", "Arrose le jardin"))
+    awaitCalls("POST", "/api/sessions/s-1/messages", 1)
+    runCurrent()
+    assertNotNull(model.error)
+    assertEquals(0, transport.callsTo("GET", "/api/sessions/s-1").size)
+    assertFalse(model.busy.contains("s-1"))
+  }
+
+  @Test
+  fun theProjectsAreReadThroughTheModel() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    val expected = GlanceReader(Json.parse(Specimens.projects()) as Map<String, Any?>)
+      .list("projects").map { Project.decode(it) }
+    assertEquals(expected, model.projects)
+    assertNull(model.error)
+  }
+
+  @Test
+  fun aFailureOfTheProjectsIsSaidInWords() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    // A failure of the read stands in the line of the error, and nothing crashed.
+    assertEquals("the daemon failed with 500", model.error)
+    assertTrue(model.projects.isEmpty())
   }
 
   @Test
