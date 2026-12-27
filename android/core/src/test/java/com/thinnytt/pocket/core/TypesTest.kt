@@ -59,14 +59,19 @@ class TypesTest {
   fun theSnapshotCarriesTheApprovals() {
     val snapshot = DaemonEvent.decode("""{"type":"snapshot","payload":${specimenText("snapshot.json")}}""")
     val carried = snapshot as DaemonEvent.Snapshot
-    // The scenario captures the snapshot at the opening of the link: the session and the task
-    // do not exist yet, and its two approvals were allowed before the capture, so the snapshot
-    // carries the project alone.
-    assertTrue(carried.sessions.isEmpty())
-    assertEquals(0, carried.approvals.size)
+    // The capture follows the scenario, so the first frame carries what the scenario left
+    // behind: the two sessions it ran, the two approvals it decided (both allowed, none
+    // pending), the two messages of the thread of the assistant, the project and the task
+    // it used.
+    assertEquals(2, carried.sessions.size)
+    assertTrue(carried.sessions.all { it.projectName == "Jardin" })
+    assertEquals(2, carried.approvals.size)
+    assertTrue(carried.approvals.all { it.status == "allowed" })
     assertEquals(0, carried.approvals.count { it.isPending })
+    assertEquals(2, carried.assistantMessages.size)
     assertTrue(carried.projects.any { it.name == "Jardin" })
-    assertTrue(carried.schedules.isEmpty())
+    assertEquals(1, carried.schedules.size)
+    assertEquals("Veille du matin", carried.schedules.single().title)
   }
 
   @Test
@@ -128,10 +133,9 @@ class TypesTest {
 
   @Test
   fun aSnapshotBuiltByHandCarriesEveryList() {
-    // The specimen of the snapshot was taken at the opening of the link, before the scenario
-    // ran, so its lists are empty. The frame is assembled here from the other specimens and
-    // from the approval objects the daemon spells, the way a snapshot after the scenario
-    // carries them.
+    // The captured specimen holds no approval that still waits: this frame assembled by hand
+    // from the other specimens proves a snapshot reads whole too when one approval is still
+    // pending among the decided ones.
     val payload = mapOf(
       "sessions" to values("sessions.json")["sessions"],
       "approvals" to listOf(
