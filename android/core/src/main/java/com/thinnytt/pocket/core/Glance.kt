@@ -200,6 +200,46 @@ class GlanceReader(private val values: Map<String, Any?>) {
     return values[key] as? Map<String, Any?>
   }
 
+  /** A decimal. A number reads itself, a string of digits reads the number, anything else zero. */
+  fun decimal(key: String): Double {
+    return when (val value = values[key]) {
+      is Long -> value.toDouble()
+      is Double -> value
+      is String -> value.trim().toDoubleOrNull() ?: 0.0
+      else -> 0.0
+    }
+  }
+
+  /** A whole number, as [count] reads it but without the bound of an int. */
+  fun whole(key: String): Long {
+    return when (val value = values[key]) {
+      is Long -> value
+      is Double -> value.toLong()
+      is String -> value.trim().toLongOrNull() ?: 0L
+      else -> 0L
+    }
+  }
+
+  /** A flag. The word "true" reads true, the word "false" and anything else false. */
+  fun flag(key: String): Boolean {
+    return values[key] == true || values[key] == "true"
+  }
+
+  /** The word of a key, or null when it is missing or not a word. */
+  fun text(key: String): String? {
+    return values[key] as? String
+  }
+
+  /** A list of words, empty when the key is missing or holds something else. */
+  fun strings(key: String): List<String> {
+    return anyList(key).filterIsInstance<String>()
+  }
+
+  /** A list of any values, empty when the key is missing or holds something else. */
+  fun anyList(key: String): List<Any?> {
+    return values[key] as? List<*> ?: emptyList()
+  }
+
   companion object {
 
     fun fromText(text: String): GlanceReader? {

@@ -17,11 +17,22 @@ android {
     // The level the emulator ran. From 35 on, Android enforces edge to edge and these
     // screens do not pad the insets of the window yet.
     targetSdk = 34
+    // The runner of the instrumented tests. Declared now so the unit tests on the JVM and
+    // the instrumented tests of the plan to come read the same one.
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   buildFeatures {
     compose = true
   }
+
+  testOptions {
+    // Robolectric reads the resources of the application from the JVM, no device needed.
+    unitTests.isIncludeAndroidResources = true
+  }
+
+  // The tests of the application read the specimens of the daemon the core keeps.
+  sourceSets.getByName("test").resources.srcDir("../core/src/test/resources")
 }
 
 dependencies {
@@ -32,4 +43,14 @@ dependencies {
   implementation(libs.compose.material3)
   implementation(libs.activity.compose)
   implementation(libs.glance.appwidget)
+
+  // The tests of the screens run on the JVM under Robolectric, no device or emulator.
+  testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.androidx.test.core)
+  testImplementation(libs.androidx.test.ext.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(platform(libs.compose.bom))
+  testImplementation(libs.compose.ui.test.junit4)
+  debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -19,10 +19,19 @@ protolayout = "1.4.2"
 complicationsDataSource = "1.3.0"
 datastorePreferences = "1.3.0"
 kotlinxCoroutines = "1.10.2"
+# The WebSocket of the core alone (HTTP keeps HttpURLConnection). Verified on Maven Central on 2026-12-27.
+okhttp = "4.12.0"
 junit = "4.13.2"
+# The unit tests of the applications on the JVM: Robolectric runs the Android classes
+# without a device. Verified on 2026-12-27 (Google Maven for androidx.test, Maven Central
+# for Robolectric); the image of API 34 is already cached under ~/.m2/repository/org/robolectric.
+robolectric = "4.18.1"
+androidxTest = "1.7.0"
+androidxTestExtJunit = "1.3.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+compose-runtime = { group = "androidx.compose.runtime", name = "runtime" }
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glanceAppwidget" }
@@ -35,7 +44,17 @@ wear-complications-data-source-ktx = { group = "androidx.wear.watchface", name =
 datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTest" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTest" }
+androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTest" }
+# The tests of Compose screens take their version from the BOM, never a bare one.
+compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

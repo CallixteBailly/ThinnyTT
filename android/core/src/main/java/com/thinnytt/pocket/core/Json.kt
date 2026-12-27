@@ -24,6 +24,78 @@ object Json {
     return runCatching { parse(text) }.getOrNull()
   }
 
+  /**
+   * Writes one value as JSON, the shape of what the phone sends: a [Map] by its keys, a [List],
+   * a [String], a number, a [Boolean] and null. A number that is not finite reads as null.
+   */
+  fun write(value: Any?): String {
+    val builder = StringBuilder()
+    writeValue(builder, value)
+    return builder.toString()
+  }
+
+  private fun writeValue(out: StringBuilder, value: Any?) {
+    when (value) {
+      null -> out.append("null")
+      is Boolean -> out.append(value)
+      is Int, is Long -> out.append(value.toString())
+      is Double -> out.append(if (value.isFinite()) value.toString() else "null")
+      // A Float mirrors the Double: NaN and the infinities are words of the JVM, not JSON.
+      is Float -> out.append(if (value.isFinite()) value.toString() else "null")
+      // The other numbers of the JVM are numbers on the wire too, not words.
+      is Short, is Byte -> out.append(value.toString())
+      is String -> writeString(out, value)
+      is Map<*, *> -> {
+        out.append('{')
+        var first = true
+        for ((key, entry) in value) {
+          if (!first) out.append(',')
+          first = false
+          writeString(out, key.toString())
+          out.append(':')
+          writeValue(out, entry)
+        }
+        out.append('}')
+      }
+      is List<*> -> {
+        out.append('[')
+        var first = true
+        for (entry in value) {
+          if (!first) out.append(',')
+          first = false
+          writeValue(out, entry)
+        }
+        out.append(']')
+      }
+      else -> writeString(out, value.toString())
+    }
+  }
+
+  /** The word as a JSON string: quotes, backslashes and control characters escaped, UTF-8 kept as it is. */
+  private fun writeString(out: StringBuilder, text: String) {
+    out.append('"')
+    for (character in text) {
+      when (character) {
+        '"' -> out.append("\\\"")
+        '\\' -> out.append("\\\\")
+        '\n' -> out.append("\\n")
+        '\r' -> out.append("\\r")
+        '\t' -> out.append("\\t")
+        '\b' -> out.append("\\b")
+        '\u000C' -> out.append("\\f")
+        else -> {
+          if (character < ' ') {
+            out.append("\\u")
+            out.append(character.code.toString(16).padStart(4, '0'))
+          } else {
+            out.append(character)
+          }
+        }
+      }
+    }
+    out.append('"')
+  }
+
   private fun String.substringOrNull(start: Int, end: Int): String? {
     if (start < 0 || end > length || start > end) {
       return null

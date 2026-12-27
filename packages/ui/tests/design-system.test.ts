@@ -785,3 +785,40 @@ describe("the review of the console of 2026-12-26", () => {
     expect(firstRule(consoleSheet, ".mk-pane h2")?.get("font-size")).toBe("var(--fs-body)");
   });
 });
+
+describe("the chat of a session page, drawn as the chat of Discuter (2026-12-27)", () => {
+  test("leave the classes of the transcript of before without a rule", () => {
+    // The order of the owner and the foot of a reply wear the classes of the thread of Discuter
+    // (`.nod-msg`): a rule of their own would let the two threads drift apart again.
+    const sheet = withoutComments(consoleSheet);
+    for (const gone of [".msg-user", ".msg-user-bubble", ".msg-time", ".msg-actions"]) {
+      expect(sheet.includes(`${gone} {`), gone).toBe(false);
+      expect(sheet.includes(`${gone},`), gone).toBe(false);
+    }
+  });
+
+  test("keep the form of the composer a bare column around the field of Discuter", () => {
+    // The shell of before (the strip tone, a hairline, a shadow) stood around the skills and the
+    // text together; the field alone is drawn now, by the rules of `.nod-composer`.
+    const form = firstRule(consoleSheet, ".composer");
+    expect(form?.get("display")).toBe("flex");
+    expect(form?.get("flex-direction")).toBe("column");
+    for (const shell of ["background", "border", "border-radius", "box-shadow", "padding"]) {
+      expect(form?.has(shell), shell).toBe(false);
+    }
+    expect(firstRule(consoleSheet, ".composer-input")?.get("min-height")).toBe("var(--h-control)");
+  });
+
+  test("give the way to send of a session the measure and the shape of the one of Discuter", () => {
+    const way = firstRule(consoleSheet, ".composer-btn");
+    const send = firstRule(macSheet, ".nod-composer-send");
+    for (const property of ["width", "height", "border-radius"]) {
+      expect(way?.get(property), property).toBe(send?.get(property));
+    }
+  });
+
+  test("lay the column and the dock of a session on the axis of Discuter", () => {
+    expect(firstRule(pageSheet, ".session-foot")?.get("padding")).toBe(firstRule(macSheet, ".nod-composer-dock")?.get("padding"));
+    expect(firstRule(pageSheet, ".session-body")?.get("scrollbar-gutter")).toBe("stable both-edges");
+  });
+});

@@ -1,8 +1,14 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BaseSkill, WorkStage } from "@thinnytt/shared";
-import type { SessionCommandDescriptor } from "../../api";
-import { IconSend, IconStop } from "../Icons";
-import { useT, type TKey } from "../../i18n";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BaseSkill, LanguageCode, WorkStage } from "@thinnytt/shared";
+import {
+  startVoiceCapture,
+  stopSpeakingViaShellOrBrowser,
+  type SessionCommandDescriptor,
+  type VoiceSessionController,
+} from "../../api";
+import { IconMic, IconSend, IconStop } from "../Icons";
+import { useLang, useT, type TKey } from "../../i18n";
+import { ntr } from "../../nodStrings";
 import { commandMatches, looksLikeCommand, previewCommand } from "./commands";
 import { SkillBar } from "./SkillBar";
 
@@ -83,9 +89,19 @@ interface FollowUpComposerProps {
   skills?: ComposerSkills;
   /** The stage of the order being typed, and the model it will run with. Null while nothing is typed. */
   stageOf?: (order: string) => ComposerStage | null;
+  /**
+   * The language spoken to the microphone. Given, the field carries the microphone of Discuter:
+   * what is said fills the field as it comes, and a finished sentence is sent. Absent, no
+   * microphone is drawn.
+   */
+  voiceLanguage?: LanguageCode;
   onSend: (text: string, options?: { skipSkills?: string[] }) => void | Promise<void>;
   onCancel: () => void | Promise<void>;
 }
+
+/** True when a command goes to the daemon and not to the agent: it can run while a turn is in progress. */
+const goesToDaemon = (text: string, commands: readonly SessionCommandDescriptor[]): boolean =>
+  previewCommand(text, commands) === null && looksLikeCommand(text.trim());
 
 /** Continue the conversation from the session page. Enter sends, Shift+Enter starts a new line. */
 export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
@@ -95,15 +111,35 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   commands = [],
   skills,
   stageOf,
+  voiceLanguage,
   onSend,
   onCancel,
 }) => {
   const t = useT();
+  const lang = useLang();
   const [value, setValue] = useState("");
   const [highlight, setHighlight] = useState(0);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   // Skills set aside for the order being typed, passed on when it is sent.
   const skippedSkills = useRef<string[]>([]);
+  // The microphone, as the composer of Discuter holds it: listening, and its error said above the field.
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const voiceRef = useRef<VoiceSessionController | null>(null);
+
+  useEffect(
+    () => () => {
+      voiceRef.current?.stop();
+    },
+    []
+  );
+  // What the callbacks of the capture read when a sentence ends: the state of that moment, not the
+  // one of the click that started it.
+  const live = useRef({ sending, running, commands });
+  useEffect(() => {
+    live.current = { sending, running, commands };
+  });
+
   // The stage the order being typed names, and the model it will run with. Null while nothing is typed.
   const preview = previewCommand(value, commands);
   const draft = preview ?? value;
@@ -119,10 +155,8 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
   // While only the beginning of a command is typed, the matching commands are offered.
   const suggestions = useMemo(() => commandMatches(value, commands), [value, commands]);
   const menuOpen = suggestions.length > 0;
-  // A command goes to the daemon, not to the agent: it can run while a turn is in progress.
-  const command = preview === null && looksLikeCommand(value.trim());
-  const canSend = value.trim().length > 0 && !sending && (!running || command);
-  const stopMode = running && !command;
+  const canSend = value.trim().length > 0 && !sending && (!running || goesToDaemon(value, commands));
+  const stopMode = running && !goesToDaemon(value, commands);
 
   const complete = (commandDescriptor: SessionCommandDescriptor) => {
     setValue(`/${commandDescriptor.name} `);
@@ -136,6 +170,47 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
     const skipSkills = skippedSkills.current;
     await onSend(text, skipSkills.length > 0 ? { skipSkills } : undefined);
     setValue("");
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      voiceRef.current?.stop();
+      voiceRef.current = null;
+      setListening(false);
+      setVoiceError("");
+      return;
+    }
+    stopSpeakingViaShellOrBrowser();
+    setVoiceError("");
+    setListening(true);
+    voiceRef.current = startVoiceCapture({
+      language: voiceLanguage!,
+      onPartial: (partial) => setValue(partial),
+      onFinal: (finalText) => {
+        setListening(false);
+        voiceRef.current = null;
+        const spoken = finalText.trim();
+        if (!spoken) return;
+        // A finished sentence leaves as an order when the agent is free to take it (or when it is
+        // a command); while a turn runs, it stays in the field, under the eye, until it can go.
+        if (live.current.sending || (live.current.running && !goesToDaemon(spoken, live.current.commands))) {
+          setValue(spoken);
+          fieldRef.current?.focus();
+          return;
+        }
+        const skipSkills = skippedSkills.current;
+        void onSend(spoken, skipSkills.length > 0 ? { skipSkills } : undefined);
+      },
+      onError: (message) => {
+        setVoiceError(message);
+        setListening(false);
+        voiceRef.current = null;
+      },
+      onEnd: () => {
+        setListening(false);
+        voiceRef.current = null;
+      },
+    });
   };
 
   return (
@@ -175,6 +250,8 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
         </ul>
       )}
 
+      {/* The skills, the preview of a command and the word of the stage stand above the field, as
+          the menus of the composer of Discuter do: nothing sits inside the field but its controls. */}
       {skills && skills.base.length > 0 && (
         <SkillBar
           draft={draft}
@@ -204,66 +281,85 @@ export const FollowUpComposer: React.FC<FollowUpComposerProps> = ({
           {stageHint.model ? ` · ${t("composerStageModel", { model: stageHint.model })}` : ""}
         </p>
       ) : null}
+      {voiceError && <p className="field-hint t-error">{voiceError}</p>}
 
-      <textarea
-        ref={fieldRef}
-        className="composer-input"
-        rows={1}
-        enterKeyHint="send"
-        value={value}
-        placeholder={t("followUpPlaceholderAgent", { agent: agentName })}
-        aria-label={t("followUpPlaceholderAgent", { agent: agentName })}
-        onChange={(event) => {
-          setValue(event.target.value);
-          setHighlight(0);
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (menuOpen) {
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setHighlight((current) => (current + 1) % suggestions.length);
-              return;
-            }
-            if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setHighlight((current) => (current - 1 + suggestions.length) % suggestions.length);
-              return;
-            }
-            // Tab and Enter complete the name; a second Enter then runs the command.
-            if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
-              event.preventDefault();
-              complete(suggestions[highlight]!);
-              return;
-            }
-          }
-          if (event.key !== "Enter" || event.shiftKey) return;
-          event.preventDefault();
-          void submit();
-        }}
-      />
-      <div className="composer-actions">
-        {stopMode ? (
+      {/* The field is the field of Discuter (`.nod-composer`): one hollow round field, the microphone
+          at its left, the round way to send at its right. It grows with its text from one line. */}
+      <div className="nod-composer">
+        {voiceLanguage && (
           <button
             type="button"
-            className="composer-btn composer-stop"
-            title={t("cancelTurn")}
-            aria-label={t("cancelTurn")}
-            onClick={() => void onCancel()}
+            className={`mic-btn${listening ? " is-live" : ""}`}
+            aria-label={ntr(lang, "composerMic")}
+            aria-pressed={listening}
+            title={ntr(lang, "composerMic")}
+            disabled={sending}
+            onClick={toggleVoice}
           >
-            <IconStop size={14} />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            className="composer-btn composer-send"
-            title={t("send")}
-            aria-label={t("send")}
-            disabled={!canSend}
-          >
-            <IconSend size={14} />
+            <IconMic size={16} />
           </button>
         )}
+
+        <textarea
+          ref={fieldRef}
+          className="nod-composer-input composer-input"
+          rows={1}
+          enterKeyHint="send"
+          value={value}
+          placeholder={t("followUpPlaceholderAgent", { agent: agentName })}
+          aria-label={t("followUpPlaceholderAgent", { agent: agentName })}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setHighlight(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (menuOpen) {
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setHighlight((current) => (current + 1) % suggestions.length);
+                return;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setHighlight((current) => (current - 1 + suggestions.length) % suggestions.length);
+                return;
+              }
+              // Tab and Enter complete the name; a second Enter then runs the command.
+              if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+                event.preventDefault();
+                complete(suggestions[highlight]!);
+                return;
+              }
+            }
+            if (event.key !== "Enter" || event.shiftKey) return;
+            event.preventDefault();
+            void submit();
+          }}
+        />
+        <div className="composer-actions">
+          {stopMode ? (
+            <button
+              type="button"
+              className="composer-btn composer-stop"
+              title={t("cancelTurn")}
+              aria-label={t("cancelTurn")}
+              onClick={() => void onCancel()}
+            >
+              <IconStop size={14} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="composer-btn composer-send"
+              title={t("send")}
+              aria-label={t("send")}
+              disabled={!canSend}
+            >
+              <IconSend size={14} />
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

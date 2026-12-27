@@ -1436,6 +1436,20 @@ async function handleApiRequest(
     return jsonResponse(req, { project: outcome.project });
   }
 
+  // What listens from the folder of every project, read in one round: the list of the projects
+  // opens a server of a project without opening the project. Read alone.
+  const projectListeningsMatch = pathname.match(/^\/api\/projects\/servers$/);
+  if (method === "GET" && projectListeningsMatch) {
+    try {
+      return jsonResponse(req, { listenings: await projectServers.listenings(orchestrator.db.listProjects()) });
+    } catch (err) {
+      if (err instanceof ProjectServerError && err.code === "unreadable") {
+        return jsonResponse(req, { error: err.message, code: err.code }, 503);
+      }
+      throw err;
+    }
+  }
+
   // The local servers of a project: what listens from its folder and what ThinnyTT launched
   // there (read), a server launched (created), or the one ThinnyTT launched stopped (deleted)
   const projectServersMatch = pathname.match(/^\/api\/projects\/([^/]+)\/servers$/);

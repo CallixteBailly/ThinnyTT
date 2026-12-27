@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AgentMatrixEntry,
   AgentType,
   ProjectRecord,
   ScheduleIdea,
@@ -73,6 +74,20 @@ export function scheduleAgentOptions(t: Translate): ConsoleSelectOption[] {
     value: type,
     label: type === "acp" ? t("acpCustomLabel") : AGENT_LABELS[type],
   }));
+}
+
+/**
+ * True when the agent a task would run cannot receive Computer Use, as its adapter declares it in
+ * the matrix of the agents. Null when the matrix was not read: no hint shows, and the form is
+ * never held back.
+ */
+export function scheduleAgentLacksComputerUse(
+  matrix: readonly AgentMatrixEntry[] | null,
+  agentType: AgentType,
+): boolean {
+  if (!matrix) return false;
+  const agent = matrix.find((entry) => entry.agentType === agentType);
+  return agent !== undefined && agent.capabilities.mcpServers === false;
 }
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
@@ -326,6 +341,22 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [agentType, setAgentType] = useState<AgentType>(defaultAgent);
+  // What the adapters declare, read once: the hint under the agent picker follows them and no name.
+  const [agentMatrix, setAgentMatrix] = useState<AgentMatrixEntry[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    api
+      .getAgents()
+      .then((entries) => {
+        if (active) setAgentMatrix(entries);
+      })
+      .catch(() => {
+        // The daemon did not answer: no hint shows, and the form is not held back.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [projectChoice, setProjectChoice] = useState<string>(() => initialProjectChoice(projects, railProjectId));
   const [cwd, setCwd] = useState("");
   const [rhythm, setRhythm] = useState<RhythmKind>("daily");
@@ -675,7 +706,7 @@ export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({
                 onChange={(value) => setAgentType(value as AgentType)}
                 ariaLabelledBy="sched-agent-label"
               />
-              {agentType !== "claude" && (
+              {scheduleAgentLacksComputerUse(agentMatrix, agentType) && (
                 <p className="field-hint">
                   {t("scheduleAgentNoComputerUse", {
                     agent: agentType === "acp" ? t("acpCustomLabel") : AGENT_LABELS[agentType],

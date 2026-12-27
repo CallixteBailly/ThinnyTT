@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les destinations d'un projet dans ThinnyTT, avant et après la ronde du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .grid.three { grid-template-columns: 1fr 1fr 1fr; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  a { color: var(--text); }
+  .windows { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .windows figure { margin: 0; }
+  .windows img { border-radius: 4px; }
+  .stack { margin-top: 16px; }
+  code { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+  @media (max-width: 1100px) {
+    .grid, .grid.three { grid-template-columns: 1fr; }
+    .windows { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Les destinations d'un projet dans ThinnyTT, avant et après la ronde du 27 décembre 2026</h1>
+  <p class="lead">Sur la carte d'un projet, une ligne nomme ce qu'un clic ouvre : chaque serveur qui écoute depuis son dossier, chaque adresse gardée sur le projet, et le rapport de ses tâches planifiées. Un serveur et une adresse s'ouvrent dans le navigateur, un rapport dans ThinnyTT. Les adresses se gardent sur la page du projet. Le bouton « Copier le lien » s'en va.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles de deux démons d'essai isolés (un dossier temporaire pour maison, une base à lui, un port à lui), prises dans un navigateur : fenêtre de 1240 × 820 à l'échelle 1, et de 900 × 820 pour la version étroite. Données synthétiques : trois projets jetables sous <code>/tmp</code>, deux serveurs d'essai lancés depuis le dossier de l'un d'eux, une tâche planifiée à laquelle une session a été donnée à la main. L'interface d'avant est celle de l'app en service avant la ronde ; l'interface d'après est celle de la branche. Les deux lisent la même base, copiée.</p>
+    <p><b>Ce qu'une image arrêtée ne montre pas.</b> La pression sur <code>localhost:5199</code> a ouvert un onglet du navigateur sur le serveur d'essai, et la pression sur « Rapport Veille du matin » a ouvert la page de la tâche sur l'onglet Rapport : les deux ont été lus dans le navigateur de la répétition et sont couverts par des tests.</p>
+    <p><b>Ce que la ronde n'a pas touché.</b> La page de rapport ouverte est celle d'une tâche jamais exécutée dans l'essai : elle dit « Pas encore exécutée », parce que l'essai lui a donné une session sans exécution.</p>
+    <p><b>Mise en service.</b> Le 27 décembre 2026 à 16 h 12 : l'app est relancée à 16 h 12 min 33 s et son démon répond à 16 h 12 min 39 s. Bundle <code>0f8b7cc</code>, construit depuis <code>main</code> avec cette ronde (#65) et la ronde Computer Use de ZCode et Hermes (#64), mise en service cinq minutes plus tôt. Vérifié sur l'app en service : le démon répond avec ce timbre, sert les ressources de ce bundle, la route des écoutes de tous les projets répond, les deux permissions du Contrôle du Mac ont tenu. Les 114 tests de bout en bout ont passé sur ce bundle avant son installation.</p>
+    <p><b>Ce qui n'a pas été vérifié.</b> La pression sur une destination dans la fenêtre native de l'app : elle aurait ouvert un vrai serveur dans le navigateur du propriétaire. Elle passe par le pont du shell, le même chemin que le bouton « Ouvrir » de la barre des serveurs. Le fichier d'état de la fenêtre ne porte que les titres de la page : il dit que la vue Projets est ouverte, et rien de la ligne.</p>
+  </div>
+
+  <section>
+    <h2>La liste des projets</h2>
+    <p class="note">Avant, la carte de « Atelier web » porte quatre actions, dont « Copier le lien ». Ses deux serveurs qui écoutent n'apparaissent nulle part : il fallait ouvrir la page du projet. Après, une ligne sous le chemin nomme ce qu'un clic ouvre : <code>localhost:5199</code>, <code>localhost:5200</code>, « Production », « Recette » et « Rapport Veille du matin ». Les deux autres cartes, qui n'exposent rien, ne changent pas.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><a href="avant-liste.png"><img src="detail-avant-carte.png" alt="La liste des projets avant la ronde : quatre actions par carte, dont Copier le lien, rien sur les serveurs" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après</figcaption><a href="apres-liste.png"><img src="detail-apres-carte.png" alt="La liste des projets après la ronde : une ligne de destinations sous le chemin du projet" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Ce qu'un clic ouvrait avant, ce qu'il ouvre après</h2>
+    <p class="note">Avant, « Copier le lien » affiche une adresse <code>thinnytt://project/…</code> à coller quelque part. Après, « Rapport Veille du matin » ouvre la page de la tâche dans ThinnyTT, sur l'onglet Rapport. « localhost:5199 » ouvre le serveur dans le navigateur.</p>
+    <div class="grid">
+      <figure><figcaption>Avant : le lien copié</figcaption><a href="avant-lien-copie.png"><img src="detail-avant-lien.png" alt="Avant : l'adresse thinnytt:// du projet affichée sous son chemin après Copier le lien" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après : le rapport ouvert</figcaption><a href="apres-rapport-ouvert.png"><img src="apres-rapport-ouvert.png" alt="Après : la page de la tâche Veille du matin ouverte sur l'onglet Rapport" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La page d'un projet</h2>
+    <p class="note">Une barre « Adresses » sous celle des serveurs locaux : chaque adresse gardée s'ouvre d'un clic, se retire à côté, et « Ajouter une adresse » en garde une nouvelle. Les serveurs que le dossier lance restent dans leur barre, avec leur bouton « Ouvrir ».</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><a href="avant-projet.png"><img src="detail-avant-projet.png" alt="La page du projet avant : la barre des serveurs locaux seule" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après</figcaption><a href="apres-projet.png"><img src="detail-apres-projet.png" alt="La page du projet après : la barre Adresses sous celle des serveurs, avec Production, Recette et Ajouter une adresse" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Garder et retirer une adresse</h2>
+    <p class="note">Le formulaire reste fermé jusqu'à ce qu'il soit demandé. Une adresse gardée ou retirée est dite à côté des autres, pour être entendue aussi bien que vue. Un nom de 40 caractères au plus, une adresse qui commence par <code>http://</code> ou <code>https://</code>, huit adresses au plus par projet ; une adresse qui porte une clé est refusée.</p>
+    <div class="grid three">
+      <figure><figcaption>Le formulaire</figcaption><a href="apres-projet-formulaire.png"><img src="detail-apres-projet-formulaire.png" alt="Le formulaire d une adresse : un nom, une adresse, Ajouter, Annuler" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Une adresse gardée</figcaption><a href="apres-adresse-gardee.png"><img src="detail-apres-adresse-gardee.png" alt="La barre Adresses avec Préproduction gardée et la note Adresse gardée" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Une adresse retirée</figcaption><a href="apres-adresse-retiree.png"><img src="detail-apres-adresse-retiree.png" alt="La barre Adresses sans Recette et la note Adresse retirée" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>En anglais</h2>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><a href="avant-english.png"><img src="detail-avant-english-carte.png" alt="The list of the projects before, in English" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après</figcaption><a href="apres-english.png"><img src="detail-apres-english-carte.png" alt="The list of the projects after, in English: localhost, Production, Recette, Report Veille du matin" loading="lazy"></a></figure>
+    </div>
+    <div class="grid stack">
+      <figure><figcaption>La page d'un projet, en anglais</figcaption><a href="apres-english-projet.png"><img src="apres-english-projet.png" alt="The page of the project in English with its bar Addresses" loading="lazy"></a></figure>
+      <figure><figcaption>Le formulaire, en anglais</figcaption><a href="apres-english-projet-formulaire.png"><img src="detail-apres-english-projet-formulaire.png" alt="The form of an address in English: Label, Address, Add, Cancel" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>À 900 pixels de large</h2>
+    <p class="note">La ligne des destinations passe sur deux lignes plutôt que de déborder. Dans le formulaire, « Ajouter » et « Annuler » passent à la ligne ensemble.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><a href="avant-etroit-900.png"><img src="detail-avant-etroit-900-carte.png" alt="La liste avant à 900 pixels" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après</figcaption><a href="apres-etroit-900.png"><img src="detail-apres-etroit-900-carte.png" alt="La liste après à 900 pixels : les destinations sur deux lignes" loading="lazy"></a></figure>
+    </div>
+    <div class="grid stack">
+      <figure><figcaption class="apres">La page du projet à 900 pixels</figcaption><a href="apres-etroit-900-projet.png"><img src="detail-apres-etroit-900-projet.png" alt="The page of the project at 900 pixels" loading="lazy"></a></figure>
+      <figure><figcaption>Le formulaire à 900 pixels</figcaption><a href="apres-etroit-900-formulaire.png"><img src="apres-etroit-900-formulaire.png" alt="The form of an address at 900 pixels" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>En thème sombre</h2>
+    <div class="grid">
+      <figure><figcaption class="apres">La liste</figcaption><a href="apres-liste-sombre.png"><img src="detail-apres-liste-sombre-carte.png" alt="La liste des projets après la ronde, en thème sombre" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">La page du projet</figcaption><a href="apres-projet-sombre.png"><img src="detail-apres-projet-sombre.png" alt="La page du projet après la ronde, en thème sombre" loading="lazy"></a></figure>
+    </div>
+    <div class="grid stack">
+      <figure><figcaption>Le formulaire, en thème sombre</figcaption><a href="apres-projet-sombre-formulaire.png"><img src="apres-projet-sombre-formulaire.png" alt="Le formulaire d une adresse en thème sombre" loading="lazy"></a></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Les fenêtres entières</h2>
+    <p class="note">Chaque capture complète, telle que prise pendant la répétition. Un clic ouvre la capture à sa taille.</p>
+    <div class="windows">
+      <figure><figcaption>Avant, la liste</figcaption><a href="avant-liste.png"><img src="avant-liste.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption>Avant, le lien copié</figcaption><a href="avant-lien-copie.png"><img src="avant-lien-copie.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption>Avant, le projet</figcaption><a href="avant-projet.png"><img src="avant-projet.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption>Avant, en anglais</figcaption><a href="avant-english.png"><img src="avant-english.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption>Avant, à 900 px</figcaption><a href="avant-etroit-900.png"><img src="avant-etroit-900.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, la liste</figcaption><a href="apres-liste.png"><img src="apres-liste.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le projet</figcaption><a href="apres-projet.png"><img src="apres-projet.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le formulaire</figcaption><a href="apres-projet-formulaire.png"><img src="apres-projet-formulaire.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, adresse gardée</figcaption><a href="apres-adresse-gardee.png"><img src="apres-adresse-gardee.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, adresse retirée</figcaption><a href="apres-adresse-retiree.png"><img src="apres-adresse-retiree.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le rapport ouvert</figcaption><a href="apres-rapport-ouvert.png"><img src="apres-rapport-ouvert.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, en anglais</figcaption><a href="apres-english.png"><img src="apres-english.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le projet en anglais</figcaption><a href="apres-english-projet.png"><img src="apres-english-projet.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le formulaire en anglais</figcaption><a href="apres-english-projet-formulaire.png"><img src="apres-english-projet-formulaire.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, à 900 px</figcaption><a href="apres-etroit-900.png"><img src="apres-etroit-900.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le projet à 900 px</figcaption><a href="apres-etroit-900-projet.png"><img src="apres-etroit-900-projet.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le formulaire à 900 px</figcaption><a href="apres-etroit-900-formulaire.png"><img src="apres-etroit-900-formulaire.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, la liste en sombre</figcaption><a href="apres-liste-sombre.png"><img src="apres-liste-sombre.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le projet en sombre</figcaption><a href="apres-projet-sombre.png"><img src="apres-projet-sombre.png" alt="" loading="lazy"></a></figure>
+      <figure><figcaption class="apres">Après, le formulaire en sombre</figcaption><a href="apres-projet-sombre-formulaire.png"><img src="apres-projet-sombre-formulaire.png" alt="" loading="lazy"></a></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>
