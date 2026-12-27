@@ -7,6 +7,7 @@ import {
   type RemoteAccessPayload,
   type RemoteAccessProblem,
   type RemoteDevice,
+  type RemoteDeviceView,
   type ThinnySettings,
 } from "@thinnytt/shared";
 import { GeneralPane } from "../src/components/settings/GeneralPane";
@@ -90,6 +91,29 @@ function subscription(patch: Partial<PushSubscriptionView> = {}): PushSubscripti
     lastSuccessAt: null,
     lastFailureAt: null,
     ...patch,
+  };
+}
+
+/**
+ * Renders twice with a wait between: the QR code comes from a module loaded on demand, and the
+ * first paint shows nothing while the module is on its way. The second paint shows the group as
+ * the page does once the module arrived.
+ */
+async function renderGroupSettled(given: RemoteAccessPayload, lang: UiLang = "fr"): Promise<string> {
+  renderGroup(given, lang);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return renderGroup(given, lang);
+}
+
+/** One phone as the list of the Mac shows it, with whether it holds a link open. */
+function phoneView(connected: boolean): RemoteDeviceView {
+  return {
+    id: "d-1",
+    name: "Telephone de test",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    lastSeenAt: null,
+    revokedAt: null,
+    connected,
   };
 }
 
@@ -272,6 +296,34 @@ describe("The group From your phone", () => {
     expect(html).toContain("Relie ton téléphone une fois");
     expect(html).toContain("l'une des adresses ci-dessous");
     expect(html).toContain("Sans certificat, hors de chez toi, passe par un réseau privé");
+  });
+
+  test("a waiting code shows its QR code, its link and a way to copy it; a live device shows its button", async () => {
+    const markup = await renderGroupSettled(
+      state({
+        pairing: { code: "123456", expiresAt: "2099-01-01T00:02:00.000Z" },
+        pairingLink: "thinnytt://pair?base=http%3A%2F%2F192.0.2.10%3A47322&code=123456",
+        devices: [phoneView(true)],
+      }),
+    );
+    expect(markup).toContain('aria-label="QR code"');
+    expect(markup).toContain("thinnytt://pair?base=http%3A%2F%2F192.0.2.10%3A47322&amp;code=123456");
+    expect(markup).toContain("Copier le lien");
+    expect(markup).toContain("en direct");
+    expect(markup).toContain("Envoyer un message d'essai");
+  });
+
+  test("a device with no link open shows neither the word nor the button", () => {
+    const markup = renderGroup(
+      state({
+        pairing: null,
+        pairingLink: null,
+        devices: [phoneView(false)],
+      }),
+    );
+    expect(markup).not.toContain("en direct");
+    expect(markup).not.toContain("Envoyer un message d'essai");
+    expect(markup).not.toContain('aria-label="QR code"');
   });
 });
 

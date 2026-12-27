@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { PushSubscriptionView, RemoteAccessPayload, RemoteDevice } from "@thinnytt/shared";
-import { api, type PushTestOutcome } from "../../api";
+import type { PushSubscriptionView, RemoteAccessPayload, RemoteDevice, RemoteDeviceView } from "@thinnytt/shared";
+import { api, copyText, type PushTestOutcome } from "../../api";
 import { useLang, type UiLang } from "../../i18n";
 import { formatRelativeTime } from "../../projectUtils";
 import type { SettingsStringKey } from "../../settingsStrings";
@@ -19,8 +19,10 @@ import {
 /**
  * The group From your phone of the tab Général: the switch that opens the second ear of the
  * daemon, the two files of a certificate that turn it to HTTPS, the address to open on a phone,
- * the code that links one, the phones linked, and, under the switch of the push notifications,
- * the subscriptions the daemon keeps, with the way to send one a test and to remove one.
+ * the code that links one with the QR code of its link and the way to copy it, the phones
+ * linked, the short message one can send one that holds its link open, and, under the switch
+ * of the push notifications, the subscriptions the daemon keeps, with the way to send one a
+ * test and to remove one.
  *
  * The two fields of the certificate are settings: they show whatever the position of the switch,
  * since the paths are named before the ear opens, not after. The group reads its state from the
@@ -31,6 +33,9 @@ import {
 
 /** How often the state is read again while a code waits. */
 const REFRESH_MS = 5000;
+
+/** The QR code of the link of pairing: a module of its own, loaded when a code waits. */
+const QrCode = React.lazy(() => import("./QrCode"));
 
 type Say = (key: SettingsStringKey, vars?: Record<string, string | number>) => string;
 
@@ -75,6 +80,10 @@ export const PhoneGroup: React.FC<{
   const [subNote, setSubNote] = useState<string | null>(null);
   /** The id a button is working on, so its row alone waits. */
   const [busySub, setBusySub] = useState<string | null>(null);
+  /** What the copy of the link of pairing answered, said once. */
+  const [linkNote, setLinkNote] = useState<string | null>(null);
+  /** The id of the phone a message of essai is on its way to, so its row alone waits. */
+  const [busyDevice, setBusyDevice] = useState<string | null>(null);
 
   const pushOn = settings.pushNotificationsEnabled === true;
 
@@ -128,6 +137,22 @@ export const PhoneGroup: React.FC<{
       setRead(await api.revokeRemoteDevice(id));
     } catch {
       // Refused: the phone stays in the list as it was.
+    }
+  };
+
+  const copyLink = async (link: string) => {
+    setLinkNote((await copyText(link)) ? s("phoneLinkCopied") : s("phoneLinkNotCopied"));
+  };
+
+  const notify = async (device: RemoteDeviceView) => {
+    setBusyDevice(device.id);
+    try {
+      const answer = await api.notifyRemoteDevice(device.id, "ThinnyTT", s("phoneNotifyButton"));
+      setSubNote(answer.sent > 0 ? s("phoneNotifySent", { name: device.name }) : s("phoneNotifyNone", { name: device.name }));
+    } catch {
+      setSubNote(s("phoneNotifyRefused"));
+    } finally {
+      setBusyDevice(null);
     }
   };
 
@@ -270,12 +295,46 @@ export const PhoneGroup: React.FC<{
               <span className="phone-code-note">{s("phoneCodeValid")}</span>
             </div>
           )}
+          {state.pairing && state.pairingLink && (
+            <>
+              <SettingRow label={s("phoneQrLabel")} description={s("phoneQrDesc")}>
+                <React.Suspense fallback={null}>
+                  <QrCode value={state.pairingLink} label={s("phoneQrLabel")} />
+                </React.Suspense>
+              </SettingRow>
+              <SettingRow label={s("phoneLinkCopy")} description={state.pairingLink}>
+                <button type="button" className="btn btn-sm" onClick={() => void copyLink(state.pairingLink ?? "")}>
+                  {s("phoneLinkCopy")}
+                </button>
+              </SettingRow>
+              {linkNote && <SettingNote live>{linkNote}</SettingNote>}
+            </>
+          )}
           {linked.length === 0 ? (
             <SettingNote>{s("phoneDevicesEmpty")}</SettingNote>
           ) : (
             <SettingList label={s("phoneDevicesLabel")}>
               {linked.map((device) => (
-                <SettingItem key={device.id} label={device.name} description={whenText(device, s, lang)}>
+                <SettingItem
+                  key={device.id}
+                  label={device.name}
+                  description={
+                    <>
+                      {whenText(device, s, lang)}
+                      {device.connected ? `, ${s("phoneDeviceLive")}` : ""}
+                    </>
+                  }
+                >
+                  {device.connected && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busyDevice === device.id}
+                      onClick={() => void notify(device)}
+                    >
+                      {s("phoneNotifyButton")}
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm" onClick={() => void revoke(device.id)}>
                     {s("phoneRevoke")}
                   </button>
@@ -283,6 +342,7 @@ export const PhoneGroup: React.FC<{
               ))}
             </SettingList>
           )}
+          {subNote && !pushOn && <SettingNote live>{subNote}</SettingNote>}
           {revoked.length > 0 && (
             <SettingList label={s("phoneRevokedList")}>
               {revoked.map((device) => (
