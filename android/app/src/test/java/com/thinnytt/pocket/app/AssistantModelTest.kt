@@ -1,0 +1,172 @@
+package com.thinnytt.pocket.app
+
+import com.thinnytt.pocket.core.AssistantMessage
+import com.thinnytt.pocket.core.DaemonClient
+import com.thinnytt.pocket.core.DaemonError
+import com.thinnytt.pocket.core.DaemonEvent
+import com.thinnytt.pocket.core.GlanceReader
+import com.thinnytt.pocket.core.Json
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The model of the assistant: the order that goes as text whatever the device heard, the
+ * thread that the snapshot and the pushed messages hold, the reply that streams into the
+ * draft and stands whole, and the replies that the voice of the device reads once. Every
+ * test steps the clock of `runTest` on the eager dispatcher of [PhoneTest];
+ * [PhoneTest.awaitCalls] keeps the read of the pool of the core inside the steps.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AssistantModelTest : PhoneTest() {
+
+  private val speaker = RecordingSpeaker()
+
+  /** Whether the replies are read aloud, as the preference of the application would say. */
+  private var readAloud = true
+
+  /** The access of the test: the client built on the scripted transport, a refusal said by a flag. */
+  private val access = object : DaemonAccess {
+    var revoked = false
+    override fun client(): DaemonClient = DaemonClient(BASE, store, transport)
+    override suspend fun revoked() {
+      revoked = true
+      model.clear()
+    }
+  }
+
+  private lateinit var model: AssistantModel
+
+  /** The words of an error of the daemon, as this test writes them: the message itself. */
+  private fun wordsOf(error: DaemonError): String = error.message ?: ""
+
+  /** The words of a device without a voice, as this test writes them. */
+  private fun noVoice(): String = "no voice on this device"
+
+  /** The model of the test, built on the voice and the preference given. */
+  private fun theModel(voice: Speaker = speaker, readAloud: () -> Boolean = { this.readAloud }): AssistantModel {
+    runBlocking { store.write(TOKEN, BASE) }
+    model = AssistantModel(access, voice, readAloud, ::noVoice, ::wordsOf)
+    return model
+  }
+
+  /** The message of the assistant-message specimen, decoded. */
+  private fun theMessage(): AssistantMessage {
+    return AssistantMessage.decode(Json.parse(Specimens.assistantMessage()) as Map<String, Any?>)
+  }
+
+  /** The speak identifier and the words of the assistant-reply specimen, as the voice reads them. */
+  private fun theSpeech(): Pair<String, String> {
+    val reader = GlanceReader(Json.parse(Specimens.assistantReply()) as Map<String, Any?>)
+    return reader.string("speakId") to reader.string("speechText")
+  }
+
+  @Test
+  fun anOrderGoesAsTextWhateverTheDeviceHeard() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    // Whatever the device heard, the order goes as text: the Mac never reads it aloud.
+    assertEquals(
+      """{"text":"Quelle heure est-il","source":"text"}""",
+      transport.callsTo("POST", "/api/assistant/message").single().body,
+    )
+    assertFalse(model.sending)
+  }
+
+  @Test
+  fun theThreadComesFromTheSnapshotAndItsEvents() = runTest(dispatcher) {
+    val model = theModel()
+    // The snapshot brings the thread as it stands on the Mac.
+    val message = theMessage()
+    model.apply(DaemonEvent.Snapshot(emptyList(), emptyList(), listOf(message), emptyList(), emptyList()))
+    assertEquals(listOf(message), model.messages)
+    // A pushed message upserts by identifier: it arrives twice and the thread holds it once.
+    model.apply(DaemonEvent.AssistantMessageArrived(message))
+    model.apply(DaemonEvent.AssistantMessageArrived(message))
+    assertEquals(listOf(message), model.messages)
+  }
+
+  @Test
+  fun theReplyStreamsThenStandsWhole() = runTest(dispatcher) {
+    val model = theModel()
+    // The reply streams into the draft.
+    model.apply(DaemonEvent.AssistantReplyDelta("Premier essai", reset = false))
+    assertEquals("Premier essai", model.draft)
+    // A reset starts the draft over: the second piece is the whole draft now.
+    model.apply(DaemonEvent.AssistantReplyDelta("Second", reset = true))
+    assertEquals("Second", model.draft)
+    // The message stands whole: it joins the thread, and the draft goes.
+    val message = theMessage()
+    model.apply(DaemonEvent.AssistantMessageArrived(message))
+    assertNull(model.draft)
+    assertEquals(listOf(message), model.messages)
+  }
+
+  @Test
+  fun aReplyToASpokenOrderIsReadOnce() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    val (speakId, speech) = theSpeech()
+    // The reply carries a speech text, and the voice read it at once.
+    assertTrue(speech.isNotEmpty())
+    assertEquals(listOf(speech), speaker.said)
+    // The same speak event arrives from the link: the text is not read a second time.
+    model.apply(DaemonEvent.AssistantSpeak(speakId, speech))
+    assertEquals(listOf(speech), speaker.said)
+  }
+
+  @Test
+  fun aReplyToATypedOrderIsNotRead() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = false)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    val (speakId, speech) = theSpeech()
+    // The order was typed: nothing is read, and no speak event changes that.
+    assertTrue(speaker.said.isEmpty())
+    model.apply(DaemonEvent.AssistantSpeak(speakId, speech))
+    assertTrue(speaker.said.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
+  fun aReplyIsNotReadWhenThePreferenceIsOff() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    readAloud = false
+    val model = theModel()
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    // The order was spoken but the preference is off: nothing is read, and no error is said.
+    assertTrue(speaker.said.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
+  fun aDeviceWithoutAVoiceSaysSoAndNeverCrashes() = runTest(dispatcher) {
+    transport.reply("POST", "/api/assistant/message", 200, Specimens.assistantReply())
+    val mute = RecordingSpeaker(available = false)
+    val model = theModel(voice = mute)
+    model.send("Quelle heure est-il", spoken = true)
+    awaitCalls("POST", "/api/assistant/message", 1)
+    runCurrent()
+    // The reply was due to be read: the model says the device has no voice, and nothing
+    // crashed.
+    assertTrue(mute.said.isEmpty())
+    assertNotNull(model.error)
+  }
+}

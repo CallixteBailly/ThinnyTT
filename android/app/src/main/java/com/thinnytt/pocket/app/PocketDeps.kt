@@ -20,6 +20,10 @@ class PocketDeps(
   val linkFactory: LinkFactory,
   val dispatcher: CoroutineDispatcher,
   val notifier: Notifier,
+  /** The voice that reads the replies aloud. A device without one gives [Speaker.NONE]. */
+  val speaker: Speaker,
+  /** The voice that hears an order. A device without one gives [Listener.NONE]. */
+  val listener: Listener,
 ) {
   companion object {
 
@@ -34,6 +38,8 @@ class PocketDeps(
         linkFactory = OkHttpLinkFactory(),
         dispatcher = Dispatchers.IO,
         notifier = Notifier.NONE,
+        speaker = Speaker.NONE,
+        listener = Listener.NONE,
       )
     }
   }

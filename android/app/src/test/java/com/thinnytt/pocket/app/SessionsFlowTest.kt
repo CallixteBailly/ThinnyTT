@@ -65,6 +65,7 @@ class SessionsFlowTest : PhoneTest() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     transport.reply("GET", DETAIL_ROUTE, 200, Specimens.sessionDetail())
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
     state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)

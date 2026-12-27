@@ -119,4 +119,5 @@
   <string name="error_rejected">The daemon answered %1$d: %2$s</string>
   <string name="error_store_unavailable">The secure store of this device is unavailable. Restart the device, then pair again.</string>
   <string name="error_store_write">The secure store of this device refused the write. Pair again.</string>
+  <string name="voice_no_speaker">No voice on this device to read the replies</string>
 </resources>

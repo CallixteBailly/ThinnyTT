@@ -77,7 +77,7 @@ abstract class PhoneTest {
     linkFactory: LinkFactory = link,
     transport: HttpTransport = this.transport,
   ): PocketDeps {
-    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier)
+    return PocketDeps(store, null, { transport }, linkFactory, dispatcher, notifier, Speaker.NONE, Listener.NONE)
   }
 
   /** The store holds a base and a throwaway token; the state is built on the deps and installed. */

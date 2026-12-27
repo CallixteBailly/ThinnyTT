@@ -119,4 +119,5 @@
   <string name="error_rejected">Le démon a répondu %1$d : %2$s</string>
   <string name="error_store_unavailable">Le stockage sécurisé de cet appareil est indisponible. Redémarrez l\'appareil, puis refaites l\'appairage.</string>
   <string name="error_store_write">Le stockage sécurisé de cet appareil a refusé l\'écriture. Refaites l\'appairage.</string>
+  <string name="voice_no_speaker">Aucune voix sur cet appareil pour lire les réponses</string>
 </resources>

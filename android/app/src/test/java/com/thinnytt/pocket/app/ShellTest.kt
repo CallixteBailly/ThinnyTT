@@ -40,12 +40,15 @@ class ShellTest : PhoneTest() {
   }
 
   /**
-   * The list of the sessions the state asks for beside every successful read of the glance
-   * (see [SessionsModel.refresh]): without it the scripted transport throws and the read
+   * The lists the state asks for beside every successful read of the glance: the sessions
+   * (see [SessionsModel.refresh]) and the tasks with their projects (see [TasksModel.refresh]
+   * and [PocketState.refresh]). Without them the scripted transport throws and the read
    * mislabels the failure in [PocketState.glanceError].
    */
   private fun sessionsReply() {
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
   }
 
   /** The paired state on screen, with the glance of the specimen read once. */
