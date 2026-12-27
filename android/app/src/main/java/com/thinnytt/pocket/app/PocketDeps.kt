@@ -21,9 +21,9 @@ class PocketDeps(
   val linkFactory: LinkFactory,
   val dispatcher: CoroutineDispatcher,
   val notifier: Notifier,
-  /** The voice that reads the replies aloud. A device without one gives [Speaker.NONE]. */
+  /** The voice that reads the replies aloud. Its [Speaker.available] is false on a device without one. */
   val speaker: Speaker,
-  /** The voice that hears an order. A device without one gives [Listener.NONE]. */
+  /** The voice that hears an order. Its [Listener.available] is false on a device without one. */
   val listener: Listener,
 ) {
   companion object {

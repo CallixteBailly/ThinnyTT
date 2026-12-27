@@ -3,18 +3,9 @@ package com.thinnytt.pocket.app
 /**
  * The voices of the device, behind their interfaces so the models and the screens never
  * touch the engines of Android directly. The device gives the real ones in [PocketDeps]; a
- * device without an engine gives [Speaker.NONE] or [Listener.NONE], and nothing crashes.
+ * device without an engine says so in [Speaker.available] and [Listener.available], and
+ * nothing crashes.
  */
-
-/** The body of [Speaker.NONE]: the voice of a device without one. Never available, it
- * reads nothing and answers its completion at once. */
-private class NoVoice : Speaker {
-  override val available: Boolean = false
-  override fun speak(text: String, onDone: (() -> Unit)?) {
-    onDone?.invoke()
-  }
-  override fun stop() {}
-}
 
 /** The voice that reads a reply aloud. */
 interface Speaker {
@@ -31,12 +22,6 @@ interface Speaker {
 
   /** Stops what the voice is reading. */
   fun stop()
-
-  companion object {
-
-    /** The voice of a device without one: never available, it reads nothing. */
-    val NONE: Speaker = NoVoice()
-  }
 }
 
 /** The voice that hears an order. */
