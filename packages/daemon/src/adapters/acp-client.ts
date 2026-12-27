@@ -73,6 +73,12 @@ export interface AcpClientOptions {
     params: AcpPermissionRequestParams,
   ) => Promise<AcpPermissionDecision | "allow" | "deny">;
   onStderr?: (chunk: string) => void;
+  /**
+   * Writes `env` on every server of MCP of a session, as an empty list of pairs: the spelling the
+   * package `acp` validates, which refuses a server without it. The bridge of Hermes reads that
+   * spelling alone; the one of ZCode reads both, so it is left out everywhere else.
+   */
+  mcpServersWithEnv?: boolean;
 }
 
 interface PendingRpc {
@@ -93,6 +99,7 @@ export class AcpClient {
     params: AcpPermissionRequestParams,
   ) => Promise<AcpPermissionDecision | "allow" | "deny">;
   private readonly onStderr?: (chunk: string) => void;
+  private readonly mcpServersWithEnv: boolean;
   private nextId = 1;
   private closed = false;
 
@@ -104,6 +111,7 @@ export class AcpClient {
     this.onSessionUpdate = options.onSessionUpdate;
     this.onRequestPermission = options.onRequestPermission;
     this.onStderr = options.onStderr;
+    this.mcpServersWithEnv = options.mcpServersWithEnv === true;
 
     const mergedEnv = agentEnvironment(options.env);
 
@@ -194,13 +202,18 @@ export class AcpClient {
     });
   }
 
+  /** The servers of a session as this client writes them on the wire. */
+  private serversOnTheWire(mcpServers: StdioMcpServer[]): StdioMcpServer[] {
+    return this.mcpServersWithEnv ? mcpServers.map((server) => ({ ...server, env: [] })) : mcpServers;
+  }
+
   public async newSession(
     cwd: string,
     mcpServers: StdioMcpServer[] = [],
   ): Promise<{ sessionId: string; [key: string]: unknown }> {
     return this.request<{ sessionId: string; [key: string]: unknown }>("session/new", {
       cwd,
-      mcpServers,
+      mcpServers: this.serversOnTheWire(mcpServers),
     });
   }
 
@@ -212,7 +225,7 @@ export class AcpClient {
     return this.request<Record<string, unknown>>("session/load", {
       sessionId,
       cwd,
-      mcpServers,
+      mcpServers: this.serversOnTheWire(mcpServers),
     });
   }
 
@@ -620,20 +633,23 @@ export function extractAcpUpdateText(params: Record<string, unknown>): {
 
 /**
  * One server of MCP of a turn, in the shape the ACP protocol writes it
- * (`StdioMcpServer`): a name, the program to run, its arguments.
+ * (`StdioMcpServer`): a name, the program to run, its arguments. `env` rides
+ * only where `mcpServersWithEnv` asks for it.
  */
 export interface StdioMcpServer {
   name: string;
   command: string;
   args: string[];
+  env?: { name: string; value: string }[];
 }
 
 /**
  * The servers of a turn in the shape the ACP protocol writes them
  * (`StdioMcpServer`), with a copy of the args: the request the adapter sends
- * must not share the arrays of its caller.
+ * must not share the arrays of its caller. Shared with the adapters that drive
+ * their own bridge (ZCode, Hermes).
  */
-function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): StdioMcpServer[] {
+export function mcpServersForProtocol(servers: readonly McpServerSpec[] | undefined): StdioMcpServer[] {
   return (servers ?? []).map((server) => ({
     name: server.name,
     command: server.command,

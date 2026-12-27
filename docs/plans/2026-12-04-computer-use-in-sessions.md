@@ -92,3 +92,35 @@ Demande : « Les cron ne doit jamais passé par chrome mcp mais par le computer 
 - Un navigateur lancé depuis le shell (Playwright, Chrome sans profil) n'est interdit que par le mémo.
 - ZCode, Hermes et ACP : ni Computer Use, ni retrait possible.
 - Après un redémarrage du démon, un ordre envoyé à la main dans une session de tâche avant sa prochaine exécution n'a pas le retrait.
+
+## 9. Suite du 27 décembre : Computer Use pour ZCode et Hermes
+
+Demande : le formulaire des tâches disait « Seul Claude peut recevoir Computer Use. Avec ZCode, la tâche ne peut pas agir sur l'écran ni dans votre Chrome. »
+
+### Ce qui bloquait
+
+- Les adaptateurs de ZCode et de Hermes déclaraient `mcpServers: false` depuis le 4 décembre, sur deux constats de l'époque : « Hermes en mode ligne de commande n'accepte aucun réglage MCP par lancement » et « la passerelle ACP de ZCode ne déclare que des serveurs MCP HTTP ». Le second est faux avec le pont installé (`zcode-acp-server` 0.100.1), qui accepte des serveurs stdio dans `session/new` et `session/load`. Les deux adaptateurs ne lisaient jamais les serveurs du tour.
+- Le formulaire décidait sur le nom de l'agent (`agentType !== "claude"`), jamais sur ce que son adaptateur déclare.
+- Hermes : sa ligne de commande ne prend aucun serveur. Sa couche gérée (`HERMES_MANAGED_DIR`) est lue par `hermes mcp list` mais pas par la porte de démarrage d'un tour, qui lit le `config.yaml` brut : essayée sur la machine, la découverte MCP ne démarrait pas et le modèle ne trouvait pas l'outil. Approche écartée. Son pont `hermes acp` enregistre les serveurs de la session, mais valide avec le paquet `acp`, où `env` est une liste obligatoire de paires.
+
+### Changements
+
+- **ZCode** (`adapters/zcode.ts`). Un tour remet les serveurs à son pont dans `session/new` et `session/load`. Sans pont (repli sur la ligne de commande, qui n'a aucun drapeau pour eux), le transcript le dit.
+- **Hermes** (`adapters/hermes.ts`). Un tour qui porte des serveurs passe par son pont, qui les enregistre pour la session ; un pont qui ne s'ouvre pas remet le tour à la ligne de commande et le transcript le dit. Les autres tours restent sur la ligne de commande. Une annulation arrivée avant l'ouverture du pont ferme ce pont au lieu d'attendre la fin de la requête.
+- **Client ACP** (`adapters/acp-client.ts`). Option `mcpServersWithEnv` : `env` écrit comme une liste vide de paires, pour le pont de Hermes seul. `mcpServersForProtocol` est exportée.
+- **Mémos** (`computer-use-brief.ts`, `order-brief.ts`, `orchestrator.ts`). Une ligne dit de chercher les outils quand ils ne sont pas dans la liste : Hermes garde ceux d'un serveur MCP en attente jusqu'à ce que son modèle les demande. Pour une tâche planifiée, « ne sont pas disponibles » n'est dit qu'à un agent dont ThinnyTT peut retirer des outils ; un autre entend « ne les utilisez pas ».
+- **Formulaire** (`SchedulesPanel.tsx`, `i18n.ts`). L'indication suit la capacité `mcpServers` de l'agent, lue dans la matrice des agents. Texte : « {agent} ne peut pas recevoir Computer Use. Avec cet agent, la tâche ne peut pas agir sur l'écran ni dans votre Chrome. »
+- **Matrice** (`agent-capabilities.test.ts`). Hermes déclare `approvals` et `contextGauge` : son pont demande une autorisation et jauge le contexte.
+
+### Vérification
+
+- Tests d'abord : `computer-use-zcode-hermes.test.ts` (les adaptateurs conduits par des doublures, les mémos, l'orchestrateur) et `schedule-helpers.test.ts` (l'indication), chacun vu en échec avant le code. `bun run test:daemon all` : 2750 tests, 0 échec ; partagé 303 ; interface 1109. Typecheck des trois paquets : rien. Règles d'interface : rien.
+- Vrais tours, depuis les adaptateurs de ce dossier, avec le serveur MCP du démon en service. ZCode par son pont a appelé `mcp__thinnytt__computer_status` et recopié la réponse du démon (27 s). Hermes par son pont a cherché l'outil, l'a appelé et recopié la même réponse (13 s). Deux tours Hermes sur sa ligne de commande, avant le passage au pont, n'avaient pas l'outil : c'est ce qui a montré la porte de démarrage.
+- Fiche avant et après : `docs/sheets/2026-12-27-computer-use-agents/avant-apres.html`.
+
+### Limites
+
+- Le retrait dur des serveurs de navigateur reste propre à Claude : ZCode ne refuse un outil que par son nom exact, jamais un serveur entier, et Hermes n'a aucune liste. Pour eux, le mémo seul.
+- ZCode sans pont, Hermes sans pont : pas d'outils, une note dans le transcript.
+- Hermes ne dit pas ses jetons sur les tours de son pont (la jauge du contexte seulement), comme ZCode.
+- `hermes sessions archive <id>` est refusé par la version installée de Hermes, qui n'accepte que des filtres : l'archivage natif d'une session Hermes ne marche donc pas. Défaut antérieur, non traité ici.

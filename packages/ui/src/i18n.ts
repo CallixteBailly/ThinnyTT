@@ -1025,7 +1025,7 @@ const dict = {
     scheduleWorkspace: "Espace de travail ThinnyTT",
     scheduleFolderMissing: "Dossier absent",
     scheduleAgentNoComputerUse:
-      "Seul Claude peut recevoir Computer Use. Avec {agent}, la t\u00e2che ne peut pas agir sur l'\u00e9cran ni dans votre Chrome.",
+      "{agent} ne peut pas recevoir Computer Use. Avec cet agent, la t\u00e2che ne peut pas agir sur l'\u00e9cran ni dans votre Chrome.",
     skillsSection: "Comp\u00e9tences",
     skillsInInventoryNote:
       "Les compétences installées dans tes outils, celles de tes projets et de leurs dossiers sont dans l'inventaire.",
@@ -2432,7 +2432,7 @@ const dict = {
     scheduleWorkspace: "ThinnyTT workspace",
     scheduleFolderMissing: "Folder missing",
     scheduleAgentNoComputerUse:
-      "Only Claude can receive Computer Use. With {agent}, the task cannot act on the screen or in your Chrome.",
+      "{agent} cannot receive Computer Use. With this agent, the task cannot act on the screen or in your Chrome.",
     skillsSection: "Skills",
     skillsInInventoryNote:
       "The skills installed in your tools, those of your projects and of their folders are in the inventory.",

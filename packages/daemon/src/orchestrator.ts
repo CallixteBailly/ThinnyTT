@@ -1797,9 +1797,10 @@ export class ThinnyOrchestrator {
     // refused even when the agent got no tools to replace them. A session that is not there is not
     // scheduled.
     const scheduled = session !== null && this.scheduledSessions.has(session.id);
+    const agentType = session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent;
     // The agent gets the Computer Use tools when they are on and it can start MCP servers. The
     // assistant keeps its own access either way.
-    const computerUseMcp = this.computerUseFor(session?.agentType ?? options.agentType ?? project?.defaultAgent ?? settings.defaultAgent);
+    const computerUseMcp = this.computerUseFor(agentType);
     // An order launched without the user ends with a recap for someone who was away. The rest of
     // the note, for a scheduled task whose page follows its runs, goes with it.
     const taskRecap = options.taskRecap ?? scheduled;
@@ -1816,6 +1817,7 @@ export class ThinnyOrchestrator {
       dataSchema: project?.dataSchema ?? "",
       computerUse: computerUseMcp !== null,
       scheduled,
+      browserDenied: this.adapters[agentType].capabilities.deniedTools,
       taskRecap,
       routine: options.routine ?? (taskRecap && scheduled),
     });
