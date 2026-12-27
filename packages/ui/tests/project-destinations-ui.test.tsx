@@ -3,10 +3,11 @@ import { Window } from "happy-dom";
 import { createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ProjectLink, ProjectLocalServer, ProjectRecord, ScheduleRecord } from "@thinnytt/shared";
+import type { ProjectFoundAddress, ProjectLink, ProjectLocalServer, ProjectRecord, ScheduleRecord } from "@thinnytt/shared";
 import { addressRefusal, addressSaveError, ProjectAddresses } from "../src/components/ProjectAddresses";
 import { ProjectDestinations } from "../src/components/ProjectDestinations";
 import { LangProvider, type UiLang } from "../src/i18n";
+import { useProjectFoundAddresses } from "../src/useProjectListenings";
 
 /**
  * What one click opens for a project: the line of its destinations on the card of the list, and the
@@ -69,24 +70,29 @@ const task = (id: string, title: string): ScheduleRecord =>
 const PRODUCTION: ProjectLink = { id: "l1", label: "Production", url: "https://demo.example.com" };
 const STAGING: ProjectLink = { id: "l2", label: "Recette", url: "https://staging.demo.example.com/app" };
 
+/** What the folder of the project declares: a staging in a file of environment, the default address of Vercel. */
+const STAGING_FOUND: ProjectFoundAddress = { url: "https://staging.demo.example.com", label: "staging", source: ".env.staging" };
+const VERCEL: ProjectFoundAddress = { url: "https://demo.vercel.app", label: "vercel", source: ".vercel/project.json" };
+
 /** The markup with its quotes as typed. */
 const markup = (lang: UiLang, element: ReactElement): string =>
   renderToStaticMarkup(createElement(LangProvider, { lang }, element)).replaceAll("&#x27;", "'").replaceAll("&quot;", "\"");
 
-const destinations = (lang: UiLang, parts: { links?: ProjectLink[]; servers?: ProjectLocalServer[]; reports?: ScheduleRecord[] } = {}) =>
+const destinations = (lang: UiLang, parts: { links?: ProjectLink[]; servers?: ProjectLocalServer[]; reports?: ScheduleRecord[]; found?: ProjectFoundAddress[] } = {}) =>
   markup(
     lang,
     createElement(ProjectDestinations, {
       lang,
       project: record(parts.links ?? []),
+      found: parts.found ?? [],
       servers: parts.servers ?? [],
       reports: parts.reports ?? [],
       onOpenReport: () => undefined,
     }),
   );
 
-const addresses = (lang: UiLang, project: ProjectRecord, editable: boolean) =>
-  markup(lang, createElement(ProjectAddresses, { lang, project, ...(editable ? { onProject: () => undefined } : {}) }));
+const addresses = (lang: UiLang, project: ProjectRecord, editable: boolean, found: ProjectFoundAddress[] = []) =>
+  markup(lang, createElement(ProjectAddresses, { lang, project, found, ...(editable ? { onProject: () => undefined } : {}) }));
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -139,38 +145,48 @@ function answerDaemon(respond: (path: string) => unknown, status = 200): { path:
 }
 
 describe("the destinations of a project on its card", () => {
-  test("draws nothing while the project exposes no server, no address and no report", () => {
+  test("draws nothing while the project exposes no server, no address, nothing found in its folder and no report", () => {
     expect(destinations("fr")).toBe("");
   });
 
-  test("names its servers, then its addresses, then its reports, each with what a press does", () => {
+  test("names its addresses first (the kept one, then the ones its folder declares), then its servers, then its reports, each with what a press does", () => {
     const html = destinations("fr", {
       links: [PRODUCTION],
+      found: [STAGING_FOUND, VERCEL],
       servers: [server(5173), server(3000)],
       reports: [task("sch-1", "Veille du matin"), task("sch-2", "Tri des e-mails")],
     });
-    expect(html).toMatch(/^<div class="nod-item-dests" data-dests="5">/);
+    expect(html).toMatch(/^<div class="nod-item-dests" data-dests="7">/);
+    expect(html).toMatch(
+      /<button type="button" class="nod-dest" data-dest="address" data-url="https:\/\/demo\.example\.com" title="Ouvre https:\/\/demo\.example\.com dans le navigateur">Production<\/button>/,
+    );
+    // A found address has no name of its owner: its kind is said before its host, and the file it comes from is kept for the page.
+    expect(html).toMatch(
+      /<button type="button" class="nod-dest" data-dest="found" data-url="https:\/\/staging\.demo\.example\.com" data-found="\.env\.staging" aria-label="Staging staging\.demo\.example\.com" title="Ouvre https:\/\/staging\.demo\.example\.com dans le navigateur"><span class="nod-dest-kind">Staging<\/span>staging\.demo\.example\.com<\/button>/,
+    );
+    expect(html).toMatch(/data-dest="found" data-url="https:\/\/demo\.vercel\.app" data-found="\.vercel\/project\.json"[^>]*><span class="nod-dest-kind">Vercel<\/span>demo\.vercel\.app<\/button>/);
     expect(html).toMatch(
       /<button type="button" class="nod-dest is-code" data-dest="server" data-url="http:\/\/localhost:5173" title="Ouvre http:\/\/localhost:5173 dans le navigateur">localhost:5173<\/button>/,
     );
     expect(html).toMatch(/data-dest="server" data-url="http:\/\/localhost:3000"[^>]*>localhost:3000<\/button>/);
     expect(html).toMatch(
-      /<button type="button" class="nod-dest" data-dest="address" data-url="https:\/\/demo\.example\.com" title="Ouvre https:\/\/demo\.example\.com dans le navigateur">Production<\/button>/,
-    );
-    expect(html).toMatch(
       /<button type="button" class="nod-dest" data-dest="report" data-schedule="sch-1" title="Ouvre le rapport de Veille du matin, dans ThinnyTT"><span class="nod-dest-kind">Rapport<\/span>Veille du matin<\/button>/,
     );
     expect(html).toMatch(/<span class="nod-dest-kind">Rapport<\/span>Tri des e-mails<\/button><\/div>$/);
+    const order = [">Production<", ">Staging<", ">Vercel<", ">localhost:5173", ">Rapport<"].map((text) => html.indexOf(text));
+    expect(order.every((index, position) => index >= 0 && (position === 0 || index > order[position - 1]!))).toBe(true);
   });
 
   test("says it in English too", () => {
-    const html = destinations("en", { links: [PRODUCTION], servers: [server(5173)], reports: [task("sch-1", "Morning watch")] });
+    const html = destinations("en", { links: [PRODUCTION], found: [{ url: "https://preview.demo.example.com", label: "preview", source: ".env.preview" }], servers: [server(5173)], reports: [task("sch-1", "Morning watch")] });
     expect(html).toMatch(/title="Open http:\/\/localhost:5173 in the browser">localhost:5173<\/button>/);
     expect(html).toMatch(/title="Open https:\/\/demo\.example\.com in the browser">Production<\/button>/);
+    // Its kind and its host are said apart to a screen reader: the name of the button carries the space the drawing takes from its margin.
+    expect(html).toMatch(/aria-label="Preview preview\.demo\.example\.com" title="Open https:\/\/preview\.demo\.example\.com in the browser"><span class="nod-dest-kind">Preview<\/span>preview\.demo\.example\.com<\/button>/);
     expect(html).toMatch(/title="Open the report of Morning watch, in ThinnyTT"><span class="nod-dest-kind">Report<\/span>Morning watch<\/button>/);
   });
 
-  test("a press opens a server and an address in the browser, and a report in the console", async () => {
+  test("a press opens a server, a kept address and a found address in the browser, and a report in the console", async () => {
     const opened: string[] = [];
     const nativeOpen = win.open;
     win.open = ((url: unknown) => {
@@ -183,17 +199,19 @@ describe("the destinations of a project on its card", () => {
         createElement(ProjectDestinations, {
           lang: "fr",
           project: record([PRODUCTION]),
+          found: [STAGING_FOUND],
           servers: [server(5173)],
           reports: [task("sch-1", "Veille du matin")],
           onOpenReport: (id) => reports.push(id),
         }),
       );
-      buttonOf(host, "localhost:5173").click();
       buttonOf(host, "Production").click();
+      buttonOf(host, "Stagingstaging.demo.example.com").click();
+      buttonOf(host, "localhost:5173").click();
       buttonOf(host, "RapportVeille du matin").click();
       await sleep(30);
       // A server opens on the loopback of the Mac, whatever the address it chose to listen on.
-      expect(opened).toEqual(["http://localhost:5173", "https://demo.example.com"]);
+      expect(opened).toEqual(["https://demo.example.com", "https://staging.demo.example.com", "http://localhost:5173"]);
       expect(reports).toEqual(["sch-1"]);
       await unmount(root);
     } finally {
@@ -213,6 +231,56 @@ describe("the addresses of a project on its page", () => {
     expect(html).toMatch(/<div class="pav-actions"><button type="button" class="mini-btn">Ajouter une adresse<\/button><\/div><\/div>$/);
     // The form that adds one stays shut until it is asked for.
     expect(html).not.toContain("pav-form");
+  });
+
+  test("names, read alone, the ones its folder declares: their kind, their host, and the file each comes from; one kept at the same place is not said twice", () => {
+    const html = addresses("fr", record([PRODUCTION]), true, [{ url: "https://demo.example.com/", label: "site", source: ".env.production" }, STAGING_FOUND, VERCEL]);
+    expect(html).toMatch(/^<div class="pav" data-pav="some"><span class="pav-label">Adresses<\/span>/);
+    // The production is kept with its own name: the one found at the same address stands behind it.
+    expect(html).not.toContain("data-found");
+    expect(html).toMatch(
+      /<span class="pav-link"><button type="button" class="nod-dest" data-pav-found="https:\/\/staging\.demo\.example\.com" aria-label="Staging staging\.demo\.example\.com" title="Ouvre https:\/\/staging\.demo\.example\.com dans le navigateur"><span class="nod-dest-kind">Staging<\/span>staging\.demo\.example\.com<\/button><span class="pav-source is-code" title="Lu dans \.env\.staging">\.env\.staging<\/span><\/span>/,
+    );
+    expect(html).toMatch(/data-pav-found="https:\/\/demo\.vercel\.app"[^>]*><span class="nod-dest-kind">Vercel<\/span>demo\.vercel\.app<\/button><span class="pav-source is-code" title="Lu dans \.vercel\/project\.json">\.vercel\/project\.json<\/span>/);
+    // What the folder declares is read alone: no way to remove it.
+    expect(html.match(/data-pav-remove="[^"]*"/g)).toEqual(['data-pav-remove="l1"']);
+  });
+
+  test("with nothing kept and addresses found, does not say that there is none, and keeps its way to add one", () => {
+    const html = addresses("fr", record(), true, [VERCEL]);
+    expect(html).toMatch(/^<div class="pav" data-pav="some">/);
+    expect(html).not.toContain("Aucune adresse");
+    expect(html).toContain(">Ajouter une adresse</button>");
+  });
+
+  test("read alone, gives no way to change them, nor to change the ones the folder declares", () => {
+    const html = addresses("fr", record([PRODUCTION]), false, [VERCEL]);
+    expect(html).toContain(">Production</button>");
+    expect(html).toContain('data-pav-found="https://demo.vercel.app"');
+    expect(html).not.toContain("Retirer");
+    expect(html).not.toContain("Ajouter une adresse");
+    expect(html).not.toContain("pav-actions");
+  });
+
+  test("says the ones found in English too", () => {
+    const html = addresses("en", record(), true, [STAGING_FOUND, { url: "https://demo.github.io/site", label: "pages", source: ".github/workflows/deploy.yml" }]);
+    expect(html).toMatch(/<span class="nod-dest-kind">Staging<\/span>staging\.demo\.example\.com/);
+    expect(html).toContain('title="Read from .env.staging">.env.staging</span>');
+    expect(html).toMatch(/<span class="nod-dest-kind">GitHub Pages<\/span>demo\.github\.io/);
+  });
+
+  test("the page reads once, when it opens, the addresses the folder of its project declares", async () => {
+    const asked = answerDaemon(() => ({ listenings: { servers: {}, found: { p1: [VERCEL], other: [STAGING_FOUND] } } }));
+    const Probe: React.FC<{ id: string }> = ({ id }) => createElement("p", { className: "probe" }, useProjectFoundAddresses(id, true).map((address) => address.url).join(" "));
+    const { host, root } = await mount(createElement(Probe, { id: "p1" }));
+    try {
+      await sleep(60);
+      expect(host.querySelector(".probe")?.textContent).toBe("https://demo.vercel.app");
+      // The list of the projects is read again every few seconds: the page of one project reads once.
+      expect(asked.filter((call) => call.path === "/api/projects/servers")).toHaveLength(1);
+    } finally {
+      await unmount(root);
+    }
   });
 
   test("says that none is kept, and keeps its way to add the first one", () => {

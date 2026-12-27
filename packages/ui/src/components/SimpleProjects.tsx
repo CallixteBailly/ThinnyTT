@@ -3,6 +3,7 @@ import {
   isSessionVisibleInSlime,
   type AgentAvailability,
   type AgentModelMap,
+  type ProjectFoundAddress,
   type ProjectJournal,
   type ProjectRecord,
   type ScheduleRecord,
@@ -13,7 +14,7 @@ import { tr, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { PathText, tildePath } from "./PathText";
 import { idleLine, projectActivityMs, projectsByActivity } from "../projectUtils";
-import { projectReports } from "../projectDestinations";
+import { foundNotKept, projectReports } from "../projectDestinations";
 import type { ProjectListeningsRead } from "../useProjectListenings";
 import { tabForProject, type ProjectTab } from "../projectTabs";
 import { IconChevronLeft, IconFolder, IconPlus } from "./Icons";
@@ -45,6 +46,8 @@ export interface SimpleProjectsProps {
   servers?: ProjectServersHandle;
   /** What listens from the folder of every project, as `useProjectListenings` reads it. Absent: no local server is said on the list. */
   listenings?: ProjectListeningsRead;
+  /** The addresses the folder of the open project declares. Absent: they are not said on its page. */
+  found?: readonly ProjectFoundAddress[];
   /** The tasks of the shell, with the session of their last run: the reports the cards open. */
   schedules?: readonly ScheduleRecord[];
   onOpenProject: (projectId: string) => void;
@@ -94,6 +97,7 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   error,
   servers,
   listenings,
+  found,
   schedules,
   onOpenProject,
   onBack,
@@ -187,8 +191,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
         </header>
         {/* What listens from the folder, and what ThinnyTT launches there: a strip under the title */}
         {servers && <ProjectServersBar read={servers} onLaunch={servers.launch} onStop={servers.stop} />}
-        {/* The addresses the folder does not tell: the production, a staging. Each opens in the browser */}
-        <ProjectAddresses lang={lang} project={openProject} onProject={onProject} />
+        {/* The addresses the folder does not tell: the production, a staging. Each opens in the browser. Then the ones it declares, read alone */}
+        <ProjectAddresses lang={lang} project={openProject} found={found} onProject={onProject} />
         <ProjectTabBar tab={tab} onChange={setTab} showSessions={false} />
         <ProjectTabBody
           tab={tab}
@@ -274,10 +278,11 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                   <p className="nod-item-text nod-project-path is-code" title={project.path}>
                     <PathText value={tildePath(project.path)} />
                   </p>
-                  {/* What a click opens for the project: its servers that listen, its addresses, the report of its tasks */}
+                  {/* What a click opens for the project: its addresses (kept, then found in its folder), its servers that listen, the report of its tasks */}
                   <ProjectDestinations
                     lang={lang}
                     project={project}
+                    found={foundNotKept(project, listenings?.found?.[project.id] ?? [])}
                     servers={listenings?.servers?.[project.id] ?? []}
                     reports={onOpenSchedulePage ? projectReports(project.id, schedules ?? []) : []}
                     onOpenReport={onOpenSchedulePage ?? (() => undefined)}

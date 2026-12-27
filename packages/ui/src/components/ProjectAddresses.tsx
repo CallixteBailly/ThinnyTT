@@ -1,8 +1,17 @@
 import React, { useState } from "react";
-import { PROJECT_LINK_LABEL_MAX, PROJECT_LINK_URL_MAX, readProjectLinks, type ProjectLink, type ProjectRecord } from "@thinnytt/shared";
+import {
+  PROJECT_LINK_LABEL_MAX,
+  PROJECT_LINK_URL_MAX,
+  readProjectLinks,
+  type ProjectFoundAddress,
+  type ProjectLink,
+  type ProjectRecord,
+  sameAddress,
+} from "@thinnytt/shared";
 import { api, openExternalUrl } from "../api";
 import { tr, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
+import { addressHost, foundAddressLabel } from "../projectDestinations";
 
 /** What became of the last change of the addresses: nothing yet, a change waited for, or what the console says of it. */
 export type AddressesState = "idle" | "saving" | "saved" | "removed" | { error: string };
@@ -34,6 +43,8 @@ export function addressSaveError(lang: UiLang, error: unknown): string {
 export interface ProjectAddressesProps {
   lang: UiLang;
   project: ProjectRecord;
+  /** The addresses the folder of the project declares. Absent: they are not read here. */
+  found?: readonly ProjectFoundAddress[];
   /** The project as the daemon answered it after a change. Absent: the addresses are read alone, with no way to change them. */
   onProject?: (project: ProjectRecord) => void;
 }
@@ -41,10 +52,14 @@ export interface ProjectAddressesProps {
 /**
  * The addresses a project is reached at besides its folder (its production, a staging), on one
  * line under its title: each one opens in the browser. One is added by its name and its address,
- * or removed. The servers the folder itself runs are told apart by the bar of the servers.
+ * or removed. Then, read alone, the ones its folder declares, each with the file that declares it:
+ * one of them is not said twice where an address is already kept at the same place. The servers
+ * the folder itself runs are told apart by the bar of the servers.
  */
-export const ProjectAddresses: React.FC<ProjectAddressesProps> = ({ lang, project, onProject }) => {
+export const ProjectAddresses: React.FC<ProjectAddressesProps> = ({ lang, project, found = [], onProject }) => {
   const links = project.links ?? [];
+  // What the folder declares beside what is kept: a kept address stands in for a found one.
+  const declared = found.filter((address) => !links.some((link) => sameAddress(link.url, address.url)));
   const editable = Boolean(onProject);
   const [form, setForm] = useState(false);
   const [label, setLabel] = useState("");
@@ -92,7 +107,7 @@ export const ProjectAddresses: React.FC<ProjectAddressesProps> = ({ lang, projec
 
   const waiting = state === "saving";
   return (
-    <div className="pav" data-pav={links.length > 0 ? "some" : "none"}>
+    <div className="pav" data-pav={links.length > 0 || declared.length > 0 ? "some" : "none"}>
       <span className="pav-label">{ntr(lang, "projectsAddresses")}</span>
 
       {links.map((link) => (
@@ -121,7 +136,27 @@ export const ProjectAddresses: React.FC<ProjectAddressesProps> = ({ lang, projec
         </span>
       ))}
 
-      {links.length === 0 && !form && <span className="pav-note">{ntr(lang, "projectsAddressesNone")}</span>}
+      {/* What the folder declares: read alone, with the file it comes from */}
+      {declared.map((address) => (
+        <span className="pav-link" key={`found:${address.url}`}>
+          <button
+            type="button"
+            className="nod-dest"
+            data-pav-found={address.url}
+            aria-label={`${foundAddressLabel(lang, address.label)} ${addressHost(address.url)}`}
+            title={ntr(lang, "projectsOpenAddress", { url: address.url })}
+            onClick={() => openExternalUrl(address.url)}
+          >
+            <span className="nod-dest-kind">{foundAddressLabel(lang, address.label)}</span>
+            {addressHost(address.url)}
+          </button>
+          <span className="pav-source is-code" title={ntr(lang, "projectsFoundSource", { file: address.source })}>
+            {address.source}
+          </span>
+        </span>
+      ))}
+
+      {links.length === 0 && declared.length === 0 && !form && <span className="pav-note">{ntr(lang, "projectsAddressesNone")}</span>}
       {/* Told as it comes, so the change is heard as well as seen. */}
       {state === "saved" && (
         <span className="pav-note" role="status">
