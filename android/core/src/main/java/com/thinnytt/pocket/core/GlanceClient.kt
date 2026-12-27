@@ -183,13 +183,14 @@ class HttpURLConnectionTransport(
   }
 
   companion object {
-    /** The largest body read from the daemon: the glance is a few kilobytes, never this. */
-    private const val MAX_BODY_BYTES = 262_144
+    /** The largest body read from the daemon: a whole transcript fits, a video does not. */
+    private const val MAX_BODY_BYTES = 4_194_304
   }
 }
 
 /**
- * Reads the glance of a daemon with the token of the device kept in a store.
+ * Reads the glance of a daemon with the token of the device kept in a store. A front of
+ * [DaemonClient.glance]: the widget and the tile read through it, with the errors they always read.
  */
 class GlanceClient(
   /** The address of the daemon, with or without a trailing slash. */
@@ -206,32 +207,10 @@ class GlanceClient(
 
   /** Reads the glance. Throws one of the [GlanceError] cases. */
   suspend fun glance(): Glance {
-    // The rule of the address is checked BEFORE any connection is opened: the token never
-    // rides to an address the pairing itself would refuse. This check is the real one.
-    if (!Pairing.isAllowedBase(base)) {
-      throw GlanceError.BadAddress
-    }
-    val token = tokenStore.read(base)
-    if (token.isNullOrEmpty()) {
-      throw GlanceError.Refused
-    }
-    val url = DaemonEndpoint.url(base, GLANCE_PATH) ?: throw GlanceError.Unreadable
-    val payload = try {
-      // The token goes in the Authorization header and nowhere else: never a query
-      // parameter, never a log line, never the message of an exception.
-      transport.call("GET", url, mapOf("Authorization" to "Bearer $token"))
-    } catch (error: TransportException) {
-      throw when (error.failure) {
-        TransportFailure.NO_NETWORK -> GlanceError.NoNetwork
-        TransportFailure.UNTRUSTED_CERTIFICATE -> GlanceError.UntrustedCertificate
-        TransportFailure.UNREACHABLE -> GlanceError.Unreachable
-        TransportFailure.CANCELLED -> GlanceError.Cancelled
-      }
-    }
-    return when (payload.status) {
-      200 -> Glance.decode(payload.body.decodeToString()) ?: throw GlanceError.Unreadable
-      401, 403 -> throw GlanceError.Refused
-      else -> throw GlanceError.Unreadable
+    try {
+      return DaemonClient(base, tokenStore, transport).glance()
+    } catch (error: DaemonError) {
+      throw DaemonError.asGlance(error)
     }
   }
 }

@@ -260,7 +260,7 @@ What was done, each one seen again on the emulator unless said:
 - The instant watched by the widget was taken before its drawing: it is taken at its end.
 - A pairing with a second daemon left the token of the first in the store: it is erased.
 - The answer of the daemon was read whole, and `targetSdk` was left to the plugin: the
-  body is capped at 256 KiB, and the level is declared.
+  body is capped at 4 MiB, and the level is declared.
 
 One claim of the review was measured and found false: the widget was said to read twice
 when drawn in two sizes; it reads once.
