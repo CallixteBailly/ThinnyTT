@@ -43,9 +43,9 @@ import com.thinnytt.pocket.core.SessionSummary
 @Composable
 fun SessionScreen(state: PocketState, id: String) {
   val model = state.sessions
-  // The summary the page read is the one the page shows: the lists may hold rows the
-  // identifiers of which the daemon serves twice, and the detail is what the page stands on.
-  val session = model.details[id]?.session ?: model.session(id)
+  // The plan reads the list first, and the detail stands behind it, for a session that is
+  // no longer in the list (a row the owner just deleted, say).
+  val session = model.session(id)
   var confirmDelete by remember { mutableStateOf(false) }
   var order by remember { mutableStateOf("") }
   LaunchedEffect(id) {
@@ -118,8 +118,13 @@ fun SessionScreen(state: PocketState, id: String) {
       Button(
         onClick = {
           val text = order
-          order = ""
-          state.onSessions { send(id, text) }
+          state.onSessions {
+            // The field empties only when the daemon took the order: on a failure the
+            // text stays, under the words of the error, ready to be sent again.
+            if (send(id, text)) {
+              order = ""
+            }
+          }
         },
         enabled = !turnRunning && order.isNotBlank(),
       ) {

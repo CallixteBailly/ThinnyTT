@@ -124,9 +124,9 @@ fun SessionsScreen(state: PocketState) {
       )
     } else {
       LazyColumn(modifier = Modifier.weight(1f)) {
-        // No key on the rows: the identifiers the daemon serves are not promised unique,
-        // and a duplicate key would break the list where a position keeps it whole.
-        items(sessions) { session ->
+        // Each row carries its identifier: the identity of a row survives a reorder or a
+        // removal, and two sessions never read as one.
+        items(sessions, key = { it.id }) { session ->
           SessionRow(session) { state.open(Page.SessionPage(session.id)) }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }

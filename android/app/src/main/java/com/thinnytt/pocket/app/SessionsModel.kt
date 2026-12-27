@@ -14,6 +14,7 @@ import com.thinnytt.pocket.core.DaemonClient
 import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.NewOrder
+import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.SessionDetail
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
@@ -45,6 +46,10 @@ class SessionsModel(
 
   /** The approvals that wait for the owner, the oldest first. */
   var approvals: List<Approval> by mutableStateOf(emptyList())
+    private set
+
+  /** The projects of the Mac, as the page of a new order reads them. */
+  var projects: List<Project> by mutableStateOf(emptyList())
     private set
 
   /** What was read whole, by identifier. Nothing is written on disk. */
@@ -98,6 +103,20 @@ class SessionsModel(
     readDetail(id, generation.get(), quiet = false)
   }
 
+  /**
+   * Reads the projects of the daemon, for the page of a new order: the read is stamped
+   * like the others, and the words of a failure land in [error], never a crash of the
+   * screen that asked for them.
+   */
+  suspend fun readProjects() {
+    val stamp = generation.get()
+    asked(stamp) { reader -> reader.projects() }?.let { list ->
+      if (current(stamp)) {
+        projects = list
+      }
+    }
+  }
+
   /** A session of the list, or the one its detail holds when the list no longer carries it. */
   fun session(id: String): SessionSummary? {
     return sessions.firstOrNull { it.id == id } ?: details[id]?.session
@@ -138,38 +157,70 @@ class SessionsModel(
     }
   }
 
-  /** Sends an order to a session at rest, then reads its transcript again. */
-  suspend fun send(id: String, prompt: String) {
-    acted(id) { reader ->
+  /**
+   * Sends an order to a session at rest, then reads its transcript again. True when the
+   * daemon took the order: the composer of the screen empties its field only then, and a
+   * failure (a daemon away, a refusal, a session that runs) leaves the text under the
+   * words of the error, ready to be sent again.
+   */
+  suspend fun send(id: String, prompt: String): Boolean {
+    val stamp = generation.get()
+    var taken = false
+    acted(stamp, id) { reader ->
       reader.sendMessage(id, prompt)
+      taken = true
+    }
+    if (taken && current(stamp)) {
       open(id)
     }
+    return taken
   }
 
   /** Runs the last order again. */
   suspend fun retry(id: String) {
-    acted(id) { reader -> upsert(reader.retry(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.retry(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
   /** Stops the turn that runs. */
   suspend fun cancel(id: String) {
-    acted(id) { reader -> upsert(reader.cancel(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.cancel(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
   /** Opens again a session the owner closed. */
   suspend fun reopen(id: String) {
-    acted(id) { reader -> upsert(reader.reopen(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.reopen(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
   /** Closes a session. */
   suspend fun archive(id: String) {
-    acted(id) { reader -> upsert(reader.archive(id)) }
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.archive(id) }?.let { session ->
+      if (current(stamp)) {
+        upsert(session)
+      }
+    }
   }
 
   /** Deletes a session: its row and its detail go. */
   suspend fun delete(id: String) {
-    acted(id) { reader ->
-      reader.deleteSession(id)
+    val stamp = generation.get()
+    acted(stamp, id) { reader -> reader.deleteSession(id) }
+    if (current(stamp)) {
       leave(id)
     }
   }
@@ -177,10 +228,12 @@ class SessionsModel(
   /** Answers an approval, then reads the transcript of its session again. */
   suspend fun resolve(approvalId: String, decision: ApprovalDecision, note: String? = null) {
     val target = approvals.firstOrNull { it.id == approvalId } ?: return
-    acted(approvalId) { reader ->
-      reader.resolveApproval(approvalId, decision, note)
-      approvals = approvals.filterNot { it.id == approvalId }
-      open(target.sessionId)
+    val stamp = generation.get()
+    acted(stamp, approvalId) { reader -> reader.resolveApproval(approvalId, decision, note) }?.let { _ ->
+      if (current(stamp)) {
+        approvals = approvals.filterNot { it.id == approvalId }
+        open(target.sessionId)
+      }
     }
   }
 
@@ -197,6 +250,7 @@ class SessionsModel(
     generation.incrementAndGet()
     sessions = emptyList()
     approvals = emptyList()
+    projects = emptyList()
     synchronized(detailWrites) { detailWrites.clear() }
     details.clear()
     live.clear()
@@ -243,15 +297,18 @@ class SessionsModel(
   }
 
   /**
-   * One action on a session or an approval: [busy] holds its identifier while it runs, so a
-   * second tap on the same one does nothing.
+   * One action on a session or an approval: [busy] holds its identifier while it runs, so
+   * a second tap on the same one does nothing. The action carries the stamp of the
+   * generation it started in, and the caller writes nothing back when that generation is
+   * over: an answer of an archive or of a retry that lands after a [clear] (an unpairing,
+   * a token the daemon refused) stays behind, like the answer of a read.
    */
-  private suspend fun acted(id: String, block: suspend (DaemonClient) -> Unit) {
+  private suspend fun <T> acted(stamp: Long, id: String, block: suspend (DaemonClient) -> T): T? {
     if (!busy.add(id)) {
-      return
+      return null
     }
     try {
-      asked { reader -> block(reader) }
+      return asked(stamp) { reader -> block(reader) }
     } finally {
       busy.remove(id)
     }

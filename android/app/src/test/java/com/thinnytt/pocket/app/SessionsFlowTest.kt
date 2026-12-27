@@ -17,6 +17,7 @@ import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -33,14 +34,18 @@ class SessionsFlowTest : PhoneTest() {
 
   companion object {
 
-    /** The identifier the specimens of the daemon carry, as the URL percent-encodes it. */
-    private const val ID = "<id>"
+    /**
+     * The identifier the specimens give the session of the page: the second row of the
+     * list of sessions.json, whose ids read as distinct placeholders now ("Veille du
+     * matin" holds "<id>", "Veille du jardin" holds this one).
+     */
+    private const val ID = "<id-5>"
 
     /**
      * The route of the detail of the session of the specimens, as the transport plans it:
      * the match of a planned reply runs on the raw path of the URL, still encoded.
      */
-    private const val DETAIL_ROUTE = "/api/sessions/%3Cid%3E"
+    private const val DETAIL_ROUTE = "/api/sessions/%3Cid-5%3E"
 
     /**
      * The same route as the tests count it: the path the transport keeps for a call is the
@@ -61,10 +66,14 @@ class SessionsFlowTest : PhoneTest() {
   @Before
   fun openSessionsApp() {
     // The order matters: the transport takes the first planned prefix that matches, and the
-    // route of the detail carries the same prefix as the route of the list.
+    // route of the detail carries the same prefix as the route of the list. The routes the
+    // tests fail on purpose (the projects of the new order) are planned by these tests.
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     transport.reply("GET", DETAIL_ROUTE, 200, Specimens.sessionDetail())
     transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    // The state reads the tasks after the glance and the sessions (plan 5): their two routes
+    // are planned here too. A test that fails the projects on purpose plans its answer in
+    // front of these (ScriptedTransport.replyFirst).
     transport.reply("GET", "/api/schedules", 200, Specimens.schedules())
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
     state = pairedState()
@@ -121,7 +130,7 @@ class SessionsFlowTest : PhoneTest() {
       "POST",
       "/api/approvals/a-1/resolve",
       200,
-      """{"approval":{"id":"a-1","sessionId":"<id>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"allowed"}}""",
+      """{"approval":{"id":"a-1","sessionId":"<id-5>","agentType":"claude","toolName":"edit","description":"Edit le fichier du niveau","payloadJson":"{}","status":"allowed"}}""",
     )
     openList()
     compose.onNodeWithText("Veille du jardin").performClick()
@@ -165,6 +174,7 @@ class SessionsFlowTest : PhoneTest() {
 
   @Test
   fun aNewOrderStartsASession() {
+    transport.reply("GET", "/api/projects", 200, Specimens.projects())
     transport.reply("POST", "/api/sessions", 200, Specimens.sessionDetail())
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
@@ -188,6 +198,41 @@ class SessionsFlowTest : PhoneTest() {
   }
 
   @Test
+  fun anOrderThatFailsStaysInTheComposer() {
+    transport.reply("POST", DETAIL_ROUTE + "/messages", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithText("Veille du jardin").performClick()
+    compose.settle()
+    awaitCalls("GET", DETAIL_PATH, 1)
+    compose.waitUntil(5_000) { state.sessions.details[ID] != null }
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.session_order_hint)).performTextInput("Arrose le jardin")
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.action_send)).performClick()
+    compose.settle()
+    awaitCalls("POST", DETAIL_PATH + "/messages", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The order the daemon did not take is still in the field, under the words of the
+    // failure, ready to be sent again.
+    compose.onAllNodesWithText("Arrose le jardin").assertCountEquals(1)
+  }
+
+  @Test
+  fun aFailureOfTheProjectsIsSaidWithoutACrash() {
+    transport.reply("GET", "/api/projects", 500, "{\"error\":\"boom\"}")
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { state.sessions.error != null }
+    compose.settle()
+    // The page stands, and the failure is the words of the model, never a crash.
+    compose.onNodeWithText(context.getString(R.string.new_order_title)).assertIsDisplayed()
+    assertNotNull(state.sessions.error)
+  }
+
+  @Test
   fun deleteAsksBeforeItActs() {
     transport.reply("DELETE", DETAIL_ROUTE, 200, "{}")
     openList()
@@ -199,7 +244,8 @@ class SessionsFlowTest : PhoneTest() {
     compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.session_delete_title)).assertIsDisplayed()
-    // Nothing left the daemon while the question stood.
+    // Nothing left the daemon while the question stood: the page of one session shows the
+    // action once, and the question of the dialog shows it a second time.
     settlePool()
     compose.onAllNodesWithText(context.getString(R.string.action_delete)).assertCountEquals(2)
     compose.onAllNodesWithText(context.getString(R.string.action_delete))[1].performClick()
@@ -207,10 +253,10 @@ class SessionsFlowTest : PhoneTest() {
     awaitCalls("DELETE", DETAIL_PATH, 1)
     compose.waitUntil(5_000) { state.sessions.session(ID) == null }
     compose.settle()
-    // The page of the session came back to the list. The identifier the specimens carry is
-    // the same on both of their sessions, so the deletion takes both rows out of the list.
+    // The page of the session came back to the list: the deleted session left it, and the
+    // other one stays, its identifier being its own.
     compose.settle()
-    compose.onNodeWithText(context.getString(R.string.sessions_empty)).assertIsDisplayed()
+    compose.onNodeWithText("Veille du matin").assertIsDisplayed()
     compose.onAllNodesWithText("Veille du jardin").assertCountEquals(0)
   }
 
