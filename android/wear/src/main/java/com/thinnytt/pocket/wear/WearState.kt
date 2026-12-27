@@ -156,8 +156,6 @@ class WearState internal constructor(
     private set
   var pairedAddress: String? by mutableStateOf(null)
     private set
-  var deviceName: String? by mutableStateOf(null)
-    private set
   var pairingError: String? by mutableStateOf(null)
     private set
   var glanceError: String? by mutableStateOf(null)
@@ -189,6 +187,13 @@ class WearState internal constructor(
   /** The last glance read and when it came, given again to the tile and the complication. */
   @Volatile
   private var lastContent: Pair<Glance, Long>? = null
+
+  /**
+   * The page a launcher or a tile asked for, and not answered yet. Volatile: written on
+   * the main thread when the activity is created, read on the lane of the state.
+   */
+  @Volatile
+  private var askedPage: String? = null
 
   /**
    * Cancels the reads that run beside the pairing: the read of the moment, the re-read
@@ -231,7 +236,6 @@ class WearState internal constructor(
         return@launch
       }
       pairedAddress = base
-      deviceName = guarded { deviceStore.readName(base) }.getOrNull()
       screen = Screen.Main
       // The activity may already be on the screen (a start by the launcher): the entry
       // actions of the screen run the same way as onResume runs them. A start by a tile
@@ -274,7 +278,6 @@ class WearState internal constructor(
         }
         paired = true
         pairedAddress = base
-        deviceName = result.deviceName
         screen = Screen.Main
         refresh()
       } catch (error: PairingError) {
@@ -298,7 +301,13 @@ class WearState internal constructor(
     }
   }
 
-  /** The daemon refused the token of the watch: it is forgotten, the pairing is next. */
+  /**
+   * The daemon refused the token of the watch: it is forgotten, the pairing is next. The
+   * whole is not atomic: an onResume landing between the stop of the link and the erasing
+   * of the address can open a link on the token being erased, and its REFUSED state then
+   * revokes again. The shape of the telephone, narrow and self-correcting: the second
+   * revoke erases the same token and returns to the pairing.
+   */
   override suspend fun revoked() {
     stopLink()
     forgetInFlightReads()
@@ -310,7 +319,6 @@ class WearState internal constructor(
       }
     }
     pairedAddress = null
-    deviceName = null
     glance = null
     lastContent = null
     sessions.clear()
@@ -351,6 +359,12 @@ class WearState internal constructor(
             // The list of the sessions follows the glance: a refusal or a failure of it is
             // handled by the model itself, on its own line of words.
             sessions.refresh()
+            // The page a tile or a launcher asked for is honored once, at the end of the
+            // first read that succeeds once the application is in front: the model then
+            // knows what waits.
+            if (resumed) {
+              honorAskedPage()
+            }
           }
         }
       } catch (error: DaemonError.Refused) {
@@ -506,12 +520,26 @@ class WearState internal constructor(
   }
 
   /**
-   * Opens the page a launcher or a tile asked for: the word of the approvals opens the
-   * first approval that waits, and anything else (or nothing at all) opens nothing: the
-   * home stands.
+   * Holds the page a launcher or a tile asked for. The model learns the approvals from
+   * the events of the link and from the reads, and both stop while the application is
+   * paused: at the creation of the activity it usually knows nothing yet, so the request
+   * is honored once, at the end of the first read that succeeds once the application is
+   * in front (see [refresh]). A read that ends with no approval waiting consumes the
+   * request: an approval that arrives later opens no page the owner did not ask for,
+   * and a page the owner closed is never reopened.
    */
   fun openFromExtras(page: String?) {
-    if (page != MainActivity.PAGE_APPROVALS) {
+    askedPage = page
+  }
+
+  /**
+   * Opens the page asked by [openFromExtras], once: the word of the approvals opens the
+   * first approval that waits, anything else opens nothing.
+   */
+  private fun honorAskedPage() {
+    val asked = askedPage ?: return
+    askedPage = null
+    if (asked != MainActivity.PAGE_APPROVALS) {
       return
     }
     val approval = sessions.approvals.firstOrNull() ?: return
