@@ -2,25 +2,34 @@ package com.thinnytt.pocket.app
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.thinnytt.pocket.app.widget.GlanceWidget
-import com.thinnytt.pocket.core.DeviceTokenStore
+import com.thinnytt.pocket.core.DaemonClient
+import com.thinnytt.pocket.core.DaemonError
+import com.thinnytt.pocket.core.DaemonLink
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.GlanceClient
 import com.thinnytt.pocket.core.GlanceError
 import com.thinnytt.pocket.core.GlanceLanguage
-import com.thinnytt.pocket.core.HttpURLConnectionTransport
+import com.thinnytt.pocket.core.LinkState
+import com.thinnytt.pocket.core.PairedStore
 import com.thinnytt.pocket.core.Pairing
 import com.thinnytt.pocket.core.PairingError
+import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.PairingResult
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -35,7 +44,33 @@ private inline fun <T> guarded(block: () -> T): Result<T> {
 sealed interface Screen {
   data object Loading : Screen
   data object Pairing : Screen
-  data object Glance : Screen
+  data object Main : Screen
+}
+
+/** The tabs of the bottom bar, in the order they stand in. */
+enum class PocketTab(val label: Int) {
+  HOME(R.string.tab_home),
+  SESSIONS(R.string.tab_sessions),
+  TASKS(R.string.tab_tasks),
+  ASSISTANT(R.string.tab_assistant),
+}
+
+/** A page that opens whole over the tabs. */
+sealed interface Page {
+  data class SessionPage(val id: String) : Page
+  data object NewOrderPage : Page
+  data class TaskPage(val id: String) : Page
+  data object SettingsPage : Page
+}
+
+/** What a model needs from the application. */
+interface DaemonAccess {
+
+  /** The client of the daemon at work, or null when this device is not paired. */
+  fun client(): DaemonClient?
+
+  /** The daemon refused the token of the device: the application forgets it and returns to the pairing. */
+  suspend fun revoked()
 }
 
 /** Why the widget has nothing to draw: the device was revoked, or the daemon is away. */
@@ -55,23 +90,38 @@ fun glanceLanguage(): GlanceLanguage {
 
 /**
  * The state of the application, shared by the activity and by the widget: the store of the
- * device, the screen on display, the last glance read and the words of the last error. One
- * instance per process, held by [PocketApplication].
+ * device, the screen on display, the tabs and the pages over them, the link to the daemon,
+ * the last glance read and the words of the last error. One instance per process, held by
+ * [PocketApplication]; the tests install theirs with [install].
  */
-class PocketState private constructor(private val appContext: Context) {
+class PocketState internal constructor(
+  private val appContext: Context,
+  val deps: PocketDeps,
+) : DaemonAccess {
 
   companion object {
 
     @Volatile
     private var instance: PocketState? = null
 
-    /** The one state of the process, built on the application context. */
+    /** The one state of the process, built on the pieces of the device. */
     fun of(context: Context): PocketState {
       instance?.let { shared -> return shared }
       synchronized(this) {
         instance?.let { shared -> return shared }
-        return PocketState(context.applicationContext).also { shared -> instance = shared }
+        return PocketState(context.applicationContext, PocketDeps.device(context))
+          .also { shared -> instance = shared }
       }
+    }
+
+    /**
+     * For the tests of the application: puts a state built with fakes in the place of the
+     * one of the process, and closes the one before.
+     */
+    @VisibleForTesting
+    internal fun install(state: PocketState) {
+      instance?.close()
+      instance = state
     }
   }
 
@@ -80,18 +130,32 @@ class PocketState private constructor(private val appContext: Context) {
    * (a corrupted Android KeyStore): the application then opens on its pairing, says so in
    * [storeError], and writes nothing.
    */
-  private val store: DeviceTokenStore? = DeviceTokenStore.open(appContext).getOrNull()
+  private val store: PairedStore? = deps.store
 
   /** The words of a store that cannot be opened, or null when it opened. */
-  private val storeError: String? =
-    if (store == null) appContext.getString(R.string.error_store_unavailable) else null
+  private val storeError: String? = deps.storeError
 
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  /** Every write of the state happens in a coroutine of this scope. */
+  val scope: CoroutineScope = CoroutineScope(SupervisorJob() + deps.dispatcher)
 
-  /** The read in flight: a second ask while one runs gives no second read. */
-  private var refreshJob: Job? = null
+  val prefs: AppPrefs = AppPrefs.of(appContext)
+
+  /** The pages open over the tabs; the last is the page on display. */
+  val stack: SnapshotStateList<Page> = mutableStateListOf()
 
   var screen: Screen by mutableStateOf(Screen.Loading)
+    private set
+  var tab: PocketTab by mutableStateOf(PocketTab.HOME)
+    private set
+  var linkState: LinkState by mutableStateOf(LinkState.OFF)
+    private set
+
+  /** True between onResume and onPause. */
+  var resumed: Boolean by mutableStateOf(false)
+    private set
+  var pairedAddress: String? by mutableStateOf(null)
+    private set
+  var deviceName: String? by mutableStateOf(null)
     private set
   var pairingError: String? by mutableStateOf(null)
     private set
@@ -102,6 +166,20 @@ class PocketState private constructor(private val appContext: Context) {
   var busy: Boolean by mutableStateOf(false)
     private set
 
+  val top: Page? get() = stack.lastOrNull()
+
+  /** The read in flight: a second ask while one runs gives no second read. */
+  private var refreshJob: Job? = null
+
+  /** The re-read asked by the events of the link, three seconds after the last event. */
+  private var glanceJob: Job? = null
+
+  /** The loop that reads again while the link is down. */
+  private var pollingJob: Job? = null
+
+  /** The link to the daemon, when it runs. */
+  private var link: DaemonLink? = null
+
   init {
     scope.launch {
       val deviceStore = store
@@ -110,21 +188,32 @@ class PocketState private constructor(private val appContext: Context) {
         pairingError = storeError
         return@launch
       }
-      val paired = guarded {
-        val base = deviceStore.readActiveBase()
-        !base.isNullOrEmpty() && !deviceStore.read(base).isNullOrEmpty()
-      }.getOrDefault(false)
-      // The first read is left to the screen of the glance, when it is drawn: a start of the
-      // process by the widget alone reads nothing from here.
-      if (paired) {
-        screen = Screen.Glance
-      } else {
+      val base = guarded { deviceStore.readActiveBase() }.getOrNull()
+      if (base.isNullOrEmpty() || guarded { deviceStore.read(base) }.getOrNull().isNullOrEmpty()) {
         screen = Screen.Pairing
+        return@launch
+      }
+      pairedAddress = base
+      deviceName = guarded { deviceStore.readName(base) }.getOrNull()
+      screen = Screen.Main
+      refresh()
+      // The activity may already be on the screen (a start by the launcher): the entry
+      // actions of the screen run the same way as onResume runs them.
+      if (resumed) {
+        startLink()
+        startPolling()
       }
     }
   }
 
-  /** Pairs this device and moves to the glance when the daemon answers. */
+  /** The client of the daemon at work: a new client on the paired address, a new transport each time. */
+  override fun client(): DaemonClient? {
+    val base = pairedAddress ?: return null
+    val deviceStore = store ?: return null
+    return DaemonClient(base, deviceStore, deps.transport())
+  }
+
+  /** Pairs this device and opens the main screen when the daemon answers, with the link. */
   fun pair(address: String, code: String, name: String) {
     val base = address.trim()
     scope.launch {
@@ -139,13 +228,15 @@ class PocketState private constructor(private val appContext: Context) {
       glanceError = null
       var paired = false
       try {
-        val result = Pairing.pair(base, code.trim(), name, HttpURLConnectionTransport())
+        val result = Pairing.pair(base, code.trim(), name, deps.transport())
         if (!keep(result, base, deviceStore)) {
           pairingError = appContext.getString(R.string.error_store_write)
           return@launch
         }
         paired = true
-        screen = Screen.Glance
+        pairedAddress = base
+        deviceName = result.deviceName
+        screen = Screen.Main
         refresh()
       } catch (error: PairingError) {
         pairingError = messageOf(error)
@@ -162,8 +253,55 @@ class PocketState private constructor(private val appContext: Context) {
         // On its own: a request the library drops is asked again later (see
         // [GlanceWidget.update]), and the pairing must not wait for it.
         scope.launch { requestWidgetUpdate() }
+        startLink()
       }
     }
+  }
+
+  /** Fills the pairing with the parts of a pairing link, then pairs. */
+  fun pairWithLink(parts: PairingLinkParts) {
+    pair(parts.base, parts.code, parts.name ?: "")
+  }
+
+  /** Forgets the token, the link and the glance; the watch goes off; back to the pairing. */
+  fun unpair() {
+    scope.launch {
+      stopLink()
+      val deviceStore = store
+      if (deviceStore != null) {
+        guarded {
+          deviceStore.readActiveBase()?.let { base -> deviceStore.erase(base) }
+          deviceStore.eraseActiveBase()
+        }
+      }
+      prefs.setKeepLink(false)
+      pairedAddress = null
+      deviceName = null
+      glance = null
+      glanceError = null
+      pairingError = null
+      stack.clear()
+      screen = Screen.Pairing
+      requestWidgetUpdate()
+    }
+  }
+
+  /** The daemon refused the token of the device: it is forgotten, the pairing is next. */
+  override suspend fun revoked() {
+    stopLink()
+    val deviceStore = store
+    if (deviceStore != null) {
+      guarded {
+        deviceStore.readActiveBase()?.let { base -> deviceStore.erase(base) }
+        deviceStore.eraseActiveBase()
+      }
+    }
+    pairedAddress = null
+    deviceName = null
+    glance = null
+    stack.clear()
+    screen = Screen.Pairing
+    glanceError = appContext.getString(R.string.glance_error_refused)
   }
 
   /** Reads the glance again. A refusal forgets the token and returns to the pairing. */
@@ -172,29 +310,26 @@ class PocketState private constructor(private val appContext: Context) {
       return
     }
     refreshJob = scope.launch {
-      val deviceStore = store
-      if (deviceStore == null) {
+      if (store == null) {
         screen = Screen.Pairing
         return@launch
       }
       busy = true
       var changed = false
       try {
-        val base = deviceStore.readActiveBase()
-        if (base.isNullOrEmpty()) {
+        val reader = client()
+        if (reader == null) {
           screen = Screen.Pairing
         } else {
           glanceError = null
-          glance = GlanceClient(base, deviceStore).glance()
+          glance = reader.glance()
           changed = true
         }
-      } catch (error: GlanceError.Refused) {
+      } catch (error: DaemonError.Refused) {
         // The owner revoked this device on the Mac: the token opens nothing any more.
-        guarded { forget(deviceStore) }
-        screen = Screen.Pairing
-        glanceError = appContext.getString(R.string.glance_error_refused)
+        revoked()
         changed = true
-      } catch (error: GlanceError) {
+      } catch (error: DaemonError) {
         glanceError = messageOf(error)
         changed = true
       } catch (error: CancellationException) {
@@ -203,6 +338,7 @@ class PocketState private constructor(private val appContext: Context) {
         // A failure of the store itself (a file that cannot be read): said in words, never
         // a crash.
         glanceError = appContext.getString(R.string.error_store_unavailable)
+        changed = true
       } finally {
         busy = false
       }
@@ -215,23 +351,121 @@ class PocketState private constructor(private val appContext: Context) {
     }
   }
 
-  /**
-   * Asks the launcher to draw the widget again. A widget that cannot be asked (none placed,
-   * a launcher that refuses) is said in the log and never a crash: the widget is not why
-   * the application runs.
-   */
-  private suspend fun requestWidgetUpdate() {
-    runCatching { GlanceWidget.update(appContext) }.onFailure { error ->
-      // Said in the log, never a crash: the widget is not why the application runs.
-      Log.w("PocketState", "the widget could not be asked to update", error)
-      if (error is CancellationException) throw error
+  /** Reads again when the activity comes back, and keeps the link while it shows. */
+  fun onResume() {
+    resumed = true
+    if (screen == Screen.Main) {
+      refresh()
+      startLink()
+      startPolling()
     }
   }
 
-  /** Reads again when the activity comes back: a paired device shows the state of now. */
-  fun onResume() {
-    if (screen == Screen.Glance) {
+  /** The activity went away: the polling stops, and the link too unless the watch keeps it. */
+  fun onPause() {
+    resumed = false
+    pollingJob?.cancel()
+    pollingJob = null
+    if (!prefs.keepLink) {
+      stopLink()
+    }
+  }
+
+  /** Opens the link to the daemon. Nothing happens when no address is paired or a link already runs. */
+  fun startLink() {
+    if (link != null) {
+      return
+    }
+    val base = pairedAddress ?: return
+    val deviceStore = store ?: return
+    val opened = DaemonLink(base, deviceStore, deps.linkFactory)
+    opened.onStateChange = { state ->
+      linkState = state
+      if (state == LinkState.REFUSED) {
+        scope.launch { revoked() }
+      }
+    }
+    opened.onEvent = { _ ->
+      // Any event of the daemon may change what the glance shows: the words of the
+      // consumer hop on the scope of the state, never on the thread of the socket.
+      scope.launch { glanceChanged() }
+    }
+    link = opened
+    opened.start(scope)
+  }
+
+  /** Closes the link and the socket it holds. */
+  fun stopLink() {
+    link?.stop()
+    link = null
+  }
+
+  /** Reads again every fifteen seconds while the link is down. */
+  private fun startPolling() {
+    if (pollingJob?.isActive == true) {
+      return
+    }
+    pollingJob = scope.launch {
+      while (isActive) {
+        delay(15_000)
+        if (linkState != LinkState.CONNECTED) {
+          refresh()
+        }
+      }
+    }
+  }
+
+  /** An event came from the link: the glance is read again, three seconds after the last event. */
+  private fun glanceChanged() {
+    glanceJob?.cancel()
+    glanceJob = scope.launch {
+      delay(3_000)
       refresh()
+    }
+  }
+
+  /** Shows a tab: the pages open over it are closed. */
+  fun selectTab(tab: PocketTab) {
+    stack.clear()
+    this.tab = tab
+  }
+
+  /** Opens a page whole over the tabs. */
+  fun open(page: Page) {
+    stack.add(page)
+  }
+
+  /** Comes back one page. False when no page was open: the activity then returns to the Home tab, or finishes. */
+  fun back(): Boolean {
+    if (stack.isEmpty()) {
+      return false
+    }
+    stack.removeAt(stack.size - 1)
+    return true
+  }
+
+  /** The words of an error of the daemon, through DaemonWords. */
+  fun messageOf(error: DaemonError): String {
+    return when (error) {
+      is DaemonError.Rejected -> appContext.getString(R.string.error_rejected, error.status, error.reason)
+      is DaemonError.Failed -> appContext.getString(R.string.error_rejected, error.status, error.reason)
+      else -> appContext.getString(wordOf(error))
+    }
+  }
+
+  /** The words of an error of the pairing. */
+  private fun messageOf(error: PairingError): String {
+    return when (error) {
+      PairingError.BadCode -> appContext.getString(R.string.pairing_error_bad_code)
+      PairingError.BadAddress -> appContext.getString(R.string.error_bad_address)
+      PairingError.Refused -> appContext.getString(R.string.pairing_error_refused)
+      PairingError.TooManyAttempts -> appContext.getString(R.string.pairing_error_too_many)
+      is PairingError.Rejected -> appContext.getString(R.string.pairing_error_rejected, error.status)
+      PairingError.NoNetwork -> appContext.getString(R.string.error_no_network)
+      PairingError.UntrustedCertificate -> appContext.getString(R.string.error_untrusted_certificate)
+      PairingError.Unreachable -> appContext.getString(R.string.error_unreachable)
+      PairingError.Cancelled -> appContext.getString(R.string.error_unreachable)
+      PairingError.Unreadable -> appContext.getString(R.string.error_unreadable)
     }
   }
 
@@ -262,12 +496,31 @@ class PocketState private constructor(private val appContext: Context) {
     }
   }
 
+  /** Cancels the scope: the tests and install() call it. */
+  fun close() {
+    stopLink()
+    scope.cancel()
+  }
+
+  /**
+   * Asks the launcher to draw the widget again. A widget that cannot be asked (none placed,
+   * a launcher that refuses) is said in the log and never a crash: the widget is not why
+   * the application runs.
+   */
+  private suspend fun requestWidgetUpdate() {
+    runCatching { GlanceWidget.update(appContext) }.onFailure { error ->
+      // Said in the log, never a crash: the widget is not why the application runs.
+      Log.w("PocketState", "the widget could not be asked to update", error)
+      if (error is CancellationException) throw error
+    }
+  }
+
   /**
    * Keeps the answer of the pairing: the sealed token, the address at work, the name. A
    * write that fails leaves nothing of this attempt, and the pairing reads as not done (the
    * contract of the store); the pairing before, if there was one, is left as it was.
    */
-  private suspend fun keep(result: PairingResult, base: String, deviceStore: DeviceTokenStore): Boolean {
+  private suspend fun keep(result: PairingResult, base: String, deviceStore: PairedStore): Boolean {
     val previous = guarded { deviceStore.readActiveBase() }.getOrNull()
     val kept = guarded {
       deviceStore.write(result.deviceToken, base)
@@ -286,36 +539,9 @@ class PocketState private constructor(private val appContext: Context) {
   }
 
   /** Forgets the token of the address at work, and the glance that came with it. */
-  private suspend fun forget(deviceStore: DeviceTokenStore) {
+  private suspend fun forget(deviceStore: PairedStore) {
     deviceStore.readActiveBase()?.let { base -> deviceStore.erase(base) }
     deviceStore.eraseActiveBase()
     glance = null
-  }
-
-  private fun messageOf(error: PairingError): String {
-    return when (error) {
-      PairingError.BadCode -> appContext.getString(R.string.pairing_error_bad_code)
-      PairingError.BadAddress -> appContext.getString(R.string.error_bad_address)
-      PairingError.Refused -> appContext.getString(R.string.pairing_error_refused)
-      PairingError.TooManyAttempts -> appContext.getString(R.string.pairing_error_too_many)
-      is PairingError.Rejected -> appContext.getString(R.string.pairing_error_rejected, error.status)
-      PairingError.NoNetwork -> appContext.getString(R.string.error_no_network)
-      PairingError.UntrustedCertificate -> appContext.getString(R.string.error_untrusted_certificate)
-      PairingError.Unreachable -> appContext.getString(R.string.error_unreachable)
-      PairingError.Cancelled -> appContext.getString(R.string.error_unreachable)
-      PairingError.Unreadable -> appContext.getString(R.string.error_unreadable)
-    }
-  }
-
-  private fun messageOf(error: GlanceError): String {
-    return when (error) {
-      GlanceError.NoNetwork -> appContext.getString(R.string.error_no_network)
-      GlanceError.UntrustedCertificate -> appContext.getString(R.string.error_untrusted_certificate)
-      GlanceError.BadAddress -> appContext.getString(R.string.error_bad_address)
-      GlanceError.Unreachable -> appContext.getString(R.string.error_unreachable)
-      GlanceError.Cancelled -> appContext.getString(R.string.error_unreachable)
-      GlanceError.Unreadable -> appContext.getString(R.string.error_unreadable)
-      GlanceError.Refused -> appContext.getString(R.string.glance_error_refused)
-    }
   }
 }

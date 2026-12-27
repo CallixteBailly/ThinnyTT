@@ -23,6 +23,14 @@
   <string name="glance_no_last">Aucun résultat</string>
   <string name="glance_no_next">Rien de prévu</string>
 
+  <string name="tab_home">Accueil</string>
+  <string name="tab_sessions">Sessions</string>
+  <string name="tab_tasks">Tâches</string>
+  <string name="tab_assistant">Assistant</string>
+  <string name="page_missing_title">Pas encore prête</string>
+  <string name="page_not_ready">Cet écran n\'est pas encore dessiné.</string>
+  <string name="page_back">Retour</string>
+
   <string name="error_no_network">Aucun réseau sur cet appareil</string>
   <string name="error_unreachable">Le démon est injoignable. Vérifiez l\'adresse et le réseau.</string>
   <string name="error_untrusted_certificate">Cet appareil ne reconnaît pas le certificat du démon.</string>
@@ -34,6 +42,7 @@
   <string name="pairing_error_too_many">Trop d\'essais sur ce code. Demandez-en un autre.</string>
   <string name="pairing_error_rejected">Le démon a répondu %1$d</string>
   <string name="glance_error_refused">Le démon n\'accepte plus cet appareil. Appairez de nouveau.</string>
+  <string name="error_rejected">Le démon a répondu %1$d : %2$s</string>
   <string name="error_store_unavailable">Le stockage sécurisé de cet appareil est indisponible. Redémarrez l\'appareil, puis refaites l\'appairage.</string>
   <string name="error_store_write">Le stockage sécurisé de cet appareil a refusé l\'écriture. Refaites l\'appairage.</string>
 </resources>

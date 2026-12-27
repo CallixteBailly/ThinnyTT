@@ -23,6 +23,14 @@
   <string name="glance_no_last">No result yet</string>
   <string name="glance_no_next">Nothing planned</string>
 
+  <string name="tab_home">Home</string>
+  <string name="tab_sessions">Sessions</string>
+  <string name="tab_tasks">Tasks</string>
+  <string name="tab_assistant">Assistant</string>
+  <string name="page_missing_title">Not ready yet</string>
+  <string name="page_not_ready">This screen is not drawn yet.</string>
+  <string name="page_back">Back</string>
+
   <string name="error_no_network">No network on this device</string>
   <string name="error_unreachable">The daemon could not be reached. Check the address and the network.</string>
   <string name="error_untrusted_certificate">The device does not trust the certificate of the daemon.</string>
@@ -34,6 +42,7 @@
   <string name="pairing_error_too_many">Too many attempts on this code. Ask for a new one.</string>
   <string name="pairing_error_rejected">The daemon answered %1$d</string>
   <string name="glance_error_refused">The daemon no longer accepts this device. Pair again.</string>
+  <string name="error_rejected">The daemon answered %1$d: %2$s</string>
   <string name="error_store_unavailable">The secure store of this device is unavailable. Restart the device, then pair again.</string>
   <string name="error_store_write">The secure store of this device refused the write. Pair again.</string>
 </resources>
