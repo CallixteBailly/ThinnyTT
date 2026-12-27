@@ -1672,39 +1672,24 @@ select.field {
   transition: border-color var(--speed) var(--ease);
 }
 
-/* Follow-up composer: a bordered field that grows with the text, send on the right (stop while the agent runs).
-   Eight pixels on the right: the send button, the field and the button of the skills row end on one edge. */
+/* Follow-up composer of a session page. The form is a column: what stands above the field (the
+   skills, the preview of a command, the word of a stage, the error of the microphone) and the
+   field, which is the field of Discuter (`.nod-composer`, below): one hollow round field, the
+   microphone at its left, the round way to send at its right (stop while the agent runs). */
 .composer {
   flex: none;
-  margin: 0 var(--sp-4) var(--sp-4);
-  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4);
-  background: var(--console-strip);
-  border: 1px solid var(--console-line);
-  border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
-  transition: border-color var(--speed) var(--ease);
-  box-shadow: var(--shadow-2);
+  gap: var(--sp-2);
+  margin: 0;
 }
 
-/* The order box says it holds the focus: its own border, not a ring inside it. */
-.composer:focus-within {
-  border-color: var(--console-text-faint);
-}
-
+/* The text of the field grows with what is typed, up to 144px; at rest it is one line. */
 .composer-input {
   display: block;
-  width: 100%;
-  min-height: 40px;
+  min-height: var(--h-control);
   max-height: 144px;
-  padding: var(--sp-2) 0;
   resize: none;
-  background: transparent;
-  border: 0;
-  color: var(--console-text);
-  font-family: inherit;
-  font-size: var(--fs-body);
-  line-height: 1.5;
   overflow-y: auto;
 }
 
@@ -1717,18 +1702,20 @@ select.field {
 }
 
 .composer-actions {
+  flex: none;
   display: flex;
-  justify-content: flex-end;
 }
 
+/* The way to send, or to stop, has the measure and the shape of the way to send of Discuter */
 .composer-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--h-control);
+  height: var(--h-control);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 50%;
   cursor: default;
   transition: background var(--speed) var(--ease), opacity var(--speed) var(--ease);
 }
@@ -1945,9 +1932,9 @@ select.field {
 }
 
 /* ============ Chat transcript (session page) ============ */
-/* The grammar of a chat thread: your message is a bubble on the right, each agent turn is one */
-/* block that keeps the order of its parts (reasoning, tool calls, answer). Surfaces stay opaque, */
-/* borders neutral, signal colours only for states. */
+/* The grammar of a chat thread is the one of the thread of Discuter (`.nod-msg`, above): your */
+/* message is a bubble on the right, each agent turn is one block that keeps the order of its */
+/* parts (reasoning, tool calls, answer) and ends with the same quiet line of 24px. */
 
 .chat {
   display: flex;
@@ -1955,35 +1942,15 @@ select.field {
   gap: var(--sp-6);
 }
 
-.msg-user {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--sp-1);
-  margin-left: var(--sp-12);
-}
-
-.msg-user-bubble {
-  max-width: 100%;
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--console-strip-active);
-  border-radius: var(--radius-lg);
-  font-size: var(--fs-body);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  border-bottom-right-radius: var(--radius-sm);
-}
-
-.msg-time {
-  font-size: var(--fs-small);
-  color: var(--console-text-faint);
-}
-
 .msg-agent {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+}
+
+/* The foot of a reply stands as near its text as in the thread of Discuter: 4px, not the 8px of its parts */
+.msg-agent > .nod-msg-foot {
+  margin-top: calc(var(--sp-1) - var(--sp-2));
 }
 
 /* A note from the system sits between turns; notes that follow each other read as one log */
@@ -2027,14 +1994,6 @@ select.field {
 .msg-working-quiet::before {
   content: "·";
   margin-right: var(--sp-2);
-}
-
-/* Actions of a reply, always visible at rest */
-.msg-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin-left: calc(-1 * var(--sp-2));
 }
 
 /* Quiet icon action (copy, replay): visible at rest in the muted text colour */

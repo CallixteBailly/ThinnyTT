@@ -104,6 +104,7 @@ const AgentTurnView: React.FC<{
     (part) => (part.type === "reasoning" && part.live) || (part.type === "text" && part.streaming)
   );
   const text = live ? "" : turnText(turn);
+  const clock = formatClock(turn.createdAt);
 
   return (
     <article className="msg-agent">
@@ -148,9 +149,16 @@ const AgentTurnView: React.FC<{
 
       {isLast && running && !live && <WaitingLine heardAt={heardAt} />}
 
+      {/* The foot of a reply is the foot of the thread of Discuter (`.nod-msg-foot`): one quiet
+          line of 24 px with the time of the turn and the way to copy it. */}
       {text && (
-        <div className="msg-actions">
-          <CopyButton text={text} label="copyReply" showLabel />
+        <div className="nod-msg-foot">
+          {clock && (
+            <time className="nod-msg-time" dateTime={turn.createdAt}>
+              {clock}
+            </time>
+          )}
+          <CopyButton text={text} label="copyReply" />
         </div>
       )}
     </article>
@@ -186,14 +194,21 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
       {turns.map((turn, index) => {
         if (turn.type === "user") {
           const clock = formatClock(turn.createdAt);
+          // The order of the owner is the bubble of the thread of Discuter (`.nod-msg.is-user`): it
+          // comes forward one step, keeps clear of the left edge, and its time stands under it.
           return (
-            <article key={turn.id} className="msg-user">
-              <div className="msg-user-bubble">{withFileLinks(turn.text, onOpenFile)}</div>
-              {clock && (
-                <time className="msg-time" dateTime={turn.createdAt}>
-                  {clock}
-                </time>
-              )}
+            <article key={turn.id} className="nod-msg is-user">
+              <div className="nod-msg-body">
+                <p className="nod-msg-plain">{withFileLinks(turn.text, onOpenFile)}</p>
+              </div>
+              <div className="nod-msg-foot">
+                <span className="vh">{lang === "fr" ? "Vous" : "You"}</span>
+                {clock && (
+                  <time className="nod-msg-time" dateTime={turn.createdAt}>
+                    {clock}
+                  </time>
+                )}
+              </div>
             </article>
           );
         }

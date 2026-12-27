@@ -276,10 +276,14 @@
   flex-direction: column;
 }
 
+/* The reading column and the dock of the composer take the paddings of the thread of Discuter
+   (`.nod-chat-scroll` and `.nod-composer-dock` in mac.css): the two pages keep one axis, and the
+   room of the scrollbar is kept on both edges, whether the transcript scrolls or not. */
 .session-body {
   flex: 1;
   overflow-y: auto;
-  padding: var(--sp-8) var(--sp-6) var(--sp-6);
+  padding: var(--sp-8) var(--sp-4) var(--sp-6);
+  scrollbar-gutter: stable both-edges;
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
@@ -331,7 +335,7 @@
 
 .session-foot {
   flex: none;
-  padding: var(--sp-2) var(--sp-6) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
 }
 
 .session-foot-inner {
@@ -342,9 +346,15 @@
   gap: var(--sp-2);
 }
 
-/* The composer is the reading column itself: same width, same edges. */
-.session-foot .composer {
-  margin: 0;
+/* The field is the field of Discuter (`.nod-composer`), and the field of a session grows with its
+   text: its microphone and its way to send stay on the last line, and one line at rest is centred
+   in the height of a control, as the input of Discuter centres its own. */
+.session-page .nod-composer {
+  align-items: flex-end;
+}
+
+.session-page .composer-input {
+  padding: calc((var(--h-control) - 1lh) / 2) var(--sp-2);
 }
 
 .session-foot .composer-reply {

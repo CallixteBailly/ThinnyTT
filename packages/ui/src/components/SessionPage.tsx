@@ -1,4 +1,4 @@
-import type { SessionGoalInput } from "@thinnytt/shared";
+import type { LanguageCode, SessionGoalInput } from "@thinnytt/shared";
 import type { GoalDefaults } from "../goalForm";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -106,6 +106,11 @@ export interface SessionPageProps {
     text: string,
     options?: { skipSkills?: string[] }
   ) => void | Promise<void>;
+  /**
+   * The language spoken to the microphone of the composer, as Discuter holds one. Absent, the
+   * composer carries no microphone.
+   */
+  voiceLanguage?: LanguageCode;
   /** Shows a file linked in the transcript in Finder. */
   onRevealPath?: (sessionId: string, path: string) => void | Promise<void>;
   /** Loads the whole output of a tool call whose card only shows its beginning. */
@@ -195,6 +200,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
   sending = false,
   skills,
   stageOf,
+  voiceLanguage,
   onBack,
   onOpenProject,
   schedule = null,
@@ -755,6 +761,7 @@ export const SessionPage: React.FC<SessionPageProps> = ({
                   commands={commands}
                   skills={skills ? { ...skills, pinned: session.pinnedSkills ?? [] } : undefined}
                   stageOf={stageOf}
+                  voiceLanguage={voiceLanguage}
                   onSend={(text, options) => onSendSessionMessage!(session.id, text, options)}
                   onCancel={() => onCancelSession(session.id)}
                 />
