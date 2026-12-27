@@ -15,9 +15,11 @@ import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Json
 import com.thinnytt.pocket.core.SessionSummary
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -170,13 +172,23 @@ class SessionsFlowTest : PhoneTest() {
   @Test
   fun aNewOrderStartsASession() {
     transport.reply("GET", "/api/projects", 200, Specimens.projects())
-    transport.reply("POST", "/api/sessions", 200, Specimens.sessionDetail())
+    // The daemon answers the order with the session of the row: its detail is the one the
+    // setup planned, and the page opens on the identifier the list carries.
+    transport.reply(
+      "POST",
+      "/api/sessions",
+      200,
+      """{"session":{"id":"<id-5>","title":"Nouvelle releve","agentType":"claude","status":"idle"}}""",
+    )
     openList()
     compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
     compose.settle()
     awaitCalls("GET", "/api/projects", 1)
-    compose.waitUntil(5_000) { compose.onAllNodesWithText("Jardin").fetchSemanticsNodes().isNotEmpty() }
+    // The read of the projects crossed the pool of the core: the state is what the test
+    // waits for, then the composition catches up with the field of the project.
+    compose.waitUntil(5_000) { state.sessions.projects.isNotEmpty() }
     compose.settle()
+    compose.onNodeWithText("Jardin").assertIsDisplayed()
     compose.onNodeWithText(context.getString(R.string.new_order_hint)).performTextInput("Plante des tomates")
     compose.settle()
     compose.onNodeWithText(context.getString(R.string.new_order_start)).performClick()
@@ -225,6 +237,23 @@ class SessionsFlowTest : PhoneTest() {
     // The page stands, and the failure is the words of the model, never a crash.
     compose.onNodeWithText(context.getString(R.string.new_order_title)).assertIsDisplayed()
     assertNotNull(state.sessions.error)
+  }
+
+  @Test
+  fun aRefusalOfTheProjectsForgetsThePairingWithoutACrash() {
+    transport.reply("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
+    openList()
+    compose.onNodeWithContentDescription(context.getString(R.string.sessions_new_order)).performClick()
+    compose.settle()
+    awaitCalls("GET", "/api/projects", 1)
+    compose.waitUntil(5_000) { state.screen == Screen.Pairing }
+    compose.settle()
+    // The device went back to its pairing, the token is forgotten, and nothing crashed.
+    compose.onNodeWithText(context.getString(R.string.pairing_title)).assertIsDisplayed()
+    runBlocking {
+      assertNull(store.readActiveBase())
+      assertNull(store.read(BASE))
+    }
   }
 
   @Test

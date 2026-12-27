@@ -19,6 +19,7 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -343,6 +344,20 @@ class SessionsModelTest : PhoneTest() {
   }
 
   @Test
+  fun aRefusalOfTheProjectsIsHandedToTheApplication() = runTest(dispatcher) {
+    transport.reply("GET", "/api/projects", 401, "{\"error\":\"token revoked\"}")
+    val model = theModel()
+    model.readProjects()
+    awaitCalls("GET", "/api/projects", 1)
+    runCurrent()
+    // The refusal goes to the application like the other reads: the pairing is forgotten,
+    // and the line of the error says nothing.
+    assertTrue(access.revoked)
+    assertTrue(model.projects.isEmpty())
+    assertNull(model.error)
+  }
+
+  @Test
   fun everyActionTakesItsRoute() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
     transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
@@ -481,6 +496,9 @@ class SessionsModelTest : PhoneTest() {
   @Test
   fun anActionThatAnswersAfterAClearWritesNothing() = runTest(dispatcher) {
     transport.reply("GET", "/api/sessions/s-1", 200, Specimens.sessionDetail())
+    // The answers of the actions: any POST reads as this one, the scripted transport
+    // behind takes it when no planned reply matches.
+    transport.answerAll(200, """{"session":{"id":"s-1","title":"Veille du jardin","status":"completed"}}""")
     // The archive holds behind the gate: its answer comes back late, after the model was
     // cleared, and must not write a row back into the emptied list.
     val byCall = ByCallTransport(
@@ -506,7 +524,8 @@ class SessionsModelTest : PhoneTest() {
     model.open("s-1")
     awaitCalls("GET", "/api/sessions/s-1", 1)
     runCurrent()
-    val action = launch { model.archive("s-1") }
+    // The action runs beside the test, the way the screens run it: on a real dispatcher.
+    val action = launch(Dispatchers.IO) { model.archive("s-1") }
     awaitCalls("POST", "/api/sessions/s-1/archive", 1)
     runCurrent()
     // Everything is forgotten while the archive is still held behind the gate.
