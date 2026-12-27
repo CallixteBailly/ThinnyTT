@@ -332,21 +332,20 @@ run_wear_tests() {
 
 # Step 8: the captures the tests saved on the device, pulled, downscaled on macOS, and copied
 # under docs/screenshots/android/<locale>-<day|night>/.
-pull_captures() {
-  local locale="$1" mode="$2" app_id="$3" pulled="$4" docs_dir="$5"
-  rm -rf "$pulled"
-  mkdir -p "$pulled"
-  if ! "$ADB" -s "$SERIAL" pull "/sdcard/Android/data/$app_id/files/captures" "$pulled" 2>/dev/null; then
-    say "no captures on the device for $app_id (the tests wrote none)"
+copy_captures() {
+  local locale="$1" mode="$2"
+  local uploaded="$OUT_DIR/captures"
+  if [ ! -d "$uploaded" ] || [ -z "$(find "$uploaded" -name "*.png" 2>/dev/null | head -1)" ]; then
+    say "no captures arrived from the tests"
     return 0
   fi
   if [ "$(uname)" = "Darwin" ]; then
-    find "$pulled" -name "*.png" -exec sips -Z 900 {} \;
+    find "$uploaded" -name "*.png" -exec sips -Z 900 {} \;
   fi
-  if [ -n "$docs_dir" ]; then
-    mkdir -p "$docs_dir"
-    cp -R "$pulled"/. "$docs_dir"/
-  fi
+  mkdir -p "$OUT_DIR/captures-$locale-$mode"
+  cp -R "$uploaded"/. "$OUT_DIR/captures-$locale-$mode"/
+  mkdir -p "$REPO_ROOT/docs/screenshots/android/$locale-$mode"
+  cp -R "$uploaded"/. "$REPO_ROOT/docs/screenshots/android/$locale-$mode"/
 }
 
 # The evidence of the watch restarted by the system, after the tests: the process of the
@@ -375,11 +374,24 @@ service_restart_evidence() {
     after="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r')"
     [ -n "$after" ] || sleep 2
   done
+  # The process of the restart holds the service: the start of the service, its foreground
+  # notification and the dumpsys entry land a moment after the pid exists.
+  sleep 4
   {
     echo "process before the crash: $before"
     echo "process after the restart: $after"
-    "$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" | grep -E "PocketLinkService|ServiceRecord" | head -8
   } >"$log"
+  # The restart of the sticky service lands a moment after the process exists: the dumpsys
+  # is asked again, a few times, before the failure is said.
+  local services="" service_wait=0
+  while [ -z "$services" ]; do
+    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "PocketLinkService" | head -4)"
+    service_wait=$((service_wait + 1))
+    [ "$service_wait" -le 10 ] || break
+    [ -n "$services" ] || sleep 3
+  done
+  echo "$services" >>"$log"
+  "$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "ServiceRecord" | head -6 >>"$log" || true
   if ! grep -q "PocketLinkService" "$log"; then
     die "the process came back but the service of the link is not there: read $log"
   fi
@@ -530,8 +542,11 @@ phone() {
   fresh_code "com.thinnytt.pocket.app"
   say "step 7: the instrumented tests"
   run_phone_tests "$captures"
-  say "step 8: the captures of the tests"
-  pull_captures "$locale" "$mode" "com.thinnytt.pocket.app" "$OUT_DIR/captures-$locale-$mode" "$REPO_ROOT/docs/screenshots/android/$locale-$mode"
+  # Gradle uninstalls the two APKs after a connected run: the application comes back, the
+  # pulls and the evidence of the surfaces read the state the tests left.
+  install_apk ":app"
+  say "step 8: the captures of the tests (sent to the host by the tests themselves)"
+  copy_captures "$locale" "$mode"
   "$ADB" -s "$SERIAL" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/tile-counts.txt "$OUT_DIR/tile-counts.txt" >/dev/null 2>&1 || true
   if [ "$attached" = "false" ]; then
     say "step 9: the evidence of the surfaces"
@@ -587,8 +602,11 @@ wear() {
   fresh_code "com.thinnytt.pocket.wear"
   say "step 7: the instrumented tests of the watch"
   run_wear_tests
-  say "step 8: the captures of the watch, pulled under out/"
-  pull_captures "wear" "round" "com.thinnytt.pocket.wear" "$OUT_DIR/captures-wear" ""
+  install_apk ":wear"
+  say "step 8: the captures of the watch (sent to the host by the tests themselves)"
+  mkdir -p "$OUT_DIR/captures-wear"
+  cp -R "$OUT_DIR/captures"/. "$OUT_DIR/captures-wear"/ 2>/dev/null || true
+  find "$OUT_DIR/captures-wear" -name "*.png" -exec sips -Z 900 {} \; 2>/dev/null || true
   say "step 10: everything the script started is stopped on the exit"
 }
 

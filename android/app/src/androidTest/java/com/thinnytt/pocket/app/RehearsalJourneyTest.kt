@@ -103,6 +103,16 @@ internal object Rehearsal {
     return rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
   }
 
+  /** Sends one capture (a PNG taken on the device) to the door of the rehearsal: the gradle
+   * run that holds the tests uninstalls the applications at its end and the uninstall takes
+   * the files of the applications with it, so the PNGs travel to the host while the tests
+   * still run. */
+  fun postCapture(file: java.io.File) {
+    val bytes = file.readBytes()
+    val body = JSONObject().put("name", file.name).put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    http("POST", "${RehearsalArgs.CONTROL_BASE}/captures", body = body.toString())
+  }
+
   /** One call on the first ear (or on the door of failure), with its body back. */
   private fun http(method: String, url: String, token: String? = null, body: String? = null): String {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -266,8 +276,14 @@ class RehearsalJourneyTest {
    * a new window (a window the rule sees; a window kept across the tests goes dim to it). */
   private var scenario: ActivityScenario<MainActivity>? = null
 
-  /** A text stands on the screen of the application. */
-  private fun exists(text: String): Boolean = Rehearsal.exists(rule, text)
+  /** A text stands on the screen of the application. The registry of the rule may answer
+   * nothing while a window of the launch before is replaced: the question is asked again
+   * by the waits. */
+  private fun exists(text: String): Boolean {
+    return runCatching {
+      Rehearsal.exists(rule, text)
+    }.getOrDefault(false)
+  }
 
   /** Waits with the helper of the rehearsal. */
   private fun until(what: String, condition: () -> Boolean) {

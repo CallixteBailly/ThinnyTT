@@ -197,6 +197,21 @@ export async function startRehearsal(options: RehearsalOptions = {}): Promise<Re
       if (url.pathname === "/fail500" && req.method === "GET") {
         return Response.json({ failing: failure.on });
       }
+      // The captures the instrumented tests took: the gradle run that holds the tests
+      // uninstalls the applications at its end, and the uninstall takes the files of the
+      // applications with it. The tests send the PNGs here (base64), the door writes them
+      // under out/captures/, and the script of the rehearsal pulls them from there.
+      if (url.pathname === "/captures" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { name?: unknown; base64?: unknown };
+        const name = typeof body.name === "string" ? body.name.replace(/[^A-Za-z0-9._-]/g, "_") : "";
+        if (!name || typeof body.base64 !== "string") {
+          return Response.json({ error: "name and base64 are required" }, 400);
+        }
+        const dir = join(OUT_DIR, "captures");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, name), Buffer.from(body.base64, "base64"));
+        return Response.json({ saved: name });
+      }
       return new Response("not found", { status: 404 });
     },
   });

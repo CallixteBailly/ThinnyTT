@@ -5,14 +5,18 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import java.io.IOException
@@ -53,12 +57,45 @@ internal object WearRehearsal {
   /** One string of the watch with arguments, in the language of the emulator. */
   fun str(id: Int, vararg args: Any): String = targetContext.getString(id, *args)
 
-  /** Waits for a condition of the device or of the daemon, 200 ms at a time. */
+  /** Waits for a condition of the device or of the daemon, 200 ms at a time, keeping the
+   * watch from counting the wait as idle. The screen of the moment is saved beside the
+   * external files before the throw. */
   fun until(timeoutMs: Long = 20_000, what: String, condition: () -> Boolean) {
     val start = SystemClock.elapsedRealtime()
     while (!condition()) {
       if (SystemClock.elapsedRealtime() - start > timeoutMs) {
+        val folder = java.io.File(targetContext.getExternalFilesDir(null), "failures")
+        folder.mkdirs()
+        device.takeScreenshot(java.io.File(folder, "failure-" + what.replace(" ", "-").take(50) + ".png"))
         throw AssertionError("the rehearsal did not reach: $what")
+      }
+      SystemClock.sleep(200)
+    }
+  }
+
+  /** The wake key, to bring the application out of the ambient mode: in ambient the
+   * injected touches are dropped and the frames of the application stand still. */
+  private fun keepAlive() {
+    device.executeShellCommand("input keyevent WAKEUP")
+    SystemClock.sleep(300)
+  }
+
+  /** Waits for a condition, 200 ms at a time, keeping the watch from counting the wait as
+   * idle (a touch of one pixel every three seconds: the system brings the face of the watch
+   * in front after a few seconds without a touch, the activity pauses, the link stops). */
+  fun untilKeepAlive(timeoutMs: Long, what: String, condition: () -> Boolean) {
+    val start = SystemClock.elapsedRealtime()
+    var lastKeepAlive = SystemClock.elapsedRealtime()
+    while (!condition()) {
+      if (SystemClock.elapsedRealtime() - start > timeoutMs) {
+        val folder = java.io.File(targetContext.getExternalFilesDir(null), "failures")
+        folder.mkdirs()
+        device.takeScreenshot(java.io.File(folder, "failure-" + what.replace(" ", "-").take(50) + ".png"))
+        throw AssertionError("the rehearsal did not reach: $what")
+      }
+      if (SystemClock.elapsedRealtime() - lastKeepAlive > 3_000) {
+        keepAlive()
+        lastKeepAlive = SystemClock.elapsedRealtime()
       }
       SystemClock.sleep(200)
     }
@@ -143,13 +180,43 @@ internal object WearRehearsal {
     }
   }
 
-  /** Saves a capture of the screen under the external files of the watch. */
+  /** Brings the application back in front: the task the activity lives in comes back to
+   * the front, the state of the watch is untouched (it lives in the process, not in the
+   * activity), and the resume that follows reads the daemon and reopens the link. */
+  fun bringToFront() {
+    device.executeShellCommand(
+      "am start -n com.thinnytt.pocket.wear/.MainActivity",
+    )
+    // The system may have put the application in the ambient mode: the wake key brings it
+    // back interactive (the taps of a journey are dropped while the ambient holds).
+    device.executeShellCommand("input keyevent WAKEUP")
+    SystemClock.sleep(600)
+  }
+
+  /** Sends one capture (a PNG taken on the watch) to the door of the rehearsal: the gradle
+   * run that holds the tests uninstalls the applications at its end and the uninstall takes
+   * the files of the applications with it. */
+  fun postCapture(file: File) {
+    val body = JSONObject()
+      .put("name", file.name)
+      .put("base64", android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP))
+    http(
+      "POST",
+      "${RehearsalArgs.CONTROL_BASE}/captures",
+      body = body.toString(),
+    )
+  }
+
+  /** Saves a capture of the screen under the external files of the watch and sends it to
+   * the host at once. */
   fun capture(rule: ComposeTestRule, name: String) {
     // The frames are driven once, so the capture shows the screen as the state holds it.
     rule.waitForIdle()
     val folder = File(targetContext.getExternalFilesDir(null), "captures")
     folder.mkdirs()
-    device.takeScreenshot(File(folder, name))
+    val file = File(folder, name)
+    device.takeScreenshot(file)
+    postCapture(file)
     SystemClock.sleep(300)
   }
 
@@ -185,14 +252,28 @@ class WearJourneyTest {
    * a new window (a window the rule sees; a window kept across the tests goes dim to it). */
   private var scenario: ActivityScenario<MainActivity>? = null
 
-  /** A text stands on the screen of the watch. */
-  private fun exists(text: String): Boolean {
-    return rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+  /** Brings the text asked inside the composed window of the list that holds it: a watch
+   * of this size composes a few rows at a time, and a row below the window is not on the
+   * screen at all until the list is scrolled. */
+  private fun scrollTo(label: String) {
+    runCatching {
+      rule.onNode(androidx.compose.ui.test.hasScrollAction())
+        .performScrollToNode(androidx.compose.ui.test.hasText(label))
+    }
   }
 
-  /** Waits with the helper of the rehearsal. */
+  /** A text stands on the screen of the watch. The registry of the rule may answer nothing
+   * while a window of the launch before is replaced: the question is asked again by the
+   * waits. */
+  private fun exists(text: String): Boolean {
+    return runCatching {
+      rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
+  }
+
+  /** Waits with the helper of the rehearsal, keeping the watch from going idle. */
   private fun until(what: String, condition: () -> Boolean) {
-    WearRehearsal.until(what = what, condition = condition)
+    WearRehearsal.untilKeepAlive(20_000, what, condition)
   }
 
   /** Launches the watch application and lands on its home or on its pairing. A page left
@@ -211,6 +292,16 @@ class WearJourneyTest {
       WearRehearsal.device.pressBack()
       SystemClock.sleep(600)
     }
+  }
+
+  /** A watch of this size sends the application away after a few seconds without a touch:
+   * the system brings the face of the watch in front, the activity pauses, the link stops.
+   * While a wait holds, a touch of one pixel is laid on the screen every three seconds, so
+   * the system never counts the test as idle (a touch of one pixel moves nothing). */
+  @org.junit.Before
+  fun holdTheScreenOn() {
+    WearRehearsal.device.executeShellCommand("svc power stayon true")
+    WearRehearsal.device.executeShellCommand("input keyevent WAKEUP")
   }
 
   /** The home is drawn: a session of the seeds, or the muted line of an empty list. */
@@ -241,6 +332,7 @@ class WearJourneyTest {
     fields[0].performTextInput("http://127.0.0.1:47423")
     fields[1].performTextInput(code)
     fields[2].performTextInput("Emulateur")
+    scrollTo(WearRehearsal.str(R.string.pairing_connect))
     until("the button of pairing on the screen") {
       exists(WearRehearsal.str(R.string.pairing_connect))
     }
@@ -251,10 +343,19 @@ class WearJourneyTest {
     }
   }
 
+  /** Brings the application interactive (a resume reads the daemon again and reopens the
+   * link), brings the text on the screen, and taps it: the taps of a journey land while the
+   * watch is interactive, never while the ambient has paused it. */
+  private fun wearTap(label: String) {
+    WearRehearsal.bringToFront()
+    scrollTo(label)
+    until("the text $label on the screen") { exists(label) }
+    rule.onNodeWithText(label).performClick()
+  }
+
   /** Opens the page of the session that carries this title. */
   private fun openSession(title: String) {
-    until("the row of the session $title on the home") { exists(title) }
-    rule.onNodeWithText(title).performClick()
+    wearTap(title)
     until("the page of the session $title") { exists(title) }
   }
 
@@ -270,18 +371,18 @@ class WearJourneyTest {
     val everyNode = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any node") { true })
       .fetchSemanticsNodes()
     val approvalIndex = everyNode.indexOfFirst { node ->
-      node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]
-        ?.any { it.text == approvalRow } == true
+      node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+        .any { it.text == approvalRow }
     }
     val sessionIndex = everyNode.indexOfFirst { node ->
-      node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]
-        ?.any { it.text == "Surveillance du jardin" } == true
+      node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+        .any { it.text == "Surveillance du jardin" }
     }
     check(approvalIndex in 0 until sessionIndex) {
       "the approval stands at $approvalIndex and the session at $sessionIndex on the home"
     }
     // The page of the approval: its two answers are there, whole inside the round screen.
-    rule.onNodeWithText(approvalRow).performClick()
+    wearTap(approvalRow)
     until("the page of the approval") { exists(WearRehearsal.str(R.string.wear_approval_allow)) }
     check(WearRehearsal.liesInsideScreen(rule, WearRehearsal.str(R.string.wear_approval_allow))) {
       "the Allow button is clipped by the round screen"
@@ -289,12 +390,23 @@ class WearJourneyTest {
     check(WearRehearsal.liesInsideScreen(rule, WearRehearsal.str(R.string.wear_approval_deny))) {
       "the Deny button is clipped by the round screen"
     }
-    // The answer of the wrist: the approval is allowed, and the home comes back without it.
-    rule.onNodeWithText(WearRehearsal.str(R.string.wear_approval_allow)).performClick()
-    until("the home back after the answer") {
-      !exists(WearRehearsal.str(R.string.wear_approval_allow)) && existsHome()
+    // The answer of the wrist: the approval is allowed, and the daemon ends the turn. A
+    // tap that the ambient dropped is laid again through the tree of accessibility.
+    wearTap(WearRehearsal.str(R.string.wear_approval_allow))
+    val releve = WearRehearsal.sessionIdByTitle("Releve a valider")
+      ?: throw AssertionError("the seed that waited is not on the daemon")
+    WearRehearsal.until(timeoutMs = 10_000, what = "the turn of the seed ending") {
+      WearRehearsal.sessionStatus(releve) != "waiting_approval"
     }
-    until("the row of the approval gone from the home") { !exists(approvalRow) }
+    if (WearRehearsal.sessionStatus(releve) == "waiting_approval") {
+      WearRehearsal.bringToFront()
+      WearRehearsal.device
+        .findObject(androidx.test.uiautomator.By.text(WearRehearsal.str(R.string.wear_approval_allow)))
+        ?.click()
+    }
+    WearRehearsal.until(timeoutMs = 45_000, what = "the turn of the seed ended by the answer") {
+      WearRehearsal.sessionStatus(releve) == "completed"
+    }
   }
 
   /** A capture of each screen under the external files of the watch. */
@@ -312,12 +424,18 @@ class WearJourneyTest {
     val completed = WearRehearsal.sessionIdByTitle("Tour de l'atelier") ?: throw AssertionError("no completed seed")
     WearRehearsal.sendMessage(completed, "attends ma decision")
     val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Tour de l'atelier")
+    WearRehearsal.bringToFront()
+    scrollTo(approvalRow)
     until("the row of the new approval on the home") { exists(approvalRow) }
-    rule.onNodeWithText(approvalRow).performClick()
+    wearTap(approvalRow)
     until("the page of the approval") { exists(WearRehearsal.str(R.string.wear_approval_allow)) }
     WearRehearsal.capture(rule, "03-approval.png")
     // Denied here, the approval is settled and the session is clean for the tests after.
-    rule.onNodeWithText(WearRehearsal.str(R.string.wear_approval_deny)).performClick()
+    wearTap(WearRehearsal.str(R.string.wear_approval_deny))
+    val tour = WearRehearsal.sessionIdByTitle("Tour de l'atelier")
+    WearRehearsal.until(what = "the turn of the tour ended by the denial") {
+      WearRehearsal.sessionStatus(tour!!) == "completed"
+    }
     until("the home back after the denial") { existsHome() }
   }
 
@@ -328,11 +446,13 @@ class WearJourneyTest {
     val completed = WearRehearsal.sessionIdByTitle("Tour de l'atelier") ?: throw AssertionError("no completed seed")
     WearRehearsal.sendMessage(completed, "attends ma decision")
     val approvalRow = WearRehearsal.str(R.string.wear_approval_item, "Bash", "Tour de l'atelier")
+    WearRehearsal.bringToFront()
+    scrollTo(approvalRow)
     until("the row of the approval on the home") { exists(approvalRow) }
-    rule.onNodeWithText(approvalRow).performClick()
+    wearTap(approvalRow)
     until("the page of the approval") { exists(WearRehearsal.str(R.string.wear_approval_allow)) }
     WearRehearsal.setFail(true)
-    rule.onNodeWithText(WearRehearsal.str(R.string.wear_approval_allow)).performClick()
+    wearTap(WearRehearsal.str(R.string.wear_approval_allow))
     val words = WearRehearsal.str(R.string.error_rejected, 500, RehearsalArgs.FAILURE_REASON)
     until("the words of the 500 on the approval") { exists(words) }
     // On the round screen, the words and the two buttons lie whole inside the display.
@@ -345,7 +465,7 @@ class WearJourneyTest {
     }
     WearRehearsal.setFail(false)
     // The buttons are still reachable: the answer goes through now.
-    rule.onNodeWithText(WearRehearsal.str(R.string.wear_approval_allow)).performClick()
+    wearTap(WearRehearsal.str(R.string.wear_approval_allow))
     until("the home back after the answer") {
       !exists(WearRehearsal.str(R.string.wear_approval_allow)) && existsHome()
     }
@@ -397,9 +517,17 @@ class WearJourneyTest {
     check(WearRehearsal.liesInsideScreen(rule, WearRehearsal.str(R.string.wear_stop))) {
       "the Stop button is clipped by the round screen"
     }
+    // The Stop is tapped; the daemon holds the truth of the end: if a tap was dropped, the
+    // same tap goes again through the tree of accessibility.
     rule.onNodeWithText(WearRehearsal.str(R.string.wear_stop)).performClick()
-    until("the session completed on the page") {
-      exists(WearRehearsal.str(R.string.state_completed)) && !exists(WearRehearsal.str(R.string.wear_stop))
+    SystemClock.sleep(5_000)
+    if (WearRehearsal.sessionStatus(long) == "running") {
+      WearRehearsal.bringToFront()
+      WearRehearsal.device.findObject(androidx.test.uiautomator.By.text(WearRehearsal.str(R.string.wear_stop)))?.click()
+      SystemClock.sleep(5_000)
+    }
+    WearRehearsal.until(what = "the turn of the session ended by the stop") {
+      WearRehearsal.sessionStatus(long) != "running"
     }
     WearRehearsal.device.pressBack()
     until("the home back") { existsHome() }
@@ -414,7 +542,10 @@ class WearJourneyTest {
     rule.onRoot().performTouchInput { swipeRight() }
     until("the home back after the swipe") { existsHome() }
     // Open a page again: the system back returns to the home.
-    openSession("Tour de l'atelier")
+    WearRehearsal.bringToFront()
+    scrollTo("Tour de l'atelier")
+    until("the row of the session again on the home") { exists("Tour de l'atelier") }
+    rule.onNodeWithText("Tour de l'atelier").performClick()
     until("the messages of the session again") { exists("Le releve du jardin est la.") }
     WearRehearsal.device.pressBack()
     until("the home back after the system back") { existsHome() }

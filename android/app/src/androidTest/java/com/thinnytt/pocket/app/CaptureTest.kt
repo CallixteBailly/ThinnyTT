@@ -48,7 +48,11 @@ class CaptureTest {
   private fun capture(name: String) {
     val folder = File(Rehearsal.targetContext.getExternalFilesDir(null), "captures")
     folder.mkdirs()
-    Rehearsal.device.takeScreenshot(File(folder, name))
+    val file = File(folder, name)
+    Rehearsal.device.takeScreenshot(file)
+    // The PNG travels to the host at once: the gradle run that holds the tests uninstalls
+    // the applications at its end and the uninstall takes the files with it.
+    Rehearsal.postCapture(file)
     // The next capture must not begin before the system wrote this one.
     SystemClock.sleep(300)
   }
