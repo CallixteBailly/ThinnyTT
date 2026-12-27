@@ -173,9 +173,11 @@ class AssistantModel(
 
   /**
    * Reads the text aloud, once per speak identifier: the ones read are kept, bounded. A
-   * device without a voice says so in [error] instead, and never crashes. An engine that
-   * throws while reading is caught there too, said the same way: the identifier is marked
-   * as read only once the text went through, so a broken engine never burns its slot.
+   * device without a voice says so in [error] instead, and never crashes. The mark is
+   * taken under the lock before the text goes through: the send on the scope of the state
+   * and the speak event on the thread of the events both land here, and the two roads must
+   * end in one read. An engine that throws gives the mark back, so a broken engine never
+   * burns its slot, and is said the same way a missing voice is.
    */
   private fun speak(speakId: String, speechText: String) {
     if (speechText.isEmpty()) {
@@ -185,22 +187,20 @@ class AssistantModel(
       error = noVoice()
       return
     }
-    if (synchronized(spoken) { speakId in spoken }) {
-      return
-    }
-    try {
-      speaker.speak(speechText)
-    } catch (failure: Exception) {
-      // A voice that breaks is said like a voice that is missing, and the identifier stays
-      // unread: the next event that carries it reads again.
-      error = noVoice()
-      return
-    }
     synchronized(spoken) {
+      if (speakId in spoken) {
+        return
+      }
       spoken.add(speakId)
       while (spoken.size > SPOKEN_MAX) {
         spoken.remove(spoken.first())
       }
+    }
+    try {
+      speaker.speak(speechText)
+    } catch (failure: Exception) {
+      synchronized(spoken) { spoken.remove(speakId) }
+      error = noVoice()
     }
   }
 }
