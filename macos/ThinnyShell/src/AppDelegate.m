@@ -60,6 +60,9 @@
 // open just before, so a request that ends posts the readiness whatever closed it.
 @property (nonatomic, strong, nullable) NSTimer *readinessTimer;
 @property (nonatomic, assign) BOOL voiceWasListening;
+// The page a link of the app named before the daemon was connected (a cold start): the console
+// opens on it as soon as the connection comes, instead of loading an address nothing answers.
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *pendingConsoleQuery;
 @end
 
 @implementation AppDelegate
@@ -159,8 +162,27 @@
             }
         }
 
+        // A link of the app names a page by its host and the first section of its path:
+        // thinnytt://project/<id> opens a project, thinnytt://report/<id of a task> opens the page
+        // of a task on the report tab of its session (see links.ts, in the shared package). The
+        // hosts of before keep their query: a session is named by `session`.
+        BOOL pageLink = [host isEqualToString:@"dashboard"] || [host isEqualToString:@"open"] ||
+                        [host isEqualToString:@"project"] || [host isEqualToString:@"report"];
+        NSDictionary<NSString *, NSString *> *named = nil;
         if ([host isEqualToString:@"dashboard"] || [host isEqualToString:@"open"]) {
-            [self.mainWindowController showWindowWithSessionId:query[@"session"]];
+            NSString *sessionId = query[@"session"];
+            if (sessionId.length > 0) {
+                named = @{ @"session" : sessionId };
+            }
+        } else if ([host isEqualToString:@"project"] || [host isEqualToString:@"report"]) {
+            NSString *section = ThinnyFirstPathSection(url);
+            if (section.length > 0) {
+                named = @{ host : section };
+            }
+        }
+
+        if (pageLink) {
+            [self openConsoleOnQuery:named];
         } else if ([host isEqualToString:@"close-dashboard"] || [host isEqualToString:@"close"]) {
             [self.mainWindowController closeWindow];
         } else if ([host isEqualToString:@"drawer"]) {
@@ -180,6 +202,17 @@
             [self runWakeSelfTest];
         }
     }
+}
+
+// A link of the app opens the console on the page it names. At a cold start the link comes
+// before the daemon listens: the page then waits for the connection and opens as soon as it
+// comes, instead of loading an address nothing answers yet.
+- (void)openConsoleOnQuery:(nullable NSDictionary<NSString *, NSString *> *)query {
+    if (query.count > 0 && !self.daemonBridge.isConnected) {
+        self.pendingConsoleQuery = query;
+        return;
+    }
+    [self.mainWindowController showWindowAtQuery:query];
 }
 
 #pragma mark - Standard Edit / Window Menu (Enables Copy/Paste/Close shortcuts)
@@ -761,6 +794,12 @@
     // The post of the start leaves before the daemon answers and is lost (D7): the daemon gets
     // the readiness of the shell as soon as it is connected, and again after each reconnection.
     [self postShellReadinessNow];
+    // The page a link of the app named while nothing listened yet opens now that the daemon answers.
+    if (self.pendingConsoleQuery) {
+        NSDictionary<NSString *, NSString *> *query = self.pendingConsoleQuery;
+        self.pendingConsoleQuery = nil;
+        [self.mainWindowController showWindowAtQuery:query];
+    }
 }
 
 - (void)daemonBridgeDidDisconnect:(DaemonBridge *)bridge {

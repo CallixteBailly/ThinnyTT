@@ -28,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)start;
 - (void)stopManagedDaemon;
 - (nullable NSURL *)dashboardURLWithSessionId:(nullable NSString *)sessionId;
+/** The address of the console with a query naming what it opens (the keys `session`, `project` and `report` of `CONSOLE_QUERY`, in the shared package). A nil key or an empty value is left out. */
+- (nullable NSURL *)dashboardURLWithQuery:(nullable NSDictionary<NSString *, NSString *> *)query;
 - (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle;
 
 // A partial transcript while the order is being spoken (D2): the daemon matches its shortcuts

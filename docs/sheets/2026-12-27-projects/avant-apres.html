@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les projets dans ThinnyTT, avant et après la ronde du 27 décembre 2026</title>
+<style>
+  :root {
+    --bg: #151516;
+    --card: #1d1d1f;
+    --line: #2c2c2e;
+    --text: #f2f2f2;
+    --muted: #a1a1a6;
+    --accent: #e8b931;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 1640px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.2; font-weight: 600; }
+  .lead { margin: 0 0 24px; max-width: 880px; color: var(--muted); }
+  .meta { margin: 0 0 32px; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-width: 880px; }
+  .meta p { margin: 0 0 8px; }
+  .meta p:last-child { margin-bottom: 0; }
+  section { margin: 0 0 40px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .note { margin: 0 0 16px; color: var(--muted); max-width: 980px; }
+  .note b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  figcaption.apres { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+  .one { grid-template-columns: 1fr; max-width: 720px; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Les projets dans ThinnyTT, avant et après la ronde du 27 décembre 2026</h1>
+  <p class="lead">La vue Projets gagne trois choses : un lien par projet et par rapport, qui ouvre sa page dans l'app, déjà lancée ou non ; la liste rangée par activité récente, avec le temps d'inactivité de chaque projet ; et deux actions par carte, Finder et Supprimer. À gauche la version d'avant la ronde, à droite celle de la branche. Les mesures sont lues dans le DOM des pages, pas déduites des images.</p>
+  <div class="meta">
+    <p><b>Ce que sont ces images.</b> Captures réelles de démons d'essai isolés (un dossier temporaire pour maison, une base à lui, un port à lui), prises dans un navigateur, fenêtre de 1240 × 820 à l'échelle 1. Données synthétiques : quatre projets inventés (Atelier, Comptes, Site-vitrine, Archives) et de fausses dates d'activité, de 2 heures à 70 jours. Thème clair et console en français, sauf mention. Deux environnements d'essai se sont succédé : les chemins lisent <code>thinny-projects-round</code>, et <code>thinny-projects-capture</code> sur une seule capture.</p>
+    <p><b>Ce qui change entre les deux côtés sans rapport avec la ronde.</b> Le chibi de la colonne de gauche change de forme et de couleur d'un lancement à l'autre (gris sur une capture).</p>
+    <p><b>Ce que la ronde n'a pas touché.</b> Sur la page d'un rapport, une tâche jamais exécutée et en pause affiche deux fois « Pas encore exécutée » et sa prochaine exécution : c'était déjà ainsi avant la ronde.</p>
+    <p><b>Mise en service.</b> Le 27 décembre 2026 à 03 h 12, bundle <code>f55ad76</code> : <code>main</code> avec cette ronde et les deux rondes fusionnées le même soir. Vérifié sur l'app en service, en lisant les titres de sa fenêtre et sans rien capturer de ses données : le lien d'un projet ouvre sa page, l'app étant déjà lancée et lancée par ce lien (le démon répond quatre secondes après le lancement) ; le lien d'un rapport ouvre l'onglet Rapport ; un lien de projet inconnu n'ouvre aucune page précise. La fenêtre ne montre aucune alerte et son adresse ne garde pas le jeton. La route du Finder répond 404 sur un projet inconnu, l'index des sessions par projet est créé dans la base, et 108 tests de bout en bout passent sur le bundle en service.</p>
+  </div>
+
+  <section>
+    <h2>La liste des projets</h2>
+    <p class="note">Avant, la liste suivait l'ordre alphabétique : <b>Archives</b>, sans activité depuis 70 jours, venait en premier, et rien ne disait depuis quand un projet attendait. Une carte n'avait qu'une action, « Ouvrir le journal ». Après, chaque projet se range par son activité : le dernier mouvement de l'une de ses sessions, sinon le dernier changement de sa fiche. Chaque carte dit depuis quand il attend (« Inactif depuis 2 h », « 3 jours », « 1 sem. », puis la date au-delà de six semaines) ; le moment exact est dans son infobulle. Une carte qui a du travail en cours ou en attente le dit d'abord. Quatre actions, visibles au repos : <b>Ouvrir le journal</b>, <b>Finder</b>, <b>Copier le lien</b> et <b>Supprimer</b>, en rouge et à part.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-liste.png" alt="La liste des projets avant la ronde, par ordre alphabétique, sans date d'inactivité, une action par carte"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-liste.png" alt="La liste des projets après la ronde, par activité, avec son temps d'inactivité et quatre actions par carte"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le lien d'un projet</h2>
+    <p class="note">« Copier le lien » met dans le presse-papiers <code>thinnytt://project/&lt;id&gt;</code>. Le lien s'affiche huit secondes sous le nom du projet, et la ligne d'état le dit. Collé dans un mail, une note ou le widget, il ouvre la page du projet dans ThinnyTT, que l'app soit déjà lancée ou non.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après « Copier le lien » sur Atelier</figcaption><img src="apres-lien-copie.png" alt="Le lien thinnytt du projet affiché sous son nom, et la ligne d'état « Lien copié »"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Le lien d'un rapport</h2>
+    <p class="note">Avant, la page d'un rapport s'atteignait par le bouton « Page » d'une tâche planifiée. Après, un troisième bouton, <b>Copier le lien</b>, copie <code>thinnytt://report/&lt;id&gt;</code> : il ouvre l'onglet Rapport de la session de la dernière exécution de la tâche.</p>
+    <div class="grid">
+      <figure><figcaption>Avant</figcaption><img src="avant-rapport.png" alt="La page d'un rapport avant la ronde, avec deux boutons : Afficher dans le Finder et Ouvrir dans le navigateur"></figure>
+      <figure><figcaption class="apres">Après</figcaption><img src="apres-rapport-lien.png" alt="La page d'un rapport après la ronde, avec un troisième bouton, Copier le lien"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Un lien suivi : la page s'ouvre</h2>
+    <p class="note">La page d'Atelier, ouverte par le lien du projet, sur son journal. La page d'un rapport s'ouvre de même sur son onglet Rapport. Pendant que l'app se lance, une page demandée par un lien attend que le démon soit relié : elle s'ouvre dès que la connexion est prête, et une page que le démon ne connaît plus n'ouvre rien.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après : la page d'Atelier ouverte par son lien</figcaption><img src="apres-lien-projet.png" alt="La page du projet Atelier, ouverte sur son journal par le lien"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Finder</h2>
+    <p class="note">« Finder » montre le dossier du projet dans le Finder, sélectionné dans son dossier parent. Si le dossier n'existe plus, rien ne s'ouvre et la ligne d'état le dit avec son chemin.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après « Finder » sur un projet dont le dossier a disparu</figcaption><img src="apres-dossier-disparu.png" alt="La liste des projets et la ligne d'état « Le dossier de Archives n'a plus été trouvé », avec son chemin"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Supprimer un projet</h2>
+    <p class="note">Un premier clic demande confirmation dans la carte. La note dit ce qui part (le projet, ses actions, ce que l'assistant en retenait) et ce qui reste (son dossier sur le Mac, ses sessions). « Supprimer le projet » retire la carte et dit « Archives supprimé de ThinnyTT. » ; « Annuler » rend ses quatre actions à la carte. Lu dans la base d'essai après la suppression : le projet n'y est plus, et sa session y est toujours.</p>
+    <div class="grid">
+      <figure><figcaption class="apres">Après : la demande de confirmation</figcaption><img src="apres-confirmation.png" alt="La carte d'un projet avec la note de confirmation et deux boutons, Supprimer le projet et Annuler"></figure>
+      <figure><figcaption class="apres">Après « Supprimer le projet »</figcaption><img src="apres-projet-supprime.png" alt="La liste des projets sans Archives, et la ligne d'état « Archives supprimé de ThinnyTT »"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>À 900 px de large</h2>
+    <p class="note">Les quatre actions tiennent sur une ligne, le chemin passe sur deux lignes. La colonne fait <b>652 px</b> et son contenu <b>652 px</b> : rien ne déborde. Fenêtre de 900 × 800.</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, 900 px de large</figcaption><img src="apres-etroit-900.png" alt="La liste des projets dans une fenêtre de 900 px"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>La même page en anglais</h2>
+    <p class="note">Chaque mot a son équivalent : « Nothing running · Idle for 2 h », « 1 waiting · Idle for 3 days », « Open the journal », « Finder », « Copy link », « Delete ».</p>
+    <div class="grid one">
+      <figure><figcaption class="apres">Après, en anglais</figcaption><img src="apres-english.png" alt="The list of the projects in English"></figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1324,6 +1324,20 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true, id });
   }
 
+  // The folder of a project in the Finder. Its record alone says the path: nothing of the request
+  // reaches the disk. A folder that is gone is said with its path, and nothing is shown.
+  const projectRevealMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reveal$/);
+  if (method === "POST" && projectRevealMatch) {
+    const revealed = await orchestrator.revealProjectPath(decodeURIComponent(projectRevealMatch[1]!));
+    if (!revealed) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!revealed.existed) {
+      return jsonResponse(req, { error: "Folder not found", path: revealed.path }, 410);
+    }
+    return jsonResponse(req, revealed);
+  }
+
   // The journal of a project: what runs, what waits for the owner, and what was done
   const projectJournalMatch = pathname.match(/^\/api\/projects\/([^/]+)\/journal$/);
   if (method === "GET" && projectJournalMatch) {

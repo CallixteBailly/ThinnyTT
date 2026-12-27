@@ -25,6 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL isWindowOpen;
 
 - (void)showWindowWithSessionId:(nullable NSString *)sessionId;
+/** Opens the console, on the page its query names (`session`, `project` or `report`): the window is created, or the page is loaded again. Nil or empty: the console as it is. */
+- (void)showWindowAtQuery:(nullable NSDictionary<NSString *, NSString *> *)query;
 - (void)closeWindow;
 - (void)notifyWebVoiceState:(NSString *)state transcript:(nullable NSString *)transcript;
 - (void)notifyWebVoiceEventType:(NSString *)type text:(nullable NSString *)text error:(nullable NSString *)error;

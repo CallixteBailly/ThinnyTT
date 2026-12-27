@@ -1,15 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   isSessionVisibleInSlime,
+  projectDeepLink,
   type AgentAvailability,
   type AgentModelMap,
   type ProjectJournal,
   type ProjectRecord,
 } from "@thinnytt/shared";
-import type { UiSession } from "../api";
-import type { UiLang } from "../i18n";
+import { copyText, type UiSession } from "../api";
+import { tr, type UiLang } from "../i18n";
 import { ntr } from "../nodStrings";
 import { PathText, tildePath } from "./PathText";
+import { idleLine, projectActivityMs, projectsByActivity } from "../projectUtils";
 import { tabForProject, type ProjectTab } from "../projectTabs";
 import { IconChevronLeft, IconFolder, IconPlus } from "./Icons";
 import { AddProjectSheet, addedProjectsNote, type AddProjectsResult } from "./AddProjectSheet";
@@ -18,6 +20,11 @@ import { ProjectTabBar } from "./report/ProjectTabBar";
 import { ProjectTabBody } from "./report/ProjectTabBody";
 import { ProjectServersBar } from "./ProjectServersBar";
 import type { ProjectServersHandle } from "../useProjectServers";
+
+/** How long the link of a project stays written under its name once it is copied. */
+const LINK_SHOWN_MS = 8000;
+/** The inactivity of a project is read against a clock that moves twice a minute. */
+const CLOCK_TICK_MS = 30_000;
 
 export interface SimpleProjectsProps {
   lang: UiLang;
@@ -61,6 +68,10 @@ export interface SimpleProjectsProps {
    * folder holds. Absent, the view offers no way to add: the sheet needs the shell to keep them.
    */
   onAddProjects?: (paths: string[]) => Promise<AddProjectsResult>;
+  /** Deletes a project of ThinnyTT, once its owner confirmed. Its folder stays on the Mac. Absent: no action deletes. */
+  onDeleteProject?: (projectId: string) => Promise<void>;
+  /** Shows the folder of a project in the Finder. A refusal is thrown back to the list, which says it. */
+  onRevealProject?: (projectId: string) => Promise<void>;
 }
 
 /** What the Simple says of the projects: their list, then the tabs of the one that is open. */
@@ -87,6 +98,8 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   onDeleteSession,
   onCloseSession,
   onAddProjects,
+  onDeleteProject,
+  onRevealProject,
 }) => {
   const openProject = openProjectId ? (projects.find((project) => project.id === openProjectId) ?? null) : null;
   const [last, setLast] = useState<{ id: string; tab: ProjectTab }>({ id: "", tab: "journal" });
@@ -96,11 +109,78 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
   // The sheet that adds projects, and what the view keeps saying once it closed.
   const [addOpen, setAddOpen] = useState(false);
   const [addNote, setAddNote] = useState("");
+  // The clock the inactivity of each project is read against.
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  // The project whose deletion is asked: a first click asks, the second deletes.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // The project an action is being run for: its buttons wait.
+  const [busy, setBusy] = useState<string | null>(null);
+  // The link of a project just copied, written under its name for a moment.
+  const [copied, setCopied] = useState<{ id: string; link: string } | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    },
+    []
+  );
 
   /** The sheet added its projects: it closes, and the view says what was kept and what was refused. */
   const handleAdded = (result: AddProjectsResult) => {
     setAddOpen(false);
     setAddNote(addedProjectsNote(lang, result));
+  };
+
+  // The link of a project goes to the clipboard, then stays written under its name: the reader
+  // sees what was copied and where to paste it.
+  const handleCopyLink = async (project: ProjectRecord) => {
+    const link = projectDeepLink(project.id);
+    if (!(await copyText(link))) {
+      setAddNote(ntr(lang, "projectsLinkFailed"));
+      return;
+    }
+    setCopied({ id: project.id, link });
+    setAddNote(ntr(lang, "projectsLinkCopied"));
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(null), LINK_SHOWN_MS);
+  };
+
+  const handleReveal = async (project: ProjectRecord) => {
+    if (!onRevealProject) return;
+    setBusy(project.id);
+    try {
+      await onRevealProject(project.id);
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      const reason = err instanceof Error ? err.message : String(err);
+      // The folder left the Mac: the Finder would have opened on the last folder it showed, so nothing was shown.
+      setAddNote(
+        status === 410
+          ? ntr(lang, "projectsFolderGone", { name: project.name, path: tildePath(project.path) })
+          : ntr(lang, "projectsRevealFailed", { reason }),
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDelete = async (project: ProjectRecord) => {
+    if (!onDeleteProject) return;
+    setBusy(project.id);
+    try {
+      await onDeleteProject(project.id);
+      setAddNote(ntr(lang, "projectsDeleted", { name: project.name }));
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setAddNote(ntr(lang, "projectsDeleteFailed", { name: project.name, reason }));
+    } finally {
+      setConfirmDelete(null);
+      setBusy(null);
+    }
   };
 
   if (openProject) {
@@ -168,14 +248,19 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
         <p className="field-hint">{ntr(lang, "projectsEmpty")}</p>
       ) : (
         <ul className="nod-card-list">
-          {projects.map((project) => {
+          {/* The most recent first: what happened in a project last, a session or a change of its record */}
+          {projectsByActivity(projects).map((project) => {
             const open = sessions.filter(
               (session) => session.projectId === project.id && isSessionVisibleInSlime(session),
             );
             const running = open.filter((session) => session.status === "running").length;
             const waiting = open.filter((session) => session.status === "waiting_approval").length;
+            const activityMs = projectActivityMs(project);
+            const confirming = confirmDelete === project.id;
+            const atWork = busy === project.id;
+            const lastActivity = new Date(activityMs).toLocaleString(lang === "fr" ? "fr-FR" : "en-GB");
             return (
-              <li key={project.id} className="nod-item-card">
+              <li key={project.id} className="nod-item-card" data-project-id={project.id}>
                 <div className="nod-item-main">
                   <div className="nod-item-head">
                     <IconFolder size={14} />
@@ -185,25 +270,77 @@ export const SimpleProjects: React.FC<SimpleProjectsProps> = ({
                     <PathText value={tildePath(project.path)} />
                   </p>
                   <div className="nod-item-meta">
-                    {running === 0 && waiting === 0 ? (
-                      <span>{ntr(lang, "projectsQuiet")}</span>
-                    ) : (
-                      <>
-                        {running > 0 && <span>{ntr(lang, "projectsRunning", { n: running })}</span>}
-                        {running > 0 && waiting > 0 && <span aria-hidden="true">·</span>}
-                        {waiting > 0 && <span>{ntr(lang, "projectsWaiting", { n: waiting })}</span>}
-                      </>
+                    {running > 0 && <span>{ntr(lang, "projectsRunning", { n: running })}</span>}
+                    {running > 0 && waiting > 0 && <span aria-hidden="true">·</span>}
+                    {waiting > 0 && <span>{ntr(lang, "projectsWaiting", { n: waiting })}</span>}
+                    {running === 0 && waiting === 0 && <span>{ntr(lang, "projectsQuiet")}</span>}
+                    {running === 0 && <span aria-hidden="true">·</span>}
+                    {/* The date of inactivity: since the last session that moved, or the last change
+                        of the record. A project at work is not idle: it says what runs and waits. */}
+                    {running === 0 && (
+                      <span title={lastActivity}>
+                        {idleLine(activityMs, lang, nowMs)}
+                      </span>
                     )}
                   </div>
+                  {/* Told as it comes, so the ask is heard as well as seen. */}
+                  {confirming && (
+                    <p className="nod-item-text" role="status">
+                      {ntr(lang, "projectsDeleteNote")}
+                    </p>
+                  )}
+                  {copied?.id === project.id && <span className="nod-project-link">{copied.link}</span>}
                 </div>
                 <div className="nod-item-actions">
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => onOpenProject(project.id)}
-                  >
-                    {ntr(lang, "projectsOpen")}
-                  </button>
+                  {confirming ? (
+                    <>
+                      <button
+                        type="button"
+                        className="mini-btn btn-danger"
+                        disabled={atWork}
+                        onClick={() => void handleDelete(project)}
+                      >
+                        {ntr(lang, "projectsConfirmDelete")}
+                      </button>
+                      <button type="button" className="mini-btn" disabled={atWork} onClick={() => setConfirmDelete(null)}>
+                        {tr(lang, "cancel")}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="mini-btn" onClick={() => onOpenProject(project.id)}>
+                        {ntr(lang, "projectsOpen")}
+                      </button>
+                      {onRevealProject && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={atWork}
+                          title={ntr(lang, "projectsFinderOf", { name: project.name })}
+                          onClick={() => void handleReveal(project)}
+                        >
+                          {ntr(lang, "projectsFinder")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        title={ntr(lang, "projectsLinkOf", { name: project.name })}
+                        onClick={() => void handleCopyLink(project)}
+                      >
+                        {ntr(lang, "projectsLink")}
+                      </button>
+                      {onDeleteProject && (
+                        <button
+                          type="button"
+                          className="mini-btn is-destructive"
+                          onClick={() => setConfirmDelete(project.id)}
+                        >
+                          {tr(lang, "actionDelete")}
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               </li>
             );

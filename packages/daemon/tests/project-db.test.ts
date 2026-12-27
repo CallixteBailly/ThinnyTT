@@ -206,3 +206,87 @@ describe("a base opened before the projects had a scope", () => {
     again.close();
   });
 });
+
+describe("the last activity of a project", () => {
+  const sessionOf = (db: ThinnyDatabase, projectId: string | null, name: string, movedAt: string | null, changedAt = movedAt ?? "") =>
+    db.createSession({
+      projectId,
+      projectName: name,
+      agentType: "claude",
+      cwd: `/tmp/projects/${name}`,
+      title: "A session",
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: changedAt,
+      lastActivityAt: movedAt,
+    });
+
+  test("a project without a session is active when its record last changed, read the same three ways", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const alpha = addProject(db, "alpha");
+    const record = db.getProject(alpha)!;
+    expect(record.lastActivityAt).toBe(record.updatedAt);
+    expect(db.listProjects()[0]!.lastActivityAt).toBe(record.updatedAt);
+    expect(db.getProjectByPath(record.path)!.lastActivityAt).toBe(record.updatedAt);
+  });
+
+  test("the last move of a session of the project is its activity, later than the change of its record", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const alpha = addProject(db, "alpha");
+    const beta = addProject(db, "beta");
+    const first = new Date(Date.parse(db.getProject(alpha)!.updatedAt) + 60_000).toISOString();
+    const last = new Date(Date.parse(db.getProject(alpha)!.updatedAt) + 120_000).toISOString();
+    sessionOf(db, alpha, "alpha", first);
+    sessionOf(db, alpha, "alpha", last, first);
+    sessionOf(db, beta, "beta", first);
+
+    // The list carries the activity of each project, read in one round.
+    const byName = Object.fromEntries(db.listProjects().map((project) => [project.name, project.lastActivityAt]));
+    expect(byName).toEqual({ alpha: last, beta: first });
+    expect(db.getProject(alpha)!.lastActivityAt).toBe(last);
+    expect(db.getProjectByPath("/tmp/projects/beta")!.lastActivityAt).toBe(first);
+  });
+
+  test("a change of the record after the last session is the activity", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const alpha = addProject(db, "alpha");
+    sessionOf(db, alpha, "alpha", "2020-06-01T00:00:00.000Z");
+    const changed = db.setProjectInstructions(alpha, "Test with Bun.")!;
+    expect(Date.parse(changed.updatedAt)).toBeGreaterThan(Date.parse("2020-06-01T00:00:00.000Z"));
+    expect(changed.lastActivityAt).toBe(changed.updatedAt);
+    expect(db.getProject(alpha)!.lastActivityAt).toBe(changed.updatedAt);
+  });
+
+  test("a session whose moment of activity is unknown is read by its last change", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const alpha = addProject(db, "alpha");
+    const changed = new Date(Date.parse(db.getProject(alpha)!.updatedAt) + 30_000).toISOString();
+    sessionOf(db, alpha, "alpha", null, changed);
+    expect(db.getProject(alpha)!.lastActivityAt).toBe(changed);
+  });
+
+  test("the sessions of other projects, and of no project, say nothing of it", () => {
+    const db = new ThinnyDatabase(":memory:");
+    const alpha = addProject(db, "alpha");
+    const other = addProject(db, "other");
+    const record = db.getProject(alpha)!;
+    const later = new Date(Date.parse(record.updatedAt) + 90_000).toISOString();
+    sessionOf(db, other, "other", later);
+    sessionOf(db, null, "loose", later);
+    expect(db.getProject(alpha)!.lastActivityAt).toBe(record.updatedAt);
+  });
+
+  test("an index on the project of a session stands again on a base that was opened without it", () => {
+    const file = tempDb();
+    new ThinnyDatabase(file).close();
+    // A base from before the index: it is dropped by hand to stand as it was.
+    const old = new Database(file);
+    old.query("DROP INDEX IF EXISTS idx_sessions_project").run();
+    old.close();
+
+    new ThinnyDatabase(file).close();
+    const read = new Database(file);
+    const indexes = (read.query("PRAGMA index_list(sessions)").all() as { name: string }[]).map((index) => index.name);
+    read.close();
+    expect(indexes).toContain("idx_sessions_project");
+  });
+});

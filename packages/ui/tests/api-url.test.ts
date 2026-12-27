@@ -1,7 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { resolveApiUrl } from "../src/api";
+import { readConsoleAddress, resolveApiUrl } from "../src/api";
 
 const DAEMON = "http://127.0.0.1:47321";
+
+describe("the address of the console", () => {
+  test("names a session, a project or the page of a task, each read from its own key", () => {
+    expect(readConsoleAddress("?session=s-1")).toEqual({ session: "s-1", project: null, report: null });
+    expect(readConsoleAddress("?project=p-1")).toEqual({ session: null, project: "p-1", report: null });
+    expect(readConsoleAddress("?report=sch-1")).toEqual({ session: null, project: null, report: "sch-1" });
+    expect(readConsoleAddress("?project=p-1&report=sch-1")).toEqual({ session: null, project: "p-1", report: "sch-1" });
+  });
+
+  test("names nothing from an address that carries none of the keys, a blank value, or a near name", () => {
+    const none = { session: null, project: null, report: null };
+    expect(readConsoleAddress("")).toEqual(none);
+    expect(readConsoleAddress("?project=%20%20&session=&tab=report")).toEqual(none);
+    expect(readConsoleAddress("?projects=p-1&reportId=sch-1")).toEqual(none);
+  });
+
+  test("keeps an id as it is written, the spaces around it cut", () => {
+    expect(readConsoleAddress("?project=%20a%2Fb%20")).toEqual({ session: null, project: "a/b", report: null });
+  });
+});
 
 describe("Daemon API URL", () => {
   test("resolves a root-relative route on the daemon origin and keeps the query", () => {

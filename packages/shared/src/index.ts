@@ -41,6 +41,10 @@ export { plainExcerpt, stripMarkdown } from "./plainText";
 export { clipPushTitle, PUSH_TITLE_MAX } from "./push";
 export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventPayload, PushTestPayload } from "./push";
 
+// The links that open the app on a project or on the page of a task, launched or not, and the
+// keys of the query of the address of the console that carry the same.
+export * from "./links";
+
 export * from "./changelog";
 
 export * from "./branches";
@@ -1351,6 +1355,12 @@ export interface ProjectRecord {
   stageModels?: StageModels;
   createdAt: string;
   updatedAt: string;
+  /**
+   * The last moment something happened in this project: the last move of one of its sessions, or
+   * the last change of its record when none is later. The lists show it first. Absent on a record
+   * read before the field existed.
+   */
+  lastActivityAt?: string;
 }
 
 /**
