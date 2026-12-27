@@ -30,6 +30,13 @@ SERIAL=""
 DAEMON_PID=0
 EMULATOR_PID=0
 STOP_EMULATOR=false
+# The power settings the wear step changes so the watch stays awake. They are read before
+# the change and given back at the exit: an emulator the script booted takes the values
+# away with it, an emulator given with --attached keeps what it held.
+WATCH_POWER_CHANGED=false
+SCREEN_OFF_BEFORE=""
+SLEEP_BEFORE=""
+STAYON_BEFORE=""
 EAR_PORT=""
 MAIN_PORT=""
 CONTROL_PORT=""
@@ -38,6 +45,18 @@ CODE=""
 
 say() { echo "run.sh: $*"; }
 die() { echo "run.sh: $*" >&2; exit 1; }
+
+# Puts a system setting back to the value it held before the run. A value read as "null"
+# or empty was not set before: the key is deleted instead of written with a wrong number.
+restore_setting() {
+  local namespace="$1" key="$2" value="$3"
+  [ -n "${SERIAL:-}" ] || return 0
+  if [ -z "$value" ] || [ "$value" = "null" ]; then
+    "$ADB" -s "$SERIAL" shell settings delete "$namespace" "$key" >/dev/null 2>&1 || true
+  else
+    "$ADB" -s "$SERIAL" shell settings put "$namespace" "$key" "$value" >/dev/null 2>&1 || true
+  fi
+}
 
 # Step 10: whatever the exit, stop the emulator and the daemon the script started and remove
 # out/state.json. An emulator given with --attached is left alone.
@@ -55,6 +74,14 @@ cleanup() {
     "$ADB" -s "$SERIAL" reverse --remove tcp:47423 >/dev/null 2>&1 || true
     "$ADB" -s "$SERIAL" reverse --remove tcp:47421 >/dev/null 2>&1 || true
     "$ADB" -s "$SERIAL" reverse --remove tcp:47425 >/dev/null 2>&1 || true
+    # The power settings the wear step changed go back to what they held before it. A
+    # setting read as "null" was not set before: the key is deleted instead of written.
+    if [ "$WATCH_POWER_CHANGED" = "true" ]; then
+      "$ADB" -s "$SERIAL" shell dumpsys battery reset >/dev/null 2>&1 || true
+      restore_setting global stay_on_while_plugged_in "$STAYON_BEFORE"
+      restore_setting system screen_off_timeout "$SCREEN_OFF_BEFORE"
+      restore_setting secure sleep_timeout "$SLEEP_BEFORE"
+    fi
   fi
   rm -f "$STATE"
 }
@@ -316,8 +343,10 @@ count_test_results() {
   if [ -d "$dir" ]; then
     # One count per record of test: the XML holds the line of the suite (tests="12")
     # beside the lines of the classes (1 + 10 + 1), and summing the attributes counts
-    # every test twice.
-    total="$(find "$dir" -name "TEST-*.xml" -exec cat {} \; 2>/dev/null | grep -c "<testcase ")"
+    # every test twice. The || true holds the exit 1 of a grep that found nothing: under
+    # pipefail it would end the script inside the substitution, in the very zero-test case
+    # the gate after this function describes.
+    total="$(find "$dir" -name "TEST-*.xml" -exec cat {} \; 2>/dev/null | grep -c "<testcase " || true)"
   fi
   echo "${total:-0}"
 }
@@ -404,13 +433,47 @@ pair_by_link() {
   fi
 }
 
+# Opens the quick settings and walks its pages until the wanted words show in the dump of
+# the visible page. The tile of the application is added at the end of the list of tiles,
+# so it stands on the last page of the panel, not on the first: the panel is expanded, a
+# page is dumped, and while the words are missing the panel is swiped to its next page,
+# four pages at most. The dump of the page where the words were found is left in the file
+# given, the panel is left open (the caller closes it), and the function answers 1 when no
+# page showed the words (the caller says what that means).
+open_qs_on_tile_page() {
+  local out_xml="$1" needle="$2" page=1 waited
+  "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null || true
+  while true; do
+    # The dump of the page before is removed first: a dump that never came must not leave
+    # the words of a page already walked in the file.
+    "$ADB" -s "$SERIAL" shell rm -f /sdcard/qs-page.xml >/dev/null || true
+    # The dump of a panel still settling refuses to come: a few tries on the same page.
+    waited=0
+    until "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/qs-page.xml >/dev/null 2>&1; do
+      waited=$((waited + 1))
+      [ "$waited" -le 5 ] || break
+      sleep 1
+    done
+    "$ADB" -s "$SERIAL" pull /sdcard/qs-page.xml "$out_xml" >/dev/null 2>&1 || true
+    if grep -qF -- "$needle" "$out_xml" 2>/dev/null; then
+      say "the quick settings show it on page $page"
+      return 0
+    fi
+    page=$((page + 1))
+    [ "$page" -le 4 ] || return 1
+    # The next page of the panel: a horizontal swipe in the area of the tiles.
+    "$ADB" -s "$SERIAL" shell input swipe 900 1200 100 1200 300 >/dev/null || true
+    sleep 1
+  done
+}
+
 # The evidence of the tile of the quick settings after a fresh process: paired and nothing
 # read, its line is empty and the name of the tile stands alone; then paired and read, the
 # counts are drawn. The counts themselves are the ones the render test posted through the
 # door at the end of the tests. The two dumps of the opened quick settings land in
-# out/tile-empty.xml and out/tile-counts.xml. The application is paired by a link first:
-# the install that follows the connected run holds no pairing, and the tile does nothing
-# without one.
+# out/tile-empty.xml and out/tile-counts.xml, on the page of the panel that holds the tile.
+# The application is paired by a link first: the install that follows the connected run
+# holds no pairing, and the tile does nothing without one.
 tile_fresh_process_evidence() {
   local app_id="com.thinnytt.pocket.app" tile="com.thinnytt.pocket.app/.PocketTileService"
   local counts
@@ -430,31 +493,26 @@ tile_fresh_process_evidence() {
   "$ADB" -s "$SERIAL" shell am force-stop "$app_id" >/dev/null || true
   "$ADB" -s "$SERIAL" reverse --remove tcp:47423 >/dev/null 2>&1 || true
   "$ADB" -s "$SERIAL" reverse --remove tcp:47421 >/dev/null 2>&1 || true
-  "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null || true
-  sleep 3
-  "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-empty.xml >/dev/null || true
-  "$ADB" -s "$SERIAL" pull /sdcard/tile-empty.xml "$OUT_DIR/tile-empty.xml" >/dev/null || true
-  "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
-  if ! grep -q "ThinnyTT" "$OUT_DIR/tile-empty.xml"; then
-    die "the tile of the quick settings does not show its name on the empty state (out/tile-empty.xml)"
+  if ! open_qs_on_tile_page "$OUT_DIR/tile-empty.xml" "ThinnyTT"; then
+    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
+    die "no page of the quick settings shows the name of the tile on the empty state (out/tile-empty.xml)"
   fi
-  if grep -q "$counts" "$OUT_DIR/tile-empty.xml"; then
+  "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
+  if grep -qF -- "$counts" "$OUT_DIR/tile-empty.xml"; then
     die "the tile drew the counts while nothing was read yet (out/tile-empty.xml)"
   fi
   # Paired and read: the reverses come back, the application reads, and the tile follows.
   "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
   "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
   "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
+  sleep 2
   local waited=0
   while true; do
-    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings >/dev/null || true
-    sleep 2
-    "$ADB" -s "$SERIAL" shell uiautomator dump /sdcard/tile-counts.xml >/dev/null || true
-    "$ADB" -s "$SERIAL" pull /sdcard/tile-counts.xml "$OUT_DIR/tile-counts.xml" >/dev/null || true
-    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
-    if grep -q "$counts" "$OUT_DIR/tile-counts.xml"; then
+    if open_qs_on_tile_page "$OUT_DIR/tile-counts.xml" "$counts"; then
+      "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
       break
     fi
+    "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
     waited=$((waited + 1))
     [ "$waited" -le 10 ] || die "the tile never drew the counts ($counts): read out/tile-counts.xml"
     sleep 2
@@ -463,13 +521,18 @@ tile_fresh_process_evidence() {
 }
 
 # Step 9: the evidence of the surfaces on the emulator, after the tests. The tile of the
-# quick settings comes with task 3; until it exists, say it and keep only the shortcuts. The
-# widget has no capture by script: it is proven by its render in task 3, and its capture is
-# left to the hand of the owner.
+# quick settings is added like an owner would, then the panel is opened on the page that
+# holds it, and the capture shows the tile. The dumpsys of the static shortcuts is kept as
+# shortcuts.txt. The widget has no capture by script (no launcher binds a widget to a
+# command): it is proven by its render in task 3, and its capture is left to the hand of
+# the owner.
 surface_evidence() {
   if "$ADB" -s "$SERIAL" shell dumpsys package com.thinnytt.pocket.app | grep -q "PocketTileService"; then
     "$ADB" -s "$SERIAL" shell cmd statusbar add-tile com.thinnytt.pocket.app/.PocketTileService
-    "$ADB" -s "$SERIAL" shell cmd statusbar expand-settings
+    if ! open_qs_on_tile_page "$OUT_DIR/tile-page.xml" "ThinnyTT"; then
+      "$ADB" -s "$SERIAL" shell cmd statusbar collapse >/dev/null || true
+      die "no page of the quick settings shows the tile (out/tile-page.xml)"
+    fi
     sleep 1
     "$ADB" -s "$SERIAL" exec-out screencap -p >"$OUT_DIR/tile.png"
     "$ADB" -s "$SERIAL" shell cmd statusbar collapse
@@ -477,6 +540,26 @@ surface_evidence() {
     say "no tile of quick settings in the application yet (it comes with task 3): no tile.png"
   fi
   "$ADB" -s "$SERIAL" shell dumpsys shortcut >"$OUT_DIR/shortcuts.txt"
+  copy_evidence
+}
+
+# The evidence for the documentation: the tile on its page, downscaled like the captures,
+# and the dumpsys of the three static shortcuts, which holds the application alone (no
+# token, no name outside the seeds). Both live under docs/screenshots/android/, and a later
+# run of the launcher refreshes them.
+copy_evidence() {
+  local target="$REPO_ROOT/docs/screenshots/android"
+  if [ -f "$OUT_DIR/tile.png" ]; then
+    if [ "$(uname)" = "Darwin" ]; then
+      sips -Z 900 "$OUT_DIR/tile.png" >/dev/null
+    fi
+    mkdir -p "$target"
+    cp "$OUT_DIR/tile.png" "$target/tile.png"
+  fi
+  if [ -f "$OUT_DIR/shortcuts.txt" ]; then
+    mkdir -p "$target"
+    cp "$OUT_DIR/shortcuts.txt" "$target/shortcuts.txt"
+  fi
 }
 
 phone() {
@@ -559,6 +642,12 @@ phone() {
   say "step 6: the build of the tests, then the fresh code of pairing"
   warm_phone_tests "$captures"
   fresh_code "com.thinnytt.pocket.app"
+  # The permission of the notifications, granted right after the clear of the application:
+  # without it the page of the settings says that Android does not let the application
+  # notify, with it the three switches show alone. The journey test grants the same way
+  # when its turn comes, so a refusal here costs only the capture of the settings.
+  "$ADB" -s "$SERIAL" shell pm grant com.thinnytt.pocket.app android.permission.POST_NOTIFICATIONS \
+    || say "the grant of the notifications was refused: the settings capture keeps its note"
   say "step 7: the instrumented tests"
   run_phone_tests "$captures"
   # Gradle uninstalls the two APKs after a connected run: the application comes back, the
@@ -613,6 +702,11 @@ wear() {
   # application, stops the link, drops the injected touches and holds the frames back,
   # so the suite asks the system not to sleep at all.
   say "step 3b: the watch kept from the sleep and the ambient"
+  # The four settings are read before they are changed: the exit gives back what they held.
+  SCREEN_OFF_BEFORE="$("$ADB" -s "$SERIAL" shell settings get system screen_off_timeout | tr -d '\r' || true)"
+  SLEEP_BEFORE="$("$ADB" -s "$SERIAL" shell settings get secure sleep_timeout | tr -d '\r' || true)"
+  STAYON_BEFORE="$("$ADB" -s "$SERIAL" shell settings get global stay_on_while_plugged_in | tr -d '\r' || true)"
+  WATCH_POWER_CHANGED=true
   "$ADB" -s "$SERIAL" shell dumpsys battery set ac 1 || true
   "$ADB" -s "$SERIAL" shell svc power stayon true || true
   "$ADB" -s "$SERIAL" shell settings put system screen_off_timeout 1800000 || true
@@ -633,7 +727,9 @@ wear() {
   say "step 8: the captures of the watch (sent to the host by the tests themselves)"
   mkdir -p "$OUT_DIR/captures-wear"
   cp -R "$OUT_DIR/captures"/. "$OUT_DIR/captures-wear"/
-  find "$OUT_DIR/captures-wear" -name "*.png" -exec sips -Z 900 {} \;
+  if [ "$(uname)" = "Darwin" ]; then
+    find "$OUT_DIR/captures-wear" -name "*.png" -exec sips -Z 900 {} \;
+  fi
   say "step 10: everything the script started is stopped on the exit"
 }
 

@@ -14,7 +14,7 @@ bun android/rehearsal/daemon.ts
 It prints one line and stays up until SIGTERM or SIGINT:
 
 ```text
-rehearsal: ear http://127.0.0.1:47423, main http://127.0.0.1:47421
+rehearsal: ear http://127.0.0.1:47423, main http://127.0.0.1:47421, door http://127.0.0.1:47425
 ```
 
 - The `ear` address is the second ear, the one the application pairs with (plain http, loopback).

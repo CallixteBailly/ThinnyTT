@@ -1,0 +1,230 @@
+Now: [1798408837366] 2026-12-27 23:00:37  Raw last reset: [1798342915959] 2026-12-27 04:41:55  Last reset: [1798342915959] 2026-12-27 04:41:55  Next reset: [1798429315959] 2026-12-28 04:41:55
+
+  Config:    Max icon dim: 252
+    Icon format: PNG
+    Icon quality: 100
+    saveDelayMillis: 3000
+    resetInterval: 86400000
+    maxUpdatesPerInterval: 10
+    maxShortcutsPerActivity: 15
+
+  Stats:
+    getHomeActivities(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    Launcher permission check: count=12, total=0,1ms, avg=0,008ms, max calls/s=5 max dur/s=0,0ms max time=0,0ms
+    getPackageInfo(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    getPackageInfo(SIG): count=11, total=4,9ms, avg=0,446ms, max calls/s=6 max dur/s=4,8ms max time=4,8ms
+    getApplicationInfo: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    cleanupDanglingBitmaps: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    getActivity+metadata: count=7, total=0,1ms, avg=0,011ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    getInstalledPackages: count=1, total=2,1ms, avg=2,132ms, max calls/s=0 max dur/s=0,0ms max time=2,1ms
+    checkPackageChanges: count=1, total=8,5ms, avg=8,499ms, max calls/s=0 max dur/s=0,0ms max time=8,5ms
+    getApplicationResources: count=27, total=0,9ms, avg=0,034ms, max calls/s=0 max dur/s=0,0ms max time=0,3ms
+    resourceNameLookup: count=21, total=0,1ms, avg=0,007ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    getLauncherActivity: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    checkLauncherActivity: count=12, total=4,7ms, avg=0,392ms, max calls/s=0 max dur/s=0,0ms max time=4,4ms
+    isActivityEnabled: count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    packageUpdateCheck: count=12, total=0,1ms, avg=0,009ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+    asyncPreloadUserDelay: count=1, total=32,8ms, avg=32,786ms, max calls/s=0 max dur/s=0,0ms max time=32,8ms
+    getDefaultLauncher(): count=0, total=0,0ms, avg=0,000ms, max calls/s=0 max dur/s=0,0ms max time=0,0ms
+
+  #Failures: 0
+
+  User: 0  Known locales: en-US  Last app scan: [1798408749521] 2026-12-27 22:59:09
+      Last app scan FP: Android/sdk_phone64_arm64/emu64a:14/UE1A.230829.036.A1/11228894:userdebug/test-keys
+      Restore from FP: null
+      Cached launcher: null
+
+      Launcher: com.android.launcher3  Package user: 0  Owner user: 0
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: -1
+          Last package update time: 0
+
+
+      Launcher: com.android.systemui  Package user: 0  Owner user: 0
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: -1
+          Last package update time: 0
+
+
+      Package: com.android.documentsui  UID: 10068
+        Calls: 0
+        Last known FG: 0
+        Last reset: [1798342915959] 2026-12-27 04:41:55
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: 34
+          Last package update time: 1702769181000
+
+        Shortcuts:
+          ShortcutInfo {id=content://com.android.providers.media.documents/root/images_root, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.android.documentsui
+            activity=ComponentInfo{com.android.documentsui/com.android.documentsui.LauncherActivity}
+            shortLabel=Images, resId=2131886230[images_shortcut_label]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=[]
+            icon=null
+            rank=0, timestamp=1798342918442
+            intents=[Intent { act=android.intent.action.VIEW dat=content://com.android.providers.media.documents/... flg=0x1000c000 }/null]
+            extras=null
+            iconRes=2131165342[drawable/ic_images_shortcut], bitmapPath=null, iconUri=null}
+        Total bitmap size: 0 (0 octet(s))
+
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@9b2435f[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+
+      Package: com.android.contacts  UID: 10095
+        Calls: 0
+        Last known FG: 0
+        Last reset: [1798342915959] 2026-12-27 04:41:55
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: 10734
+          Last package update time: 1702769245000
+
+        Shortcuts:
+          ShortcutInfo {id=shortcut-add-contact, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.android.contacts
+            activity=ComponentInfo{com.android.contacts/com.android.contacts.activities.PeopleActivity}
+            shortLabel=Add contact, resId=2131821153[shortcut_add_contact]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=[]
+            icon=null
+            rank=0, timestamp=1798342918442
+            intents=[Intent { act=android.intent.action.INSERT dat=content://com.android.contacts/... flg=0x1000c000 cmp=com.android.contacts/.activities.ContactEditorActivity }/null]
+            extras=null
+            iconRes=2131230839[drawable/ic_add_contact_shortcut], bitmapPath=null, iconUri=null}
+        Total bitmap size: 0 (0 octet(s))
+
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@be7d1ac[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+
+      Package: com.thinnytt.pocket.app  UID: 10153
+        Calls: 0
+        Last known FG: 0
+        Last reset: [1798342915959] 2026-12-27 04:41:55
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: 0
+          Backup Allowed: true
+          Last package update time: 1798408832707
+
+        Shortcuts:
+          ShortcutInfo {id=sessions, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.thinnytt.pocket.app
+            activity=ComponentInfo{com.thinnytt.pocket.app/com.thinnytt.pocket.app.MainActivity}
+            shortLabel=Sessions, resId=2131493077[shortcut_sessions_label]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=null
+            icon=null
+            rank=1, timestamp=1798408834668
+            intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=sessions}]]
+            extras=null
+            iconRes=2131099687[drawable/ic_shortcut_sessions], bitmapPath=null, iconUri=null}
+          ShortcutInfo {id=tasks, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.thinnytt.pocket.app
+            activity=ComponentInfo{com.thinnytt.pocket.app/com.thinnytt.pocket.app.MainActivity}
+            shortLabel=Tâches, resId=2131493078[shortcut_tasks_label]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=null
+            icon=null
+            rank=2, timestamp=1798408834668
+            intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=tasks}]]
+            extras=null
+            iconRes=2131099688[drawable/ic_shortcut_tasks], bitmapPath=null, iconUri=null}
+          ShortcutInfo {id=new_order, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.thinnytt.pocket.app
+            activity=ComponentInfo{com.thinnytt.pocket.app/com.thinnytt.pocket.app.MainActivity}
+            shortLabel=Nouvel ordre, resId=2131493076[shortcut_new_order_label]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=null
+            icon=null
+            rank=0, timestamp=1798408834668
+            intents=[Intent { act=android.intent.action.VIEW flg=0x1000c000 cmp=com.thinnytt.pocket.app/.MainActivity }/PersistableBundle[{page=new_order}]]
+            extras=null
+            iconRes=2131099686[drawable/ic_shortcut_order], bitmapPath=null, iconUri=null}
+        Total bitmap size: 0 (0 octet(s))
+
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@a9ede75[Running, pool size = 1, active threads = 0, queued tasks = 0, completed tasks = 2]
+
+      Package: com.android.settings  UID: 1000
+        Calls: 0
+        Last known FG: 99906
+        Last reset: [1798342915959] 2026-12-27 04:41:55
+
+        PackageInfo:
+          IsShadow: false (installed)
+          Version: 34
+          Last package update time: 1702769553000
+
+        Shortcuts:
+          ShortcutInfo {id=manifest-shortcut-data-usage, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.android.settings
+            activity=ComponentInfo{com.android.settings/com.android.settings.Settings}
+            shortLabel=Data usage, resId=2131953276[data_usage_summary_title]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=[]
+            icon=null
+            rank=1, timestamp=1798342918445
+            intents=[Intent { act=android.intent.action.MAIN flg=0x1000c000 cmp=com.android.settings/.Settings$DataUsageSummaryActivity }/null]
+            extras=null
+            iconRes=2131231322[drawable/ic_shortcut_data_usage], bitmapPath=null, iconUri=null}
+          ShortcutInfo {id=manifest-shortcut-battery, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.android.settings
+            activity=ComponentInfo{com.android.settings/com.android.settings.Settings}
+            shortLabel=Battery, resId=2131955280[power_usage_summary_title]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=[]
+            icon=null
+            rank=2, timestamp=1798342918445
+            intents=[Intent { act=android.intent.action.POWER_USAGE_SUMMARY flg=0x1000c000 }/null]
+            extras=null
+            iconRes=2131231321[drawable/ic_shortcut_battery], bitmapPath=null, iconUri=null}
+          ShortcutInfo {id=manifest-shortcut-wifi, flags=0x1a4 [ImManIc-rStr]
+            packageName=com.android.settings
+            activity=ComponentInfo{com.android.settings/com.android.settings.Settings}
+            shortLabel=Wi‑Fi, resId=2131957182[wifi_settings]
+            longLabel=null, resId=0[null]
+            disabledMessage=null, resId=0[null]
+            disabledReason=[Not disabled]
+            categories=null
+            persons=[]
+            icon=null
+            rank=0, timestamp=1798342918445
+            intents=[Intent { act=android.settings.WIFI_SETTINGS flg=0x1000c000 }/null]
+            extras=null
+            iconRes=2131231323[drawable/ic_shortcut_wireless], bitmapPath=null, iconUri=null}
+        Total bitmap size: 0 (0 octet(s))
+
+  Pending saves: Num=0 Executor=java.util.concurrent.ThreadPoolExecutor@ea8e0a[Running, pool size = 0, active threads = 0, queued tasks = 0, completed tasks = 2]
+
+      Bitmap directories: 
+        Path: bitmaps/ has 0 files, size=0 (0 octet(s))
+
+
+

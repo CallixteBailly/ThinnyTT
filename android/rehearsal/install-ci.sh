@@ -14,14 +14,6 @@ die() { echo "install-ci.sh: $*" >&2; exit 1; }
 [ -n "${ANDROID_HOME:-}" ] || die "ANDROID_HOME is not set (android-actions/setup-android exports it)"
 command -v sdkmanager >/dev/null 2>&1 || die "sdkmanager is missing (android-actions/setup-android puts it on the PATH)"
 
-# The script of the rehearsal counts its test results with bc, and the image of the runner
-# does not always ship it: the tool is installed when it is missing.
-if ! command -v bc >/dev/null 2>&1; then
-  say "bc is missing on this image, apt installs it"
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq bc >/dev/null
-fi
-
 # The licenses are accepted first, then the packages the job needs are installed: platform
 # tools (adb), the emulator, the platform and the build tools the project builds against,
 # and the image of the phone. A finite input: `yes` never exits by itself and dies of SIGPIPE
