@@ -13,6 +13,7 @@ import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Project
 import com.thinnytt.pocket.core.Schedule
 import com.thinnytt.pocket.core.ScheduleRun
+import com.thinnytt.pocket.core.model.DaemonAccess
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 

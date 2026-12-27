@@ -6,6 +6,7 @@ import com.thinnytt.pocket.core.DaemonError
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.GlanceReader
 import com.thinnytt.pocket.core.Json
+import com.thinnytt.pocket.core.model.DaemonAccess
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
