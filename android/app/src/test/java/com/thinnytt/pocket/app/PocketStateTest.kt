@@ -1,11 +1,17 @@
 package com.thinnytt.pocket.app
 
+import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.DaemonEvent
 import com.thinnytt.pocket.core.Glance
 import com.thinnytt.pocket.core.PairingLink
 import com.thinnytt.pocket.core.PairingLinkParts
 import com.thinnytt.pocket.core.SessionSummary
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -27,6 +33,8 @@ import org.junit.Test
  * feeding, and the heap death of that spin hides the assertion that failed.
  */
 class PocketStateTest : PhoneTest() {
+
+  private val notifier = RecordingNotifier()
 
   private fun glanceReply() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
@@ -351,5 +359,151 @@ class PocketStateTest : PhoneTest() {
       costUsd = 0.0,
       lastTurnMs = 0,
     )
+  }
+
+  /** One approval that waits, pushed through the link of the tests. */
+  private fun aPendingApproval(): Approval {
+    return Approval(
+      id = "a-dead-1",
+      sessionId = "session-a",
+      agent = "claude",
+      toolName = "Bash",
+      description = "Lire le capteur du jardin",
+      payloadJson = "{}",
+      status = "pending",
+      createdAt = null,
+    )
+  }
+
+  /** Waits until the link of the state opened its socket, pumped by [pump], or fails. */
+  private fun awaitSocket(pump: () -> Unit) {
+    val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (link.opens == 0 && System.nanoTime() < until) {
+      pump()
+    }
+    assertTrue("the link of the state never opened its socket", link.opens > 0)
+  }
+
+  /** Waits until the state stands on its main screen, pumped by [pump], or fails. */
+  private fun awaitMain(state: PocketState, pump: () -> Unit) {
+    val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (state.screen != Screen.Main && System.nanoTime() < until) {
+      pump()
+    }
+    assertTrue("the state never reached its main screen", state.screen == Screen.Main)
+  }
+
+  @Test
+  fun theLaneOfTheDeviceRunsOneCoroutineAtATime() {
+    val deps = PocketDeps.device(context)
+    var counter = 0
+    runBlocking {
+      val jobs = (1..8).map {
+        launch(deps.dispatcher) {
+          repeat(50) {
+            // A read, a spin of about a millisecond with no suspending call, a write: on one
+            // lane nothing runs between the read and the write, on the pool of IO anything
+            // can. No yield here: a yield would interleave even on one lane.
+            val seen = counter
+            var work = 1.0
+            val deadline = System.nanoTime() + 1_000_000L
+            while (System.nanoTime() < deadline) {
+              work += Math.sqrt(work + 1.0)
+            }
+            check(work.isFinite())
+            counter = seen + 1
+          }
+        }
+      }
+      jobs.forEach { job -> job.join() }
+    }
+    assertEquals(400, counter)
+  }
+
+  @Test
+  fun aBurstOfDeltasLosesNothing() {
+    glanceReply()
+    sessionsReply()
+    // The real lane of the device, no test scheduler: the handler of the state runs what
+    // the link pushes, one event at a time, in the order of the lane.
+    val lane = Dispatchers.IO.limitedParallelism(1)
+    val pieces = 200
+    val sessionIds = (1..4).map { id -> "s-burst-$id" }
+    closingState({ pairedState(dispatcher = lane, notifier = notifier) }) { state ->
+      // The init of the state reads the store and sets the paired address: the link opens
+      // only once it ran.
+      awaitMain(state) { Thread.sleep(5) }
+      state.startLink()
+      awaitSocket { Thread.sleep(5) }
+      link.openAll()
+      val pushers = sessionIds.map { id ->
+        thread(start = true) {
+          repeat(pieces) { piece ->
+            link.push(DaemonEvent.StreamDelta(id, "p$piece-", done = false, thinking = false, reset = false))
+          }
+        }
+      }
+      pushers.forEach { pusher -> pusher.join() }
+      // The lane drained: a job sent last, joined, says everything before it has run.
+      runBlocking { state.scope.launch {}.join() }
+      for (id in sessionIds) {
+        val expected = (0 until pieces).joinToString("") { piece -> "p$piece-" }
+        assertEquals(expected, state.sessions.live[id]!!.text)
+      }
+    }
+  }
+
+  @Test
+  fun anEventOfALinkThatIsNoLongerTheOneAtWorkIsDropped() = runTest {
+    glanceReply()
+    sessionsReply()
+    closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler), notifier = notifier) }) { state ->
+      // The init of the state reads the store and sets the paired address: the link opens
+      // only once it ran.
+      runCurrent()
+      assertEquals(Screen.Main, state.screen)
+      state.startLink()
+      awaitSocket { runCurrent() }
+      link.openAll()
+      // The death is queued first, the events arrive while the link still lives and their
+      // coroutines run behind it: the handler drops everything of a link that is gone.
+      state.unpair()
+      link.push(DaemonEvent.SessionUpdated(aSession()))
+      link.push(DaemonEvent.ApprovalCreated(aPendingApproval()))
+      runCurrent()
+      runCurrent()
+      assertTrue(state.sessions.sessions.isEmpty())
+      assertTrue(state.sessions.approvals.isEmpty())
+      assertEquals(0, notifier.told.size)
+    }
+  }
+
+  @Test
+  fun anEventOfALinkRefusedIsDropped() = runTest {
+    glanceReply()
+    sessionsReply()
+    closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler), notifier = notifier) }) { state ->
+      // The init of the state reads the store and sets the paired address: the link opens
+      // only once it ran.
+      runCurrent()
+      assertEquals(Screen.Main, state.screen)
+      state.startLink()
+      awaitSocket { runCurrent() }
+      link.openAll()
+      // The refusal ends the link: the revoked() that follows stops it, clears the model,
+      // and returns the device to its pairing.
+      link.refuse(401)
+      runCurrent()
+      runCurrent()
+      assertEquals(Screen.Pairing, state.screen)
+      // Then nothing of the dead link writes anything more, whatever the frames it still
+      // carries: the list stays empty and no approval waits on the pairing screen.
+      link.push(DaemonEvent.SessionUpdated(aSession()))
+      link.push(DaemonEvent.ApprovalCreated(aPendingApproval()))
+      runCurrent()
+      assertTrue(state.sessions.sessions.isEmpty())
+      assertTrue(state.sessions.approvals.isEmpty())
+      assertEquals(0, notifier.told.size)
+    }
   }
 }

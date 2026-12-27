@@ -19,8 +19,11 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
@@ -44,6 +47,13 @@ class SessionsModelTest : PhoneTest() {
 
   private val notifier = RecordingNotifier()
 
+  /**
+   * The lane the models of this test run on: one lane on the pool of IO, the shape of the
+   * state's own dispatcher on the device. One instance per test method, never cancelled:
+   * a `limitedParallelism(1)` view holds no thread of its own.
+   */
+  private val modelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
   /** The access of the test: the client built on the scripted transport, a refusal said by a flag. */
   private val access = object : DaemonAccess {
     var revoked = false
@@ -62,7 +72,18 @@ class SessionsModelTest : PhoneTest() {
   /** The model of the test, built on the access given: the store holds the throwaway token. */
   private fun theModelOver(over: DaemonAccess): SessionsModel {
     runBlocking { store.write(TOKEN, BASE) }
-    model = SessionsModel(over, notifier, ::wordsOf)
+    model = SessionsModel(over, notifier, ::wordsOf, modelScope)
+    return model
+  }
+
+  /** The model of the test, built on the scope given and the transport given. */
+  private fun theModelOn(scope: CoroutineScope, transport: HttpTransport): SessionsModel {
+    runBlocking { store.write(TOKEN, BASE) }
+    val over = object : DaemonAccess {
+      override fun client(): DaemonClient = DaemonClient(BASE, store, transport)
+      override suspend fun revoked() {}
+    }
+    model = SessionsModel(over, notifier, ::wordsOf, scope)
     return model
   }
 
@@ -571,6 +592,30 @@ class SessionsModelTest : PhoneTest() {
     assertNull(model.error)
     // The transcript that was read stands as it was.
     assertNotNull(model.details["s-1"])
+  }
+
+  @Test
+  fun anActionOfTheSessionsDiesWithTheScopeOfTheState() {
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+    // The read of the list is held: the scope dies while it runs, and the answer that
+    // comes back after the release has nowhere to land.
+    val held = HeldTransport(transport, 200, Specimens.sessions())
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    try {
+      val model = theModelOn(scope, held)
+      val job = scope.launch { model.refresh() }
+      assertTrue(held.entered.await(5, TimeUnit.SECONDS))
+      scope.cancel()
+      held.releaseHeld()
+      assertTrue(held.finished.await(5, TimeUnit.SECONDS))
+      // One breath for the cancelled continuation to die on the pool.
+      Thread.sleep(100)
+      assertTrue(model.sessions.isEmpty())
+      assertTrue(model.details.isEmpty())
+      assertTrue(notifier.told.isEmpty())
+    } finally {
+      scope.cancel()
+    }
   }
 
   @Test
