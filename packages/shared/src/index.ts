@@ -3224,6 +3224,8 @@ export type ServerEvent =
   | { type: "schedule.deleted"; payload: { id: string } }
   /** A run of a scheduled task was just recorded: delivered, skipped, or failed to be delivered. */
   | { type: "schedule.run_recorded"; payload: ScheduleRun }
+  /** A message the daemon sends to the sockets of one paired phone. */
+  | { type: "notify"; payload: NotifyPayload }
   /** The page of a scheduled task was written again: a run ended, a proposal was decided. */
   | { type: "schedule.page.updated"; payload: { scheduleId: string } }
   | { type: "approval.created"; payload: ApprovalRequest }
@@ -3609,6 +3611,19 @@ export interface RemoteDevice {
   revokedAt: string | null;
 }
 
+/** A phone as the list of the Mac shows it: its card, and whether it holds a link open. */
+export interface RemoteDeviceView extends RemoteDevice {
+  /** True while a WebSocket of that phone is open on the daemon. */
+  connected: boolean;
+}
+
+/** A message the daemon sends to the sockets of one paired phone: the test of its notifications. */
+export interface NotifyPayload {
+  title: string;
+  body: string;
+  at: string;
+}
+
 /** A code shown on the Mac that links a phone: six digits, two minutes, one use. */
 export interface PairingCode {
   code: string;
@@ -3633,7 +3648,12 @@ export interface RemoteAccessPayload {
   addresses: string[];
   /** The code waiting to be entered on a phone; null when none was asked for, or once it was used. */
   pairing: PairingCode | null;
-  devices: RemoteDevice[];
+  /**
+   * The link that pairs the application in one gesture: `thinnytt://pair?base=<base>&code=<code>`,
+   * while a code waits and this machine has an address; null otherwise.
+   */
+  pairingLink: string | null;
+  devices: RemoteDeviceView[];
 }
 
 /**
