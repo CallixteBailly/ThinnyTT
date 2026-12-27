@@ -329,6 +329,19 @@ function bashTool(envSource: Record<string, string | undefined>, credentialFiles
         const shown =
           command.value.length > 400 ? `${command.value.slice(0, 400)}...` : command.value;
         const description = `Asks to run: ${shown}. Why: ${reason}`;
+        // The one question the mode that allows everything keeps (Ruling P2-r
+        // and its exception): a file of credentials of another tool. Under
+        // "full" the loop ends the call with `refusal` and no card; under
+        // "ask" the card is raised, and the approval of the owner lifts it.
+        if (verdict.agentKey === true) {
+          return {
+            decision: "ask",
+            reason: description,
+            refusal:
+              "Refused: the command names a file of credentials of another tool. The built-in " +
+              "agent never touches one, whatever the mode of authorization: the owner reads it himself.",
+          };
+        }
         // Ruling P2-z: decide answers ask always, the shape the tools of files
         // have. The loop applies P2-r: under the setting "never" it runs the
         // call on its own with approved = true, and no card is raised.

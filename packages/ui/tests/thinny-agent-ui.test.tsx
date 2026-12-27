@@ -9,6 +9,7 @@ import {
   type AgentMatrixEntry,
   type AgentType,
   type ModelsCatalogPayload,
+  type ThinnySettings,
 } from "@thinnytt/shared";
 import { effectiveDefaultAgent } from "../src/agentDefaults";
 import { api } from "../src/api";
@@ -141,10 +142,11 @@ describe("the built-in agent in the console", () => {
     expect(dict.fr.thinnyUnavailable).toBe("Indisponible");
     for (const key of [
       "builtinSection",
-      "builtinApprovalsLabel",
-      "builtinApprovalsAsk",
-      "builtinApprovalsNever",
-      "builtinApprovalsDesc",
+      "approvalsModeSection",
+      "approvalsModeLabel",
+      "approvalsModeFull",
+      "approvalsModeAsk",
+      "approvalsModeDesc",
       "builtinModelLabel",
       "builtinModelDesc",
     ] as const) {
@@ -153,38 +155,32 @@ describe("the built-in agent in the console", () => {
     }
   });
 
-  test("the settings page holds the group of the built-in agent, after the matrix", () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        LangProvider,
-        { lang: "fr" },
-        createElement(SettingsProvider, { value: settingsBag }, createElement(AgentsPane)),
-      ),
-    ).replaceAll("&#x27;", "'");
-    // The two rows of the group, with their ids.
-    expect(html).toContain('id="set-thinny-approvals"');
+  test("the settings page holds the mode of authorization before the matrix, then the built-in agent", () => {
+    const page = (settings: Partial<ThinnySettings>) =>
+      renderToStaticMarkup(
+        createElement(
+          LangProvider,
+          { lang: "fr" },
+          createElement(SettingsProvider, { value: { ...settingsBag, settings: { ...DEFAULT_SETTINGS, ...settings } } }, createElement(AgentsPane)),
+        ),
+      ).replaceAll("&#x27;", "'");
+    const html = page({});
+    // The mode has its own group and its id; the group of the built-in agent keeps its model.
+    expect(html).toContain('id="set-agent-approvals"');
+    expect(html).not.toContain('id="set-thinny-approvals"');
+    expect(html).toContain("Mode d'autorisation");
     expect(html).toContain('id="set-thinny-model"');
     expect(html).toContain("L'agent intégré");
-    expect(html).toContain("Avant de quitter le projet");
     expect(html).toContain("Modèle de l'agent intégré");
     expect(html).toContain("Le modèle de l'assistant");
-    // The group stands after the matrix of the capabilities, before the specialists.
+    // The mode comes before the matrix of the capabilities; the built-in agent stands after it.
+    expect(html.indexOf("Mode d'autorisation")).toBeLessThan(html.indexOf("Ce que fait chaque agent"));
     expect(html.indexOf("Ce que fait chaque agent")).toBeLessThan(html.indexOf("L'agent intégré"));
-    // The approvals start on Ask me: the settings hold "ask" by default.
-    expect(html).toContain("Me demander");
-    // The second choice reads on the trigger once the settings hold "never".
-    const never = renderToStaticMarkup(
-      createElement(
-        LangProvider,
-        { lang: "fr" },
-        createElement(
-          SettingsProvider,
-          { value: { ...settingsBag, settings: { ...DEFAULT_SETTINGS, thinnyApprovals: "never" } } },
-          createElement(AgentsPane),
-        ),
-      ),
-    ).replaceAll("&#x27;", "'");
-    expect(never).toContain("Ne jamais demander (les refus restent)");
+    // The agents are allowed everything by default; asking is the second choice. The trigger of
+    // the list says the mode chosen.
+    const triggerOf = (page: string) => page.slice(page.indexOf('id="set-agent-approvals"')).split("</button>")[0]!;
+    expect(triggerOf(html)).toContain("Tout autoriser");
+    expect(triggerOf(page({ agentApprovals: "ask" }))).toContain("Me demander");
   });
 
   test("the group says what the channel carries and lists the servers of MCP", () => {

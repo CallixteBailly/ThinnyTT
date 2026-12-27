@@ -22,13 +22,22 @@ export interface AgentToolDecision {
   /** One sentence: on the card of approval, or told to the model with the refusal. */
   reason: string;
   /**
-   * True for a question the mode `thinnyApprovals: "never"` cannot turn away:
+   * True for a question the mode `agentApprovals: "full"` cannot turn away:
    * the loop asks the owner anyway. It serves the setting
    * `computerUseRequireApproval` (Ruling P3-g), the more specific word of the
    * owner about the actions on the screen of the built-in agent; every other
-   * question stays answerable by "never" (P2-r).
+   * question stays answerable by "full" (P2-r), but the one that carries
+   * `refusal`.
    */
   mandatory?: boolean;
+  /**
+   * What the model reads when the mode `agentApprovals: "full"` refuses the
+   * call instead of turning its question away. Present only on the question
+   * the mode keeps: the shell tool naming a file of credentials of another
+   * tool. Under "ask" the card is raised as for any question, and the
+   * approval of the owner lifts it.
+   */
+  refusal?: string;
 }
 
 export interface AgentToolResult {

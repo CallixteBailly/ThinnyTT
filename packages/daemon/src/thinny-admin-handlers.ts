@@ -35,7 +35,7 @@ const AGENTS_FOR_ORDERS: ReadonlySet<string> = new Set(["thinny", "claude", "zco
 
 /** The keys `thinny_set_settings` accepts, kept in one list for the refusal message. */
 const SETTINGS_KEYS: readonly string[] = [
-  "thinnyApprovals",
+  "agentApprovals",
   "thinnyModel",
   "thinnyMcpServers",
   "defaultAgent",
@@ -103,10 +103,10 @@ function checkedPatch(patch: Record<string, unknown>): Partial<ThinnySettings> {
   const asString = (value: unknown, max: number): string | null =>
     typeof value === "string" && value.length <= max ? value : null;
   const asBool = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
-  if (patch.thinnyApprovals !== undefined) {
-    const v = patch.thinnyApprovals;
-    if (v !== "ask" && v !== "never") throw new Error("thinnyApprovals keeps ask or never.");
-    clean.thinnyApprovals = v;
+  if (patch.agentApprovals !== undefined) {
+    const v = patch.agentApprovals;
+    if (v !== "full" && v !== "ask") throw new Error("agentApprovals keeps full or ask.");
+    clean.agentApprovals = v;
   }
   if (patch.thinnyModel !== undefined) {
     const v = asString(patch.thinnyModel, 4000);

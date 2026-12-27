@@ -351,6 +351,8 @@ describe("The silence that ends a turn", () => {
     const agent = silentAgent();
     const folder = await orchestratorOnSilence(agent.adapter);
     const orch = orchestrator!;
+    // The card waits only under "ask": the agents are allowed everything by default.
+    dbOf().updateSettings({ agentApprovals: "ask" });
 
     const { session } = await orch.createSession({
       cwd: folder,

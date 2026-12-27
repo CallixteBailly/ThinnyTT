@@ -1,9 +1,9 @@
 /**
- * The mandatory ask of a decision (Ruling P3-g): under `thinnyApprovals:
- * "never"`, a decision `ask` that carries `mandatory: true` still stops the
+ * The mandatory ask of a decision (Ruling P3-g): under `agentApprovals:
+ * "full"`, a decision `ask` that carries `mandatory: true` still stops the
  * turn for the approval of the owner, because the setting it serves
  * (`computerUseRequireApproval`) is the more specific word of the owner. A
- * plain `ask` still runs on its own under "never", as P2-r holds.
+ * plain `ask` still runs on its own under "full", as P2-r holds.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -84,7 +84,7 @@ function sessionsDir(): string {
   return join(parent, "sessions");
 }
 
-describe("a mandatory ask under thinnyApprovals never (Ruling P3-g)", () => {
+describe("a mandatory ask under agentApprovals full (Ruling P3-g)", () => {
   const REASON = 'Asks: "computer_click" acts on your screen. You asked to be asked before each action.';
 
   test("the turn still stops for the approval, and an allow runs the tool once", async () => {

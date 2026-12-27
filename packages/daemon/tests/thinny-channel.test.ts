@@ -156,13 +156,21 @@ test("the settings of the channel apply at once, in the whitelist only", async (
   const read = await call(server, "thinny_get_settings", {});
   expect((read.data as { defaultAgent: string }).defaultAgent).toBe("thinny");
 
-  const changed = await call(server, "thinny_set_settings", { patch: { thinnyApprovals: "never" } });
+  const changed = await call(server, "thinny_set_settings", { patch: { agentApprovals: "ask" } });
   expect(changed.isError).toBe(false);
-  expect(server.db.getSettings().thinnyApprovals).toBe("never");
+  expect(server.db.getSettings().agentApprovals).toBe("ask");
 
   const refused = await call(server, "thinny_set_settings", { patch: { assistantApiKey: "nope" } });
   expect(refused.isError).toBe(true);
-  expect(server.db.getSettings().thinnyApprovals).toBe("never");
+  expect(server.db.getSettings().agentApprovals).toBe("ask");
+
+  // The mode keeps its two words: the name it wore before every agent shared it is refused.
+  const oldWord = await call(server, "thinny_set_settings", { patch: { agentApprovals: "never" } });
+  expect(oldWord.isError).toBe(true);
+  expect(server.db.getSettings().agentApprovals).toBe("ask");
+  const full = await call(server, "thinny_set_settings", { patch: { agentApprovals: "full" } });
+  expect(full.isError).toBe(false);
+  expect(server.db.getSettings().agentApprovals).toBe("full");
 });
 
 test("the channel saves knowledge on a project and reads it back", async () => {
