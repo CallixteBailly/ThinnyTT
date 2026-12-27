@@ -39,9 +39,19 @@ class ShellTest : PhoneTest() {
     scenario = null
   }
 
+  /**
+   * The list of the sessions the state asks for beside every successful read of the glance
+   * (see [SessionsModel.refresh]): without it the scripted transport throws and the read
+   * mislabels the failure in [PocketState.glanceError].
+   */
+  private fun sessionsReply() {
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+  }
+
   /** The paired state on screen, with the glance of the specimen read once. */
   private fun openPairedApp() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    sessionsReply()
     pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
@@ -113,6 +123,7 @@ class ShellTest : PhoneTest() {
   fun aPairedDeviceReadsWhileItsFirstGlanceIsHeld() {
     val held = HeldTransport(transport, 200, Specimens.glance())
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
+    sessionsReply()
     val state = pairedState(transport = held)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     assertTrue(held.entered.await(5, TimeUnit.SECONDS))

@@ -32,6 +32,15 @@ class PocketStateTest : PhoneTest() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
   }
 
+  /**
+   * The list of the sessions the state asks for beside every successful read of the glance
+   * (see [SessionsModel.refresh]). Without it the scripted transport throws, the catch-all
+   * of the read takes it, and the words of a store error land in [PocketState.glanceError].
+   */
+  private fun sessionsReply() {
+    transport.reply("GET", "/api/sessions", 200, Specimens.sessions())
+  }
+
   private fun pairReply(name: String) {
     transport.reply("POST", "/pair", 200, "{\"deviceToken\":\"$TOKEN\",\"device\":{\"name\":\"$name\"}}")
   }
@@ -45,6 +54,7 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun aPairedDeviceOpensOnTheHomeAndReadsOnlyWhenResumed() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       runCurrent()
       assertEquals(Screen.Main, state.screen)
@@ -64,9 +74,13 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun theReadsComeBackEveryFifteenSecondsWhileTheLinkIsDown() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       state.onResume()
-      awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
+      // The read must be over (the read of the sessions that follows the glance too) before
+      // the clock moves: a refresh still in flight makes the tick of the polling a no-op,
+      // and the second read of the test would never come.
+      awaitCalls("GET", "/api/glance", 1, done = { state.glance != null && !state.busy })
       assertEquals(1, transport.callsTo("GET", "/api/glance").size)
       advanceTimeBy(15_000)
       runCurrent()
@@ -82,9 +96,12 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun aLinkThatIsUpReReadsTheGlanceOnceForABurstOfEvents() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       state.onResume()
-      awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
+      // The first read must be over (the read of the sessions that follows the glance too)
+      // before the events: a refresh still in flight makes the debounced read a no-op.
+      awaitCalls("GET", "/api/glance", 1, done = { state.glance != null && !state.busy })
       link.openAll()
       repeat(3) { link.push(DaemonEvent.SessionUpdated(aSession())) }
       runCurrent()
@@ -134,6 +151,7 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun theWatchKeepsTheLinkWhenTheApplicationGoesAway() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       runCurrent()
       state.prefs.setKeepLink(true)
@@ -154,6 +172,7 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun unpairForgetsEverythingAndReturnsToThePairing() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       runCurrent()
       state.prefs.setKeepLink(true)
@@ -175,6 +194,7 @@ class PocketStateTest : PhoneTest() {
   fun aPairingLinkPairsTheDevice() = runTest {
     pairReply("Kitchen")
     glanceReply()
+    sessionsReply()
     closingState({ unpairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       runCurrent()
       state.pairWithLink(linkOfKitchen())
@@ -206,6 +226,7 @@ class PocketStateTest : PhoneTest() {
   fun aPairingWhileResumedPollsWhenTheLinkIsDown() = runTest {
     pairReply("Kitchen")
     glanceReply()
+    sessionsReply()
     closingState({ unpairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       runCurrent()
       state.onResume()
@@ -224,6 +245,7 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun aRefusedLinkForgetsTheToken() = runTest {
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       state.onResume()
       awaitCalls("GET", "/api/glance", 1, done = { state.glance != null })
@@ -239,6 +261,7 @@ class PocketStateTest : PhoneTest() {
   fun unpairCancelsTheReadAskedByTheEvents() = runTest {
     pairReply("Kitchen")
     glanceReply()
+    sessionsReply()
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler)) }) { state ->
       state.onResume()
       runCurrent()
@@ -265,6 +288,7 @@ class PocketStateTest : PhoneTest() {
   fun aReadThatOutlivesItsPairingIsDropped() = runTest {
     pairReply("Kitchen")
     glanceReply()
+    sessionsReply()
     val held = HeldTransport(transport, 401, "{\"error\":\"token revoked\"}")
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler), transport = held) }) { state ->
       runCurrent()
@@ -291,6 +315,7 @@ class PocketStateTest : PhoneTest() {
   @Test
   fun unpairWhileAReadRunsLeavesNoBusy() = runTest {
     glanceReply()
+    sessionsReply()
     val held = HeldTransport(transport, 200, Specimens.glance())
     closingState({ pairedState(dispatcher = StandardTestDispatcher(testScheduler), transport = held) }) { state ->
       runCurrent()
