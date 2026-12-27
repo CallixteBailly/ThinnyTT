@@ -32,6 +32,9 @@ class TypesTest {
     assertFalse(garden.isRunning)
     assertTrue(sessions.none { it.title.isEmpty() })
     assertTrue(sessions.all { it.id.isNotEmpty() })
+    // The normalizer gives every distinct identifier its own placeholder: the two rows of
+    // the list carry their own id, so a key on a row of the screen keeps its own session.
+    assertEquals(sessions.size, sessions.map { it.id }.toSet().size)
   }
 
   @Test
@@ -43,7 +46,13 @@ class TypesTest {
     assertTrue(detail.messages.any { it.isThinking })
     val call = detail.messages.first { it.isToolCall }
     val result = detail.messages.first { it.isToolResult }
-    assertEquals(call.toolCallId, result.toolCallId)
+    // The daemon writes one identifier per row: the toolCallId of the call and the one of
+    // its result are two values of the detail (the shared "<id>" of the first specimens
+    // masked it), and both stay readable beside the distinct id of every message.
+    assertTrue(call.toolCallId.isNotEmpty())
+    assertTrue(result.toolCallId.isNotEmpty())
+    assertTrue(call.toolCallId != result.toolCallId)
+    assertEquals(detail.messages.size, detail.messages.map { it.id }.toSet().size)
     assertEquals("search", call.toolName)
     assertEquals("success", result.toolStatus)
     // The daemon keeps the final state on the row of the call itself: the capture came after
@@ -84,7 +93,11 @@ class TypesTest {
     assertTrue(morning.enabled)
     assertEquals(1, morning.runCount)
     val runs = list("schedule-runs.json", "runs").map { ScheduleRun.decode(it) }
-    assertEquals(morning.id, runs.single().scheduleId)
+    // One answer of the daemon is one document, and one document is one registry of
+    // placeholders: the id of the run and the id of its schedule are two distinct values
+    // of schedule-runs.json, whatever the schedules.json document gave its schedule.
+    assertEquals("<id>", runs.single().id)
+    assertEquals("<id-2>", runs.single().scheduleId)
     assertEquals("completed", runs.single().status)
   }
 

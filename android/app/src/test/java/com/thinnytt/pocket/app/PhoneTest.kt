@@ -137,20 +137,20 @@ abstract class PhoneTest {
     }
   }
 
-    /**
-     * The wait of the tests of the screens, which step no clock: the eager dispatcher runs
-     * the state at once, so the calls land on the pool of the core and have only to be counted.
-     */
-    fun awaitCalls(method: String, path: String, count: Int) {
-      val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_MILLIS)
-      while (transport.callsTo(method, path).size < count) {
-        assertTrue(
-          "the transport received ${transport.callsTo(method, path).size} call(s) of $method $path ($count wanted) in ${AWAIT_MILLIS} ms",
-          System.nanoTime() < until,
-        )
-        Thread.sleep(5)
-      }
+  /**
+   * The wait of the tests of the screens, which step no clock: the eager dispatcher runs
+   * the state at once, so the calls land on the pool of the core and have only to be counted.
+   */
+  fun awaitCalls(method: String, path: String, count: Int) {
+    val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_MILLIS)
+    while (transport.callsTo(method, path).size < count) {
+      assertTrue(
+        "the transport received ${transport.callsTo(method, path).size} call(s) of $method $path ($count wanted) in ${AWAIT_MILLIS} ms",
+        System.nanoTime() < until,
+      )
+      Thread.sleep(5)
     }
+  }
 
   /**
    * Gives the pool of the core a short window in real time to land the reads it holds: a
@@ -163,6 +163,22 @@ abstract class PhoneTest {
   /** After an action of a Compose test: the state has run, then the composition is idle. */
   fun ComposeTestRule.settle() {
     waitForIdle()
+  }
+
+  /**
+   * Builds a state, runs [block] with it, and closes the state even when an assertion of
+   * [block] fails. The epilogue of `runTest` spins on the scheduler of the test, and a
+   * polling loop that only the closing would stop keeps feeding it tasks until the heap
+   * dies: an `OutOfMemoryError` there hides the assertion that failed. A test reads
+   * nothing of the state after [block] returns.
+   */
+  inline fun <T> closingState(build: () -> PocketState, block: (PocketState) -> T): T {
+    val state = build()
+    try {
+      return block(state)
+    } finally {
+      state.close()
+    }
   }
 }
 

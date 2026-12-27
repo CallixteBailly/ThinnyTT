@@ -83,6 +83,82 @@ internal object PocketIcons {
     lineTo(14f, 18f)
   }
 
+  /** The cross of a new order. */
+  val Plus: ImageVector = icon("Plus") {
+    moveTo(12f, 5f)
+    lineTo(12f, 19f)
+    moveTo(5f, 12f)
+    lineTo(19f, 12f)
+  }
+
+  /** The paper plane of an order that leaves. */
+  val Send: ImageVector = icon("Send") {
+    moveTo(4f, 12f)
+    lineTo(20f, 5f)
+    lineTo(13f, 20f)
+    lineTo(11f, 13f)
+    close()
+  }
+
+  /** The square of a turn to stop. */
+  val Stop: ImageVector = icon("Stop") {
+    moveTo(8f, 8f)
+    lineTo(16f, 8f)
+    lineTo(16f, 16f)
+    lineTo(8f, 16f)
+    close()
+  }
+
+  /** The triangle of a session to open again. */
+  val Play: ImageVector = icon("Play") {
+    moveTo(9f, 6f)
+    lineTo(17f, 12f)
+    lineTo(9f, 18f)
+    close()
+  }
+
+  /** The box with its lid of a session to close. */
+  val Archive: ImageVector = icon("Archive") {
+    moveTo(4f, 7f)
+    lineTo(20f, 7f)
+    lineTo(20f, 10f)
+    lineTo(4f, 10f)
+    close()
+    moveTo(6f, 10f)
+    lineTo(6f, 18f)
+    lineTo(18f, 18f)
+    lineTo(18f, 10f)
+  }
+
+  /** The bin of a session to forget. */
+  val Trash: ImageVector = icon("Trash") {
+    moveTo(5f, 7f)
+    lineTo(19f, 7f)
+    moveTo(9f, 7f)
+    lineTo(9f, 5f)
+    lineTo(15f, 5f)
+    lineTo(15f, 7f)
+    moveTo(7f, 7f)
+    lineTo(8f, 19f)
+    lineTo(16f, 19f)
+    lineTo(17f, 7f)
+  }
+
+  /** The angle of a line that unfolds. */
+  val Chevron: ImageVector = icon("Chevron") {
+    moveTo(6f, 9f)
+    lineTo(12f, 15f)
+    lineTo(18f, 9f)
+  }
+
+  /** The cross of a line that folds back. */
+  val Close: ImageVector = icon("Close") {
+    moveTo(6f, 6f)
+    lineTo(18f, 18f)
+    moveTo(18f, 6f)
+    lineTo(6f, 18f)
+  }
+
   /** One icon of the project: a square of 24, drawn in black, tinted by the one who shows it. */
   private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector {
     return ImageVector.Builder(

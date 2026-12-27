@@ -5,7 +5,7 @@
       "title": "Veille du matin",
       "prompt": "Releve les nouveautes du projet",
       "agentType": "claude",
-      "projectId": "<id>",
+      "projectId": "<id-2>",
       "cwd": "<path>",
       "timing": {
         "kind": "daily",
@@ -13,8 +13,8 @@
       },
       "target": "reuse",
       "enabled": true,
-      "lastOutputHash": "<id>",
-      "sessionId": "<id>",
+      "lastOutputHash": "<id-3>",
+      "sessionId": "<id-4>",
       "lastRunAt": "2026-01-01T00:00:00.000Z",
       "nextRunAt": "2026-01-01T00:00:00.000Z",
       "runCount": 1,
@@ -22,7 +22,7 @@
       "updatedAt": "2026-01-01T00:00:00.000Z",
       "goal": null,
       "folderMissing": false,
-      "lastSessionId": "<id>"
+      "lastSessionId": "<id-4>"
     }
   ]
 }
