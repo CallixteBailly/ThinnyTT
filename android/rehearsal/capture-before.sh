@@ -51,7 +51,7 @@ cleanup() {
   fi
   if [ "$WORKTREE_READY" = "true" ]; then
     git worktree remove --force "$WORKTREE" 2>/dev/null || true
-    git worktree prune
+    git worktree prune || true
   fi
   if [ "$DAEMON_PID" -ne 0 ]; then
     kill "$DAEMON_PID" 2>/dev/null || true
@@ -78,7 +78,11 @@ check_tools() {
 # emulator of another session (fm_test for one) is never written to.
 check_avd_any() {
   local found
-  found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"
+  # The command itself may fail (an adb that exits non-zero): under pipefail the assignment
+  # would end the script without a word, so the failure is caught and said like the rest.
+  if ! found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"; then
+    die "the name of the AVD of $SERIAL is not readable"
+  fi
   [ -n "$found" ] || die "the name of the AVD of $SERIAL is not readable"
   case "$found" in
     thinny_pocket|thinny_watch) ;;
@@ -162,9 +166,11 @@ build_apk() {
 install_and_reverse() {
   "$ADB" -s "$SERIAL" uninstall com.thinnytt.pocket.app >/dev/null 2>&1 || true
   "$ADB" -s "$SERIAL" install "$WORKTREE/android/app/build/outputs/apk/debug/app-debug.apk"
+  # The flag is raised as soon as the application is on the device: a failure of a reverse
+  # below must still leave the trap an installation to undo.
+  APP_INSTALLED=true
   "$ADB" -s "$SERIAL" reverse tcp:47423 "tcp:$EAR_PORT"
   "$ADB" -s "$SERIAL" reverse tcp:47421 "tcp:$MAIN_PORT"
-  APP_INSTALLED=true
 }
 
 # A fresh code of pairing, asked on the port the first ear really holds. The token stays in

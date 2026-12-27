@@ -113,7 +113,10 @@ gradle() {
 }
 
 # The image of the system asked, installed by sdkmanager when it is missing (this takes a
-# while, and the licenses are accepted on the way).
+# while, and the licenses are accepted on the way). The input is finite on purpose: `yes`
+# never exits by itself and dies of SIGPIPE when the sdkmanager closes the pipe, which
+# pipefail would turn into a failure of the whole pipeline. The status of the sdkmanager
+# alone decides, and a failure dies with a message.
 install_image_when_missing() {
   local image="$1" dir="$2"
   if [ -d "$ANDROID_HOME/system-images/$dir" ]; then
@@ -121,7 +124,11 @@ install_image_when_missing() {
   fi
   say "the image $image is missing, sdkmanager installs it (this takes a while)"
   [ -x "$SDKMANAGER" ] || die "sdkmanager is missing under ANDROID_HOME/cmdline-tools/latest/bin"
-  yes | "$SDKMANAGER" "$image" >/dev/null
+  local status=0
+  set +o pipefail
+  printf 'y\ny\ny\ny\ny\ny\ny\ny\n' | "$SDKMANAGER" "$image" >/dev/null || status=1
+  set -o pipefail
+  [ "$status" -eq 0 ] || die "the install of the image $image by sdkmanager failed"
 }
 
 # Step 3: the AVD, created only when missing (asked to avdmanager, so ANDROID_AVD_HOME is
@@ -151,7 +158,11 @@ boot_emulator() {
 # another session (fm_test for one) is never written to.
 check_avd() {
   local expected="$1" found
-  found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"
+  # The command itself may fail (an adb that exits non-zero): under pipefail the assignment
+  # would end the script without a word, so the failure is caught and said like the rest.
+  if ! found="$("$ADB" -s "$SERIAL" emu avd name 2>/dev/null | head -1 | tr -d "\r")"; then
+    die "the name of the AVD of $SERIAL is not readable"
+  fi
   [ -n "$found" ] || die "the name of the AVD of $SERIAL is not readable"
   if [ "$found" != "$expected" ]; then
     die "$SERIAL holds the AVD $found and not $expected: nothing is written to an emulator of another session"
@@ -193,7 +204,7 @@ install_apk() {
 warm_phone_tests() {
   local captures="$1"
   if [ -z "$(find "$REPO_ROOT/android/app/src/androidTest" -name "*.kt" 2>/dev/null | head -1)" ]; then
-    die "no instrumented test exists yet under android/app/src/androidTest (they come with task 3): the run stops here, after the steps of pairing"
+    die "no instrumented test exists yet under android/app/src/androidTest (they come with task 3): the run stops here, before the steps of pairing"
   fi
   if [ "$captures" = "true" ] && [ ! -f "$REPO_ROOT/android/app/src/androidTest/java/com/thinnytt/pocket/app/CaptureTest.kt" ]; then
     die "--captures asks for CaptureTest, which does not exist yet under android/app/src/androidTest (it comes with task 3)"
