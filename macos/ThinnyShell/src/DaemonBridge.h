@@ -28,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)start;
 - (void)stopManagedDaemon;
 - (nullable NSURL *)dashboardURLWithSessionId:(nullable NSString *)sessionId;
+/** The address of the console with a query naming what it opens (the keys `session`, `project` and `report` of `CONSOLE_QUERY`, in the shared package). A nil key or an empty value is left out. */
+- (nullable NSURL *)dashboardURLWithQuery:(nullable NSDictionary<NSString *, NSString *> *)query;
 - (void)sendVoiceState:(NSString *)state subtitle:(nullable NSString *)subtitle;
 
 // A partial transcript while the order is being spoken (D2): the daemon matches its shortcuts
@@ -39,6 +41,8 @@ NS_ASSUME_NONNULL_BEGIN
 // word. An older daemon answers 404: it is ignored, never retried in a loop.
 - (void)postShellReadiness:(NSDictionary *)readiness;
 
+/// The two things the shell keeps of the state of the daemon: the state of the Slime and the
+/// settings, read apart on their own routes, handed to the delegate, then to the completion.
 - (void)fetchSnapshot:(void (^ _Nullable)(ThinnySlimeState * _Nullable state,
                                           ThinnySettingsState * _Nullable settings,
                                           NSError * _Nullable error))completion;

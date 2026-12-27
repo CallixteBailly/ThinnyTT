@@ -302,6 +302,9 @@ function filesUnder(root: string): string[] {
 const sourceFiles = filesUnder("src");
 const codeFiles = sourceFiles.filter((path) => !path.endsWith(".css"));
 const milliseconds = (value: string) => parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+// The files that paint a colour of their own, each with its reason. A QR code keeps pure black
+// on pure white whatever the theme: a scanner needs that contrast, not the palette of the page.
+const COLOURS_OF_THEIR_OWN = new Set(["src/components/settings/QrCode.tsx"]);
 
 describe("The rules of the interface", () => {
   test("keep every raw colour inside the tokens", () => {
@@ -316,6 +319,7 @@ describe("The rules of the interface", () => {
       expect(body.match(rawColour), name + " paints a colour outside its tokens").toBeNull();
     }
     for (const file of codeFiles) {
+      if (COLOURS_OF_THEIR_OWN.has(file)) continue;
       expect(withoutUrls(read(file)).match(rawColour), file + " paints a colour of its own").toBeNull();
     }
   });

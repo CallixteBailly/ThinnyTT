@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import type { Dirent } from "node:fs";
 import { isSecretRealPath, SECRET_FILE_GLOBS } from "../command-policy";
-import { resolveInWorkspace } from "../paths";
+import { realRoots, resolveInWorkspace, underRoot } from "../paths";
 import type { AgentTool, AgentToolContext, AgentToolDecision, AgentToolResult } from "../types";
 
 /** The characters of one matched line that reach the model before it is cut. */
@@ -527,7 +527,7 @@ async function globWithRg(
 // The tools.
 // ---------------------------------------------------------------------------
 
-function grepTool(rgPath: string | null, credentialFiles: readonly string[]): AgentTool {
+function grepTool(rgPath: string | null, credentialFiles: readonly string[], readRoots: readonly string[]): AgentTool {
   return {
     name: "grep",
     description:
@@ -564,6 +564,10 @@ function grepTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
       const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
+        // A folder ThinnyTT itself briefs the turn from (its base of skills) is searched without asking.
+        if (underRoot(resolved.absolute, readRoots)) {
+          return { decision: "run", reason: `Searches ${resolved.display} on its own: a folder of ThinnyTT.` };
+        }
         return { decision: "ask", reason: `Asks: "${given.value}" searches outside the project folder.` };
       }
       return {
@@ -586,7 +590,7 @@ function grepTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
         if (secret !== null) {
           return failPath("grep", resolved.display, `Refused: ${secret}`);
         }
-        if (!resolved.inside && !approved) {
+        if (!resolved.inside && !approved && !underRoot(resolved.absolute, readRoots)) {
           return failPath("grep", resolved.display, outsideRefusal(given.value));
         }
         let stat;
@@ -671,7 +675,7 @@ function grepTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
   };
 }
 
-function globTool(rgPath: string | null, credentialFiles: readonly string[]): AgentTool {
+function globTool(rgPath: string | null, credentialFiles: readonly string[], readRoots: readonly string[]): AgentTool {
   return {
     name: "glob",
     description:
@@ -702,6 +706,10 @@ function globTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
       const secret = secretReason(resolved, ctx, credentialFiles);
       if (secret !== null) return { decision: "deny", reason: secret };
       if (!resolved.inside) {
+        // A folder ThinnyTT itself briefs the turn from (its base of skills) is listed without asking.
+        if (underRoot(resolved.absolute, readRoots)) {
+          return { decision: "run", reason: `Lists the files of ${resolved.display} on its own: a folder of ThinnyTT.` };
+        }
         return { decision: "ask", reason: `Asks: "${given.value}" lists outside the project folder.` };
       }
       return {
@@ -722,7 +730,7 @@ function globTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
         if (secret !== null) {
           return failPath("glob", resolved.display, `Refused: ${secret}`);
         }
-        if (!resolved.inside && !approved) {
+        if (!resolved.inside && !approved && !underRoot(resolved.absolute, readRoots)) {
           return failPath("glob", resolved.display, outsideRefusal(given.value));
         }
         let stat;
@@ -769,10 +777,12 @@ function globTool(rgPath: string | null, credentialFiles: readonly string[]): Ag
 /**
  * The two tools of search: grep and glob. `credentialFiles` is the list of the files of
  * credentials the agents keep, answered by their adapters: a path on it is denied before any
- * question of the outside, so no approval can open it.
+ * question of the outside, so no approval can open it. `readRoots` names folders outside the
+ * project that are searched without asking: those ThinnyTT itself briefs the turn from.
  */
-export function createSearchTools(options: { rgPath?: string | null; credentialFiles?: readonly string[] } = {}): AgentTool[] {
+export function createSearchTools(options: { rgPath?: string | null; credentialFiles?: readonly string[]; readRoots?: readonly string[] } = {}): AgentTool[] {
   const rgPath = findRg(options.rgPath);
   const credentialFiles = options.credentialFiles ?? [];
-  return [grepTool(rgPath, credentialFiles), globTool(rgPath, credentialFiles)];
+  const readRoots = realRoots(options.readRoots ?? []);
+  return [grepTool(rgPath, credentialFiles, readRoots), globTool(rgPath, credentialFiles, readRoots)];
 }

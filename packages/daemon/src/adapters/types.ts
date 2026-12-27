@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { ASSISTANT_KEY_VAR, reportTitle, splitTaskOutput } from "@thinnytt/shared";
 import type {
+  AgentApprovals,
   AgentAvailability,
   AgentCapabilities,
   AgentType,
@@ -284,6 +285,13 @@ export interface StartTurnOptions {
   deniedTools?: readonly string[];
   /** Share of its context window at which the agent compacts the context on its own. Null or absent: its own rule. */
   autoCompactPercent?: number | null;
+  /**
+   * The mode of authorization of this turn. Under `full` nothing is asked: the orchestrator
+   * allows a request at once, and the built-in agent runs a call it would have asked about.
+   * Under `ask` a card waits for the owner. An adapter that drives an agent with modes of its
+   * own (ZCode through its bridge) tells the agent which one to run in.
+   */
+  approvals?: AgentApprovals;
   callbacks: TurnCallbacks;
   signal?: AbortSignal;
 }

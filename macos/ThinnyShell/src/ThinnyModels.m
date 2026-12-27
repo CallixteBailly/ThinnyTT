@@ -36,6 +36,20 @@ BOOL ThinnySafeBool(id _Nullable value, BOOL fallback) {
     return fallback;
 }
 
+// The first section of the path of a link, decoded: the id a link of the app names
+// (`thinnytt://project/<id>`). Empty when the path carries none. The path is cut on its raw
+// form: `NSURL.path` already decodes it, and an id that holds an encoded slash would be cut there.
+NSString *ThinnyFirstPathSection(NSURL *url) {
+    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *path = components.percentEncodedPath ?: @"";
+    if (path.length < 2 || ![path hasPrefix:@"/"]) {
+        return @"";
+    }
+    NSString *rest = [path substringFromIndex:1];
+    NSString *first = [rest componentsSeparatedByString:@"/"].firstObject ?: @"";
+    return [first stringByRemovingPercentEncoding] ?: @"";
+}
+
 // A string that is present and not empty, or nil: for the fields the daemon leaves out when empty.
 static NSString * _Nullable ThinnyNullableString(id _Nullable value) {
     if ([value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0) {

@@ -1367,6 +1367,20 @@ async function handleApiRequest(
     return jsonResponse(req, { ok: true, id });
   }
 
+  // The folder of a project in the Finder. Its record alone says the path: nothing of the request
+  // reaches the disk. A folder that is gone is said with its path, and nothing is shown.
+  const projectRevealMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reveal$/);
+  if (method === "POST" && projectRevealMatch) {
+    const revealed = await orchestrator.revealProjectPath(decodeURIComponent(projectRevealMatch[1]!));
+    if (!revealed) {
+      return jsonResponse(req, { error: "Project not found" }, 404);
+    }
+    if (!revealed.existed) {
+      return jsonResponse(req, { error: "Folder not found", path: revealed.path }, 410);
+    }
+    return jsonResponse(req, revealed);
+  }
+
   // The journal of a project: what runs, what waits for the owner, and what was done
   const projectJournalMatch = pathname.match(/^\/api\/projects\/([^/]+)\/journal$/);
   if (method === "GET" && projectJournalMatch) {
@@ -2043,11 +2057,22 @@ async function handleApiRequest(
   }
   const scheduleMatch = pathname.match(/^\/api\/schedules\/([^/]+)(?:\/(run|runs))?$/);
   if (scheduleMatch) {
-    const id = decodeURIComponent(scheduleMatch[1]!);
+    // An escape that does not close is a refusal of the ask, not a fault of the daemon.
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
     const action = scheduleMatch[2];
     if (!action) {
       if (method === "PATCH") {
-        const body = await parseJsonBody(req);
+        let body: Record<string, unknown>;
+        try {
+          body = await parseJsonBody(req);
+        } catch {
+          return jsonResponse(req, { error: "Invalid body" }, 400);
+        }
         try {
           const updated = orchestrator.schedules.update(id, body);
           if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
@@ -2069,6 +2094,35 @@ async function handleApiRequest(
         return jsonResponse(req, { error: "Schedule not found" }, 404);
       }
       return jsonResponse(req, { runs: orchestrator.schedules.runs(id) });
+    }
+  }
+
+  // The switch of a task as a telephone asks it: HttpURLConnection sends no PATCH, so the one
+  // change of the switch comes in by POST. The console keeps its own route above.
+  const scheduleEnabledMatch = pathname.match(/^\/api\/schedules\/([^/]+)\/enabled$/);
+  if (scheduleEnabledMatch && method === "POST") {
+    let body: Record<string, unknown>;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    if (typeof body.enabled !== "boolean") {
+      return jsonResponse(req, { error: "\"enabled\" must be a boolean" }, 400);
+    }
+    let id: string;
+    try {
+      id = decodeURIComponent(scheduleEnabledMatch[1]!);
+    } catch {
+      return jsonResponse(req, { error: "Bad schedule id" }, 400);
+    }
+    try {
+      const updated = orchestrator.schedules.update(id, { enabled: body.enabled });
+      if (!updated) return jsonResponse(req, { error: "Schedule not found" }, 404);
+      return jsonResponse(req, { schedule: updated });
+    } catch (err) {
+      // A task that already ran once refuses to wake without a new time: a refusal of the ask.
+      return jsonResponse(req, { error: err instanceof Error ? err.message : "Invalid schedule" }, 400);
     }
   }
 

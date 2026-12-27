@@ -56,3 +56,22 @@ export function resolveInWorkspace(
   const inside = absolute === root || absolute.startsWith(root + sep);
   return { absolute, inside };
 }
+
+/** The roots given, on their real path: a link of the file system is judged by what it points to. An empty one is left out. */
+export function realRoots(roots: readonly string[]): string[] {
+  const real: string[] = [];
+  for (const root of roots) {
+    if (root.length === 0) continue;
+    try {
+      real.push(realpathSync(root));
+    } catch {
+      real.push(root);
+    }
+  }
+  return real;
+}
+
+/** True when an absolute path, already on its real path, is one of the roots or sits under one of them. */
+export function underRoot(absolute: string, roots: readonly string[]): boolean {
+  return roots.some((root) => absolute === root || absolute.startsWith(root + sep));
+}

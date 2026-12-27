@@ -41,6 +41,10 @@ export { plainExcerpt, stripMarkdown } from "./plainText";
 export { clipPushTitle, PUSH_TITLE_MAX } from "./push";
 export type { PushEventKind, PushEventPayload, PushEventState, PushSessionEventPayload, PushTestPayload } from "./push";
 
+// The links that open the app on a project or on the page of a task, launched or not, and the
+// keys of the query of the address of the console that carry the same.
+export * from "./links";
+
 export * from "./changelog";
 
 export * from "./branches";
@@ -1351,6 +1355,12 @@ export interface ProjectRecord {
   stageModels?: StageModels;
   createdAt: string;
   updatedAt: string;
+  /**
+   * The last moment something happened in this project: the last move of one of its sessions, or
+   * the last change of its record when none is later. The lists show it first. Absent on a record
+   * read before the field existed.
+   */
+  lastActivityAt?: string;
 }
 
 /**
@@ -2556,10 +2566,12 @@ export interface ThinnySettings {
    */
   autoCompactPercent: number;
   /**
-   * Asks the owner before the built-in agent leaves the folder of the project. `never`: only a
-   * refusal stops it.
+   * The mode of authorization of every agent ThinnyTT drives, read at the start of each turn.
+   * `full`: nothing is asked, a request of an agent is allowed at once. `ask`: a card waits
+   * for the owner before each sensitive action. A refusal that no approval lifts stays in
+   * both (a file of credentials, a name that loads something else).
    */
-  thinnyApprovals: "ask" | "never";
+  agentApprovals: AgentApprovals;
   /** The model of the built-in agent. Empty: the model of the chat of the assistant. */
   thinnyModel: string;
   /**
@@ -4014,9 +4026,16 @@ export function normalizeAutoCompactPercent(value: unknown): number {
   return Number.isFinite(percent) && percent >= 1 && percent <= 90 ? Math.round(percent) : DEFAULT_SETTINGS.autoCompactPercent;
 }
 
-/** How far the built-in agent may go: only the two words are kept, anything else asks. */
-export function normalizeThinnyApprovals(value: unknown): "ask" | "never" {
-  return value === "never" ? "never" : "ask";
+/** The modes of authorization of the agents: `full` allows everything, `ask` waits for the owner. */
+export type AgentApprovals = "full" | "ask";
+
+/**
+ * How far the agents may go. Only the two words are kept. `never` is the name the setting
+ * `thinnyApprovals` of the built-in agent wore before the mode covered every agent: it means
+ * `full`. Anything else, and an absent value, allows everything.
+ */
+export function normalizeAgentApprovals(value: unknown): AgentApprovals {
+  return value === "ask" ? "ask" : "full";
 }
 
 /** The most servers of MCP a turn of the built-in agent may carry. */
@@ -4130,7 +4149,7 @@ export const DEFAULT_SETTINGS: ThinnySettings = {
   assistantMemory: true,
   projectMemory: true,
   autoCompactPercent: 50,
-  thinnyApprovals: "ask",
+  agentApprovals: "full",
   thinnyModel: "",
   thinnyMcpServers: [],
   turnIdleTimeoutMinutes: 15,

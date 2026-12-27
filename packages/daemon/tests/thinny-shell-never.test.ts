@@ -1,14 +1,16 @@
 /**
- * The tool of shell under the setting `thinnyApprovals: "never"` (Ruling P2-z):
+ * The tool of shell under the mode `agentApprovals: "full"` (Ruling P2-z):
  * `decide` answers `ask` like the tools of files, and the loop applies P2-r,
  * running the ask on its own with `approved = true`. What the tests pin, through
  * the real loop and the real tool of shell: under "never" a command the
  * classifier asks for runs with no card, a refusal of the classifier stays
  * refused, a refusal of the run-time gates stays refused; under "ask" the same
  * command raises one card, and the answer of the owner keeps it from running.
+ * The one question "full" keeps: a command that names the file of credentials
+ * of another tool is refused without a card, read, write or pattern.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TurnApprovalRequest, TurnMessageEvent } from "../src/adapters/types";
@@ -71,8 +73,9 @@ async function runTurn(options: {
   sessions: string;
   outside: string;
   answer?: "allow" | "deny";
+  credentialFiles?: readonly string[];
 }): Promise<Recorded & { ok: boolean }> {
-  const tool = createShellTool({ credentialFiles: [] });
+  const tool = createShellTool({ credentialFiles: options.credentialFiles ?? [] });
   const approvals: TurnApprovalRequest[] = [];
   const events: TurnMessageEvent[] = [];
   const model = new ScriptedModel([
@@ -103,11 +106,115 @@ async function runTurn(options: {
     sessionsDir: options.sessions,
     home: options.parent,
   });
-  const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
-  return { approvals, events, ok: card?.toolStatus === "success" };
+    const card = events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    return { approvals, events, ok: card?.toolStatus === "success" };
+  };
+
+/** A file of credentials of another tool under the home of the test, with a marker line inside. */
+function makeOtherToolKey(parent: string): { file: string; marker: string } {
+  mkdirSync(join(parent, ".other-tool"), { recursive: true });
+  const written = join(parent, ".other-tool", "config.json");
+  const marker = "marker-of-another-tool";
+  writeFileSync(written, `${marker}\n`);
+  // Read through its real path: the one the classifier resolves a command to.
+  return { file: realpathSync(written), marker };
 }
 
-describe("the tool of shell under thinnyApprovals never (P2-z)", () => {
+describe("the tool of shell under agentApprovals full (P2-z)", () => {
+  test("under never, a command that names the file of credentials of another tool is refused without a card", async () => {
+    // The one question the mode keeps: the loop ends the call with the refusal of the
+    // decision, the command never runs, and the content of the file reaches no request.
+    const { project, parent, sessions, outside } = makeProject();
+    const { file, marker } = makeOtherToolKey(parent);
+    const result = await runTurn({
+      approvals: "never",
+      command: `cat ${file}`,
+      project,
+      parent,
+      sessions,
+      outside,
+      credentialFiles: [file],
+    });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("failed");
+    // The card that reaches the model names the reason of the mode, never the content.
+    expect(card?.toolOutput ?? "").toContain("file of credentials of another tool");
+    expect(card?.toolOutput ?? "").not.toContain(marker);
+    expect(existsSync(outside)).toBe(false);
+  });
+
+  test("under never, a write onto the file of credentials of another tool is refused the same way", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const { file, marker } = makeOtherToolKey(parent);
+    const result = await runTurn({
+      approvals: "never",
+      command: `cd ${parent} && echo changed > .other-tool/config.json`,
+      project,
+      parent,
+      sessions,
+      outside,
+      credentialFiles: [file],
+    });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("failed");
+    expect(card?.toolOutput ?? "").toContain("file of credentials of another tool");
+    // The file was not touched.
+    expect(readFileSync(file, "utf8")).toBe(`${marker}\n`);
+  });
+
+  test("under never, a pattern that names the file of credentials of another tool is refused by the run-time gate", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const { file, marker } = makeOtherToolKey(parent);
+    const result = await runTurn({
+      approvals: "never",
+      command: `cat ${join(parent, ".other-tool", "con*")}`,
+      project,
+      parent,
+      sessions,
+      outside,
+      credentialFiles: [file],
+    });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("failed");
+    expect(card?.toolOutput ?? "").not.toContain(marker);
+  });
+
+  test("under ask, the file of credentials of another tool raises one card, and the approval of the owner lifts it", async () => {
+    const { project, parent, sessions, outside } = makeProject();
+    const { file, marker } = makeOtherToolKey(parent);
+    const allowed = await runTurn({
+      approvals: "ask",
+      command: `cat ${file}`,
+      project,
+      parent,
+      sessions,
+      outside,
+      answer: "allow",
+      credentialFiles: [file],
+    });
+    expect(allowed.approvals).toHaveLength(1);
+    expect(allowed.approvals[0]?.toolName).toBe("bash");
+    const card = allowed.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("success");
+    expect(card?.toolOutput).toContain(marker);
+  });
+
+  test("under never, a file of secrets of the project is a question like any other: it runs", async () => {
+    // "Full" is the right to everything of the owner: a file of secrets of his project is
+    // read without a card, as under "ask" after an approval. Only the key of another
+    // tool stays refused.
+    const { project, parent, sessions, outside } = makeProject();
+    writeFileSync(join(project, ".env"), "TOKEN=fixture-not-a-key\n");
+    const result = await runTurn({ approvals: "never", command: "cat .env", project, parent, sessions, outside });
+    expect(result.approvals).toHaveLength(0);
+    const card = result.events.find((event) => event.kind === "tool_result" && event.toolName === "bash");
+    expect(card?.toolStatus).toBe("success");
+    expect(card?.toolOutput).toContain("fixture-not-a-key");
+  });
+
   test("a command the classifier asks for runs with no card", async () => {
     const { project, parent, sessions, outside } = makeProject();
     const result = await runTurn({

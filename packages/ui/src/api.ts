@@ -3,6 +3,7 @@ import type { GoalLimits, SessionGoalInput } from "@thinnytt/shared";
 import type { InstalledExtension, MarketplaceInstallInput, MarketplaceItemInput, MarketplacePlugin, MarketplaceRecord, MarketplaceSkillResult } from "@thinnytt/shared";
 import type { MarketplaceReading } from "./marketplace";
 import type { SubagentDefinition, SubagentDraft, SubagentPatch, SubagentExportTool, SubagentExportResult, SubagentRemovalResult } from "@thinnytt/shared";
+import { CONSOLE_QUERY } from "@thinnytt/shared";
 import type {
   ActionStatus,
   AgentAvailability,
@@ -175,10 +176,33 @@ export function forgetPairedPhone(): void {
   }
 }
 
+/** What the address of the console names at its start: a session, a project, or the page of a task. Null when unnamed. */
+export interface ConsoleAddress {
+  session: string | null;
+  project: string | null;
+  report: string | null;
+}
+
 export function getInitialSessionIdFromUrl(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  const sid = params.get("session");
-  return sid && sid.trim().length > 0 ? sid.trim() : null;
+  return readConsoleAddress().session;
+}
+
+/**
+ * What the address of the console names when it opens, the way the shell of the Mac writes it for
+ * a link of the app: the page of a session, the page of a project, or the page of a task on the
+ * report tab of its session. Each is null when the address names something else.
+ */
+export function readConsoleAddress(search: string = window.location.search): ConsoleAddress {
+  const params = new URLSearchParams(search);
+  const named = (key: string): string | null => {
+    const value = params.get(key)?.trim() ?? "";
+    return value.length > 0 ? value : null;
+  };
+  return {
+    session: named(CONSOLE_QUERY.session),
+    project: named(CONSOLE_QUERY.project),
+    report: named(CONSOLE_QUERY.report),
+  };
 }
 
 /**
@@ -740,6 +764,13 @@ export const api = {
   async deleteProject(id: string): Promise<{ ok: boolean }> {
     return requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    });
+  },
+
+  /** Shows the folder of a project in the Finder. Refused (410) with nothing shown when its folder is gone. */
+  async revealProject(id: string): Promise<{ path: string; existed: boolean }> {
+    return requestJson<{ path: string; existed: boolean }>(`/api/projects/${encodeURIComponent(id)}/reveal`, {
+      method: "POST",
     });
   },
 
@@ -1504,6 +1535,14 @@ export const api = {
       { method: "DELETE" },
     );
     return "remote" in res ? res.remote : res;
+  },
+
+  /** Sends a message to the sockets of one paired phone: the test of its notifications. */
+  async notifyRemoteDevice(id: string, title: string, body: string): Promise<{ sent: number }> {
+    return requestJson<{ sent: number }>(`/api/remote/devices/${encodeURIComponent(id)}/notify`, {
+      method: "POST",
+      body: JSON.stringify({ title, body }),
+    });
   },
 
   /** The push subscriptions the daemon keeps, without the keys of the browsers. */

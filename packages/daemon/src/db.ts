@@ -435,7 +435,13 @@ export function getDefaultDbPath(): string {
   return join(homedir(), ".thinnytt", "thinnytt.sqlite");
 }
 
-function mapProjectRow(row: ProjectRow): ProjectRecord {
+/** The later of two moments written as ISO dates: the first when it parses and comes after the second. */
+function laterIso(first: string | null, second: string): string {
+  const a = first ? Date.parse(first) : Number.NaN;
+  return !Number.isNaN(a) && a > Date.parse(second) ? first! : second;
+}
+
+function mapProjectRow(row: ProjectRow, lastSessionActivity: string | null): ProjectRecord {
   const stageModels = normalizeStageModels(row.stage_models_json);
   return {
     id: row.id,
@@ -452,6 +458,8 @@ function mapProjectRow(row: ProjectRow): ProjectRecord {
     ...(row.data_schema ? { dataSchema: row.data_schema } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    // What happened last in the project: its last session that moved, else the last change of its record.
+    lastActivityAt: laterIso(lastSessionActivity, row.updated_at),
   };
 }
 
@@ -1137,6 +1145,9 @@ export class ThinnyDatabase {
     this.db = new Database(dbPath, { create: true });
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA synchronous = NORMAL;");
+    // Sixty-four megabytes of pages kept in memory. The two of the default hold a fraction of a
+    // base that already weighs dozens: every listing read its pages back from the disk.
+    this.db.exec("PRAGMA cache_size = -65536;");
     this.marketplace = new MarketplaceDatabase(this.db);
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.renameLegacyAssistantMessages();
@@ -1808,6 +1819,9 @@ export class ThinnyDatabase {
       )
       .run();
     this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)").run();
+    // The last activity of a project is read from its sessions each time one of its records is read:
+    // the index keeps that read to the sessions of the project alone, never the whole table.
+    this.db.query("CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id)").run();
   }
 
   // Projects
@@ -1816,21 +1830,40 @@ export class ThinnyDatabase {
     const rows = this.db
       .query<ProjectRow, []>("SELECT * FROM projects ORDER BY updated_at DESC, name ASC")
       .all();
-    return rows.map(mapProjectRow);
+    // The last move of the sessions of each project that has some, read in one round for the list:
+    // the moment a session last moved when it is known, else the last change of that session.
+    const last = new Map<string, string>();
+    const activity = this.db
+      .query<{ project_id: string; last_at: string }, []>(
+        "SELECT project_id, MAX(COALESCE(last_activity_at, updated_at, created_at)) AS last_at FROM sessions WHERE project_id IS NOT NULL GROUP BY project_id",
+      )
+      .all();
+    for (const hit of activity) last.set(hit.project_id, hit.last_at);
+    return rows.map((row) => mapProjectRow(row, last.get(row.id) ?? null));
+  }
+
+  /** The last move of the sessions of one project. Null when it has none. */
+  private lastSessionActivity(projectId: string): string | null {
+    const hit = this.db
+      .query<{ last_at: string | null }, [string]>(
+        "SELECT MAX(COALESCE(last_activity_at, updated_at, created_at)) AS last_at FROM sessions WHERE project_id = ?",
+      )
+      .get(projectId);
+    return hit?.last_at ?? null;
   }
 
   public getProject(id: string): ProjectRecord | null {
     const row = this.db
       .query<ProjectRow, [string]>("SELECT * FROM projects WHERE id = ?")
       .get(id);
-    return row ? mapProjectRow(row) : null;
+    return row ? mapProjectRow(row, this.lastSessionActivity(row.id)) : null;
   }
 
   public getProjectByPath(projectPath: string): ProjectRecord | null {
     const row = this.db
       .query<ProjectRow, [string]>("SELECT * FROM projects WHERE path = ?")
       .get(projectPath);
-    return row ? mapProjectRow(row) : null;
+    return row ? mapProjectRow(row, this.lastSessionActivity(row.id)) : null;
   }
 
   public findProjectByNameOrPath(query: string): ProjectRecord | null {
@@ -2289,6 +2322,24 @@ export class ThinnyDatabase {
           ? readFailure(nextSummary)
           : (existing.diagnosis ?? null);
 
+    // A reading that brings nothing new writes nothing. Twice a minute over thousands of sessions,
+    // rewriting every row held the loop of the daemon for the best part of a second: the row is
+    // left as it is when every value the UPDATE would write is already there. The link of a child
+    // is the one value the write looks for by itself: the mother is read here to compare it.
+    if (this.rereadIsQuiet(existing, input, nextDiagnosis, {
+      title: nextTitle,
+      titleSource: nextTitleSource,
+      status: nextStatus,
+      statusSince: nextStatusSince,
+      lastSummary: nextSummary,
+      lastActivityAt: nextLastActivityAt,
+      closedAt: nextClosedAt,
+      archivedAt: nextArchivedAt,
+      updatedAt: nextUpdatedAt,
+    })) {
+      return existing;
+    }
+
     this.db
       .query(
         `UPDATE sessions
@@ -2341,6 +2392,61 @@ export class ThinnyDatabase {
       this.relinkedMothers.add(linkedTo);
     }
     return updated;
+  }
+
+  /**
+   * Whether the write of a reading would leave a session the base already holds as it is. Each
+   * test mirrors a line of the UPDATE of `upsertDiscoveredSession`, with the values that write
+   * would bind: a field the reading leaves out binds NULL there, so it is read as null here.
+   */
+  private rereadIsQuiet(
+    existing: SessionRecord,
+    input: UpsertDiscoveredSessionInput,
+    diagnosis: SessionDiagnosis | null,
+    next: {
+      title: string;
+      titleSource: SessionTitleSource;
+      status: SessionStatus;
+      statusSince: string | null;
+      lastSummary: string;
+      lastActivityAt: string | null;
+      closedAt: string | null;
+      archivedAt: string | null;
+      updatedAt: string;
+    },
+  ): boolean {
+    const parentNativeId = input.parentNativeId ?? existing.parentNativeId ?? null;
+    // The write links a child to the session that holds the native id of its mother, when the
+    // base has her: a session without a mother to look for keeps the link it has.
+    const mother =
+      parentNativeId === null
+        ? null
+        : (this.db
+            .query<{ id: string }, [string, string]>(
+              "SELECT id FROM sessions WHERE agent_type = ? AND native_session_id = ? LIMIT 1",
+            )
+            .get(input.agentType, parentNativeId) ?? null);
+    const heldDiagnosis = existing.diagnosis ? JSON.stringify(existing.diagnosis) : null;
+    const writtenDiagnosis = diagnosis ? JSON.stringify(diagnosis) : null;
+    const projectName = input.projectName ?? existing.projectName;
+    return (
+      (existing.projectId ?? input.projectId ?? null) === existing.projectId &&
+      ((existing.projectId !== null && existing.projectName !== "") || existing.projectName === projectName) &&
+      existing.title === next.title &&
+      existing.titleSource === next.titleSource &&
+      existing.status === next.status &&
+      (existing.statusSince ?? null) === next.statusSince &&
+      existing.lastSummary === next.lastSummary &&
+      (existing.lastActivityAt ?? null) === next.lastActivityAt &&
+      existing.closedAt === next.closedAt &&
+      existing.archivedAt === next.archivedAt &&
+      heldDiagnosis === writtenDiagnosis &&
+      parentNativeId === (existing.parentNativeId ?? null) &&
+      (mother ? mother.id : null) === (existing.parentSessionId ?? null) &&
+      (input.subagentType ?? existing.subagentType ?? null) === (existing.subagentType ?? null) &&
+      (input.subagentTask ?? existing.subagentTask ?? null) === (existing.subagentTask ?? null) &&
+      existing.updatedAt === next.updatedAt
+    );
   }
 
   /**

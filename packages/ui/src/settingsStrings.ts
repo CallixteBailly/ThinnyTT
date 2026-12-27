@@ -404,13 +404,14 @@ export const SETTINGS_STRINGS = {
     noModelMatrixNote:
       "Aucun modèle n'est configuré pour l'agent de ThinnyTT. Choisis un fournisseur pour l'assistant, et il tourne sans aucun autre outil installé.",
     noModelMatrixGo: "Ouvre Fournisseurs dans la colonne à gauche",
-    // Agents : l'agent intégré de ThinnyTT, ses demandes d'accord et son modèle
+    // Agents : le mode d'autorisation de tous les agents, puis l'agent intégré et son modèle
+    approvalsModeSection: "Mode d'autorisation",
+    approvalsModeLabel: "Avant une action sensible",
+    approvalsModeFull: "Tout autoriser",
+    approvalsModeAsk: "Me demander",
+    approvalsModeDesc:
+      "Le mode de tous les agents que ThinnyTT lance. « Tout autoriser » : rien n'est demandé, une lecture hors du projet ou une commande tourne sans carte, et une session ZCode roule en yolo. « Me demander » : une carte attend ton accord avant chaque action sensible, et une session ZCode demande avant de modifier. Dans les deux modes un refus reste un refus, et l'agent intégré ne lit jamais la clé d'un autre outil.",
     builtinSection: "L'agent intégré",
-    builtinApprovalsLabel: "Avant de quitter le projet",
-    builtinApprovalsAsk: "Me demander",
-    builtinApprovalsNever: "Ne jamais demander (les refus restent)",
-    builtinApprovalsDesc:
-      "Une commande qui écrit hors du projet, pousse ou publie te demande d'abord. Un refus n'est jamais lancé. Un script du projet (make, npm test) tourne tel quel.",
     builtinModelLabel: "Modèle de l'agent intégré",
     builtinModelDesc: "Le modèle de l'assistant",
     builtinChannelDesc:
@@ -531,6 +532,18 @@ export const SETTINGS_STRINGS = {
     phoneRevokedList: "Téléphones révoqués",
     phoneRevoke: "Révoquer",
     phoneRevoked: "Révoqué",
+    phoneQrLabel: "QR code",
+    phoneQrDesc: "À scanner avec l'application ThinnyTT Poche sur Android, ou à ouvrir depuis le lien.",
+    phoneQrUnavailable: "Le QR code ne s'est pas affiché. Copiez le lien.",
+    phoneLinkCopy: "Copier le lien",
+    phoneLinkCopied: "Lien copié.",
+    phoneLinkNotCopied: "Le lien n'a pas pu être copié.",
+    phoneDeviceLive: "en direct",
+    phoneNotifyButton: "Envoyer un message d'essai",
+    phoneNotifyBody: "Message d'essai envoyé depuis la console.",
+    phoneNotifySent: "Message envoyé à {name}.",
+    phoneNotifyNone: "{name} n'a pas la liaison ouverte.",
+    phoneNotifyRefused: "Le démon n'a pas reçu le message.",
     phoneUnread: "Le démon n'a pas répondu : l'état des téléphones n'a pas pu être lu.",
     pushNotificationsLabel: "Notifications push",
     pushNotificationsDesc:
@@ -958,13 +971,14 @@ export const SETTINGS_STRINGS = {
     noModelMatrixNote:
       "No model is configured for the agent of ThinnyTT. Choose a provider for the assistant, then it runs with no other tool installed.",
     noModelMatrixGo: "Open Providers in the column at the left",
-    // Agents: the built-in agent of ThinnyTT, its approvals and its model
+    // Agents: the mode of authorization of every agent, then the built-in agent and its model
+    approvalsModeSection: "Authorization mode",
+    approvalsModeLabel: "Before a sensitive action",
+    approvalsModeFull: "Allow everything",
+    approvalsModeAsk: "Ask me",
+    approvalsModeDesc:
+      "The mode of every agent ThinnyTT launches. 'Allow everything': nothing is asked, a read outside the project or a command runs with no card, and a ZCode session runs in yolo. 'Ask me': a card waits for your agreement before each sensitive action, and a ZCode session asks before it changes. In both modes a refusal stays a refusal, and the built-in agent never reads the key of another tool.",
     builtinSection: "The built-in agent",
-    builtinApprovalsLabel: "Before it leaves the project",
-    builtinApprovalsAsk: "Ask me",
-    builtinApprovalsNever: "Never ask (refusals stay)",
-    builtinApprovalsDesc:
-      "A command that writes outside the project, pushes or publishes asks you first. A refusal is never run. A script of the project (make, npm test) runs as it is.",
     builtinModelLabel: "Model of the built-in agent",
     builtinModelDesc: "The model of the assistant",
     builtinChannelDesc:
@@ -1083,6 +1097,18 @@ export const SETTINGS_STRINGS = {
     phoneRevokedList: "Revoked phones",
     phoneRevoke: "Revoke",
     phoneRevoked: "Revoked",
+    phoneQrLabel: "QR code",
+    phoneQrDesc: "Scan it with the ThinnyTT Pocket app on Android, or open the link.",
+    phoneQrUnavailable: "The QR code did not load. Copy the link.",
+    phoneLinkCopy: "Copy the link",
+    phoneLinkCopied: "Link copied.",
+    phoneLinkNotCopied: "The link could not be copied.",
+    phoneDeviceLive: "live",
+    phoneNotifyButton: "Send a test message",
+    phoneNotifyBody: "Test message sent from the console.",
+    phoneNotifySent: "Message sent to {name}.",
+    phoneNotifyNone: "{name} has no link open.",
+    phoneNotifyRefused: "The daemon did not receive the message.",
     phoneUnread: "The daemon did not answer: the state of the phones could not be read.",
     pushNotificationsLabel: "Push notifications",
     pushNotificationsDesc:

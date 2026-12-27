@@ -85,8 +85,14 @@ export interface PocketRig {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Every wait of the scenario shares one limit: a process that carries the whole suite runs far
+ * slower than a lone file, and a phase that misses its beat must still be given its chance.
+ */
+const SCENARIO_WAIT_LIMIT_MS = 20_000;
+
 /** Waits for a condition, 20 ms at a time; throws when it never comes. */
-async function until(condition: () => boolean, what: string, limitMs = 5000): Promise<void> {
+async function until(condition: () => boolean, what: string, limitMs = SCENARIO_WAIT_LIMIT_MS): Promise<void> {
   const start = Date.now();
   while (!condition()) {
     if (Date.now() - start > limitMs) throw new Error(`the scenario did not reach: ${what}`);
@@ -95,7 +101,7 @@ async function until(condition: () => boolean, what: string, limitMs = 5000): Pr
 }
 
 /** Waits until the link stays quiet: no new frame for `quietMs`, at most `limitMs`. */
-async function untilQuiet(frames: ServerEvent[], quietMs: number, limitMs = 5000): Promise<void> {
+async function untilQuiet(frames: ServerEvent[], quietMs: number, limitMs = SCENARIO_WAIT_LIMIT_MS): Promise<void> {
   let seen = frames.length;
   let quietSince = Date.now();
   const start = quietSince;
@@ -119,6 +125,9 @@ async function untilQuiet(frames: ServerEvent[], quietMs: number, limitMs = 5000
  */
 export async function pocketScenario(): Promise<PocketRig> {
   const server = await startQuietServer({ adapters: { claude: new ScenarioAdapter() }, remoteHostname: "127.0.0.1" });
+  // The scenario lives under the mode "ask": an approval of a turn waits for a decision, as the
+  // contract reads it. The default of the daemon answers by itself and waits for no one.
+  server.db.saveSettingsPatch({ agentApprovals: "ask" });
   const garden = server.project("Jardin");
   const port = await server.ear.start(0);
   const asked = (await (await server.call("POST", "/api/remote")).json()) as { remote: { pairing: { code: string } } };

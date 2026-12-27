@@ -8,8 +8,50 @@ import {
 import type { UiSession } from "./api";
 import { failureLine } from "./failureLine";
 import { STATUS_LABELS, tr, type UiLang } from "./i18n";
+import { ntr } from "./nodStrings";
 
 export const NO_PROJECT_KEY = "__no_project__";
+
+/** The last moment something happened in a project, in milliseconds since the epoch: its activity when the daemon gives it, else the last change of its record. Zero when neither reads. */
+export function projectActivityMs(project: Pick<ProjectRecord, "lastActivityAt" | "updatedAt">): number {
+  const activity = project.lastActivityAt ? Date.parse(project.lastActivityAt) : Number.NaN;
+  if (!Number.isNaN(activity)) return activity;
+  const updated = Date.parse(project.updatedAt);
+  return Number.isNaN(updated) ? 0 : updated;
+}
+
+/** The projects by what happened in them last, the most recent first; two of the same moment by their name. */
+export function projectsByActivity<T extends Pick<ProjectRecord, "lastActivityAt" | "updatedAt" | "name">>(
+  projects: readonly T[],
+): T[] {
+  return [...projects].sort((a, b) => {
+    const diff = projectActivityMs(b) - projectActivityMs(a);
+    if (diff !== 0) return diff;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  });
+}
+
+const IDLE_MINUTE = 60_000;
+const IDLE_HOUR = 60 * IDLE_MINUTE;
+const IDLE_DAY = 24 * IDLE_HOUR;
+
+/**
+ * How long a project stayed without anything happening in it, the way the list of the projects
+ * says it: under a minute, then minutes, hours, days, weeks, and past that the date of its last
+ * activity. A project without a readable moment says nothing.
+ */
+export function idleLine(activityMs: number, lang: UiLang, nowMs = Date.now()): string {
+  if (!(activityMs > 0)) return "";
+  const idle = Math.max(0, nowMs - activityMs);
+  if (idle < IDLE_MINUTE) return ntr(lang, "projectsIdle", { since: ntr(lang, "projectsIdleUnderMinute") });
+  if (idle < IDLE_HOUR) return ntr(lang, "projectsIdle", { since: ntr(lang, "projectsIdleMinutes", { n: Math.floor(idle / IDLE_MINUTE) }) });
+  if (idle < IDLE_DAY) return ntr(lang, "projectsIdle", { since: ntr(lang, "projectsIdleHours", { n: Math.floor(idle / IDLE_HOUR) }) });
+  const days = Math.floor(idle / IDLE_DAY);
+  if (days < 7) return ntr(lang, "projectsIdle", { since: ntr(lang, days === 1 ? "projectsIdleDayOne" : "projectsIdleDays", { n: days }) });
+  if (days < 45) return ntr(lang, "projectsIdle", { since: ntr(lang, "projectsIdleWeeks", { n: Math.floor(days / 7) }) });
+  const date = new Date(activityMs).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+  return ntr(lang, "projectsIdleSince", { date });
+}
 
 // The daemon stores this literal as the project name of sessions that belong to no project.
 // The UI recognises it and shows the translated label instead of the English words.
