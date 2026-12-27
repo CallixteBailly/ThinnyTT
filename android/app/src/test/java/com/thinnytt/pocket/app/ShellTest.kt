@@ -38,10 +38,14 @@ class ShellTest : PhoneTest() {
   /** The application this test opened, closed when the test ends. */
   private var scenario: ActivityScenario<MainActivity>? = null
 
+  /** The state the tests read, built by [openPairedApp]. */
+  private var state: PocketState? = null
+
   @After
   fun closeScenario() {
     scenario?.close()
     scenario = null
+    state = null
   }
 
   /**
@@ -57,7 +61,7 @@ class ShellTest : PhoneTest() {
   private fun openPairedApp() {
     transport.reply("GET", "/api/glance", 200, Specimens.glance())
     sessionsReply()
-    pairedState()
+    state = pairedState()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     awaitCalls("GET", "/api/glance", 1)
     compose.settle()
@@ -83,6 +87,22 @@ class ShellTest : PhoneTest() {
     awaitCalls("POST", "/api/approvals/a-home-1/resolve", 1)
     val body = Json.parse(transport.callsTo("POST", "/api/approvals/a-home-1/resolve").single().body)
     assertEquals("deny", (body as Map<*, *>)["decision"])
+  }
+
+  @Test
+  fun aFailedResolveFromTheHomeIsSaid() {
+    transport.reply("POST", "/api/approvals/a-home-1/resolve", 500, "{\"error\":\"boom\"}")
+    openPairedApp()
+    link.push(DaemonEvent.ApprovalCreated(anApproval("a-home-1", "edit")))
+    compose.settle()
+    compose.onNodeWithText(context.getString(R.string.approval_deny)).performClick()
+    compose.settle()
+    awaitCalls("POST", "/api/approvals/a-home-1/resolve", 1)
+    compose.waitUntil(5_000) { state?.sessions?.error != null }
+    compose.settle()
+    // The refusal of the decision is said where the owner stands, under the block of the
+    // approvals, and never silent.
+    compose.onNodeWithText(context.getString(R.string.error_rejected, 500, "boom")).assertIsDisplayed()
   }
 
   /** One approval that waits, for the session of the specimens, as the home receives it. */

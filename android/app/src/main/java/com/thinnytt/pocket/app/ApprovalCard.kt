@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.thinnytt.pocket.core.Approval
 import com.thinnytt.pocket.core.ApprovalDecision
@@ -29,12 +30,13 @@ import com.thinnytt.pocket.core.ApprovalDecision
 /**
  * The card of one approval that waits for the owner: what the tool is, what it asks to do,
  * what it would receive, a note for the Mac, and the two answers. The decision comes back
- * with the note, empty when the owner wrote none.
+ * with the note, empty when the owner wrote none. The state of the card is remembered by
+ * the identifier of the approval: a card that leaves takes its fold and its note with it.
  */
 @Composable
 fun ApprovalCard(approval: Approval, onDecide: (ApprovalDecision, String?) -> Unit) {
-  var payloadShown by remember { mutableStateOf(false) }
-  var note by remember { mutableStateOf("") }
+  var payloadShown by remember(approval.id) { mutableStateOf(false) }
+  var note by remember(approval.id) { mutableStateOf("") }
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -53,6 +55,8 @@ fun ApprovalCard(approval: Approval, onDecide: (ApprovalDecision, String?) -> Un
         text = approval.payloadJson,
         style = MaterialTheme.typography.bodySmall,
         fontFamily = FontFamily.Monospace,
+        maxLines = 8,
+        overflow = TextOverflow.Ellipsis,
       )
       TextButton(onClick = { payloadShown = false }) {
         Text(text = stringResource(R.string.transcript_less))

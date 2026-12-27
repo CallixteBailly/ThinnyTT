@@ -59,6 +59,24 @@ internal fun ColorScheme.stateColor(status: String) = when (status) {
   else -> onSurfaceVariant
 }
 
+/**
+ * The words of the last error of the sessions, where the screen stands: the list, the page
+ * of a session, the home and the page of a new order show the same line, so a failed
+ * resolve from the home or a failed start of a session is said and not silent. Null shows
+ * nothing.
+ */
+@Composable
+internal fun SessionsErrorLine(error: String?, modifier: Modifier = Modifier) {
+  if (error != null) {
+    Text(
+      text = error,
+      color = MaterialTheme.colorScheme.error,
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = modifier,
+    )
+  }
+}
+
 /** The filters of the list: what each one keeps. Ended means done, failed, or closed by the owner. */
 private enum class SessionFilter(val label: Int, val keeps: (SessionSummary) -> Boolean) {
   ALL(R.string.sessions_filter_all, { true }),
@@ -104,14 +122,7 @@ fun SessionsScreen(state: PocketState) {
         )
       }
     }
-    state.sessions.error?.let { message ->
-      Text(
-        text = message,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-      )
-    }
+    SessionsErrorLine(state.sessions.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     val sessions = state.sessions.sessions.filter { filter.keeps(it) }
     if (sessions.isEmpty()) {
       Text(

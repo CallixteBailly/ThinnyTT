@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,20 +68,15 @@ fun SessionScreen(state: PocketState, id: String) {
         StateLine(session)
       }
     }
-    model.error?.let { message ->
-      Text(
-        text = message,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(horizontal = 16.dp),
-      )
-    }
+    SessionsErrorLine(model.error, Modifier.padding(horizontal = 16.dp))
     if (session != null) {
       Facts(session)
     }
     for (approval in model.approvalsOf(id)) {
-      ApprovalCard(approval) { decision, note ->
-        state.onSessions { resolve(approval.id, decision, note) }
+      key(approval.id) {
+        ApprovalCard(approval) { decision, note ->
+          state.onSessions { resolve(approval.id, decision, note) }
+        }
       }
     }
     val turnRunning = session?.isRunning == true || session?.isWaiting == true
@@ -152,8 +148,11 @@ fun SessionScreen(state: PocketState, id: String) {
       if (session?.isOpen == true) {
         ActionButton(R.string.action_archive, PocketIcons.Archive) {
           state.onSessions {
-            archive(id)
-            state.back()
+            // The page comes back to the list only when the daemon took the archive: on a
+            // failure the page stays, with the words of the error.
+            if (archive(id)) {
+              state.back()
+            }
           }
         }
       }
@@ -169,8 +168,11 @@ fun SessionScreen(state: PocketState, id: String) {
         TextButton(onClick = {
           confirmDelete = false
           state.onSessions {
-            delete(id)
-            state.back()
+            // The page comes back to the list only when the daemon took the deletion: on a
+            // failure the page stays, with the words of the error.
+            if (delete(id)) {
+              state.back()
+            }
           }
         }) {
           Text(stringResource(R.string.action_delete))

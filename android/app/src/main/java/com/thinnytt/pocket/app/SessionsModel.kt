@@ -208,23 +208,31 @@ class SessionsModel(
     }
   }
 
-  /** Closes a session. */
-  suspend fun archive(id: String) {
+  /**
+   * Closes a session. True when the daemon took the call: the page of the session comes
+   * back to the list only then, and a failure leaves the page on its words of error.
+   */
+  suspend fun archive(id: String): Boolean {
     val stamp = generation.get()
-    acted(stamp, id) { reader -> reader.archive(id) }?.let { session ->
-      if (current(stamp)) {
-        upsert(session)
-      }
+    val session = acted(stamp, id) { reader -> reader.archive(id) }
+    if (session != null && current(stamp)) {
+      upsert(session)
     }
+    return session != null
   }
 
-  /** Deletes a session: its row and its detail go. */
-  suspend fun delete(id: String) {
+  /**
+   * Deletes a session: its row and its detail go. True when the daemon took the call: the
+   * page of the session comes back to the list only then, and a failure leaves the page on
+   * its words of error.
+   */
+  suspend fun delete(id: String): Boolean {
     val stamp = generation.get()
-    acted(stamp, id) { reader -> reader.deleteSession(id) }
-    if (current(stamp)) {
+    val taken = acted(stamp, id) { reader -> reader.deleteSession(id) } != null
+    if (taken && current(stamp)) {
       leave(id)
     }
+    return taken
   }
 
   /** Answers an approval, then reads the transcript of its session again. */
