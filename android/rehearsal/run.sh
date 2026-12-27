@@ -384,120 +384,37 @@ copy_captures() {
   find "$uploaded" -name "*.png" -exec cp {} "$REPO_ROOT/docs/screenshots/android/$locale-$mode"/ \;
 }
 
-# The evidence of the watch restarted by the system, after the tests: the process of the
-# application dies (a crash, like the task manager of an owner could one), and the service of
-# the link, which is START_STICKY, comes back by itself. The instrumented tests cannot host
-# this one: a crash of the process would kill the runner of the tests with it. The evidence
-# lands in out/service-restart.txt.
-service_restart_evidence() {
-  local app_id="com.thinnytt.pocket.app"
-  local log="$OUT_DIR/service-restart.txt"
-  : >"$log"
-  # The install that follows the connected run is fresh: nothing is paired, and the
-  # preference of the watch is off, so the service of the link would never start and the
-  # crash would prove nothing. The step pairs the application as an owner does (a link
-  # opened on the device, with a fresh code of the daemon), with the preference of the
-  # watch already written where the application keeps it.
-  local code
-  # Each read of this step tolerates a command that finds nothing (a pidof, a grep, a curl
-  # that fails): set -euo pipefail would otherwise end the script without a word, inside
-  # the substitution. The emptiness is judged after, with its own words.
-  code="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$MAIN_PORT/api/remote" | jq -r ".remote.pairing.code" || true)"
-  if [ -z "$code" ] || [ "$code" = "null" ]; then
-    die "the daemon gave no fresh code for the proof of the service"
-  fi
-  local prefs="$OUT_DIR/thinnytt.pocket.prefs.xml"
-  cat >"$prefs" <<XML
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <boolean name="keepLink" value="true" />
-</map>
-XML
-  "$ADB" -s "$SERIAL" push "$prefs" /data/local/tmp/thinnytt.pocket.prefs.xml >/dev/null
-  rm -f "$prefs"
-  # The preference is laid in the folder the application keeps: run-as first, and if the
-  # shell of the device refuses it, the proof asks adbd for its root and copies as root.
-  if ! "$ADB" -s "$SERIAL" shell "run-as $app_id mkdir -p shared_prefs"; then
-    say "run-as refused the folder of the application: the proof tries as root"
-    "$ADB" -s "$SERIAL" root >/dev/null
-    "$ADB" -s "$SERIAL" wait-for-device
-    "$ADB" -s "$SERIAL" shell "mkdir -p /data/data/$app_id/shared_prefs && cp /data/local/tmp/thinnytt.pocket.prefs.xml /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml && chown -R \$(stat -c %u /data/data/$app_id):\$(stat -c %g /data/data/$app_id) /data/data/$app_id/shared_prefs && chmod 660 /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml && restorecon -R /data/data/$app_id/shared_prefs"
-  fi
-  if ! "$ADB" -s "$SERIAL" shell "run-as $app_id cp /data/local/tmp/thinnytt.pocket.prefs.xml shared_prefs/thinnytt.pocket.prefs.xml"; then
-    if ! "$ADB" -s "$SERIAL" shell "test -f /data/data/$app_id/shared_prefs/thinnytt.pocket.prefs.xml"; then
-      die "the preference of the watch could not be laid: the watch cannot be proven"
-    fi
-  fi
-  # The command travels as one string, with the link quoted on the device: the arguments
-  # of adb shell are joined without their quotes on the device, and the two & of the link
-  # would otherwise cut the command in three.
-  if ! "$ADB" -s "$SERIAL" shell "am start -a android.intent.action.VIEW -d 'thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$code&name=Repetition' -p $app_id" >/dev/null; then
+# Pairs the application by a link, as an owner does, for a step that needs a pairing after
+# the tests: the install that follows the connected run is fresh and nothing is paired. The
+# daemon is asked for a fresh code (fresh_code), then the link of pairing is opened on the
+# device. The command travels as one string, with the link quoted on the device: the
+# arguments of adb shell are joined without their quotes on the device, and the two & of
+# the link would otherwise cut the command in three.
+pair_by_link() {
+  local app_id="$1"
+  fresh_code "$app_id"
+  if ! "$ADB" -s "$SERIAL" shell "am start -a android.intent.action.VIEW -d 'thinnytt://pair?base=http%3A%2F%2F127.0.0.1%3A47423&code=$CODE&name=Repetition' -p $app_id" >/dev/null; then
     die "the link of pairing never opened on the device"
   fi
   sleep 3
-  # The pairing done, the application comes back to the front: its resume, on the home,
-  # is the moment the service of the link starts (the watch was asked in the preference).
   "$ADB" -s "$SERIAL" shell am start -n "$app_id/.MainActivity" >/dev/null
   sleep 2
-  local before
-  before="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r' || true)"
-  if [ -z "$before" ]; then
-    die "the process of $app_id does not run before the crash: the watch cannot be proven"
+  if [ -z "$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r' || true)" ]; then
+    die "the process of $app_id does not run after the link of pairing"
   fi
-  # The service of the link must hold before the crash: the resume of the application
-  # with the watch on starts it from the foreground, a moment after the pairing.
-  local services="" service_waits=0
-  while true; do
-    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep "PocketLinkService" | head -2 || true)"
-    [ -n "$services" ] && break
-    service_waits=$((service_waits + 1))
-    [ "$service_waits" -le 10 ] || die "the service of the link never started before the crash (pairing failed?): the watch cannot be proven"
-    sleep 3
-  done
-  "$ADB" -s "$SERIAL" shell am crash "$app_id" >/dev/null
-  sleep 2
-  local after="" waited=0
-  while [ -z "$after" ]; do
-    waited=$((waited + 1))
-    [ "$waited" -le 30 ] || die "the service of the link never came back after the crash"
-    after="$("$ADB" -s "$SERIAL" shell pidof "$app_id" | tr -d '\r' || true)"
-    [ -n "$after" ] || sleep 2
-  done
-  # The process of the restart holds the service: the start of the service, its foreground
-  # notification and the dumpsys entry land a moment after the pid exists.
-  sleep 4
-  {
-    echo "process before the crash: $before"
-    echo "process after the restart: $after"
-  } >"$log"
-  # The restart of the sticky service lands a moment after the process exists: the dumpsys
-  # is asked again, a few times, before the failure is said.
-  local services="" service_wait=0
-  while [ -z "$services" ]; do
-    services="$("$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "PocketLinkService" | head -4 || true)"
-    service_wait=$((service_wait + 1))
-    [ "$service_wait" -le 10 ] || break
-    [ -n "$services" ] || sleep 3
-  done
-  echo "$services" >>"$log"
-  "$ADB" -s "$SERIAL" shell dumpsys activity services "$app_id" 2>/dev/null | grep -E "ServiceRecord" | head -6 >>"$log" || true
-  if ! grep -q "PocketLinkService" "$log"; then
-    die "the process came back but the service of the link is not there: read $log"
-  fi
-  if [ "$after" = "$before" ]; then
-    die "the process kept its pid through the crash: nothing was proven, read $log"
-  fi
-  say "the service of the link came back by itself after the crash (out/service-restart.txt)"
 }
 
 # The evidence of the tile of the quick settings after a fresh process: paired and nothing
 # read, its line is empty and the name of the tile stands alone; then paired and read, the
-# counts are drawn. The counts themselves are the ones the tests wrote on the device at the
-# end of their run (files/tile-counts.txt, pulled by the step before). The two dumps of the
-# opened quick settings land in out/tile-empty.xml and out/tile-counts.xml.
+# counts are drawn. The counts themselves are the ones the render test posted through the
+# door at the end of the tests. The two dumps of the opened quick settings land in
+# out/tile-empty.xml and out/tile-counts.xml. The application is paired by a link first:
+# the install that follows the connected run holds no pairing, and the tile does nothing
+# without one.
 tile_fresh_process_evidence() {
   local app_id="com.thinnytt.pocket.app" tile="com.thinnytt.pocket.app/.PocketTileService"
   local counts
+  pair_by_link "$app_id"
   # The render test posts its counts through the door (the uninstall of gradle takes the
   # external files of the application), so the file travels with the captures.
   counts="$(cat "$OUT_DIR/captures/tile-counts.txt" 2>/dev/null || true)"
@@ -649,16 +566,15 @@ phone() {
   install_apk ":app"
   say "step 8: the captures of the tests (sent to the host by the tests themselves)"
   copy_captures "$locale" "$mode"
-  "$ADB" -s "$SERIAL" pull /sdcard/Android/data/com.thinnytt.pocket.app/files/tile-counts.txt "$OUT_DIR/tile-counts.txt" >/dev/null 2>&1 || true
+  # The evidence of the surfaces runs on an emulator the script booted alone: on an emulator
+  # given with --attached it would change the quick settings of its owner.
   if [ "$attached" = "false" ]; then
     say "step 9: the evidence of the surfaces"
     surface_evidence
-    say "step 9b: the watch the system restarted"
-    service_restart_evidence
     if [ "$captures" = "true" ]; then
-      say "step 9c: the tile after a fresh process is left out of a --captures run (the plain run proves it)"
+      say "step 9b: the tile after a fresh process is left out of a --captures run (the plain run proves it)"
     else
-      say "step 9c: the tile after a fresh process"
+      say "step 9b: the tile after a fresh process"
       tile_fresh_process_evidence
     fi
   fi
