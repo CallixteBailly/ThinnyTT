@@ -164,6 +164,22 @@ abstract class PhoneTest {
   fun ComposeTestRule.settle() {
     waitForIdle()
   }
+
+  /**
+   * Builds a state, runs [block] with it, and closes the state even when an assertion of
+   * [block] fails. The epilogue of `runTest` spins on the scheduler of the test, and a
+   * polling loop that only the closing would stop keeps feeding it tasks until the heap
+   * dies: an `OutOfMemoryError` there hides the assertion that failed. A test reads
+   * nothing of the state after [block] returns.
+   */
+  inline fun <T> closingState(build: () -> PocketState, block: (PocketState) -> T): T {
+    val state = build()
+    try {
+      return block(state)
+    } finally {
+      state.close()
+    }
+  }
 }
 
 /**
